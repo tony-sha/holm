@@ -3,6 +3,7 @@
 pub mod action;
 pub mod arena;
 pub mod error;
+pub mod import;
 pub mod menubar;
 pub mod query;
 pub mod value;
@@ -17,6 +18,15 @@ pub use arena::{
 pub use error::{RuntimeError, StorageErrorKind};
 pub use holm_expr::{EvalClock, RefreshPolicy};
 pub use holm_ir::HolmValue;
+pub use import::{
+    auto_map_columns, build_column_mapping_sample, build_error_rows_subset, clean_number_str,
+    decode_utf8_input, detect_format, parse_batch_bytes, parse_batch_input,
+    parse_delimited_rfc4180, parse_json_rows, parse_timestamp_to_ms, resolve_column_mappings,
+    revalidate_import_row, strip_utf8_bom, typed_row_to_storage_payload, validate_import_rows,
+    BatchInputFormat, BatchParseResult, ColumnMappingSample, ImportError, ImportRowPreview,
+    MAX_IMPORT_INPUT_BYTES, MAX_IMPORT_RECORDS, MAX_SMART_MAPPING_SAMPLE_ROWS,
+    NON_UTF8_ERROR_MESSAGE,
+};
 pub use menubar::{extract_menubar_snapshot, MenuBarSnapshot, MAX_MENUBAR_PILL_CHARS};
 pub use query::{
     build_index_pushdown_filter, evaluate_queries, query_output_columns, topological_query_order,

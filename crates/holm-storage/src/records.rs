@@ -107,6 +107,153 @@ impl HolmStorage {
         })
     }
 
+    /// Insert a batch of business records atomically in a single SQLite transaction.
+    ///
+    /// Every record receives a unique monotonic ULID `record_id`, strictly increasing row & field
+    /// HLC timestamps, fixed index slot projections, and a matching `record_upsert` `oplog` entry.
+    /// If any row fails, the entire transaction rolls back with zero partial writes.
+    pub fn insert_records_batch(
+        &self,
+        island_id: &str,
+        entity: &str,
+        schema_rev: i64,
+        payload_maps: Vec<BTreeMap<String, Value>>,
+        binding: &IndexSlotBinding,
+        now_ms: i64,
+    ) -> Result<Vec<StoredRecord>> {
+        if island_id.trim().is_empty() || entity.trim().is_empty() {
+            return Err(StorageError::InvalidArgument(
+                "island_id and entity must not be empty".to_string(),
+            ));
+        }
+        if payload_maps.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut inner = self.lock_inner()?;
+        let mut clock = inner.clock.clone();
+        let mut ulid = inner.ulid.clone();
+
+        let mut prepared_rows = Vec::with_capacity(payload_maps.len());
+        for payload_map in payload_maps {
+            let record_id = ulid.next_for_ms(now_ms);
+            let op_id = ulid.next_for_ms(now_ms);
+            let hlc_ts = clock.tick(now_ms);
+
+            let mut field_hlcs = BTreeMap::new();
+            for key in payload_map.keys() {
+                field_hlcs.insert(key.clone(), hlc_ts.clone());
+            }
+
+            let (idx_text_1, idx_num_1, idx_ts_1) = binding.extract(&payload_map);
+            let payload_json = serde_json::to_string(&payload_map)?;
+            let field_hlcs_json = serde_json::to_string(&field_hlcs)?;
+            let oplog_payload = serde_json::to_string(&json!({
+                "entity": entity,
+                "record_id": record_id,
+                "schema_rev": schema_rev,
+                "changed_fields": payload_map,
+                "field_hlcs": field_hlcs,
+                "hlc_ts": hlc_ts,
+                "created_at": now_ms,
+                "updated_at": now_ms,
+                "is_create": true,
+            }))?;
+
+            prepared_rows.push((
+                record_id,
+                op_id,
+                hlc_ts,
+                payload_map,
+                field_hlcs,
+                idx_text_1,
+                idx_num_1,
+                idx_ts_1,
+                payload_json,
+                field_hlcs_json,
+                oplog_payload,
+            ));
+        }
+
+        let mut inserted = Vec::with_capacity(prepared_rows.len());
+        {
+            let tx = inner.conn.transaction()?;
+            {
+                let mut record_stmt = tx.prepare(
+                    "INSERT INTO records (
+                        island_id, entity, record_id, schema_rev,
+                        payload_json, field_hlcs_json,
+                        idx_text_1, idx_num_1, idx_ts_1,
+                        hlc_ts, created_at, updated_at, deleted_at
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, NULL)",
+                )?;
+                let mut oplog_stmt = tx.prepare(
+                    "INSERT INTO oplog (op_id, island_id, hlc_ts, op_kind, payload_json, synced_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+                )?;
+
+                for (
+                    record_id,
+                    op_id,
+                    hlc_ts,
+                    payload_map,
+                    field_hlcs,
+                    idx_text_1,
+                    idx_num_1,
+                    idx_ts_1,
+                    payload_json,
+                    field_hlcs_json,
+                    oplog_payload,
+                ) in prepared_rows
+                {
+                    record_stmt.execute(params![
+                        island_id,
+                        entity,
+                        record_id,
+                        schema_rev,
+                        payload_json,
+                        field_hlcs_json,
+                        idx_text_1,
+                        idx_num_1,
+                        idx_ts_1,
+                        hlc_ts,
+                        now_ms,
+                        now_ms,
+                    ])?;
+
+                    oplog_stmt.execute(params![
+                        op_id,
+                        island_id,
+                        hlc_ts,
+                        op_kind::RECORD_UPSERT,
+                        oplog_payload,
+                    ])?;
+
+                    inserted.push(StoredRecord {
+                        island_id: island_id.to_string(),
+                        entity: entity.to_string(),
+                        record_id,
+                        schema_rev,
+                        payload: payload_map,
+                        field_hlcs,
+                        idx_text_1,
+                        idx_num_1,
+                        idx_ts_1,
+                        hlc_ts,
+                        created_at: now_ms,
+                        updated_at: now_ms,
+                        deleted_at: None,
+                    });
+                }
+            }
+            tx.commit()?;
+        }
+
+        inner.clock = clock;
+        inner.ulid = ulid;
+        Ok(inserted)
+    }
+
     /// Partially update an existing active record:
     /// - Merges only keys supplied in `partial_payload_map` into the existing `payload_json`.
     /// - Preserves any unknown/hidden fields already present in `payload_json` and their `field_hlcs`.
@@ -549,4 +696,162 @@ fn next_utf8_prefix(prefix: &str) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compare_hlc;
+    use std::cmp::Ordering;
+
+    fn sample_payload(title: &str, amount: f64, ts_ms: i64) -> BTreeMap<String, Value> {
+        let mut map = BTreeMap::new();
+        map.insert("title".to_string(), json!(title));
+        map.insert("amount".to_string(), json!(amount));
+        map.insert("occurred_at".to_string(), json!(ts_ms));
+        map
+    }
+
+    fn ledger_binding() -> IndexSlotBinding {
+        IndexSlotBinding {
+            ts_1: Some("occurred_at".to_string()),
+            num_1: Some("amount".to_string()),
+            text_1: Some("title".to_string()),
+        }
+    }
+
+    #[test]
+    fn insert_records_batch_commits_all_rows_with_monotonic_hlc_and_oplog() {
+        let storage = HolmStorage::open_in_memory_with_node_id(Some("dev_batch")).unwrap();
+        let payloads = vec![
+            sample_payload("Coffee", 28.5, 1_766_000_001_000),
+            sample_payload("Lunch", 45.0, 1_766_000_002_000),
+            sample_payload("Metro", 6.0, 1_766_000_003_000),
+        ];
+
+        let inserted = storage
+            .insert_records_batch(
+                "daily_ledger",
+                "expense",
+                1,
+                payloads,
+                &ledger_binding(),
+                1_766_000_010_000,
+            )
+            .unwrap();
+
+        assert_eq!(inserted.len(), 3);
+        assert_eq!(inserted[0].idx_text_1.as_deref(), Some("Coffee"));
+        assert_eq!(inserted[0].idx_num_1, Some(28.5));
+        assert_eq!(inserted[0].idx_ts_1, Some(1_766_000_001_000));
+        assert_eq!(
+            compare_hlc(&inserted[0].hlc_ts, &inserted[1].hlc_ts),
+            Ordering::Less
+        );
+        assert_eq!(
+            compare_hlc(&inserted[1].hlc_ts, &inserted[2].hlc_ts),
+            Ordering::Less
+        );
+        assert_ne!(inserted[0].record_id, inserted[1].record_id);
+        assert_ne!(inserted[1].record_id, inserted[2].record_id);
+
+        let stored = storage
+            .list_records("daily_ledger", "expense", None)
+            .unwrap();
+        assert_eq!(stored.len(), 3);
+
+        let oplog = storage.list_oplog("daily_ledger", true).unwrap();
+        assert_eq!(oplog.len(), 3);
+        assert!(oplog
+            .iter()
+            .all(|entry| entry.op_kind == op_kind::RECORD_UPSERT));
+        assert_eq!(oplog[0].hlc_ts, inserted[0].hlc_ts);
+        assert_eq!(oplog[1].hlc_ts, inserted[1].hlc_ts);
+        assert_eq!(oplog[2].hlc_ts, inserted[2].hlc_ts);
+    }
+
+    #[test]
+    fn insert_records_batch_empty_and_invalid_arguments() {
+        let storage = HolmStorage::open_in_memory().unwrap();
+        let binding = ledger_binding();
+
+        let empty = storage
+            .insert_records_batch("daily_ledger", "expense", 1, vec![], &binding, 1000)
+            .unwrap();
+        assert!(empty.is_empty());
+        assert!(storage
+            .list_oplog("daily_ledger", false)
+            .unwrap()
+            .is_empty());
+
+        let err = storage
+            .insert_records_batch(
+                "   ",
+                "expense",
+                1,
+                vec![sample_payload("Tea", 12.0, 1000)],
+                &binding,
+                1000,
+            )
+            .unwrap_err();
+        assert!(matches!(err, StorageError::InvalidArgument(_)));
+
+        let err = storage
+            .insert_records_batch(
+                "daily_ledger",
+                "",
+                1,
+                vec![sample_payload("Tea", 12.0, 1000)],
+                &binding,
+                1000,
+            )
+            .unwrap_err();
+        assert!(matches!(err, StorageError::InvalidArgument(_)));
+    }
+
+    #[test]
+    fn insert_records_batch_rolls_back_atomically_on_failure() {
+        let storage = HolmStorage::open_in_memory_with_node_id(Some("dev_rollback")).unwrap();
+        {
+            let inner = storage.lock_inner().unwrap();
+            inner
+                .conn
+                .execute_batch(
+                    "CREATE TRIGGER fail_on_poison_row
+                     BEFORE INSERT ON records
+                     WHEN NEW.idx_text_1 = 'POISON'
+                     BEGIN
+                         SELECT RAISE(ABORT, 'simulated batch constraint failure');
+                     END;",
+                )
+                .unwrap();
+        }
+
+        let payloads = vec![
+            sample_payload("Valid1", 10.0, 1_766_000_001_000),
+            sample_payload("Valid2", 20.0, 1_766_000_002_000),
+            sample_payload("POISON", 30.0, 1_766_000_003_000),
+            sample_payload("Valid4", 40.0, 1_766_000_004_000),
+        ];
+
+        let err = storage
+            .insert_records_batch(
+                "daily_ledger",
+                "expense",
+                1,
+                payloads,
+                &ledger_binding(),
+                1_766_000_010_000,
+            )
+            .unwrap_err();
+        assert!(matches!(err, StorageError::Sqlite(_)));
+
+        // Zero partial rows in both records and oplog.
+        let stored = storage
+            .list_records("daily_ledger", "expense", None)
+            .unwrap();
+        assert!(stored.is_empty());
+        let oplog = storage.list_oplog("daily_ledger", false).unwrap();
+        assert!(oplog.is_empty());
+    }
 }
