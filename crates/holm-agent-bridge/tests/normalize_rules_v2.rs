@@ -1513,10 +1513,11 @@ fn l3_hardening_strips_braces_quotes_literals_and_normalizes_enums_and_ids() {
             .get("default")
             .is_none()
     );
-    // 3. count(field) and count(*) folded to count().
+    // 3. Only row-equivalent count(*) folds to count(); business fields like count(done_at)
+    // remain untouched for Gate 2 `expr_invalid_arity`.
     assert_eq!(
         normalized.value["queries"]["week_summary"]["aggregate"]["training_days"],
-        "count()"
+        "count(done_at)"
     );
     assert_eq!(
         normalized.value["queries"]["week_summary"]["aggregate"]["star_count"],
@@ -1612,4 +1613,178 @@ fn l3_hardening_strips_braces_quotes_literals_and_normalizes_enums_and_ids() {
             assert_eq!(action.params["record_id"], "params.workout_id");
         }
     }
+}
+
+fn minimal_boundary_island(note_expr: &str, aggregate: serde_json::Value) -> serde_json::Value {
+    json!({
+        "kind": "create_island",
+        "ir_version": "0.5",
+        "meta": {
+            "island_id": "boundary_check",
+            "name": "Boundary",
+            "icon": "cup.and.saucer.fill",
+            "accent": "amber",
+            "summary": "Boundary checks"
+        },
+        "schema": {
+            "entities": {
+                "entry": {
+                    "fields": {
+                        "note": { "field_type": "text", "required": false },
+                        "done_at": { "field_type": "timestamp", "required": false }
+                    }
+                }
+            }
+        },
+        "state": {},
+        "queries": {
+            "summary": {
+                "entity": "entry",
+                "aggregate": aggregate,
+                "compute": {}
+            }
+        },
+        "views": {
+            "home": {
+                "id": "home_page",
+                "type": "page",
+                "title": "Boundary",
+                "children": []
+            }
+        },
+        "actions": {
+            "add_entry": {
+                "steps": [
+                    {
+                        "op": "insert_record",
+                        "entity": "entry",
+                        "data": {
+                            "note": note_expr
+                        }
+                    }
+                ]
+            }
+        }
+    })
+}
+
+#[test]
+fn action_data_literal_preserves_and_word_in_coffee_and_tea() {
+    let payload = minimal_boundary_island("Coffee and tea", json!({ "total": "count()" }));
+
+    let normalized = normalize_value(payload.clone(), &NormalizeContext::default());
+    assert_eq!(
+        normalized.value["actions"]["add_entry"]["steps"][0]["data"]["note"],
+        "'Coffee and tea'"
+    );
+
+    let ShapeOutput::CreateIsland(mut ir) =
+        serde_json::from_value(normalized.value).expect("must deserialize ShapeOutput")
+    else {
+        panic!("expected CreateIsland");
+    };
+    auto_repair_candidate_ir(None, &mut ir);
+    match &ir.actions["add_entry"].steps[0] {
+        holm_ir::ActionStep::InsertRecord { data, .. } => {
+            assert_eq!(data["note"], "'Coffee and tea'");
+        }
+        other => panic!("expected InsertRecord, got {other:?}"),
+    }
+
+    // Calling auto_repair_candidate_ir directly (skipping normalize_value) also keeps `and`.
+    let ShapeOutput::CreateIsland(mut direct_ir) =
+        serde_json::from_value(payload).expect("must deserialize raw ShapeOutput")
+    else {
+        panic!("expected CreateIsland");
+    };
+    auto_repair_candidate_ir(None, &mut direct_ir);
+    match &direct_ir.actions["add_entry"].steps[0] {
+        holm_ir::ActionStep::InsertRecord { data, .. } => {
+            assert_eq!(data["note"], "'Coffee and tea'");
+        }
+        other => panic!("expected InsertRecord, got {other:?}"),
+    }
+}
+
+#[test]
+fn action_data_literal_refuses_incomplete_expr_and_routes_to_gate2() {
+    let payload = minimal_boundary_island("len(form.name", json!({ "total": "count()" }));
+
+    let normalized = normalize_value(payload, &NormalizeContext::default());
+    assert_eq!(
+        normalized.value["actions"]["add_entry"]["steps"][0]["data"]["note"],
+        "len(form.name"
+    );
+
+    let ShapeOutput::CreateIsland(mut ir) =
+        serde_json::from_value(normalized.value).expect("must deserialize ShapeOutput")
+    else {
+        panic!("expected CreateIsland");
+    };
+    auto_repair_candidate_ir(None, &mut ir);
+    match &ir.actions["add_entry"].steps[0] {
+        holm_ir::ActionStep::InsertRecord { data, .. } => {
+            assert_eq!(data["note"], "len(form.name");
+        }
+        other => panic!("expected InsertRecord, got {other:?}"),
+    }
+
+    let report = holm_validator::validate_candidate(None, &ir, None, 1_700_000_000_000, 0);
+    assert!(
+        !report.is_valid(),
+        "incomplete expression must be rejected by Gate 2"
+    );
+    assert!(
+        report
+            .errors
+            .iter()
+            .any(|e| e.gate == 2 && e.path.contains("actions.add_entry.steps[0].data.note")),
+        "expected Gate 2 diagnostic on action data.note, got: {:?}",
+        report.errors
+    );
+}
+
+#[test]
+fn count_with_business_field_is_not_rewritten_and_reports_invalid_arity() {
+    let payload = minimal_boundary_island(
+        "'ok'",
+        json!({
+            "done_count": "count(done_at)",
+            "star": "count(*)",
+            "one": "count(1)",
+            "underscore_id": "count(_id)",
+            "plain_id": "count(id)"
+        }),
+    );
+
+    let normalized = normalize_value(payload, &NormalizeContext::default());
+    let agg = &normalized.value["queries"]["summary"]["aggregate"];
+    assert_eq!(agg["done_count"], "count(done_at)");
+    assert_eq!(agg["star"], "count()");
+    assert_eq!(agg["one"], "count()");
+    assert_eq!(agg["underscore_id"], "count()");
+    assert_eq!(agg["plain_id"], "count()");
+
+    let ShapeOutput::CreateIsland(mut ir) =
+        serde_json::from_value(normalized.value).expect("must deserialize ShapeOutput")
+    else {
+        panic!("expected CreateIsland");
+    };
+    auto_repair_candidate_ir(None, &mut ir);
+    assert_eq!(
+        ir.queries["summary"].aggregate["done_count"],
+        "count(done_at)"
+    );
+
+    let report = holm_validator::validate_candidate(None, &ir, None, 1_700_000_000_000, 0);
+    let err = report
+        .errors
+        .iter()
+        .find(|e| e.gate == 2 && e.code == "expr_invalid_arity")
+        .expect("expected Gate 2 expr_invalid_arity for count(done_at)");
+    assert!(
+        err.hint.contains("count()"),
+        "expected count() signature hint, got: {}",
+        err.hint
+    );
 }

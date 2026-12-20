@@ -1737,13 +1737,14 @@ fn normalize_json_inner(value: &mut Value, ctx: &NormalizeContext<'_>, log: &mut
     if let Some(actions_val) = root.get_mut("actions") {
         unwrap_actions_value_maps(actions_val, "actions", log);
     }
+    let entity_text_fields = collect_entity_text_fields_json(root, ctx.base_ir);
     if let Some(Value::Object(queries)) = root.get_mut("queries") {
         for (qid, qspec) in queries.iter_mut() {
             normalize_query_spec_exprs(qspec, &join_key("queries", qid), log);
         }
     }
     if let Some(actions_val) = root.get_mut("actions") {
-        normalize_actions_map(actions_val, "actions", log);
+        normalize_actions_map(actions_val, "actions", &entity_text_fields, log);
     }
 
     let mut used_ids = collect_existing_json_ids(root);
@@ -1774,6 +1775,7 @@ fn normalize_json_inner(value: &mut Value, ctx: &NormalizeContext<'_>, log: &mut
             normalize_patch_op(
                 op,
                 &join_idx("ops", idx),
+                &entity_text_fields,
                 &mut used_ids,
                 &mut auto_counter,
                 log,
@@ -2549,16 +2551,26 @@ fn unwrap_action_step_maps_recursive(step: &mut Value, path: &str, log: &mut Rep
     }
 }
 
-fn normalize_actions_map(actions_val: &mut Value, path: &str, log: &mut RepairLog) {
+fn normalize_actions_map(
+    actions_val: &mut Value,
+    path: &str,
+    entity_text_fields: &BTreeMap<String, BTreeSet<String>>,
+    log: &mut RepairLog,
+) {
     let Some(actions) = actions_val.as_object_mut() else {
         return;
     };
     for (action_id, def_val) in actions.iter_mut() {
-        normalize_action_def_json(def_val, &join_key(path, action_id), log);
+        normalize_action_def_json(def_val, &join_key(path, action_id), entity_text_fields, log);
     }
 }
 
-fn normalize_action_def_json(def_val: &mut Value, path: &str, log: &mut RepairLog) {
+fn normalize_action_def_json(
+    def_val: &mut Value,
+    path: &str,
+    entity_text_fields: &BTreeMap<String, BTreeSet<String>>,
+    log: &mut RepairLog,
+) {
     match def_val {
         Value::Array(steps) => {
             if !log.apply(
@@ -2571,7 +2583,12 @@ fn normalize_action_def_json(def_val: &mut Value, path: &str, log: &mut RepairLo
             }
             let mut owned_steps = std::mem::take(steps);
             for (idx, step) in owned_steps.iter_mut().enumerate() {
-                normalize_action_step_json(step, &join_idx(&join_key(path, "steps"), idx), log);
+                normalize_action_step_json(
+                    step,
+                    &join_idx(&join_key(path, "steps"), idx),
+                    entity_text_fields,
+                    log,
+                );
             }
             *def_val = json!({
                 "confirm": null,
@@ -2587,6 +2604,7 @@ fn normalize_action_def_json(def_val: &mut Value, path: &str, log: &mut RepairLo
                 normalize_action_step_json(
                     &mut single,
                     &join_idx(&join_key(path, "steps"), 0),
+                    entity_text_fields,
                     log,
                 );
                 *def_val = json!({
@@ -2597,7 +2615,12 @@ fn normalize_action_def_json(def_val: &mut Value, path: &str, log: &mut RepairLo
             }
             if let Some(Value::Array(steps)) = obj.get_mut("steps") {
                 for (idx, step) in steps.iter_mut().enumerate() {
-                    normalize_action_step_json(step, &join_idx(&join_key(path, "steps"), idx), log);
+                    normalize_action_step_json(
+                        step,
+                        &join_idx(&join_key(path, "steps"), idx),
+                        entity_text_fields,
+                        log,
+                    );
                 }
             }
         }
@@ -2741,7 +2764,12 @@ fn normalize_action_step_string_map(
     }
 }
 
-fn normalize_action_step_json(step: &mut Value, path: &str, log: &mut RepairLog) {
+fn normalize_action_step_json(
+    step: &mut Value,
+    path: &str,
+    entity_text_fields: &BTreeMap<String, BTreeSet<String>>,
+    log: &mut RepairLog,
+) {
     let Some(obj) = step.as_object_mut() else {
         return;
     };
@@ -2763,13 +2791,19 @@ fn normalize_action_step_json(step: &mut Value, path: &str, log: &mut RepairLog)
             normalize_bare_expr_field(obj, "when", &join_key(path, "when"), log);
         }
         Some("insert_record") => {
-            normalize_action_step_string_map(obj, "data", &join_key(path, "data"), log);
-            normalize_bare_expr_map(obj, "data", &join_key(path, "data"), log);
+            let data_path = join_key(path, "data");
+            normalize_action_step_string_map(obj, "data", &data_path, log);
+            // Quote bare plain-text literals BEFORE normalize_bare_expr_map so words like
+            // `and`/`or` in `"Coffee and tea"` are not rewritten to `&&`/`||`.
+            repair_action_data_literals_in_json(obj, entity_text_fields, &data_path, log);
+            normalize_bare_expr_map(obj, "data", &data_path, log);
         }
         Some("update_record") => {
+            let data_path = join_key(path, "data");
             normalize_bare_expr_field(obj, "record_id", &join_key(path, "record_id"), log);
-            normalize_action_step_string_map(obj, "data", &join_key(path, "data"), log);
-            normalize_bare_expr_map(obj, "data", &join_key(path, "data"), log);
+            normalize_action_step_string_map(obj, "data", &data_path, log);
+            repair_action_data_literals_in_json(obj, entity_text_fields, &data_path, log);
+            normalize_bare_expr_map(obj, "data", &data_path, log);
         }
         Some("delete_record") => {
             normalize_bare_expr_field(obj, "record_id", &join_key(path, "record_id"), log);
@@ -2800,12 +2834,22 @@ fn normalize_action_step_json(step: &mut Value, path: &str, log: &mut RepairLog)
 
     if let Some(Value::Array(then_steps)) = obj.get_mut("then") {
         for (idx, s) in then_steps.iter_mut().enumerate() {
-            normalize_action_step_json(s, &join_idx(&join_key(path, "then"), idx), log);
+            normalize_action_step_json(
+                s,
+                &join_idx(&join_key(path, "then"), idx),
+                entity_text_fields,
+                log,
+            );
         }
     }
     if let Some(Value::Array(else_steps)) = obj.get_mut("else_steps") {
         for (idx, s) in else_steps.iter_mut().enumerate() {
-            normalize_action_step_json(s, &join_idx(&join_key(path, "else_steps"), idx), log);
+            normalize_action_step_json(
+                s,
+                &join_idx(&join_key(path, "else_steps"), idx),
+                entity_text_fields,
+                log,
+            );
         }
     }
 }
@@ -2815,6 +2859,7 @@ const PROPS_PATCH_ALIASES: &[&str] = &["props", "properties", "changes", "update
 fn normalize_patch_op(
     op: &mut Value,
     path: &str,
+    entity_text_fields: &BTreeMap<String, BTreeSet<String>>,
     used_ids: &mut BTreeSet<String>,
     auto_counter: &mut usize,
     log: &mut RepairLog,
@@ -2950,7 +2995,7 @@ fn normalize_patch_op(
                 }
             }
             if let Some(def) = obj.get_mut("def") {
-                normalize_action_def_json(def, &join_key(path, "def"), log);
+                normalize_action_def_json(def, &join_key(path, "def"), entity_text_fields, log);
             }
         }
         Some("query.upsert") => {
@@ -3772,31 +3817,39 @@ fn unwrap_string_wrapped_record_id_key(
     }
 }
 
+/// Strips one pair of outer `{{...}}`, `${...}`, or `{...}` delimiters when the inner text is
+/// non-empty and contains no nested braces.
+fn strip_outer_expr_braces(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let inner = trimmed
+        .strip_prefix("{{")
+        .and_then(|rest| rest.strip_suffix("}}"))
+        .or_else(|| {
+            trimmed
+                .strip_prefix("${")
+                .and_then(|rest| rest.strip_suffix('}'))
+        })
+        .or_else(|| {
+            trimmed
+                .strip_prefix('{')
+                .and_then(|rest| rest.strip_suffix('}'))
+        })?;
+    if inner.is_empty() || inner.contains('{') || inner.contains('}') {
+        return None;
+    }
+    Some(inner.trim().to_string())
+}
+
 /// Folds full-width punctuation, smart quotes, JS/Python operator aliases (`===`->`==`,
-/// `!==`->`!=`, standalone `=`->`==`, keyword `and`->`&&`, keyword `or`->`||`), and
-/// `count(*)`/`count(1)`->`count()` strictly **outside** string literals. Optionally strips
-/// accidental outer `{{ ... }}`, `${ ... }`, or `{ ... }` wrappers in strictly bare-expression slots.
+/// `!==`->`!=`, standalone `=`->`==`, keyword `and`->`&&`, keyword `or`->`||`), and trivial
+/// `count(*)`/`count(1)`/`count(_id)`/`count(id)`->`count()` strictly **outside** string literals.
+/// Optionally strips accidental outer `{{ ... }}`, `${ ... }`, or `{ ... }` wrappers in strictly
+/// bare-expression slots.
 fn normalize_expr_punctuation_str(raw: &str, strip_outer_braces: bool) -> Option<String> {
     let mut source = raw.to_string();
     if strip_outer_braces {
-        let trimmed = source.trim();
-        let inner = trimmed
-            .strip_prefix("{{")
-            .and_then(|rest| rest.strip_suffix("}}"))
-            .or_else(|| {
-                trimmed
-                    .strip_prefix("${")
-                    .and_then(|rest| rest.strip_suffix('}'))
-            })
-            .or_else(|| {
-                trimmed
-                    .strip_prefix('{')
-                    .and_then(|rest| rest.strip_suffix('}'))
-            });
-        if let Some(inner) = inner {
-            if !inner.is_empty() && !inner.contains('{') && !inner.contains('}') {
-                source = inner.trim().to_string();
-            }
+        if let Some(inner) = strip_outer_expr_braces(&source) {
+            source = inner;
         }
     }
 
@@ -3919,7 +3972,7 @@ fn normalize_expr_punctuation_str(raw: &str, strip_outer_braces: bool) -> Option
             _ => {}
         }
 
-        // Keyword `and` -> `&&`, `or` -> `||`, and `count(*)`/`count(1)`/`count(_id)` -> `count()`.
+        // Keyword `and` -> `&&`, `or` -> `||`, and `count(*)`/`count(1)`/`count(_id)`/`count(id)` -> `count()`.
         if is_expr_ident_start(ch) {
             let prev_is_ident_or_dot = i > 0
                 && (chars[i - 1].is_ascii_alphanumeric()
@@ -3971,8 +4024,9 @@ fn is_expr_ident_start(ch: char) -> bool {
     ch.is_ascii_alphabetic() || ch == '_'
 }
 
-/// Matches `count(*)` / `count(1)` / `count(_id)` (with optional whitespace) and returns the
-/// index right after `)`.
+/// Matches `count(*)` / `count(1)` / `count(_id)` / `count(id)` (with optional whitespace) and
+/// returns the index right after `)`. Arbitrary business fields like `count(done_at)` are left
+/// untouched so Gate 2 reports `expr_invalid_arity` with the exact signature hint.
 fn match_trivial_count_arg(chars: &[char], after_ident: usize) -> Option<usize> {
     let mut j = after_ident;
     while j < chars.len() && chars[j].is_whitespace() {
@@ -4004,12 +4058,7 @@ fn match_trivial_count_arg(chars: &[char], after_ident: usize) -> Option<usize> 
         return None;
     }
     let arg: String = chars[count_arg_start..count_arg_end].iter().collect();
-    let is_simple_arg = arg == "*"
-        || arg == "1"
-        || arg
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
-    if is_simple_arg {
+    if matches!(arg.as_str(), "*" | "1" | "_id" | "id") {
         Some(j + 1)
     } else {
         None
@@ -4272,11 +4321,242 @@ fn replace_state_blank_comparison(
     changed.then_some(out)
 }
 
-fn has_expr_value_prefix(trimmed: &str) -> bool {
-    const PREFIXES: &[&str] = &[
-        "form.", "args.", "state.", "item.", "queries.", "route.", "params.", "now(", "'", "\"",
+fn contains_expr_token_with_boundary(s: &str, token: &str) -> bool {
+    let bytes = s.as_bytes();
+    let mut start = 0;
+    while let Some(rel) = s[start..].find(token) {
+        let pos = start + rel;
+        let boundary_ok =
+            pos == 0 || !(bytes[pos - 1].is_ascii_alphanumeric() || bytes[pos - 1] == b'_');
+        if boundary_ok {
+            return true;
+        }
+        start = pos + token.len();
+    }
+    false
+}
+
+/// Returns `true` when `trimmed` is already quoted or contains obvious `holm-expr` syntax,
+/// built-in function calls, or context references. Such values must never be wrapped as bare
+/// string literals; malformed ones are left for Gate 2 to emit exact diagnostics.
+fn looks_like_expr_or_context_ref(trimmed: &str) -> bool {
+    if trimmed.starts_with('\'') || trimmed.starts_with('"') {
+        return true;
+    }
+    const EXPR_SYNTAX: &[&str] = &["{{", "}}", "${", "==", "!=", "&&", "||", ">=", "<="];
+    if EXPR_SYNTAX.iter().any(|op| trimmed.contains(op)) {
+        return true;
+    }
+    const CONTEXT_REFS: &[&str] = &[
+        "form.", "args.", "state.", "item.", "queries.", "route.", "params.",
     ];
-    PREFIXES.iter().any(|p| trimmed.starts_with(p))
+    if CONTEXT_REFS
+        .iter()
+        .any(|p| contains_expr_token_with_boundary(trimmed, p))
+    {
+        return true;
+    }
+    const BUILTIN_CALLS: &[&str] = &[
+        "now(",
+        "len(",
+        "lower(",
+        "coalesce(",
+        "concat(",
+        "contains(",
+        "round(",
+        "floor(",
+        "ceil(",
+        "abs(",
+        "pow(",
+        "clamp(",
+        "min(",
+        "max(",
+        "sum(",
+        "avg(",
+        "count(",
+        "streak(",
+        "hours_since(",
+        "is_today(",
+        "days_since(",
+        "day(",
+        "format_month(",
+        "in_month(",
+        "year(",
+        "month(",
+    ];
+    BUILTIN_CALLS
+        .iter()
+        .any(|f| contains_expr_token_with_boundary(trimmed, f))
+}
+
+fn is_text_or_enum_field_spec_json(spec: &Value) -> bool {
+    let Some(ft) = spec
+        .get("field_type")
+        .or_else(|| spec.get("type"))
+        .and_then(Value::as_str)
+    else {
+        return false;
+    };
+    matches!(
+        ft.trim().to_ascii_lowercase().as_str(),
+        "text" | "enum" | "string" | "str" | "varchar"
+    )
+}
+
+fn collect_entity_text_fields_json(
+    root: &Map<String, Value>,
+    base_ir: Option<&IslandIr>,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let mut map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    if let Some(base) = base_ir {
+        for (eid, spec) in &base.schema.entities {
+            let entry = map.entry(eid.clone()).or_default();
+            for (fname, fspec) in &spec.fields {
+                if matches!(fspec.field_type, FieldType::Text | FieldType::Enum) {
+                    entry.insert(fname.clone());
+                }
+            }
+        }
+    }
+    if let Some(Value::Object(entities)) = root.get("schema").and_then(|s| s.get("entities")) {
+        for (eid, espec) in entities {
+            let Some(Value::Object(fields)) = espec.get("fields") else {
+                continue;
+            };
+            let entry = map.entry(eid.clone()).or_default();
+            for (fname, fspec) in fields {
+                if is_text_or_enum_field_spec_json(fspec) {
+                    entry.insert(fname.clone());
+                }
+            }
+        }
+    }
+    if let Some(Value::Array(ops)) = root.get("ops") {
+        for op in ops {
+            let Some(op_name) = op.get("op").and_then(Value::as_str) else {
+                continue;
+            };
+            match op_name {
+                "schema.add_entity" => {
+                    let Some(eid) = op.get("entity").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    let Some(Value::Object(fields)) = op.get("spec").and_then(|s| s.get("fields"))
+                    else {
+                        continue;
+                    };
+                    let entry = map.entry(eid.to_string()).or_default();
+                    for (fname, fspec) in fields {
+                        if is_text_or_enum_field_spec_json(fspec) {
+                            entry.insert(fname.clone());
+                        }
+                    }
+                }
+                "schema.add_field" => {
+                    let (Some(eid), Some(fname), Some(fspec)) = (
+                        op.get("entity").and_then(Value::as_str),
+                        op.get("field")
+                            .or_else(|| op.get("field_name"))
+                            .or_else(|| op.get("name"))
+                            .and_then(Value::as_str),
+                        op.get("spec").or_else(|| op.get("value")),
+                    ) else {
+                        continue;
+                    };
+                    if is_text_or_enum_field_spec_json(fspec) {
+                        map.entry(eid.to_string())
+                            .or_default()
+                            .insert(fname.to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    map
+}
+
+/// Repairs a single text/enum action `data` value by quoting bare plain-text literals BEFORE
+/// expression punctuation normalization runs. Returns `true` when the value was quoted as a
+/// string literal.
+fn repair_action_data_literal_entry(
+    expr_str: &mut String,
+    field_path: &str,
+    log: &mut RepairLog,
+) -> bool {
+    // Strip outer template braces without rewriting `and`/`or` so `"Coffee and tea"` stays intact.
+    if let Some(stripped) = strip_outer_expr_braces(expr_str) {
+        if log.apply(
+            "normalize_expr_punctuation",
+            field_path,
+            "raw_expr",
+            "clean_expr",
+        ) {
+            *expr_str = stripped;
+        }
+    }
+    let trimmed = expr_str.trim();
+    if trimmed.is_empty() {
+        if log.apply(
+            "normalize_expr_punctuation",
+            field_path,
+            "empty_string_literal",
+            "quoted_string_literal",
+        ) {
+            *expr_str = "''".to_string();
+            return true;
+        }
+        return false;
+    }
+    if looks_like_expr_or_context_ref(trimmed) {
+        return false;
+    }
+    let parses = holm_expr::parse_prefixed_expr(trimmed)
+        .and_then(|opt| match opt {
+            Some(ast) => Ok(ast),
+            None => holm_expr::parse_expr(trimmed),
+        })
+        .is_ok();
+    if !parses
+        && log.apply(
+            "normalize_expr_punctuation",
+            field_path,
+            "bare_string_literal",
+            "quoted_string_literal",
+        )
+    {
+        *expr_str = escape_single_quoted_expr_literal(trimmed);
+        return true;
+    }
+    false
+}
+
+fn repair_action_data_literals_in_json(
+    obj: &mut Map<String, Value>,
+    entity_text_fields: &BTreeMap<String, BTreeSet<String>>,
+    data_path: &str,
+    log: &mut RepairLog,
+) {
+    let Some(entity) = obj.get("entity").and_then(Value::as_str) else {
+        return;
+    };
+    let Some(text_fields) = entity_text_fields.get(entity) else {
+        return;
+    };
+    let Some(Value::Object(map)) = obj.get_mut("data") else {
+        return;
+    };
+    let keys: Vec<String> = map.keys().cloned().collect();
+    for field_name in keys {
+        if !text_fields.contains(field_name.as_str()) {
+            continue;
+        }
+        let Some(Value::String(expr_str)) = map.get_mut(&field_name) else {
+            continue;
+        };
+        let field_path = join_key(data_path, &field_name);
+        repair_action_data_literal_entry(expr_str, &field_path, log);
+    }
 }
 
 fn escape_single_quoted_expr_literal(raw: &str) -> String {
@@ -4345,47 +4625,19 @@ fn repair_action_data_literals_in_steps(
                         continue;
                     }
                     let field_path = format!("{step_path}.data.{field_name}");
-                    // Safety net in case braces survived JSON normalization.
-                    if let Some(stripped) = normalize_expr_punctuation_str(expr_str, true) {
+                    if repair_action_data_literal_entry(expr_str, &field_path, log) {
+                        continue;
+                    }
+                    // Safety net for real expressions if auto_repair_candidate_ir is called directly.
+                    if let Some(cleaned) = normalize_expr_punctuation_str(expr_str, true) {
                         if log.apply(
                             "normalize_expr_punctuation",
                             &field_path,
                             "raw_expr",
                             "clean_expr",
                         ) {
-                            *expr_str = stripped;
+                            *expr_str = cleaned;
                         }
-                    }
-                    let trimmed = expr_str.trim();
-                    if trimmed.is_empty() {
-                        if log.apply(
-                            "normalize_expr_punctuation",
-                            &field_path,
-                            "empty_string_literal",
-                            "quoted_string_literal",
-                        ) {
-                            *expr_str = "''".to_string();
-                        }
-                        continue;
-                    }
-                    if has_expr_value_prefix(trimmed) {
-                        continue;
-                    }
-                    let parses = holm_expr::parse_prefixed_expr(trimmed)
-                        .and_then(|opt| match opt {
-                            Some(ast) => Ok(ast),
-                            None => holm_expr::parse_expr(trimmed),
-                        })
-                        .is_ok();
-                    if !parses
-                        && log.apply(
-                            "normalize_expr_punctuation",
-                            &field_path,
-                            "bare_string_literal",
-                            "quoted_string_literal",
-                        )
-                    {
-                        *expr_str = escape_single_quoted_expr_literal(trimmed);
                     }
                 }
             }
