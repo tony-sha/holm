@@ -1788,3 +1788,279 @@ fn count_with_business_field_is_not_rewritten_and_reports_invalid_arity() {
         err.hint
     );
 }
+
+#[test]
+fn bare_template_expressions_auto_wrap_evaluate_and_ignore_prose() {
+    let raw = json!({
+        "kind": "create_island",
+        "ir_version": "0.5",
+        "meta": {
+            "island_id": "finance_cockpit",
+            "name": "Finance Cockpit",
+            "description": "Track expenses and income",
+            "icon": "wallet",
+            "accent": "indigo"
+        },
+        "schema": {
+            "entities": {
+                "entry": {
+                    "label": "Entry",
+                    "fields": {
+                        "title": { "field_type": "text", "required": true },
+                        "amount": { "field_type": "number", "required": true, "min": 0.0, "index_slot": "num_1" },
+                        "kind": { "field_type": "enum", "enum_values": ["expense", "income"], "default": "expense", "index_slot": "text_1" },
+                        "happened_at": { "field_type": "timestamp", "required": true, "index_slot": "ts_1" }
+                    }
+                }
+            }
+        },
+        "state": {
+            "filter_kind": { "field_type": "text", "default": "all" }
+        },
+        "queries": {
+            "expense_total": {
+                "entity": "entry",
+                "filter": "kind == 'expense'",
+                "aggregate": { "value": "sum(amount)" }
+            },
+            "income_total": {
+                "entity": "entry",
+                "filter": "kind == 'income'",
+                "aggregate": { "value": "sum(amount)" }
+            },
+            "avg_amount": {
+                "entity": "entry",
+                "aggregate": { "value": "avg(amount)" }
+            },
+            "recent": {
+                "entity": "entry",
+                "order_by": { "expr": "happened_at", "direction": "desc" },
+                "limit": 20
+            }
+        },
+        "actions": {
+            "open_create": {
+                "steps": [{ "op": "navigate", "view_id": "create", "presentation": "sheet" }]
+            },
+            "create_entry": {
+                "steps": [
+                    {
+                        "op": "insert_record",
+                        "entity": "entry",
+                        "data": {
+                            "title": "form.title",
+                            "amount": "form.amount",
+                            "kind": "coalesce(form.kind, 'expense')",
+                            "happened_at": "now()"
+                        }
+                    },
+                    { "op": "dismiss" }
+                ]
+            }
+        },
+        "views": {
+            "home": {
+                "id": "page_home",
+                "type": "page",
+                "title": "Finance Cockpit",
+                "subtitle": "Total (queries)",
+                "toolbar": [
+                    { "id": "btn_add", "type": "button", "label": "Add Entry", "action": { "action": "open_create" } }
+                ],
+                "children": [
+                    {
+                        "id": "grid_kpi",
+                        "type": "metric_grid",
+                        "columns": 2,
+                        "children": [
+                            {
+                                "id": "kpi_expense",
+                                "type": "metric_card",
+                                "label": "Sum of expenses",
+                                "value": "round(coalesce(queries.expense_total.value, 0))",
+                                "subtitle": "Round 1"
+                            },
+                            {
+                                "id": "kpi_income",
+                                "type": "metric_card",
+                                "label": "Income",
+                                "value": "round(coalesce(queries.income_total.value, 0))"
+                            },
+                            {
+                                "id": "kpi_avg",
+                                "type": "metric_card",
+                                "label": "Average",
+                                "value": "round(coalesce(queries.avg_amount.value, 0))",
+                                "subtitle": "Status: state.filter_kind"
+                            }
+                        ]
+                    },
+                    {
+                        "id": "note_literal",
+                        "type": "text",
+                        "content": "'queries.expense_total.value'"
+                    },
+                    {
+                        "id": "note_expr",
+                        "type": "text",
+                        "content": "queries.expense_total.value"
+                    },
+                    {
+                        "id": "prog_budget",
+                        "type": "progress_bar",
+                        "label": "coalesce(state.filter_kind, 'all')",
+                        "current": "coalesce(queries.expense_total.value, 0)",
+                        "target": "1000"
+                    },
+                    {
+                        "id": "list_recent",
+                        "type": "list",
+                        "data": "queries.recent",
+                        "item_template": {
+                            "id": "row_item",
+                            "type": "record_row",
+                            "title": "item.title",
+                            "subtitle": "item.kind",
+                            "trailing": "round(item.amount)",
+                            "badge": "item.kind"
+                        },
+                        "empty_state": {
+                            "id": "empty_recent",
+                            "type": "empty_state",
+                            "title": "No entries yet"
+                        }
+                    }
+                ]
+            },
+            "create": {
+                "id": "page_create",
+                "type": "page",
+                "title": "New Entry",
+                "children": [
+                    {
+                        "id": "form_create",
+                        "type": "form",
+                        "entity": "entry",
+                        "mode": "create",
+                        "submit_action": "create_entry",
+                        "children": [
+                            { "id": "in_title", "type": "field_input", "field": "title", "label": "Title" },
+                            { "id": "in_amount", "type": "field_input", "field": "amount", "label": "Amount" },
+                            { "id": "in_happened_at", "type": "field_input", "field": "happened_at", "label": "Date" }
+                        ]
+                    }
+                ]
+            }
+        }
+    });
+
+    // 1. Direct Gate 2 defense-in-depth rejects unwrapped formulas bypassing the normalizer.
+    let ShapeOutput::CreateIsland(unrepaired_ir) =
+        serde_json::from_value(raw.clone()).expect("raw JSON must deserialize")
+    else {
+        panic!("expected CreateIsland");
+    };
+    let raw_report =
+        holm_validator::validate_candidate(None, &unrepaired_ir, None, 1_700_000_000_000, 0);
+    assert!(
+        raw_report.errors.iter().any(|e| e.gate == 2
+            && e.code == "unwrapped_template_expr"
+            && e.path.contains("kpi_expense.value")),
+        "expected Gate 2 unwrapped_template_expr, got: {:?}",
+        raw_report.errors
+    );
+
+    // 2. Normalizer deterministically wraps bare expressions while leaving prose/quoted literals untouched.
+    let normalized = normalize_output(&raw.to_string(), &NormalizeContext::default())
+        .expect("normalize must succeed");
+    let home = &normalized.value["views"]["home"];
+    assert_eq!(home["subtitle"], "Total (queries)");
+    let kpis = &home["children"][0]["children"];
+    assert_eq!(kpis[0]["label"], "Sum of expenses");
+    assert_eq!(
+        kpis[0]["value"],
+        "{{round(coalesce(queries.expense_total.value, 0))}}"
+    );
+    assert_eq!(kpis[0]["subtitle"], "Round 1");
+    assert_eq!(
+        kpis[1]["value"],
+        "{{round(coalesce(queries.income_total.value, 0))}}"
+    );
+    assert_eq!(
+        kpis[2]["value"],
+        "{{round(coalesce(queries.avg_amount.value, 0))}}"
+    );
+    assert_eq!(kpis[2]["subtitle"], "Status: state.filter_kind");
+    assert_eq!(
+        home["children"][1]["content"],
+        "'queries.expense_total.value'"
+    );
+    assert_eq!(
+        home["children"][2]["content"],
+        "{{queries.expense_total.value}}"
+    );
+    assert_eq!(
+        home["children"][3]["label"],
+        "{{coalesce(state.filter_kind, 'all')}}"
+    );
+    let row = &home["children"][4]["item_template"];
+    assert_eq!(row["title"], "{{item.title}}");
+    assert_eq!(row["subtitle"], "{{item.kind}}");
+    assert_eq!(row["trailing"], "{{round(item.amount)}}");
+    assert_eq!(row["badge"], "{{item.kind}}");
+
+    // 3. After IR-level repair, Gates 1..4 pass and runtime evaluates all 3 KPI values to "0".
+    let ShapeOutput::CreateIsland(mut ir) =
+        serde_json::from_value(normalized.value).expect("must deserialize normalized CreateIsland")
+    else {
+        panic!("expected CreateIsland");
+    };
+    auto_repair_candidate_ir(None, &mut ir);
+
+    let storage = holm_storage::HolmStorage::open_in_memory().unwrap();
+    let report =
+        holm_validator::validate_candidate(None, &ir, Some(&storage), 1_700_000_000_000, 0);
+    assert!(
+        report.is_valid(),
+        "expected normalized IR to pass all 4 gates, got: {:?}",
+        report.errors
+    );
+
+    storage
+        .create_island(
+            &ir.meta.island_id,
+            &ir.meta.name,
+            &serde_json::to_string(&ir).unwrap(),
+            "init",
+            1_700_000_000_000,
+        )
+        .unwrap();
+    let arena = holm_runtime::build_resolved_arena(
+        &ir,
+        &storage,
+        &ir.meta.island_id,
+        "home",
+        &std::collections::BTreeMap::new(),
+        &std::collections::BTreeMap::new(),
+        holm_expr::EvalClock::new(1_700_000_000_000, 0),
+        1,
+        None,
+    )
+    .expect("arena must render");
+    for id in ["kpi_expense", "kpi_income", "kpi_avg"] {
+        let node = arena
+            .nodes
+            .iter()
+            .find(|n| n.ir_node_id == id)
+            .expect("kpi node must exist");
+        match &node.kind {
+            holm_runtime::FlatNodeKind::MetricCard { value, .. } => {
+                assert_eq!(
+                    value, "0",
+                    "expected {id} to evaluate to '0', got '{value}'"
+                );
+            }
+            other => panic!("expected MetricCard for {id}, got {other:?}"),
+        }
+    }
+}

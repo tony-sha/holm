@@ -55,6 +55,8 @@ public actor PreviewMockEngineClient: HolmEngineClient {
     private var seqCounter: UInt64 = 0
     private var islands: [IslandSummary]
     private var revisionsByIsland: [String: [RevisionInfo]]
+    private let initialSeedIslands: [IslandSummary]
+    private let initialSeedRevisions: [String: [RevisionInfo]]
     private var caffeineRecords: [IntakeRecord]
     private var ledgerRecords: [ExpenseRecord]
     private var habitRecords: [CheckinRecord]
@@ -247,6 +249,8 @@ public actor PreviewMockEngineClient: HolmEngineClient {
                 ),
             ],
         ]
+        self.initialSeedIslands = self.islands
+        self.initialSeedRevisions = self.revisionsByIsland
     }
 
     // MARK: - HolmEngineClient
@@ -1158,6 +1162,44 @@ public actor PreviewMockEngineClient: HolmEngineClient {
             )
         }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    public func deleteIsland(islandId: String, nowMs: Int64) async throws {
+        guard let idx = islands.firstIndex(where: { $0.islandId == islandId }) else {
+            throw HolmEngineError.islandNotFound(islandId)
+        }
+        islands.remove(at: idx)
+        revisionsByIsland.removeValue(forKey: islandId)
+        customRecordsByIsland.removeValue(forKey: islandId)
+        customIslandBannerByIsland.removeValue(forKey: islandId)
+        shapeSessions = shapeSessions.filter { $0.value.islandId != islandId }
+        switch islandId {
+        case "caffeine_tracker":
+            caffeineRecords.removeAll()
+            caffeineHalfLifeBanner = nil
+        case "daily_ledger":
+            ledgerRecords.removeAll()
+            ledgerBudgetWarningThreshold = nil
+        case "habit_pulse":
+            habitRecords.removeAll()
+        default:
+            break
+        }
+    }
+
+    public func restoreBuiltInSeeds() async throws -> [String] {
+        var restored: [String] = []
+        for seed in initialSeedIslands {
+            if !islands.contains(where: { $0.islandId == seed.islandId }) {
+                islands.append(seed)
+                if let revs = initialSeedRevisions[seed.islandId] {
+                    revisionsByIsland[seed.islandId] = revs
+                }
+                restored.append(seed.islandId)
+            }
+        }
+        refreshIslandRecordCounts()
+        return restored
     }
 
     // MARK: - Arena Builders

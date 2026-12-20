@@ -179,25 +179,38 @@ struct HolmMacAppSidebarTests {
         #expect(appModel.sidebarSelection == .newIsland)
     }
 
-    @Test("Selecting the retained island leaves creation and clears its draft", arguments: [false, true])
+    @Test("Selecting another island preserves new-island generation and preview draft", arguments: [false, true])
     func testSelectRetainedIsland(duringFollowUp: Bool) async throws {
         let appModel = HolmAppModel(
             engineClient: PreviewMockEngineClient(),
-            shaperLlmClient: SidebarTestLlmClient(responses: ["{}"])
+            shaperLlmClient: SidebarTestLlmClient(responses: ["{}", "{}"])
         )
         await appModel.store.loadIslands()
         let previousIslandId = try #require(appModel.store.currentIslandId)
         await appModel.openShaperForNewIsland()
-        await appModel.shaper.startShaping(islandId: nil, targetIrNodeId: nil, instruction: "新建草稿").value
-        let followUp = duringFollowUp ? appModel.shaper.refineShaping(instruction: "追加微调") : nil
+        appModel.newIslandShaper.setDraftText("新建草稿", for: "__create__#__root__")
+        await appModel.newIslandShaper.startShaping(islandId: nil, targetIrNodeId: nil, instruction: "新建草稿").value
+        let expectedDraftPhase = appModel.newIslandShaper.phase
+        let followUp = duringFollowUp ? appModel.newIslandShaper.refineShaping(instruction: "追加微调") : nil
 
         await appModel.selectIsland(previousIslandId)
         await followUp?.value
 
         #expect(appModel.sidebarSelection == .island(previousIslandId))
-        #expect(appModel.shaper.phase == .idle)
-        #expect(appModel.shaperRequest?.islandId == previousIslandId)
         #expect(appModel.store.currentIslandId == previousIslandId)
+        #expect(appModel.shaperRequest?.islandId == previousIslandId)
+        #expect(appModel.newIslandShaper.isPreviewReady)
+        #expect(appModel.shaperStatus(for: .newIsland) == .previewReady)
+        #expect(appModel.newIslandShaper.draftText(for: "__create__#__root__") == "新建草稿")
+        if !duringFollowUp {
+            #expect(appModel.newIslandShaper.phase == expectedDraftPhase)
+        }
+
+        // Clicking back to New Island restores the intact Ghost preview seamlessly.
+        await appModel.openShaperForNewIsland()
+        #expect(appModel.sidebarSelection == .newIsland)
+        #expect(appModel.isShaperPreviewVisible)
+        #expect(appModel.newIslandShaper.isPreviewReady)
     }
 
     @Test("Canceling a new-island follow-up restores its draft and selection")
@@ -221,7 +234,7 @@ struct HolmMacAppSidebarTests {
         #expect(appModel.isShaperPreviewVisible)
     }
 
-    @Test("Explicit creation and edit requests leave previews for the other target")
+    @Test("Creation and per-island edit sessions stay isolated with zero progress loss")
     func testSwitchBetweenCreationAndExistingEdit() async throws {
         let appModel = HolmAppModel(
             engineClient: PreviewMockEngineClient(),
@@ -231,20 +244,100 @@ struct HolmMacAppSidebarTests {
         let previousIslandId = try #require(appModel.store.currentIslandId)
         await appModel.openShaperForCurrentIsland()
         await appModel.shaper.startShaping(islandId: previousIslandId, targetIrNodeId: nil, instruction: "修改旧岛").value
+        let editPhase = appModel.shaper.phase
         #expect(appModel.sidebarSelection == .island(previousIslandId))
+        #expect(appModel.shaperStatus(for: .island(previousIslandId)) == .previewReady)
 
-        let followUp = appModel.shaper.refineShaping(instruction: "继续修改旧岛")
+        // Opening New Island leaves the existing island's preview intact in its own scope.
         await appModel.openShaperForNewIsland()
-        await followUp.value
-        #expect(appModel.shaper.phase == .idle)
+        #expect(appModel.newIslandShaper.phase == .idle)
         #expect(appModel.sidebarSelection == .newIsland)
         #expect(!appModel.isShaperPreviewVisible)
+        #expect(appModel.coordinator(for: .island(previousIslandId)).phase == editPhase)
 
-        await appModel.shaper.startShaping(islandId: nil, targetIrNodeId: nil, instruction: "新建草稿").value
+        // Start & finish New Island preview, then switch back to editing the existing island.
+        await appModel.newIslandShaper.startShaping(islandId: nil, targetIrNodeId: nil, instruction: "新建草稿").value
+        let createPhase = appModel.newIslandShaper.phase
+        #expect(appModel.shaperStatus(for: .newIsland) == .previewReady)
+
         await appModel.openShaperForCurrentIsland(targetIrNodeId: "card_today_total")
-        #expect(appModel.shaper.phase == .idle)
+        #expect(appModel.shaper.phase == editPhase)
+        #expect(appModel.newIslandShaper.phase == createPhase)
         #expect(appModel.shaperRequest?.islandId == previousIslandId)
         #expect(appModel.shaperRequest?.targetIrNodeId == "card_today_total")
         #expect(appModel.sidebarSelection == .island(previousIslandId))
+    }
+
+    @Test("Deleting non-current, current, shaping, and final islands transitions cleanly and restores seeds")
+    func testDeleteIslandLifecycleAndRestore() async throws {
+        let engine = try LiveHolmEngineClient.inMemory()
+        _ = try await engine.installBundledSeedsIfEmpty()
+        let appModel = HolmAppModel(
+            engineClient: engine,
+            shaperLlmClient: SidebarTestLlmClient(responses: ["{}"], delay: .seconds(5))
+        )
+        await appModel.store.loadIslands()
+        #expect(appModel.store.islands.count == 3)
+        let first = appModel.store.islands[0]
+        let second = appModel.store.islands[1]
+        let third = appModel.store.islands[2]
+        #expect(appModel.store.currentIslandId == first.islandId)
+
+        // Start a background creation task AND a background shaping task on `second`.
+        await appModel.openShaperForNewIsland()
+        let createTask = appModel.newIslandShaper.startShaping(islandId: nil, targetIrNodeId: nil, instruction: "后台新建")
+        await appModel.selectIsland(first.islandId)
+        let doomedShaper = appModel.coordinator(for: .island(second.islandId))
+        let doomedTask = doomedShaper.startShaping(islandId: second.islandId, targetIrNodeId: nil, instruction: "即将删除")
+        #expect(appModel.shaperStatus(for: .island(second.islandId)) == .running)
+
+        // 1. Delete non-current island (`second`): current island and new-island task remain untouched!
+        await appModel.deleteIsland(second)
+        await doomedTask.value
+        #expect(appModel.store.currentIslandId == first.islandId)
+        #expect(appModel.islandShapers[second.islandId] == nil)
+        #expect(appModel.newIslandShaper.isRunning)
+        #expect(appModel.store.islands.count == 2)
+
+        // 2. Delete current island (`first`): smoothly selects adjacent neighbor (`third`).
+        await appModel.deleteIsland(first)
+        #expect(appModel.store.currentIslandId == third.islandId)
+        #expect(appModel.store.islands.count == 1)
+
+        // 3. Delete last remaining island (`third`): enters 0-island empty state cleanly.
+        await appModel.deleteIsland(third)
+        #expect(appModel.store.islands.isEmpty)
+        #expect(appModel.store.currentIslandId == nil)
+        #expect(appModel.store.arena == nil)
+
+        // Clean up background creation task before restoring.
+        await appModel.newIslandShaper.discardOrCancel()
+        await createTask.value
+
+        // 4. Restore 3 built-in starter islands cleanly.
+        await appModel.restoreBuiltInSeeds()
+        #expect(appModel.store.islands.count == 3)
+        #expect(appModel.store.currentIslandId != nil)
+        #expect(appModel.store.arena != nil)
+    }
+
+    @Test("Applying a Shaper edit on an existing island exposes a 5-second rollback toast action")
+    func testApplyEditRollbackToast() async throws {
+        let appModel = HolmAppModel(
+            engineClient: PreviewMockEngineClient(),
+            shaperLlmClient: SidebarTestLlmClient(responses: ["{}"])
+        )
+        await appModel.store.loadIslands()
+        let islandId = try #require(appModel.store.currentIslandId)
+        let originalHeadRev = try #require(appModel.store.currentIslandSummary?.headRevId)
+
+        await appModel.openShaperForCurrentIsland()
+        await appModel.shaper.startShaping(islandId: islandId, targetIrNodeId: nil, instruction: "调整样式").value
+        let appliedRev = try await appModel.applyShaperPreview()
+        #expect(appliedRev.revId != originalHeadRev)
+        #expect(appModel.store.activeToastAction != nil)
+
+        await appModel.store.performActiveToastAction()
+        #expect(appModel.store.currentIslandSummary?.headRevId != appliedRev.revId)
     }
 }

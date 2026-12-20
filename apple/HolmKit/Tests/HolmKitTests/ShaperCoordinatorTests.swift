@@ -85,6 +85,12 @@ actor StepLoopTrackingEngine: HolmEngineClient {
     func exportIslandJson(islandId: String) async throws -> String {
         try await inner.exportIslandJson(islandId: islandId)
     }
+    func deleteIsland(islandId: String, nowMs: Int64) async throws {
+        try await inner.deleteIsland(islandId: islandId, nowMs: nowMs)
+    }
+    func restoreBuiltInSeeds() async throws -> [String] {
+        try await inner.restoreBuiltInSeeds()
+    }
 }
 
 @Suite("ShaperCoordinator Step Loop Tests")
@@ -205,5 +211,29 @@ struct ShaperCoordinatorTests {
         coordinator.resetToIdle()
         #expect(coordinator.injectMemoriesForNextRequest == true)
         #expect(coordinator.previewTargetIrNodeId == nil)
+    }
+
+    @Test("Discarding a Ghost preview preserves the user prompt draft for quick re-shaping")
+    @MainActor
+    func discardPreviewPreservesPromptDraft() async throws {
+        let engine = HolmEngineService(client: PreviewMockEngineClient())
+        let coordinator = ShaperCoordinator(engine: engine, llmClient: StubLlmClient(responses: ["{}"]))
+        let scopeKey = "__create__#__root__"
+        let prompt = "做一个读书笔记岛，记录书名、页数和评分"
+        coordinator.setDraftText(prompt, for: scopeKey)
+
+        await coordinator.startShaping(islandId: nil, targetIrNodeId: nil, instruction: prompt).value
+        #expect(coordinator.isPreviewReady)
+
+        await coordinator.discardOrCancel()
+        #expect(coordinator.phase == .idle)
+        #expect(coordinator.draftText(for: scopeKey) == prompt)
+
+        // Even if the draft field had been cleared, discarding restores the last submitted instruction.
+        coordinator.clearDraftText(for: scopeKey)
+        await coordinator.startShaping(islandId: nil, targetIrNodeId: nil, instruction: prompt).value
+        #expect(coordinator.isPreviewReady)
+        await coordinator.discardOrCancel()
+        #expect(coordinator.draftText(for: scopeKey) == prompt)
     }
 }

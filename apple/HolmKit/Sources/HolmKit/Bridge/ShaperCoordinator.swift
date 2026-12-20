@@ -1,11 +1,40 @@
 import Foundation
 import Observation
 
+/// Identifies an isolated Shaper conversation / generation scope so switching islands
+/// never cancels an in-flight request or discards a staged Ghost preview.
+public enum ShaperScopeKey: Hashable, Sendable {
+    case newIsland
+    case island(String)
+
+    public static func forIsland(_ islandId: String?) -> ShaperScopeKey {
+        islandId.map(ShaperScopeKey.island) ?? .newIsland
+    }
+
+    public var islandId: String? {
+        switch self {
+        case .newIsland: return nil
+        case let .island(id): return id
+        }
+    }
+
+    public var draftPrefix: String {
+        islandId ?? "__create__"
+    }
+}
+
 /// Observable MainActor coordinator driving Rust's synchronous Step Loop (`beginShape` -> `stepShape`)
 /// with Swift `async/await` and native `Task` cancellation (zero cross-FFI callbacks).
 @Observable
 @MainActor
 public final class ShaperCoordinator {
+    public enum SidebarStatus: Sendable, Equatable {
+        case idle
+        case running
+        case previewReady
+        case attention
+    }
+
     public enum Phase: Sendable, Equatable {
         case idle
         case running(sessionId: String?, attempt: UInt8, stageLabel: String)
@@ -154,6 +183,23 @@ public final class ShaperCoordinator {
 
     public var isNewIslandPreviewReady: Bool {
         isPreviewReady && targetIslandId == nil
+    }
+
+    public var sidebarStatus: SidebarStatus {
+        switch phase {
+        case .idle, .committed:
+            return .idle
+        case .running:
+            return .running
+        case .preview:
+            return .previewReady
+        case .failed, .unsupported:
+            return .attention
+        }
+    }
+
+    public var hasActiveSession: Bool {
+        sidebarStatus != .idle
     }
 
     /// Selects or clears a target IR node inside the currently staged preview for follow-up refinement.
@@ -326,7 +372,8 @@ public final class ShaperCoordinator {
         return rev
     }
 
-    /// Discards any pending preview or cancels an in-flight LLM step loop.
+    /// Discards any pending preview or cancels an in-flight LLM step loop while preserving the
+    /// user's prompt draft so they can tweak a phrase and regenerate without retyping.
     /// During an in-flight follow-up refinement, cancels only the refinement and restores the previous preview.
     public func discardOrCancel() async {
         if isRunning, stashedPreviewBeforeRefine != nil {
@@ -337,6 +384,14 @@ public final class ShaperCoordinator {
                 restorePreviousPreview()
             }
             return
+        }
+
+        // Preserve the last submitted prompt draft for this scope before resetting preview state.
+        let preservedInstruction = instructionHistory.first ?? lastInstruction
+        let scopeKey = "\(targetIslandId ?? "__create__")#\(targetIrNodeId ?? "__root__")"
+        if !preservedInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           (promptDrafts[scopeKey]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) {
+            promptDrafts[scopeKey] = preservedInstruction
         }
 
         cancelRunningTask()

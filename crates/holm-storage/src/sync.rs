@@ -357,6 +357,37 @@ impl SyncTx<'_> {
         Ok(())
     }
 
+    /// Delete an island and all dependent rows (`revision_branches`, `revisions`, `records`,
+    /// `sync_pending_ops`, `islands`) inside the current sync transaction. Returns `true` if
+    /// the island existed and was deleted.
+    pub fn delete_island_rows(&mut self, island_id: &str) -> Result<bool> {
+        let exists = self.get_island(island_id)?.is_some();
+        if !exists {
+            return Ok(false);
+        }
+        self.conn().execute(
+            "DELETE FROM revision_branches WHERE island_id = ?1",
+            params![island_id],
+        )?;
+        self.conn().execute(
+            "DELETE FROM revisions WHERE island_id = ?1",
+            params![island_id],
+        )?;
+        self.conn().execute(
+            "DELETE FROM records WHERE island_id = ?1",
+            params![island_id],
+        )?;
+        self.conn().execute(
+            "DELETE FROM sync_pending_ops WHERE island_id = ?1",
+            params![island_id],
+        )?;
+        self.conn().execute(
+            "DELETE FROM islands WHERE island_id = ?1",
+            params![island_id],
+        )?;
+        Ok(true)
+    }
+
     pub fn get_revision(&self, rev_id: &str) -> Result<Option<RevisionRow>> {
         Ok(self
             .conn()

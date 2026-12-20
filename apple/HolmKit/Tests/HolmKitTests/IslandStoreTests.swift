@@ -120,6 +120,9 @@ actor SpyEngineClient: HolmEngineClient {
     }
 
     func exportIslandJson(islandId: String) async throws -> String { "{}" }
+    func deleteIsland(islandId: String, nowMs: Int64) async throws { deletedIslandIds.append(islandId) }
+    func restoreBuiltInSeeds() async throws -> [String] { [] }
+    var deletedIslandIds: [String] = []
 
     static func makeArena(seq: UInt64, title: String, policy: RefreshPolicy = .onMutationOnly) -> ResolvedArena {
         ResolvedArena(
@@ -305,5 +308,35 @@ struct IslandStoreTests {
         #expect(NumericDraftFormatter.parse("0.", isInteger: false) == .float(0.0))
         #expect(NumericDraftFormatter.parse("", isInteger: false) == .null)
         #expect(NumericDraftFormatter.parse("12", isInteger: true) == .int(12))
+    }
+
+    @Test("Quick-log action exposes 4-second Undo toast that deletes the newly created record")
+    @MainActor
+    func testQuickLogUndoToast() async throws {
+        let engine = try LiveHolmEngineClient.inMemory()
+        _ = try await engine.installBundledSeedsIfEmpty()
+        let service = HolmEngineService(client: engine)
+        let store = IslandStore(engine: service)
+        await store.loadIslands()
+        await store.selectIsland("caffeine_tracker")
+        let initialCount = store.currentIslandSummary?.recordCount ?? 0
+
+        await store.triggerAction(
+            ActionInvocation(
+                actionId: "quick_add",
+                args: [
+                    "drink": .text("浓缩咖啡"),
+                    "mg": .int(65),
+                    "size_ml": .int(30),
+                ]
+            )
+        )
+        #expect(store.currentIslandSummary?.recordCount == initialCount + 1)
+        #expect(store.activeToastAction != nil)
+        #expect(store.activeToastAction?.label == "Undo" || store.activeToastAction?.label == "撤回")
+
+        await store.performActiveToastAction()
+        #expect(store.currentIslandSummary?.recordCount == initialCount)
+        #expect(store.activeToastAction == nil)
     }
 }

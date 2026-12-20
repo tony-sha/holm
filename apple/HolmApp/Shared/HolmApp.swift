@@ -21,7 +21,18 @@ public final class HolmAppModel {
 
     public let engineService: HolmEngineService
     public let store: IslandStore
-    public let shaper: ShaperCoordinator
+    /// Dedicated Shaper coordinator for creating a brand-new island (L3). Never cleared by switching islands.
+    public let newIslandShaper: ShaperCoordinator
+    /// Per-island Shaper coordinator pool so editing an island never loses progress when switching islands.
+    public private(set) var islandShapers: [String: ShaperCoordinator] = [:]
+    /// Currently presented/focused Shaper scope (`.newIsland` or `.island(id)`).
+    public private(set) var activeShaperScope: ShaperScopeKey = .newIsland
+    /// Remembers a scope whose panel was closed while running/previewing so `⌘J` resumes it seamlessly.
+    private var lastHiddenShaperScope: ShaperScopeKey?
+    /// Active coordinator for `activeShaperScope`.
+    public var shaper: ShaperCoordinator {
+        coordinator(for: activeShaperScope)
+    }
     public let secretStore: any SecretStore
     public let modelHub: ModelHubStore
     /// Shared Point-to-Edit state consumed by every `PointToEditHost` (Page / Push / Sheet).
@@ -30,9 +41,20 @@ public final class HolmAppModel {
     public let syncCoordinator: SyncCoordinator?
     public let syncHotReloadAdapter: IslandSyncHotReloadAdapter
     private let activeSnapshotBox: ActiveProfileSnapshotBox
+    private let shaperLlmClientOverride: (any LlmCompleting)?
 
     public var shaperRequest: ShaperLaunchRequest?
-    public var isShaperPresented: Bool = false
+    public var isShaperPresented: Bool = false {
+        didSet {
+            if oldValue && !isShaperPresented {
+                if coordinator(for: activeShaperScope).hasActiveSession {
+                    lastHiddenShaperScope = activeShaperScope
+                }
+            }
+        }
+    }
+    public var pendingDeleteIsland: IslandSummary?
+    public var isRestoringSeeds: Bool = false
     public var isTimeMachinePresented: Bool = false
     public var isSettingsPresented: Bool = false
     public var isSyncSettingsPresented: Bool = false
@@ -108,19 +130,48 @@ public final class HolmAppModel {
     }
 
     var sidebarSelection: HolmSidebarSelection? {
-        if isShaperPresented, shaperRequest?.islandId == nil {
+        if isShaperPresented, activeShaperScope == .newIsland {
             return .newIsland
         }
         return store.currentIslandId.map(HolmSidebarSelection.island)
     }
 
     var isShaperPreviewVisible: Bool {
-        #if os(macOS)
-        // Hiding a creation draft returns to the retained island without discarding the draft.
-        shaper.isPreviewReady && (isShaperPresented || shaper.targetIslandId != nil)
-        #else
-        shaper.isPreviewReady
-        #endif
+        switch activeShaperScope {
+        case .newIsland:
+            return newIslandShaper.isPreviewReady && isShaperPresented
+        case let .island(id):
+            return store.currentIslandId == id && (islandShapers[id]?.isPreviewReady ?? false)
+        }
+    }
+
+    public func coordinator(for scope: ShaperScopeKey) -> ShaperCoordinator {
+        switch scope {
+        case .newIsland:
+            return newIslandShaper
+        case let .island(id):
+            if let existing = islandShapers[id] {
+                return existing
+            }
+            let created = ShaperCoordinator(
+                engine: engineService,
+                llmClient: shaperLlmClientOverride ?? modelHub.httpClient
+            )
+            if let coordinator = syncCoordinator {
+                created.onCommitted = { [weak coordinator] in coordinator?.notifyLocalChange() }
+            }
+            islandShapers[id] = created
+            return created
+        }
+    }
+
+    public func shaperStatus(for scope: ShaperScopeKey) -> ShaperCoordinator.SidebarStatus {
+        switch scope {
+        case .newIsland:
+            return newIslandShaper.sidebarStatus
+        case let .island(id):
+            return islandShapers[id]?.sidebarStatus ?? .idle
+        }
     }
 
     public struct ShaperLaunchRequest: Equatable, Sendable {
@@ -221,11 +272,12 @@ public final class HolmAppModel {
         self.engineService = service
         let islandStore = IslandStore(engine: service)
         self.store = islandStore
-        let shaperCoordinator = ShaperCoordinator(
+        self.shaperLlmClientOverride = shaperLlmClient
+        let creationShaper = ShaperCoordinator(
             engine: service,
             llmClient: shaperLlmClient ?? hub.httpClient
         )
-        self.shaper = shaperCoordinator
+        self.newIslandShaper = creationShaper
 
         // 2. Sync stack: coordinator + hot-reload adapter bound to the IslandStore.
         let adapter = IslandSyncHotReloadAdapter(target: islandStore)
@@ -243,7 +295,7 @@ public final class HolmAppModel {
             self.syncCoordinator = coordinator
             // Local writes (actions, rollback, Shaper commits) schedule a debounced push.
             islandStore.onLocalMutated = { [weak coordinator] in coordinator?.notifyLocalChange() }
-            shaperCoordinator.onCommitted = { [weak coordinator] in coordinator?.notifyLocalChange() }
+            creationShaper.onCommitted = { [weak coordinator] in coordinator?.notifyLocalChange() }
         } else {
             self.syncCoordinator = nil
         }
@@ -383,9 +435,14 @@ public final class HolmAppModel {
     ) async {
         // Opening the Shaper always leaves selection mode (the selection itself stays persisted).
         pointToEdit.exitSelectionMode()
-        await prepareShaperTarget(store.currentIslandId)
+        guard let currentId = store.currentIslandId else {
+            await openShaperForNewIsland()
+            return
+        }
+        lastHiddenShaperScope = nil
+        activeShaperScope = .island(currentId)
         shaperRequest = ShaperLaunchRequest(
-            islandId: store.currentIslandId,
+            islandId: currentId,
             targetIrNodeId: targetIrNodeId,
             initialPrompt: suggestedPrompt,
             targetDisplayLabel: targetDisplayLabel
@@ -396,8 +453,14 @@ public final class HolmAppModel {
     public func toggleShaperForCurrentIsland() async {
         if isShaperPresented {
             isShaperPresented = false
-        } else if shaperRequest != nil, shaper.isRunning || shaper.isPreviewReady {
+        } else if let resumeScope = lastHiddenShaperScope,
+                  coordinator(for: resumeScope).isRunning || coordinator(for: resumeScope).isPreviewReady {
             // The shortcut resumes the retained workflow, including a hidden creation draft.
+            activeShaperScope = resumeScope
+            shaperRequest = ShaperLaunchRequest(islandId: resumeScope.islandId)
+            lastHiddenShaperScope = nil
+            isShaperPresented = true
+        } else if shaper.isRunning || shaper.isPreviewReady {
             isShaperPresented = true
         } else {
             await openShaperForCurrentIsland()
@@ -410,29 +473,21 @@ public final class HolmAppModel {
 
     public func openShaperForNewIsland() async {
         pointToEdit.exitSelectionMode()
-        await prepareShaperTarget(nil)
+        lastHiddenShaperScope = nil
+        activeShaperScope = .newIsland
         shaperRequest = ShaperLaunchRequest(islandId: nil, targetIrNodeId: nil, initialPrompt: "")
         isShaperPresented = true
-    }
-
-    private func prepareShaperTarget(_ islandId: String?) async {
-        guard shaper.targetIslandId != islandId else { return }
-        await shaper.discardOrCancel()
-        // Canceling a follow-up first restores its previous preview. A target change leaves
-        // that workflow entirely, just as explicitly selecting another island does.
-        if shaper.isPreviewReady {
-            await shaper.discardOrCancel()
-        }
     }
 
     public func selectIsland(_ islandId: String) async {
         pointToEdit.exitSelectionMode(clearSelection: true)
         pointToEdit.releaseCommitted()
-        if shaper.isRunning || shaper.isPreviewReady || shaper.targetIslandId != islandId {
-            await shaper.discardOrCancel()
-            if shaper.isPreviewReady {
-                await shaper.discardOrCancel()
-            }
+        // Zero-loss invariant: NEVER cancel or discard `newIslandShaper` or any other island's Shaper session.
+        let wasCreating = (activeShaperScope == .newIsland && isShaperPresented)
+        lastHiddenShaperScope = nil
+        activeShaperScope = .island(islandId)
+        if wasCreating && !coordinator(for: .island(islandId)).hasActiveSession {
+            isShaperPresented = false
         }
         if shaperRequest?.islandId != islandId {
             shaperRequest = ShaperLaunchRequest(islandId: islandId)
@@ -443,28 +498,213 @@ public final class HolmAppModel {
         await refreshCreateFormViewId(for: islandId)
     }
 
-    /// Commits the staged Shaper preview, refreshes island metadata and active Arena,
-    /// resets the Shaper coordinator, closes the Inspector, and syncs the Menu Bar snapshot.
+    /// Commits the staged Shaper preview for `activeShaperScope`, refreshes island metadata and active Arena,
+    /// clears only that scope's session and prompt draft, closes the Inspector, and syncs the Menu Bar snapshot.
+    /// - For a newly created island: automatically selects and highlights the new island.
+    /// - For an existing island: shows a 5-second toast with a one-click rollback to the previous revision.
     @discardableResult
     public func applyShaperPreview() async throws -> RevisionInfo {
-        let wasCreate = (shaper.targetIslandId == nil)
+        let scope = activeShaperScope
+        let targetShaper = coordinator(for: scope)
+        let draftScopeKey = "\(scope.draftPrefix)#\(targetShaper.targetIrNodeId ?? "__root__")"
+        let previousRevId: String? = {
+            if case let .island(id) = scope {
+                return store.islands.first(where: { $0.islandId == id })?.headRevId
+            }
+            return nil
+        }()
+
         pointToEdit.exitSelectionMode(clearSelection: true)
         pointToEdit.releaseCommitted()
-        let rev = try await shaper.applyPreview()
+        let rev = try await targetShaper.applyPreview()
+        targetShaper.clearDraftText(for: draftScopeKey)
+        targetShaper.clearDraftText(for: "\(scope.draftPrefix)#__root__")
+        targetShaper.resetToIdle()
+        lastHiddenShaperScope = nil
+
         await store.loadIslands(selectFirstIfNeeded: false)
-        if wasCreate,
-           let newIslandId = rev.islandId ?? store.islands.max(by: { $0.updatedAtMs < $1.updatedAtMs })?.islandId {
-            await selectIsland(newIslandId)
-        } else {
-            await store.reloadCurrentIsland()
+        switch scope {
+        case .newIsland:
+            if let newIslandId = rev.islandId ?? store.islands.max(by: { $0.updatedAtMs < $1.updatedAtMs })?.islandId {
+                await selectIsland(newIslandId)
+                let name = store.islands.first(where: { $0.islandId == newIslandId })?.name ?? newIslandId
+                store.showToast(
+                    ToastMessage(
+                        message: appLanguage.isEnglish()
+                            ? "Created island \"\(name)\""
+                            : "已创建新小岛「\(name)」",
+                        tone: .positive
+                    ),
+                    duration: .seconds(3)
+                )
+            }
+        case let .island(editedIslandId):
+            if store.currentIslandId == editedIslandId {
+                await store.reloadCurrentIsland()
+            }
+            let message = appLanguage.isEnglish()
+                ? "Applied v\(rev.schemaRev)"
+                : "已应用新版本 v\(rev.schemaRev)"
+            if let previousRevId, !previousRevId.isEmpty {
+                let rollbackLabel = appLanguage.isEnglish() ? "Undo" : "回退上一版"
+                store.showToast(
+                    ToastMessage(message: message, tone: .positive),
+                    actionLabel: rollbackLabel,
+                    duration: .seconds(5)
+                ) { [weak self] in
+                    guard let self else { return }
+                    _ = try? await self.store.rollbackToRevision(previousRevId, for: editedIslandId)
+                }
+            } else {
+                store.showToast(ToastMessage(message: message, tone: .positive), duration: .seconds(4))
+            }
         }
-        store.activeToast = ToastMessage(message: "已应用新版本 v\(rev.schemaRev)", tone: .positive)
-        shaper.resetToIdle()
         isShaperPresented = false
         if isMenuBarEnabled {
             await refreshMenuBarSnapshot()
         }
         return rev
+    }
+
+    // MARK: - Island Deletion & Seed Recovery
+
+    public func requestDeleteIsland(_ island: IslandSummary) {
+        pendingDeleteIsland = island
+    }
+
+    public func cancelDeleteIsland() {
+        pendingDeleteIsland = nil
+    }
+
+    public func confirmDeleteIsland() async {
+        guard let target = pendingDeleteIsland else { return }
+        pendingDeleteIsland = nil
+        await deleteIsland(target)
+    }
+
+    /// Safely cancels any background Shaper session for `target`, deletes it atomically,
+    /// preserves current selection when deleting a different island, smoothly selects an adjacent
+    /// neighbor when deleting the active island, and enters the 0-island empty state if none remain.
+    public func deleteIsland(_ target: IslandSummary) async {
+        let wasCurrent = (store.currentIslandId == target.islandId)
+        let neighborIslandId: String? = {
+            guard wasCurrent, let idx = store.islands.firstIndex(where: { $0.islandId == target.islandId }) else {
+                return nil
+            }
+            if idx + 1 < store.islands.count {
+                return store.islands[idx + 1].islandId
+            }
+            if idx > 0 {
+                return store.islands[idx - 1].islandId
+            }
+            return nil
+        }()
+
+        // 1. Cleanly cancel & remove any background Shaper session scoped to the deleted island.
+        if let doomedShaper = islandShapers.removeValue(forKey: target.islandId) {
+            await doomedShaper.discardOrCancel()
+        }
+        menuBarViewStates.removeValue(forKey: target.islandId)
+        if lastHiddenShaperScope == .island(target.islandId) {
+            lastHiddenShaperScope = nil
+        }
+        if activeShaperScope == .island(target.islandId) {
+            pointToEdit.exitSelectionMode(clearSelection: true)
+            pointToEdit.releaseCommitted()
+            isShaperPresented = false
+        }
+
+        // 2. Delete from storage + notify sync.
+        do {
+            try await engineService.deleteIsland(islandId: target.islandId)
+            syncCoordinator?.notifyLocalChange()
+        } catch {
+            store.showToast(ToastMessage(message: error.localizedDescription, tone: .critical))
+            return
+        }
+
+        if pinnedIslandId == target.islandId {
+            pinnedIslandId = nil
+        }
+
+        await store.loadIslands(selectFirstIfNeeded: false)
+
+        // 3. Reconcile selection with zero unintended jumps.
+        if wasCurrent {
+            if let neighborIslandId, store.islands.contains(where: { $0.islandId == neighborIslandId }) {
+                await selectIsland(neighborIslandId)
+            } else if let first = store.islands.first {
+                await selectIsland(first.islandId)
+            } else {
+                store.clearSelectionForEmptyIslands()
+                activeShaperScope = .newIsland
+                shaperRequest = ShaperLaunchRequest(islandId: nil)
+            }
+        }
+
+        if isMenuBarEnabled {
+            await refreshMenuBarSnapshot()
+        }
+
+        let localized = SeedLocalizationOverlay.localizedSummary(target, language: appLanguage)
+        store.showToast(
+            ToastMessage(
+                message: appLanguage.isEnglish()
+                    ? "Deleted \"\(localized.name)\""
+                    : "已删除小岛「\(localized.name)」",
+                tone: .neutral
+            ),
+            duration: .seconds(3)
+        )
+    }
+
+    public func restoreBuiltInSeeds() async {
+        guard !isRestoringSeeds else { return }
+        isRestoringSeeds = true
+        defer { isRestoringSeeds = false }
+        do {
+            let restored = try await engineService.restoreBuiltInSeeds()
+            await store.loadIslands(selectFirstIfNeeded: true)
+            if store.currentIslandId == nil, let first = store.islands.first {
+                await selectIsland(first.islandId)
+            }
+            syncCoordinator?.notifyLocalChange()
+            if isMenuBarEnabled {
+                await refreshMenuBarSnapshot()
+            }
+            store.showToast(
+                ToastMessage(
+                    message: appLanguage.isEnglish()
+                        ? "Restored \(max(restored.count, store.islands.count)) built-in islands"
+                        : "已恢复内置小岛",
+                    tone: .positive
+                ),
+                duration: .seconds(3)
+            )
+        } catch {
+            store.showToast(ToastMessage(message: error.localizedDescription, tone: .critical))
+        }
+    }
+
+    public func openExport(for islandId: String) async {
+        if store.currentIslandId != islandId {
+            await selectIsland(islandId)
+        }
+        await exportCurrentIsland()
+    }
+
+    public func openBatchImport(for islandId: String) async {
+        if store.currentIslandId != islandId {
+            await selectIsland(islandId)
+        }
+        await openBatchImport()
+    }
+
+    public func openTimeMachine(for islandId: String) async {
+        if store.currentIslandId != islandId {
+            await selectIsland(islandId)
+        }
+        isTimeMachinePresented = true
     }
 
     /// Unified 0-Key Interactive Demo orchestrator: switches to `caffeine_tracker`, clears any
@@ -473,8 +713,10 @@ public final class HolmAppModel {
     public func runShaperDemo() async {
         if store.currentIslandId != "caffeine_tracker" || store.arena == nil {
             await selectIsland("caffeine_tracker")
-        } else if shaper.isRunning || shaper.isPreviewReady {
-            await shaper.discardOrCancel()
+        }
+        let targetShaper = coordinator(for: .island("caffeine_tracker"))
+        if targetShaper.isRunning || targetShaper.isPreviewReady {
+            await targetShaper.discardOrCancel()
         }
 
         if store.viewState["daily_limit_mg"] != nil {
@@ -484,13 +726,14 @@ public final class HolmAppModel {
             await store.reloadCurrentIsland()
         }
 
+        activeShaperScope = .island("caffeine_tracker")
         shaperRequest = ShaperLaunchRequest(
             islandId: "caffeine_tracker",
             targetIrNodeId: nil,
             initialPrompt: ""
         )
         isShaperPresented = true
-        shaper.startDemoShaping(islandId: "caffeine_tracker")
+        targetShaper.startDemoShaping(islandId: "caffeine_tracker")
     }
 
     // MARK: - macOS Menu Bar Sync

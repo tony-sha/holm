@@ -205,6 +205,10 @@ public protocol HolmEngineClient: Sendable {
     func rollbackToRevision(islandId: String, revId: String) async throws -> RevisionInfo
 
     func exportIslandJson(islandId: String) async throws -> String
+
+    func deleteIsland(islandId: String, nowMs: Int64) async throws
+
+    func restoreBuiltInSeeds() async throws -> [String]
 }
 
 public extension HolmEngineClient {
@@ -765,6 +769,18 @@ public actor HolmEngineService {
 
     public func exportIslandJson(islandId: String) async throws -> String {
         try await client.exportIslandJson(islandId: islandId)
+    }
+
+    public func deleteIsland(
+        islandId: String,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) async throws {
+        try await client.deleteIsland(islandId: islandId, nowMs: nowMs)
+    }
+
+    @discardableResult
+    public func restoreBuiltInSeeds() async throws -> [String] {
+        try await client.restoreBuiltInSeeds()
     }
 
     private func allocateRequestSeq() -> UInt64 {

@@ -99,6 +99,19 @@ struct RecordDeletePayload {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+struct IslandDeletePayload {
+    #[serde(default)]
+    #[allow(dead_code)]
+    island_id: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    deleted_at: i64,
+    #[serde(default)]
+    #[allow(dead_code)]
+    hlc_ts: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 struct RevisionCommitPayload {
     rev_id: String,
     #[serde(default)]
@@ -141,6 +154,7 @@ enum ParsedOpPayload {
     RevisionCommit(RevisionCommitPayload),
     RecordUpsert(RecordUpsertPayload),
     RecordDelete(RecordDeletePayload),
+    IslandDelete(IslandDeletePayload),
     MemoryUpsert(MemoryUpsertPayload),
     MemoryDelete(MemoryDeletePayload),
     Unknown,
@@ -158,6 +172,9 @@ impl ParsedOpPayload {
             op_kind::RECORD_DELETE => serde_json::from_str::<RecordDeletePayload>(payload_json)
                 .map(Self::RecordDelete)
                 .map_err(|e| format!("invalid record_delete payload: {e}")),
+            op_kind::ISLAND_DELETE => serde_json::from_str::<IslandDeletePayload>(payload_json)
+                .map(Self::IslandDelete)
+                .map_err(|e| format!("invalid island_delete payload: {e}")),
             op_kind::MEMORY_UPSERT => serde_json::from_str::<MemoryUpsertPayload>(payload_json)
                 .map(Self::MemoryUpsert)
                 .map_err(|e| format!("invalid memory_upsert payload: {e}")),
@@ -175,7 +192,10 @@ impl ParsedOpPayload {
     fn is_business_op(&self) -> bool {
         matches!(
             self,
-            Self::RevisionCommit(_) | Self::RecordUpsert(_) | Self::RecordDelete(_)
+            Self::RevisionCommit(_)
+                | Self::RecordUpsert(_)
+                | Self::RecordDelete(_)
+                | Self::IslandDelete(_)
         )
     }
 }
@@ -966,6 +986,7 @@ fn apply_single_op(
         ParsedOpPayload::RevisionCommit(payload) => apply_revision_commit(tx, op, payload, ctx),
         ParsedOpPayload::RecordUpsert(payload) => apply_record_upsert(tx, op, payload, ctx),
         ParsedOpPayload::RecordDelete(payload) => apply_record_delete(tx, op, payload, ctx),
+        ParsedOpPayload::IslandDelete(payload) => apply_island_delete(tx, op, payload, ctx),
         ParsedOpPayload::MemoryUpsert(_)
         | ParsedOpPayload::MemoryDelete(_)
         | ParsedOpPayload::Unknown => Ok(OpStepOutcome::Park("deferred_non_business_op")),
@@ -1378,6 +1399,25 @@ fn apply_record_delete(
     tx.put_record(&updated)?;
     ctx.affected_islands.insert(op.island_id.clone());
     Ok(OpStepOutcome::Applied)
+}
+
+fn apply_island_delete(
+    tx: &mut SyncTx<'_>,
+    op: &CandidateOp,
+    _payload: &IslandDeletePayload,
+    ctx: &mut ReplayContext,
+) -> Result<OpStepOutcome> {
+    let deleted = tx.delete_island_rows(&op.island_id)?;
+    ctx.new_islands.remove(&op.island_id);
+    ctx.schema_updated_islands.remove(&op.island_id);
+    ctx.touched_records
+        .retain(|(island_id, _, _)| island_id != &op.island_id);
+    ctx.affected_islands.insert(op.island_id.clone());
+    if deleted {
+        Ok(OpStepOutcome::Applied)
+    } else {
+        Ok(OpStepOutcome::SkippedDuplicate)
+    }
 }
 
 /// Redacted schema-vs-record compatibility check on newly ingested active records (§2.4.3 step 5).

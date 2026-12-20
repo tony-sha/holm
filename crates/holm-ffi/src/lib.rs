@@ -375,6 +375,14 @@ impl HolmEngine {
         let storage = self.lock_storage()?;
         Ok(storage.export_island_json(&island_id)?)
     }
+
+    /// Permanently deletes an island and all dependent rows in a single atomic transaction,
+    /// recording an `island_delete` sync tombstone in `oplog`.
+    pub fn delete_island(&self, island_id: String, now_ms: i64) -> Result<(), HolmFfiError> {
+        let storage = self.lock_storage()?;
+        storage.delete_island(&island_id, now_ms)?;
+        Ok(())
+    }
 }
 
 impl HolmEngine {

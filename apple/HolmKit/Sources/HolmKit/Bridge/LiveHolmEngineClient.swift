@@ -635,6 +635,22 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         }
     }
 
+    public func deleteIsland(islandId: String, nowMs: Int64) async throws {
+        do {
+            try engine.deleteIsland(islandId: islandId, nowMs: nowMs)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func restoreBuiltInSeeds() async throws -> [String] {
+        do {
+            return try installBundledSeedsIfEmpty()
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
     // MARK: - Private Helpers
 
     private func allocateSnapshotSeq() -> UInt64 {

@@ -143,6 +143,7 @@ pub mod op_kind {
     pub const RECORD_UPSERT: &str = "record_upsert";
     pub const RECORD_DELETE: &str = "record_delete";
     pub const REVISION_COMMIT: &str = "revision_commit";
+    pub const ISLAND_DELETE: &str = "island_delete";
     pub const MEMORY_UPSERT: &str = "memory_upsert";
     pub const MEMORY_DELETE: &str = "memory_delete";
 }

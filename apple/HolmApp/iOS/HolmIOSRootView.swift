@@ -101,6 +101,18 @@ public struct HolmIOSRootView: View {
                                     } label: {
                                         Label("模型与渠道设置", systemImage: "cpu")
                                     }
+
+                                    if let current = appModel.store.currentIslandSummary {
+                                        Divider()
+                                        Button(role: .destructive) {
+                                            appModel.requestDeleteIsland(current)
+                                        } label: {
+                                            Label(
+                                                appModel.appLanguage.isEnglish() ? "Delete Island…" : "删除小岛…",
+                                                systemImage: "trash"
+                                            )
+                                        }
+                                    }
                                 } label: {
                                     Image(systemName: "ellipsis.circle")
                                 }
@@ -122,7 +134,7 @@ public struct HolmIOSRootView: View {
                 coordinator: appModel.shaper,
                 store: appModel.store,
                 modelHub: appModel.modelHub,
-                islandId: req?.islandId,
+                islandId: appModel.activeShaperScope.islandId,
                 targetIrNodeId: req?.targetIrNodeId,
                 initialPrompt: req?.initialPrompt ?? "",
                 targetDisplayLabel: req?.targetDisplayLabel,
@@ -137,6 +149,9 @@ public struct HolmIOSRootView: View {
                     Task {
                         await appModel.runShaperDemo()
                     }
+                },
+                onApplyPreview: {
+                    _ = try await appModel.applyShaperPreview()
                 }
             ) {
                 appModel.isShaperPresented = false
@@ -165,6 +180,39 @@ public struct HolmIOSRootView: View {
                 }
             }
         }
+        .confirmationDialog(
+            deleteIslandDialogTitle,
+            isPresented: Binding(
+                get: { appModel.pendingDeleteIsland != nil },
+                set: { if !$0 { appModel.cancelDeleteIsland() } }
+            ),
+            titleVisibility: .visible,
+            presenting: appModel.pendingDeleteIsland
+        ) { target in
+            Button(appModel.appLanguage.isEnglish() ? "Delete" : "删除", role: .destructive) {
+                Task { await appModel.confirmDeleteIsland() }
+            }
+            Button(appModel.appLanguage.isEnglish() ? "Cancel" : "取消", role: .cancel) {
+                appModel.cancelDeleteIsland()
+            }
+        } message: { target in
+            let localized = SeedLocalizationOverlay.localizedSummary(target, language: appModel.appLanguage)
+            Text(
+                appModel.appLanguage.isEnglish()
+                    ? "Delete \"\(localized.name)\" and all \(target.recordCount) records? This action cannot be undone."
+                    : "将永久删除「\(localized.name)」及其全部 \(target.recordCount) 条记录，此操作不可撤销。"
+            )
+        }
+        .onChange(of: appModel.store.islands.isEmpty) { _, isEmpty in
+            if isEmpty {
+                navigationPath.removeAll()
+            }
+        }
+        .onChange(of: appModel.store.currentIslandId) { _, newId in
+            if let newId, navigationPath.last != newId, !appModel.store.islands.isEmpty {
+                navigationPath = [newId]
+            }
+        }
         .sensoryFeedback(trigger: appModel.store.latestHaptic) { _, newEvent in
             guard let style = newEvent?.style else { return nil }
             switch style {
@@ -176,6 +224,13 @@ public struct HolmIOSRootView: View {
             case .error: return .error
             }
         }
+    }
+    private var deleteIslandDialogTitle: String {
+        guard let target = appModel.pendingDeleteIsland else { return "" }
+        let localized = SeedLocalizationOverlay.localizedSummary(target, language: appModel.appLanguage)
+        return appModel.appLanguage.isEnglish()
+            ? "Delete \"\(localized.name)\"?"
+            : "确认删除「\(localized.name)」？"
     }
 }
 #endif

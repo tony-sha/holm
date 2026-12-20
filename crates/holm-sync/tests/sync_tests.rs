@@ -959,3 +959,61 @@ fn prepare_push_splits_batches_at_200_ops_and_legacy_upsert_parks_without_is_cre
     assert_eq!(rep_skew.warnings.len(), 1);
     assert!(rep_skew.warnings[0].contains("dev_fast"));
 }
+
+#[test]
+fn island_delete_tombstone_replicates_and_is_idempotent() {
+    let key = MasterKey::from_bytes([7u8; 32]);
+    let dev_a = HolmStorage::open_in_memory_with_node_id(Some("dev_a")).unwrap();
+    let dev_b = HolmStorage::open_in_memory_with_node_id(Some("dev_b")).unwrap();
+
+    let ir = include_str!("../../../seeds/caffeine_tracker.json");
+    dev_a
+        .install_deterministic_seed("caffeine_tracker", "Caffeine", ir, "seed", 100)
+        .unwrap();
+    dev_b
+        .install_deterministic_seed("caffeine_tracker", "Caffeine", ir, "seed", 100)
+        .unwrap();
+
+    // Add a record on A, delete the island on A, push all ops to B.
+    let mut payload = std::collections::BTreeMap::new();
+    payload.insert("drink".to_string(), json!("Americano"));
+    payload.insert("mg".to_string(), json!(120));
+    payload.insert("category".to_string(), json!("coffee"));
+    payload.insert("size_ml".to_string(), json!(240));
+    payload.insert("taken_at".to_string(), json!(200));
+    dev_a
+        .insert_record(
+            "caffeine_tracker",
+            "entry",
+            1,
+            payload,
+            &holm_storage::IndexSlotBinding::empty(),
+            200,
+        )
+        .unwrap();
+    dev_a.delete_island("caffeine_tracker", 300).unwrap();
+
+    let blobs = prepare_push(&dev_a, "dev_a", &key).unwrap();
+    let remote_blobs: Vec<RemoteSyncBlob> = blobs
+        .into_iter()
+        .map(|b| RemoteSyncBlob {
+            name: b.file_name,
+            bytes: b.bytes,
+            etag: None,
+        })
+        .collect();
+
+    let rep = ingest_remote_blobs(&dev_b, &remote_blobs, &key, 400, 0).unwrap();
+    assert!(dev_b.get_island("caffeine_tracker").unwrap().is_none());
+    assert!(dev_b.list_islands().unwrap().is_empty());
+    assert!(dev_b.list_revisions("caffeine_tracker").unwrap().is_empty());
+    assert!(rep
+        .affected_island_ids
+        .contains(&"caffeine_tracker".to_string()));
+    assert!(rep.schema_record_conflicts.is_empty());
+
+    // Re-ingesting the same delete blob is a clean idempotent duplicate skip.
+    let rep2 = ingest_remote_blobs(&dev_b, &remote_blobs, &key, 500, 0).unwrap();
+    assert_eq!(rep2.applied_ops_count, 0);
+    assert!(rep2.skipped_duplicate_ops_count > 0);
+}

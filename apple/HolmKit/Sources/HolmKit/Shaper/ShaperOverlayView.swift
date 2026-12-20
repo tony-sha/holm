@@ -16,6 +16,7 @@ public struct ShaperOverlayView: View {
     public let isSelectionMode: Bool
     public let onOpenModelSettings: (() -> Void)?
     public let onStartDemo: (() -> Void)?
+    public let onApplyPreview: (() async throws -> Void)?
     public let onDismiss: (() -> Void)?
     public let isShortcutSuppressed: Bool
 
@@ -59,6 +60,7 @@ public struct ShaperOverlayView: View {
         isShortcutSuppressed: Bool = false,
         onOpenModelSettings: (() -> Void)? = nil,
         onStartDemo: (() -> Void)? = nil,
+        onApplyPreview: (() async throws -> Void)? = nil,
         onDismiss: (() -> Void)? = nil
     ) {
         self.coordinator = coordinator
@@ -72,6 +74,7 @@ public struct ShaperOverlayView: View {
         self.isShortcutSuppressed = isShortcutSuppressed
         self.onOpenModelSettings = onOpenModelSettings
         self.onStartDemo = onStartDemo
+        self.onApplyPreview = onApplyPreview
         self.onDismiss = onDismiss
     }
 
@@ -616,19 +619,23 @@ public struct ShaperOverlayView: View {
                     Button {
                         Task {
                             do {
-                                let rev = try await coordinator.applyPreview()
-                                await store.loadIslands(selectFirstIfNeeded: false)
-                                if islandId == nil {
-                                    // Newly created island: select the created island returned by commitShape
-                                    if let newIslandId = rev.islandId ?? store.islands.max(by: { $0.updatedAtMs < $1.updatedAtMs })?.islandId {
-                                        await store.selectIsland(newIslandId)
-                                    }
+                                if let onApplyPreview {
+                                    try await onApplyPreview()
                                 } else {
-                                    await store.reloadCurrentIsland()
+                                    let rev = try await coordinator.applyPreview()
+                                    await store.loadIslands(selectFirstIfNeeded: false)
+                                    if islandId == nil {
+                                        if let newIslandId = rev.islandId ?? store.islands.max(by: { $0.updatedAtMs < $1.updatedAtMs })?.islandId {
+                                            await store.selectIsland(newIslandId)
+                                        }
+                                    } else {
+                                        await store.reloadCurrentIsland()
+                                    }
+                                    coordinator.clearDraftText(for: targetScopeKey)
+                                    store.showToast(ToastMessage(message: "已应用新版本 v\(rev.schemaRev)", tone: .positive))
+                                    coordinator.resetToIdle()
+                                    onDismiss?()
                                 }
-                                store.activeToast = ToastMessage(message: "已应用新版本 v\(rev.schemaRev)", tone: .positive)
-                                coordinator.resetToIdle()
-                                onDismiss?()
                             } catch {
                                 applyError = error.localizedDescription
                             }

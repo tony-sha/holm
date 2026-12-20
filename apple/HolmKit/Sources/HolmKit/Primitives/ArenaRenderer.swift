@@ -130,6 +130,19 @@ public struct ArenaRootView: View {
                         .frame(width: 8, height: 8)
                     Text(toast.message)
                         .font(.subheadline.weight(.medium))
+                        .lineLimit(1)
+                    if let actionPayload = store.activeToastAction {
+                        Divider()
+                            .frame(height: 14)
+                        Button(actionPayload.label) {
+                            Task {
+                                await store.performActiveToastAction()
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(accentColor)
+                    }
                 }
                 .padding(.horizontal, DesignTokens.Spacing.lg)
                 .padding(.vertical, DesignTokens.Spacing.sm)

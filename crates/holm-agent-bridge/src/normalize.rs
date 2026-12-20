@@ -3274,6 +3274,8 @@ fn normalize_view_node_json(
         }
     }
 
+    normalize_template_expr_fields(obj, &node_type, path, log);
+
     match node_type.as_str() {
         "chip_item" => {
             normalize_bare_expr_field(obj, "active", &join_key(path, "active"), log);
@@ -3529,24 +3531,188 @@ struct IrRepairWalker<'a> {
 impl IrRepairWalker<'_> {
     fn repair_node(&mut self, node: &mut ViewNode, path: &str) {
         match &mut node.kind {
-            ViewNodeKind::EmptyState { icon: Some(ic), .. }
-            | ViewNodeKind::ChipItem { icon: Some(ic), .. }
-            | ViewNodeKind::Button { icon: Some(ic), .. } => {
-                self.alias_icon_in_place(ic, &join_key(path, "icon"));
+            ViewNodeKind::Page {
+                title, subtitle, ..
+            } => {
+                self.wrap_template_in_place(title, &join_key(path, "title"));
+                if let Some(sub) = subtitle {
+                    self.wrap_template_in_place(sub, &join_key(path, "subtitle"));
+                }
             }
-            ViewNodeKind::IconButton { icon, .. } => {
+            ViewNodeKind::Section {
+                title, subtitle, ..
+            } => {
+                if let Some(t) = title {
+                    self.wrap_template_in_place(t, &join_key(path, "title"));
+                }
+                if let Some(sub) = subtitle {
+                    self.wrap_template_in_place(sub, &join_key(path, "subtitle"));
+                }
+            }
+            ViewNodeKind::MetricCard {
+                label,
+                value,
+                subtitle,
+                ..
+            } => {
+                self.wrap_template_in_place(label, &join_key(path, "label"));
+                self.wrap_template_in_place(value, &join_key(path, "value"));
+                if let Some(sub) = subtitle {
+                    self.wrap_template_in_place(sub, &join_key(path, "subtitle"));
+                }
+            }
+            ViewNodeKind::Chart { title, y_label, .. } => {
+                if let Some(t) = title {
+                    self.wrap_template_in_place(t, &join_key(path, "title"));
+                }
+                if let Some(yl) = y_label {
+                    self.wrap_template_in_place(yl, &join_key(path, "y_label"));
+                }
+            }
+            ViewNodeKind::RecordRow {
+                title,
+                subtitle,
+                trailing,
+                badge,
+                progress,
+                ..
+            } => {
+                self.wrap_template_in_place(title, &join_key(path, "title"));
+                if let Some(sub) = subtitle {
+                    self.wrap_template_in_place(sub, &join_key(path, "subtitle"));
+                }
+                if let Some(tr) = trailing {
+                    self.wrap_template_in_place(tr, &join_key(path, "trailing"));
+                }
+                if let Some(b) = badge {
+                    self.wrap_template_in_place(b, &join_key(path, "badge"));
+                }
+                if let Some(p) = progress {
+                    self.wrap_template_in_place(p, &join_key(path, "progress"));
+                }
+            }
+            ViewNodeKind::EmptyState {
+                icon: Some(ic),
+                title,
+                subtitle,
+                action_label,
+                ..
+            } => {
+                self.alias_icon_in_place(ic, &join_key(path, "icon"));
+                self.wrap_template_in_place(title, &join_key(path, "title"));
+                if let Some(sub) = subtitle {
+                    self.wrap_template_in_place(sub, &join_key(path, "subtitle"));
+                }
+                if let Some(al) = action_label {
+                    self.wrap_template_in_place(al, &join_key(path, "action_label"));
+                }
+            }
+            ViewNodeKind::EmptyState {
+                icon: None,
+                title,
+                subtitle,
+                action_label,
+                ..
+            } => {
+                self.wrap_template_in_place(title, &join_key(path, "title"));
+                if let Some(sub) = subtitle {
+                    self.wrap_template_in_place(sub, &join_key(path, "subtitle"));
+                }
+                if let Some(al) = action_label {
+                    self.wrap_template_in_place(al, &join_key(path, "action_label"));
+                }
+            }
+            ViewNodeKind::Text { content, .. } => {
+                self.wrap_template_in_place(content, &join_key(path, "content"));
+            }
+            ViewNodeKind::ChipItem {
+                icon: Some(ic),
+                label,
+                ..
+            } => {
+                self.alias_icon_in_place(ic, &join_key(path, "icon"));
+                self.wrap_template_in_place(label, &join_key(path, "label"));
+            }
+            ViewNodeKind::ChipItem {
+                icon: None, label, ..
+            } => {
+                self.wrap_template_in_place(label, &join_key(path, "label"));
+            }
+            ViewNodeKind::Button {
+                icon: Some(ic),
+                label,
+                ..
+            } => {
+                self.alias_icon_in_place(ic, &join_key(path, "icon"));
+                self.wrap_template_in_place(label, &join_key(path, "label"));
+            }
+            ViewNodeKind::Button {
+                icon: None, label, ..
+            } => {
+                self.wrap_template_in_place(label, &join_key(path, "label"));
+            }
+            ViewNodeKind::IconButton { icon, label, .. } => {
                 self.alias_icon_in_place(icon, &join_key(path, "icon"));
+                self.wrap_template_in_place(label, &join_key(path, "label"));
+            }
+            ViewNodeKind::SearchBar {
+                placeholder: Some(ph),
+                ..
+            } => {
+                self.wrap_template_in_place(ph, &join_key(path, "placeholder"));
+            }
+            ViewNodeKind::ProgressBar {
+                label, subtitle, ..
+            } => {
+                if let Some(l) = label {
+                    self.wrap_template_in_place(l, &join_key(path, "label"));
+                }
+                if let Some(sub) = subtitle {
+                    self.wrap_template_in_place(sub, &join_key(path, "subtitle"));
+                }
             }
             ViewNodeKind::SegmentedControl {
-                state_key, options, ..
+                state_key,
+                label,
+                options,
             } => {
+                if let Some(l) = label {
+                    self.wrap_template_in_place(l, &join_key(path, "label"));
+                }
                 self.repair_segmented(state_key, options, path);
+            }
+            ViewNodeKind::Form {
+                submit_label: Some(sl),
+                ..
+            } => {
+                self.wrap_template_in_place(sl, &join_key(path, "submit_label"));
+            }
+            ViewNodeKind::FieldInput {
+                label, placeholder, ..
+            } => {
+                self.wrap_template_in_place(label, &join_key(path, "label"));
+                if let Some(ph) = placeholder {
+                    self.wrap_template_in_place(ph, &join_key(path, "placeholder"));
+                }
             }
             _ => {}
         }
 
         for (suffix, child) in child_nodes_mut(node) {
             self.repair_node(child, &format!("{path}.{suffix}"));
+        }
+    }
+
+    fn wrap_template_in_place(&mut self, value: &mut String, path: &str) {
+        if let Some(wrapped) = wrap_bare_template_expr_str(value) {
+            if self.log.apply(
+                "wrap_bare_template_expr",
+                path,
+                "bare_expr",
+                "template_expr",
+            ) {
+                *value = wrapped;
+            }
         }
     }
 
@@ -4112,6 +4278,144 @@ fn normalize_bare_expr_field(
             obj.insert(key.to_string(), Value::String(fixed));
         }
     }
+}
+
+fn template_expr_fields_for_node(node_type: &str) -> &'static [&'static str] {
+    match node_type {
+        "page" => &["title", "subtitle"],
+        "section" => &["title", "subtitle"],
+        "metric_card" => &["label", "value", "subtitle"],
+        "chart" => &["title", "y_label"],
+        "record_row" => &["title", "subtitle", "trailing", "badge", "progress"],
+        "empty_state" => &["title", "subtitle", "action_label"],
+        "text" => &["content"],
+        "chip_item" => &["label"],
+        "button" | "icon_button" => &["label"],
+        "search_bar" => &["placeholder"],
+        "progress_bar" => &["label", "subtitle"],
+        "segmented_control" => &["label"],
+        "form" => &["submit_label"],
+        "field_input" => &["label", "placeholder"],
+        _ => &[],
+    }
+}
+
+fn normalize_template_expr_fields(
+    obj: &mut Map<String, Value>,
+    node_type: &str,
+    path: &str,
+    log: &mut RepairLog,
+) {
+    for &field in template_expr_fields_for_node(node_type) {
+        let wrapped = obj
+            .get(field)
+            .and_then(Value::as_str)
+            .and_then(wrap_bare_template_expr_str);
+        if let Some(fixed) = wrapped {
+            if log.apply(
+                "wrap_bare_template_expr",
+                &join_key(path, field),
+                "bare_expr",
+                "template_expr",
+            ) {
+                obj.insert(field.to_string(), Value::String(fixed));
+            }
+        }
+    }
+}
+
+fn contains_format_builtin_call(trimmed: &str) -> bool {
+    let bytes = trimmed.as_bytes();
+    let needle = b"format_";
+    let mut i = 0usize;
+    while i + needle.len() < bytes.len() {
+        if &bytes[i..i + needle.len()] == needle {
+            let before_ok =
+                i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
+            if before_ok {
+                let mut j = i + needle.len();
+                let start_ident = j;
+                while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
+                    j += 1;
+                }
+                if j > start_ident && j < bytes.len() && bytes[j] == b'(' {
+                    return true;
+                }
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Deterministically detects bare `holm-expr` formulas mistakenly placed inside a
+/// `TemplateString` view field without `{{...}}` delimiters, and wraps them in `{{...}}`.
+/// Ordinary prose (e.g. `"Total (queries)"`, `"Sum of expenses"`, `"Round 1"`) is untouched.
+pub(crate) fn wrap_bare_template_expr_str(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains("{{") || trimmed.contains("}}") {
+        return None;
+    }
+    if trimmed.starts_with("expr(") && trimmed.ends_with(')') {
+        if let Ok(Some(ast)) = holm_expr::parse_prefixed_expr(trimmed) {
+            if !matches!(ast, holm_expr::Expr::Literal(_)) {
+                let inner = trimmed[5..trimmed.len() - 1].trim();
+                if !inner.is_empty() {
+                    return Some(format!("{{{{{inner}}}}}"));
+                }
+            }
+        }
+        return None;
+    }
+
+    const SCOPE_PREFIXES: &[&str] = &["queries.", "state.", "item.", "form.", "route.", "params."];
+    const BUILTIN_CALLS: &[&str] = &[
+        "round(",
+        "coalesce(",
+        "sum(",
+        "avg(",
+        "count(",
+        "min(",
+        "max(",
+        "abs(",
+        "floor(",
+        "ceil(",
+        "pow(",
+        "clamp(",
+        "if(",
+        "len(",
+        "lower(",
+        "concat(",
+        "contains(",
+        "now(",
+        "streak(",
+        "hours_since(",
+        "is_today(",
+        "days_since(",
+        "day(",
+        "in_month(",
+        "year(",
+        "month(",
+    ];
+
+    let looks_like_formula = SCOPE_PREFIXES
+        .iter()
+        .any(|p| contains_expr_token_with_boundary(trimmed, p))
+        || BUILTIN_CALLS
+            .iter()
+            .any(|f| contains_expr_token_with_boundary(trimmed, f))
+        || contains_format_builtin_call(trimmed);
+
+    if !looks_like_formula {
+        return None;
+    }
+
+    let ast = holm_expr::parse_expr(trimmed).ok()?;
+    if matches!(ast, holm_expr::Expr::Literal(_)) {
+        return None;
+    }
+
+    Some(format!("{{{{{trimmed}}}}}"))
 }
 
 fn normalize_bare_expr_map(

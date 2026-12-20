@@ -37,6 +37,26 @@ public struct PendingConfirmation: Identifiable, Sendable, Equatable {
     }
 }
 
+public struct ToastActionPayload: Equatable, Sendable {
+    public let id: UUID
+    public let label: String
+    public let action: @MainActor @Sendable () async -> Void
+
+    public init(
+        id: UUID = UUID(),
+        label: String,
+        action: @escaping @MainActor @Sendable () async -> Void
+    ) {
+        self.id = id
+        self.label = label
+        self.action = action
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.label == rhs.label
+    }
+}
+
 public struct HapticEvent: Equatable, Sendable {
     public let nonce: UInt64
     public let style: HapticStyle
@@ -72,7 +92,18 @@ public final class IslandStore {
     public private(set) var latestSnapshotSeq: UInt64?
 
     public var pendingConfirmation: PendingConfirmation?
-    public var activeToast: ToastMessage?
+    public var activeToast: ToastMessage? {
+        didSet {
+            if !isUpdatingToastInternally {
+                activeToastAction = nil
+                toastDismissTask?.cancel()
+                if let toast = activeToast {
+                    scheduleToastDismiss(after: .seconds(3.0), matching: toast)
+                }
+            }
+        }
+    }
+    public private(set) var activeToastAction: ToastActionPayload?
     public private(set) var latestHaptic: HapticEvent?
 
     public private(set) var isLoading: Bool = false
@@ -85,6 +116,7 @@ public final class IslandStore {
 
     private var searchDebounceTask: Task<Void, Never>?
     private var toastDismissTask: Task<Void, Never>?
+    private var isUpdatingToastInternally: Bool = false
     private var hapticCounter: UInt64 = 0
     private var interactionDepth: Int = 0
     private var focusedRenderIds: Set<String> = []
@@ -201,6 +233,21 @@ public final class IslandStore {
         if self.currentIslandId == islandId {
             onDidChangeIslandState?(islandId)
         }
+    }
+
+    public func clearSelectionForEmptyIslands() {
+        searchDebounceTask?.cancel()
+        currentIslandId = nil
+        currentViewId = "home"
+        routeParams = [:]
+        navigationPath = []
+        pushedArenas = [:]
+        presentedSheet = nil
+        sheetArena = nil
+        arena = nil
+        viewState = [:]
+        pendingConfirmation = nil
+        errorMessage = nil
     }
 
     public func syncExternalViewState(_ nextViewState: [String: HolmValue]) {
@@ -529,6 +576,7 @@ public final class IslandStore {
         let draft = formKey.map { formDraftStore.draft(for: $0) } ?? [:]
         let effectiveViewId = overrideViewId ?? currentViewId
         let effectiveParams = overrideParams ?? routeParams
+        let beforeRecordKeys = Self.collectRecordKeys(from: arena)
 
         do {
             let outcome = try await engine.executeAction(
@@ -578,7 +626,32 @@ public final class IslandStore {
 
             guard self.currentIslandId == islandId else { return }
 
-            if let toast = outcome.toast {
+            let undoCandidate: UndoRecordEntry? = {
+                guard outcome.succeeded, outcome.mutated else { return nil }
+                let afterEntries = Self.collectUndoEntries(from: arena)
+                let newlyAdded = afterEntries.filter { !beforeRecordKeys.contains($0.recordKey) }
+                guard newlyAdded.count == 1, let single = newlyAdded.first, single.deleteAction != nil else {
+                    return nil
+                }
+                return single
+            }()
+
+            if let undoEntry = undoCandidate, let deleteAction = undoEntry.deleteAction {
+                let message = outcome.toast?.message ?? (
+                    HolmKitL10n.isEnglish()
+                        ? "Logged \(undoEntry.title)"
+                        : "已记录「\(undoEntry.title)」"
+                )
+                let undoLabel = HolmKitL10n.isEnglish() ? "Undo" : "撤回"
+                showToast(
+                    ToastMessage(message: message, tone: outcome.toast?.tone ?? .positive),
+                    actionLabel: undoLabel,
+                    duration: .seconds(4)
+                ) { [weak self] in
+                    guard let self else { return }
+                    await self.undoInsertedRecord(deleteAction, islandId: islandId)
+                }
+            } else if let toast = outcome.toast {
                 showToast(toast)
             }
 
@@ -638,15 +711,26 @@ public final class IslandStore {
     }
 
     @discardableResult
-    public func rollbackToRevision(_ revId: String) async throws -> RevisionInfo {
-        guard let islandId = currentIslandId else {
+    public func rollbackToRevision(_ revId: String, for targetIslandId: String? = nil) async throws -> RevisionInfo {
+        guard let islandId = targetIslandId ?? currentIslandId else {
             throw HolmEngineError.islandNotFound("none")
         }
         let rev = try await engine.rollbackToRevision(islandId: islandId, revId: revId)
         notifyLocalMutated()
-        await reloadCurrentIsland()
+        if currentIslandId == islandId {
+            await reloadCurrentIsland()
+        } else {
+            await refreshIslandsSummaryOnly()
+        }
         onDidChangeIslandState?(islandId)
-        showToast(ToastMessage(message: "已安全回滚至 v\(rev.schemaRev)", tone: .positive))
+        showToast(
+            ToastMessage(
+                message: HolmKitL10n.isEnglish()
+                    ? "Rolled back to v\(rev.schemaRev)"
+                    : "已安全回滚至 v\(rev.schemaRev)",
+                tone: .positive
+            )
+        )
         emitHaptic(.success)
         return rev
     }
@@ -672,14 +756,110 @@ public final class IslandStore {
         )
     }
 
-    private func showToast(_ toast: ToastMessage) {
+    public func showToast(
+        _ toast: ToastMessage,
+        actionLabel: String? = nil,
+        duration: Duration = .seconds(2.5),
+        action: (@MainActor @Sendable () async -> Void)? = nil
+    ) {
         toastDismissTask?.cancel()
+        isUpdatingToastInternally = true
         activeToast = toast
-        toastDismissTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(2.5))
-            guard !Task.isCancelled else { return }
-            self?.activeToast = nil
+        if let actionLabel, let action {
+            activeToastAction = ToastActionPayload(label: actionLabel, action: action)
+        } else {
+            activeToastAction = nil
         }
+        isUpdatingToastInternally = false
+        scheduleToastDismiss(after: duration, matching: toast)
+    }
+
+    public func performActiveToastAction() async {
+        guard let payload = activeToastAction else { return }
+        dismissToast()
+        await payload.action()
+    }
+
+    public func dismissToast() {
+        toastDismissTask?.cancel()
+        isUpdatingToastInternally = true
+        activeToast = nil
+        activeToastAction = nil
+        isUpdatingToastInternally = false
+    }
+
+    private func scheduleToastDismiss(after duration: Duration, matching toast: ToastMessage) {
+        toastDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled, let self, self.activeToast == toast else { return }
+            self.dismissToast()
+        }
+    }
+
+    private func undoInsertedRecord(_ deleteAction: ActionInvocation, islandId: String) async {
+        do {
+            let outcome = try await engine.executeAction(
+                islandId: islandId,
+                actionId: deleteAction.actionId,
+                args: deleteAction.args,
+                formDraft: [:],
+                viewId: "home",
+                params: [:],
+                viewState: currentIslandId == islandId ? viewState : [:]
+            )
+            if outcome.mutated {
+                notifyLocalMutated()
+            }
+            if currentIslandId == islandId {
+                await reloadCurrentIsland()
+            } else {
+                await refreshIslandsSummaryOnly()
+            }
+            onDidChangeIslandState?(islandId)
+            showToast(
+                ToastMessage(
+                    message: HolmKitL10n.isEnglish() ? "Entry undone" : "已撤回刚才的记录",
+                    tone: .neutral
+                ),
+                duration: .seconds(2)
+            )
+        } catch {
+            showToast(ToastMessage(message: error.localizedDescription, tone: .critical))
+        }
+    }
+
+    private struct UndoRecordEntry {
+        let recordKey: String
+        let title: String
+        let deleteAction: ActionInvocation?
+    }
+
+    private static func collectRecordKeys(from arena: ResolvedArena?) -> Set<String> {
+        guard let arena else { return [] }
+        var keys: Set<String> = []
+        for node in arena.nodes {
+            if case let .recordRow(props) = node.kind, !props.recordKey.isEmpty {
+                keys.insert(props.recordKey)
+            }
+        }
+        return keys
+    }
+
+    private static func collectUndoEntries(from arena: ResolvedArena?) -> [UndoRecordEntry] {
+        guard let arena else { return [] }
+        var out: [UndoRecordEntry] = []
+        for node in arena.nodes {
+            if case let .recordRow(props) = node.kind, !props.recordKey.isEmpty {
+                out.append(
+                    UndoRecordEntry(
+                        recordKey: props.recordKey,
+                        title: props.title,
+                        deleteAction: props.onDeleteAction
+                    )
+                )
+            }
+        }
+        return out
     }
 
     private func emitHaptic(_ style: HapticStyle) {

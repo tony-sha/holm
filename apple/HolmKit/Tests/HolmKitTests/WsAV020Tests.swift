@@ -241,6 +241,12 @@ struct WsAV020Tests {
             func exportIslandJson(islandId: String) async throws -> String {
                 try await inner.exportIslandJson(islandId: islandId)
             }
+            func deleteIsland(islandId: String, nowMs: Int64) async throws {
+                try await inner.deleteIsland(islandId: islandId, nowMs: nowMs)
+            }
+            func restoreBuiltInSeeds() async throws -> [String] {
+                try await inner.restoreBuiltInSeeds()
+            }
         }
 
         let recorder = RecordingEngine()

@@ -45,5 +45,22 @@ struct HolmEngineServiceDispatchTests {
             tzOffsetSecs: 8 * 3600
         )
         #expect(parsed.rows.count == 2)
+
+        // 4. Island delete + restoreBuiltInSeeds dynamically dispatch to LiveHolmEngineClient.
+        try await service.deleteIsland(islandId: "caffeine_tracker", nowMs: 1_765_000_000_001)
+        let afterDelete = try await service.listIslands()
+        #expect(!afterDelete.contains(where: { $0.islandId == "caffeine_tracker" }))
+
+        var threwNotFound = false
+        do {
+            try await service.deleteIsland(islandId: "caffeine_tracker", nowMs: 1_765_000_000_002)
+        } catch HolmEngineError.islandNotFound {
+            threwNotFound = true
+        }
+        #expect(threwNotFound)
+
+        _ = try await service.restoreBuiltInSeeds()
+        let afterRestore = try await service.listIslands()
+        #expect(afterRestore.contains(where: { $0.islandId == "caffeine_tracker" }))
     }
 }

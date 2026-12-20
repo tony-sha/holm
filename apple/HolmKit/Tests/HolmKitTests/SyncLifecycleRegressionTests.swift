@@ -320,6 +320,8 @@ private final class ReadOnlyActionClient: HolmEngineClient, @unchecked Sendable 
     func listRevisions(islandId: String) async throws -> [RevisionInfo] { try await inner.listRevisions(islandId: islandId) }
     func rollbackToRevision(islandId: String, revId: String) async throws -> RevisionInfo { try await inner.rollbackToRevision(islandId: islandId, revId: revId) }
     func exportIslandJson(islandId: String) async throws -> String { try await inner.exportIslandJson(islandId: islandId) }
+    func deleteIsland(islandId: String, nowMs: Int64) async throws { try await inner.deleteIsland(islandId: islandId, nowMs: nowMs) }
+    func restoreBuiltInSeeds() async throws -> [String] { try await inner.restoreBuiltInSeeds() }
     func beginShape(islandId: String?, targetIrNodeId: String?, userInstruction: String) async throws -> ShapeStep { try await inner.beginShape(islandId: islandId, targetIrNodeId: targetIrNodeId, userInstruction: userInstruction) }
     func stepShape(sessionId: String, rawLlmOutput: String) async throws -> ShapeStep { try await inner.stepShape(sessionId: sessionId, rawLlmOutput: rawLlmOutput) }
     func refineShape(sessionId: String, followUpInstruction: String, targetIrNodeId: String?) async throws -> ShapeStep { try await inner.refineShape(sessionId: sessionId, followUpInstruction: followUpInstruction, targetIrNodeId: targetIrNodeId) }

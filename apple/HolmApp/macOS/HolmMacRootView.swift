@@ -104,6 +104,26 @@ public struct HolmMacRootView: View {
                                 )
                             }
                             .help(appModel.appLanguage.isEnglish() ? "Open Models & Providers hub" : "打开模型与渠道中心")
+
+                            Menu {
+                                if let current = appModel.store.currentIslandSummary {
+                                    Button(role: .destructive) {
+                                        appModel.requestDeleteIsland(current)
+                                    } label: {
+                                        Label(
+                                            appModel.appLanguage.isEnglish() ? "Delete Island…" : "删除小岛…",
+                                            systemImage: "trash"
+                                        )
+                                    }
+                                }
+                            } label: {
+                                Label(
+                                    appModel.appLanguage.isEnglish() ? "More" : "更多操作",
+                                    systemImage: "ellipsis.circle"
+                                )
+                            }
+                            .disabled(appModel.store.currentIslandSummary == nil)
+                            .help(appModel.appLanguage.isEnglish() ? "More actions for this island" : "当前小岛更多操作")
                         }
                     }
             }
@@ -113,7 +133,7 @@ public struct HolmMacRootView: View {
                     coordinator: appModel.shaper,
                     store: appModel.store,
                     modelHub: appModel.modelHub,
-                    islandId: req?.islandId,
+                    islandId: appModel.activeShaperScope.islandId,
                     targetIrNodeId: req?.targetIrNodeId,
                     initialPrompt: req?.initialPrompt ?? "",
                     targetDisplayLabel: req?.targetDisplayLabel,
@@ -127,6 +147,9 @@ public struct HolmMacRootView: View {
                         Task {
                             await appModel.runShaperDemo()
                         }
+                    },
+                    onApplyPreview: {
+                        _ = try await appModel.applyShaperPreview()
                     }
                 ) {
                     appModel.isShaperPresented = false
@@ -207,6 +230,37 @@ public struct HolmMacRootView: View {
                 .frame(minWidth: 580, minHeight: 540)
             }
         }
+        .confirmationDialog(
+            deleteIslandDialogTitle,
+            isPresented: Binding(
+                get: { appModel.pendingDeleteIsland != nil },
+                set: { if !$0 { appModel.cancelDeleteIsland() } }
+            ),
+            titleVisibility: .visible,
+            presenting: appModel.pendingDeleteIsland
+        ) { target in
+            Button(appModel.appLanguage.isEnglish() ? "Delete" : "删除", role: .destructive) {
+                Task { await appModel.confirmDeleteIsland() }
+            }
+            Button(appModel.appLanguage.isEnglish() ? "Cancel" : "取消", role: .cancel) {
+                appModel.cancelDeleteIsland()
+            }
+        } message: { target in
+            let localized = SeedLocalizationOverlay.localizedSummary(target, language: appModel.appLanguage)
+            Text(
+                appModel.appLanguage.isEnglish()
+                    ? "Delete \"\(localized.name)\" and all \(target.recordCount) records? This action cannot be undone."
+                    : "将永久删除「\(localized.name)」及其全部 \(target.recordCount) 条记录，此操作不可撤销。"
+            )
+        }
+    }
+
+    private var deleteIslandDialogTitle: String {
+        guard let target = appModel.pendingDeleteIsland else { return "" }
+        let localized = SeedLocalizationOverlay.localizedSummary(target, language: appModel.appLanguage)
+        return appModel.appLanguage.isEnglish()
+            ? "Delete \"\(localized.name)\"?"
+            : "确认删除「\(localized.name)」？"
     }
 
     private func handleRouteIntent(_ intent: CommandPaletteRouteIntent) {

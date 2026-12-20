@@ -287,6 +287,44 @@ public struct IslandDetailContainer: View {
             } else if appModel.store.isLoading {
                 ProgressView(appModel.appLanguage.isEnglish() ? "Loading island..." : "正在加载小岛...")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if appModel.store.islands.isEmpty {
+                ContentUnavailableView {
+                    Label(
+                        appModel.appLanguage.isEnglish() ? "No Islands Yet" : "还没有小岛",
+                        systemImage: "circle.hexagongrid"
+                    )
+                } description: {
+                    Text(
+                        appModel.appLanguage.isEnglish()
+                            ? "Ask Shaper to create a custom island, or restore the 3 built-in starter islands."
+                            : "让 Shaper 为你新建一座专属小岛，或一键恢复 3 座内置小岛。"
+                    )
+                } actions: {
+                    HStack(spacing: DesignTokens.Spacing.sm) {
+                        Button {
+                            Task { await appModel.openShaperForNewIsland() }
+                        } label: {
+                            Label(
+                                appModel.appLanguage.isEnglish() ? "New Island" : "新建小岛",
+                                systemImage: "sparkles"
+                            )
+                        }
+                        .buttonStyle(.borderedProminent)
+
+                        Button {
+                            Task { await appModel.restoreBuiltInSeeds() }
+                        } label: {
+                            Text(
+                                appModel.appLanguage.isEnglish()
+                                    ? "Restore 3 Built-in Islands"
+                                    : "恢复 3 座内置小岛"
+                            )
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(appModel.isRestoringSeeds)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ContentUnavailableView(
                     appModel.appLanguage.isEnglish() ? "Select or Create an Island" : "选择或创建一个小岛",
@@ -361,6 +399,7 @@ public struct IslandDetailContainer: View {
                         Button(appModel.appLanguage.isEnglish() ? "Cancel" : "取消") {
                             appModel.store.dismissSheet()
                         }
+                        .holmCancelEscapeShortcut(isEnabled: !isFormSheetShortcutSuppressed)
                     }
                     // `.sheet` content is a separate view tree with its own host; it needs its own entry
                     // point to selection mode (the main window's toolbar is not reachable while modal).
@@ -608,5 +647,16 @@ public struct PointToEditToggleButton: View {
         .disabled(isDisabled)
         .accessibilityLabel(isOn ? "退出点选组件" : "点选组件")
         .help(isOn ? "退出点选模式 (Esc)" : "点选任意组件并交给 Shaper 定向修改")
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func holmCancelEscapeShortcut(isEnabled: Bool) -> some View {
+        if isEnabled {
+            self.keyboardShortcut(.cancelAction)
+        } else {
+            self
+        }
     }
 }

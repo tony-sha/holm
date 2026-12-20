@@ -642,6 +642,12 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func commitShape(sessionId: String, nowMs: Int64) throws  -> FfiRevisionInfo
     
     /**
+     * Permanently deletes an island and all dependent rows in a single atomic transaction,
+     * recording an `island_delete` sync tombstone in `oplog`.
+     */
+    func deleteIsland(islandId: String, nowMs: Int64) throws 
+    
+    /**
      * Soft-deletes a Shaper Memory (syncable tombstone with HLC LWW).
      */
     func deleteShaperMemory(memoryId: String, nowMs: Int64) throws 
@@ -1017,6 +1023,18 @@ open func commitShape(sessionId: String, nowMs: Int64)throws  -> FfiRevisionInfo
         FfiConverterInt64.lower(nowMs),$0
     )
 })
+}
+    
+    /**
+     * Permanently deletes an island and all dependent rows in a single atomic transaction,
+     * recording an `island_delete` sync tombstone in `oplog`.
+     */
+open func deleteIsland(islandId: String, nowMs: Int64)throws   {try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_delete_island(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+}
 }
     
     /**
@@ -10720,6 +10738,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_commit_shape() != 51674) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_delete_island() != 38040) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_delete_shaper_memory() != 20206) {

@@ -243,10 +243,25 @@ public struct HolmFormView: View {
         )
     }
 
+    private var firstEditableFieldRenderId: String? {
+        for child in context.children(of: node) {
+            if case let .fieldInput(fieldProps) = child.kind {
+                switch fieldProps.fieldType {
+                case .text, .integer, .number:
+                    return child.renderId
+                default:
+                    continue
+                }
+            }
+        }
+        return nil
+    }
+
     public var body: some View {
         // `HolmFormView` renders `HolmFieldInputView` directly (bypassing `ArenaNodeView`), so it must
         // attach the anchor modifier itself with the child-level context.
         let childContext = context.entering(node)
+        let autoFocusId = firstEditableFieldRenderId
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
             ForEach(context.children(of: node), id: \.renderId) { child in
                 if case let .fieldInput(fieldProps) = child.kind {
@@ -255,7 +270,8 @@ public struct HolmFormView: View {
                         renderId: child.renderId,
                         props: fieldProps,
                         formKey: formKey,
-                        context: childContext
+                        context: childContext,
+                        autoFocusOnAppear: child.renderId == autoFocusId
                     )
                     .holmSelectionAnchor(node: child, context: childContext)
                     .id(child.renderId)
@@ -281,6 +297,9 @@ public struct HolmFormView: View {
             .tint(context.accentColor)
             .padding(.top, DesignTokens.Spacing.xs)
             .allowsHitTesting(!context.isSelectionMode)
+            .holmFormSubmitShortcut(
+                isEnabled: !context.isShortcutSuppressed && !context.isSelectionMode && !context.isPreviewMode
+            )
         }
         .onAppear {
             context.store.formDraftStore.hydrateIfNeeded(
@@ -305,6 +324,7 @@ public struct HolmFieldInputView: View {
     public let props: FieldInputProps
     public let formKey: FormDraftKey
     public let context: RenderContext
+    public let autoFocusOnAppear: Bool
 
     @FocusState private var isFocused: Bool
 
@@ -313,7 +333,8 @@ public struct HolmFieldInputView: View {
         renderId: String? = nil,
         props: FieldInputProps,
         formKey: FormDraftKey,
-        context: RenderContext
+        context: RenderContext,
+        autoFocusOnAppear: Bool = false
     ) {
         let resolvedNodeId = nodeId ?? props.field
         self.nodeId = resolvedNodeId
@@ -321,6 +342,7 @@ public struct HolmFieldInputView: View {
         self.props = props
         self.formKey = formKey
         self.context = context
+        self.autoFocusOnAppear = autoFocusOnAppear
     }
 
     private var draftStore: FormDraftStore {
@@ -357,6 +379,15 @@ public struct HolmFieldInputView: View {
             RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
                 .strokeBorder(errorText != nil ? Color.red.opacity(0.75) : DesignTokens.subtleBorder, lineWidth: 1)
         )
+        .onAppear {
+            if autoFocusOnAppear, !context.isPreviewMode, !context.isSelectionMode {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(60))
+                    guard !context.isSelectionMode, !context.isPreviewMode else { return }
+                    isFocused = true
+                }
+            }
+        }
         .onChange(of: isFocused) { _, focused in
             context.store.setInputFocused(focused, renderId: renderId)
         }
@@ -713,5 +744,20 @@ private struct HolmNumericFieldControl: View {
                     nodeId: nodeId
                 )
             }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func holmFormSubmitShortcut(isEnabled: Bool) -> some View {
+        #if os(macOS)
+        if isEnabled {
+            self.keyboardShortcut(.return, modifiers: .command)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 }

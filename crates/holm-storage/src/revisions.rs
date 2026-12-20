@@ -365,6 +365,77 @@ impl HolmStorage {
         Ok(())
     }
 
+    /// Permanently delete an island and all of its dependent rows (`revision_branches`, `revisions`,
+    /// `records`, `sync_pending_ops`, `islands`) inside a single atomic transaction, and append an
+    /// `island_delete` tombstone entry to `oplog` for cross-device sync consistency.
+    pub fn delete_island(&self, island_id: &str, now_ms: i64) -> Result<()> {
+        if island_id.trim().is_empty() {
+            return Err(StorageError::InvalidArgument(
+                "island_id must not be empty".to_string(),
+            ));
+        }
+
+        let mut inner = self.lock_inner()?;
+        let op_id = inner.ulid.next_for_ms(now_ms);
+        let hlc_ts = inner.clock.tick(now_ms);
+        let tx = inner.conn.transaction()?;
+
+        let exists: bool = tx
+            .query_row(
+                "SELECT 1 FROM islands WHERE island_id = ?1",
+                params![island_id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if !exists {
+            return Err(StorageError::IslandNotFound(island_id.to_string()));
+        }
+
+        // Delete in FK-safe order (revision_branches -> revisions -> records -> sync_pending_ops -> islands).
+        tx.execute(
+            "DELETE FROM revision_branches WHERE island_id = ?1",
+            params![island_id],
+        )?;
+        tx.execute(
+            "DELETE FROM revisions WHERE island_id = ?1",
+            params![island_id],
+        )?;
+        tx.execute(
+            "DELETE FROM records WHERE island_id = ?1",
+            params![island_id],
+        )?;
+        tx.execute(
+            "DELETE FROM sync_pending_ops WHERE island_id = ?1",
+            params![island_id],
+        )?;
+        tx.execute(
+            "DELETE FROM islands WHERE island_id = ?1",
+            params![island_id],
+        )?;
+
+        let oplog_payload = json!({
+            "island_id": island_id,
+            "deleted_at": now_ms,
+            "hlc_ts": hlc_ts,
+        });
+        let payload_json = serde_json::to_string(&oplog_payload)?;
+        tx.execute(
+            "INSERT INTO oplog (op_id, island_id, hlc_ts, op_kind, payload_json, synced_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+            params![
+                op_id,
+                island_id,
+                hlc_ts,
+                op_kind::ISLAND_DELETE,
+                payload_json
+            ],
+        )?;
+
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Fetch the current head revision of an island.
     pub fn get_head_revision(&self, island_id: &str) -> Result<RevisionRow> {
         let inner = self.lock_inner()?;

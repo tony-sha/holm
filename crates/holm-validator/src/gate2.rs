@@ -1653,6 +1653,17 @@ fn check_view_template(
     view_used_params: &mut BTreeSet<String>,
     errors: &mut Vec<DiagnosticError>,
 ) {
+    if looks_like_unwrapped_display_formula(tmpl) {
+        errors.push(DiagnosticError::sanitized(
+            2,
+            path,
+            "unwrapped_template_expr",
+            "template expression wrapped in `{{...}}`",
+            tmpl.trim().to_string(),
+            "Wrap dynamic expressions referencing `queries.*`, `state.*`, or `item.*` in `{{...}}` so they evaluate instead of rendering raw formula text",
+        ));
+        return;
+    }
     if let Some(analysis) = check_template_str(path, tmpl, EvalLevel::Row, errors) {
         view_used_params.extend(analysis.param_keys.iter().cloned());
         check_analysis_refs(
@@ -1665,6 +1676,40 @@ fn check_view_template(
             false,
             errors,
         );
+    }
+}
+
+/// Defense-in-depth Gate 2 lint: detects raw unwrapped `holm-expr` formulas in TemplateString
+/// display fields referencing runtime scopes (`queries.`, `state.`, `item.`).
+fn looks_like_unwrapped_display_formula(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains("{{") || trimmed.contains("}}") {
+        return false;
+    }
+    let has_runtime_scope = ["queries.", "state.", "item."].iter().any(|prefix| {
+        let bytes = trimmed.as_bytes();
+        let p = prefix.as_bytes();
+        let mut i = 0usize;
+        while i + p.len() <= bytes.len() {
+            if &bytes[i..i + p.len()] == p {
+                let before_ok =
+                    i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
+                let after_ok = i + p.len() < bytes.len()
+                    && (bytes[i + p.len()].is_ascii_alphabetic() || bytes[i + p.len()] == b'_');
+                if before_ok && after_ok {
+                    return true;
+                }
+            }
+            i += 1;
+        }
+        false
+    });
+    if !has_runtime_scope {
+        return false;
+    }
+    match parse_expr(trimmed) {
+        Ok(ast) => !matches!(ast, Expr::Literal(_)),
+        Err(_) => false,
     }
 }
 

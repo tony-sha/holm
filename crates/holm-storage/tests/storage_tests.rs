@@ -748,3 +748,92 @@ fn storage_is_send_sync_and_handles_edge_cases() {
     let archived = storage.get_island("island_a").unwrap().unwrap();
     assert_eq!(archived.archived_at, Some(400));
 }
+
+#[test]
+fn delete_island_cleans_children_writes_tombstone_and_allows_seed_restore() {
+    let storage = HolmStorage::open_in_memory_with_node_id(Some("dev_del")).unwrap();
+    let seed_ir = r#"{
+        "ir_version": "0.5",
+        "meta": { "island_id": "caffeine_tracker", "name": "Caffeine", "description": "d", "icon": "cup", "accent": "amber" },
+        "entities": { "entry": { "fields": { "drink": { "type": "text", "required": true } } } },
+        "state": {},
+        "queries": {},
+        "actions": {},
+        "views": { "home": { "id": "page_home", "type": "page", "title": "Home", "children": [] } }
+    }"#;
+
+    storage
+        .install_deterministic_seed("caffeine_tracker", "Caffeine", seed_ir, "init", 100)
+        .unwrap();
+    storage
+        .commit_revision("caffeine_tracker", None, seed_ir, None, "v2", true, 150)
+        .unwrap();
+    let mut payload = std::collections::BTreeMap::new();
+    payload.insert("drink".to_string(), serde_json::json!("Espresso"));
+    storage
+        .insert_record(
+            "caffeine_tracker",
+            "entry",
+            1,
+            payload,
+            &holm_storage::IndexSlotBinding::empty(),
+            160,
+        )
+        .unwrap();
+
+    // Nonexistent delete returns IslandNotFound.
+    assert!(matches!(
+        storage.delete_island("does_not_exist", 200),
+        Err(StorageError::IslandNotFound(_))
+    ));
+    // Blank id returns InvalidArgument.
+    assert!(matches!(
+        storage.delete_island("   ", 200),
+        Err(StorageError::InvalidArgument(_))
+    ));
+
+    // Delete removes island, revisions, and records atomically and emits island_delete oplog.
+    storage.delete_island("caffeine_tracker", 300).unwrap();
+    assert!(storage.get_island("caffeine_tracker").unwrap().is_none());
+    assert!(storage.list_islands().unwrap().is_empty());
+    assert!(storage
+        .list_revisions("caffeine_tracker")
+        .unwrap()
+        .is_empty());
+    assert!(storage
+        .list_records(
+            "caffeine_tracker",
+            "entry",
+            Some(&holm_storage::RecordFilter {
+                include_deleted: true,
+                ..Default::default()
+            })
+        )
+        .unwrap()
+        .is_empty());
+    let unsynced = storage.list_unsynced_oplog().unwrap();
+    let tombstone = unsynced
+        .iter()
+        .find(|e| {
+            e.island_id == "caffeine_tracker" && e.op_kind == holm_storage::op_kind::ISLAND_DELETE
+        })
+        .expect("expected island_delete tombstone in oplog");
+    assert!(tombstone.payload_json.contains("caffeine_tracker"));
+
+    // Deleting again returns IslandNotFound.
+    assert!(matches!(
+        storage.delete_island("caffeine_tracker", 350),
+        Err(StorageError::IslandNotFound(_))
+    ));
+
+    // Re-installing the deterministic seed restores it cleanly and second call is idempotent.
+    let restored = storage
+        .install_deterministic_seed("caffeine_tracker", "Caffeine", seed_ir, "restore", 400)
+        .unwrap();
+    assert!(restored.is_some());
+    assert_eq!(storage.list_islands().unwrap().len(), 1);
+    let second = storage
+        .install_deterministic_seed("caffeine_tracker", "Caffeine", seed_ir, "restore", 401)
+        .unwrap();
+    assert!(second.is_none());
+}
