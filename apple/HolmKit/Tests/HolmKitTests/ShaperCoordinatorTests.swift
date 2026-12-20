@@ -163,9 +163,17 @@ struct ShaperCoordinatorTests {
             instruction: "新建读书笔记岛"
         )
 
-        // Wait until LLM call is in-flight
-        try await Task.sleep(for: .milliseconds(30))
+        // Wait deterministically until the LLM request is actually in-flight (with generous timeout for parallel test load)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while ContinuousClock.now < deadline {
+            let calls = await llm.callCount
+            if coordinator.isRunning && calls >= 1 {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(coordinator.isRunning)
+        #expect(await llm.callCount >= 1)
 
         await coordinator.discardOrCancel()
         await task.value

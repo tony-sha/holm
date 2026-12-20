@@ -152,6 +152,166 @@ public extension HolmEngineClient {
     func cancelRefine(sessionId: String) async throws {
         // Default no-op preserves existing pending preview when a client lacks refine support.
     }
+
+    func beginShape(
+        islandId: String?,
+        targetIrNodeId: String?,
+        userInstruction: String,
+        injectMemories: Bool
+    ) async throws -> ShapeStep {
+        try await beginShape(
+            islandId: islandId,
+            targetIrNodeId: targetIrNodeId,
+            userInstruction: userInstruction
+        )
+    }
+
+    // MARK: - v0.2.0 Shaper Memory & Context
+
+    func listShaperMemories(includeDisabled: Bool) async throws -> [ShaperMemoryItem] { [] }
+
+    func upsertShaperMemory(
+        memoryId: String?,
+        category: ShaperMemoryCategory,
+        keySlug: String,
+        content: String,
+        enabled: Bool,
+        nowMs: Int64
+    ) async throws -> ShaperMemoryItem {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持偏好记忆写入")
+    }
+
+    func deleteShaperMemory(memoryId: String, nowMs: Int64) async throws {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持偏好记忆删除")
+    }
+
+    func getIslandSuggestionContext(islandId: String) async throws -> IslandSuggestionContext? {
+        nil
+    }
+
+    // MARK: - v0.2.0 Offline HTML & Package Import/Export
+
+    func exportIslandHtml(
+        islandId: String,
+        mode: HtmlExportMode,
+        locale: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> HtmlExportResult {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持离线 HTML 导出")
+    }
+
+    func exportIslandPackageJson(islandId: String) async throws -> String {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持 .holm.json 模板包导出")
+    }
+
+    func previewImportIslandFile(
+        fileContent: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> IslandImportPreview {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持导入小岛文件")
+    }
+
+    func commitImportIslandFile(
+        fileContent: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> IslandSummary {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持导入小岛文件")
+    }
+
+    // MARK: - v0.2.0 Batch Record Import
+
+    func parseBatchRecords(
+        islandId: String,
+        entity: String,
+        rawInput: String,
+        format: BatchInputFormat,
+        columnOverrides: [String: String],
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> BatchParseResult {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持批量导入解析")
+    }
+
+    func parseBatchRecordsBytes(
+        islandId: String,
+        entity: String,
+        rawBytes: Data,
+        format: BatchInputFormat,
+        columnOverrides: [String: String],
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> BatchParseResult {
+        guard let text = String(data: rawBytes, encoding: .utf8) else {
+            throw HolmEngineError.invalidInput("检测到非 UTF-8 编码文件，请在表格软件中另存为 CSV UTF-8 后重试")
+        }
+        return try await parseBatchRecords(
+            islandId: islandId,
+            entity: entity,
+            rawInput: text,
+            format: format,
+            columnOverrides: columnOverrides,
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs
+        )
+    }
+
+    func buildBatchExtractPrompt(islandId: String, entity: String, rawText: String) async throws -> String {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持 AI 拆解导入")
+    }
+
+    func parseBatchExtractResponse(
+        islandId: String,
+        entity: String,
+        llmRawResponse: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> BatchParseResult {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持 AI 拆解导入")
+    }
+
+    func buildSmartColumnMappingPrompt(
+        islandId: String,
+        entity: String,
+        rawInput: String,
+        format: BatchInputFormat
+    ) async throws -> String {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持智能列映射")
+    }
+
+    func parseSmartColumnMappingResponse(
+        islandId: String,
+        entity: String,
+        llmRawResponse: String
+    ) async throws -> [String: String] {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持智能列映射")
+    }
+
+    func buildRepairRowsPrompt(islandId: String, entity: String, errorRowsJson: String) async throws -> String {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持 AI 修复异常行")
+    }
+
+    func parseRepairRowsResponse(
+        islandId: String,
+        entity: String,
+        llmRawResponse: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> [BatchImportRowPreview] {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持 AI 修复异常行")
+    }
+
+    func commitBatchRecords(
+        islandId: String,
+        entity: String,
+        approvedRowsJson: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> UInt64 {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持批量导入写入")
+    }
 }
 
 /// Actor wrapper around `HolmEngineClient` guaranteeing serialized request sequence allocation
@@ -237,12 +397,221 @@ public actor HolmEngineService {
     public func beginShape(
         islandId: String?,
         targetIrNodeId: String?,
-        userInstruction: String
+        userInstruction: String,
+        injectMemories: Bool = true
     ) async throws -> ShapeStep {
         try await client.beginShape(
             islandId: islandId,
             targetIrNodeId: targetIrNodeId,
-            userInstruction: userInstruction
+            userInstruction: userInstruction,
+            injectMemories: injectMemories
+        )
+    }
+
+    public func listShaperMemories(includeDisabled: Bool = true) async throws -> [ShaperMemoryItem] {
+        try await client.listShaperMemories(includeDisabled: includeDisabled)
+    }
+
+    public func upsertShaperMemory(
+        memoryId: String? = nil,
+        category: ShaperMemoryCategory,
+        keySlug: String,
+        content: String,
+        enabled: Bool = true,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) async throws -> ShaperMemoryItem {
+        try await client.upsertShaperMemory(
+            memoryId: memoryId,
+            category: category,
+            keySlug: keySlug,
+            content: content,
+            enabled: enabled,
+            nowMs: nowMs
+        )
+    }
+
+    public func deleteShaperMemory(
+        memoryId: String,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) async throws {
+        try await client.deleteShaperMemory(memoryId: memoryId, nowMs: nowMs)
+    }
+
+    public func getIslandSuggestionContext(islandId: String) async throws -> IslandSuggestionContext? {
+        try await client.getIslandSuggestionContext(islandId: islandId)
+    }
+
+    public func exportIslandHtml(
+        islandId: String,
+        mode: HtmlExportMode,
+        locale: String,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())
+    ) async throws -> HtmlExportResult {
+        try await client.exportIslandHtml(
+            islandId: islandId,
+            mode: mode,
+            locale: locale,
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs
+        )
+    }
+
+    public func exportIslandPackageJson(islandId: String) async throws -> String {
+        try await client.exportIslandPackageJson(islandId: islandId)
+    }
+
+    public func previewImportIslandFile(
+        fileContent: String,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())
+    ) async throws -> IslandImportPreview {
+        try await client.previewImportIslandFile(
+            fileContent: fileContent,
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs
+        )
+    }
+
+    public func commitImportIslandFile(
+        fileContent: String,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())
+    ) async throws -> IslandSummary {
+        try await client.commitImportIslandFile(
+            fileContent: fileContent,
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs
+        )
+    }
+
+    public func parseBatchRecords(
+        islandId: String,
+        entity: String,
+        rawInput: String,
+        format: BatchInputFormat = .auto,
+        columnOverrides: [String: String] = [:],
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())
+    ) async throws -> BatchParseResult {
+        try await client.parseBatchRecords(
+            islandId: islandId,
+            entity: entity,
+            rawInput: rawInput,
+            format: format,
+            columnOverrides: columnOverrides,
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs
+        )
+    }
+
+    public func parseBatchRecordsBytes(
+        islandId: String,
+        entity: String,
+        rawBytes: Data,
+        format: BatchInputFormat = .auto,
+        columnOverrides: [String: String] = [:],
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())
+    ) async throws -> BatchParseResult {
+        try await client.parseBatchRecordsBytes(
+            islandId: islandId,
+            entity: entity,
+            rawBytes: rawBytes,
+            format: format,
+            columnOverrides: columnOverrides,
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs
+        )
+    }
+
+    public func buildBatchExtractPrompt(islandId: String, entity: String, rawText: String) async throws -> String {
+        try await client.buildBatchExtractPrompt(islandId: islandId, entity: entity, rawText: rawText)
+    }
+
+    public func parseBatchExtractResponse(
+        islandId: String,
+        entity: String,
+        llmRawResponse: String,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())
+    ) async throws -> BatchParseResult {
+        try await client.parseBatchExtractResponse(
+            islandId: islandId,
+            entity: entity,
+            llmRawResponse: llmRawResponse,
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs
+        )
+    }
+
+    public func buildSmartColumnMappingPrompt(
+        islandId: String,
+        entity: String,
+        rawInput: String,
+        format: BatchInputFormat = .auto
+    ) async throws -> String {
+        try await client.buildSmartColumnMappingPrompt(
+            islandId: islandId,
+            entity: entity,
+            rawInput: rawInput,
+            format: format
+        )
+    }
+
+    public func parseSmartColumnMappingResponse(
+        islandId: String,
+        entity: String,
+        llmRawResponse: String
+    ) async throws -> [String: String] {
+        try await client.parseSmartColumnMappingResponse(
+            islandId: islandId,
+            entity: entity,
+            llmRawResponse: llmRawResponse
+        )
+    }
+
+    public func buildRepairRowsPrompt(
+        islandId: String,
+        entity: String,
+        errorRowsJson: String
+    ) async throws -> String {
+        try await client.buildRepairRowsPrompt(
+            islandId: islandId,
+            entity: entity,
+            errorRowsJson: errorRowsJson
+        )
+    }
+
+    public func parseRepairRowsResponse(
+        islandId: String,
+        entity: String,
+        llmRawResponse: String,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())
+    ) async throws -> [BatchImportRowPreview] {
+        try await client.parseRepairRowsResponse(
+            islandId: islandId,
+            entity: entity,
+            llmRawResponse: llmRawResponse,
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs
+        )
+    }
+
+    public func commitBatchRecords(
+        islandId: String,
+        entity: String,
+        approvedRowsJson: String,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())
+    ) async throws -> UInt64 {
+        try await client.commitBatchRecords(
+            islandId: islandId,
+            entity: entity,
+            approvedRowsJson: approvedRowsJson,
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs
         )
     }
 

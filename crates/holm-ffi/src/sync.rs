@@ -8,8 +8,9 @@ use holm_agent_bridge::ShaperSessionStore;
 use holm_storage::{blob_status, branch_status, DownloadedBlob, HolmStorage, RevisionBranch};
 use holm_sync::{
     describe_master_key, generate_identity, import_key_material, ingest_remote_blobs, prepare_push,
-    validate_safe_device_id, EncryptedDeltaBlob, MasterKey, RemoteSyncBlob, SchemaRecordConflict,
-    SyncApplyReport, SyncBlobFailure, SyncBlobFailureKind, SyncKeyBundle,
+    prepare_push_with_options, rescan_quarantined_blobs_for_v2_once, validate_safe_device_id,
+    EncryptedDeltaBlob, MasterKey, RemoteSyncBlob, SchemaRecordConflict, SyncApplyReport,
+    SyncBlobFailure, SyncBlobFailureKind, SyncKeyBundle,
 };
 
 use crate::{HolmEngine, HolmFfiError};
@@ -288,6 +289,25 @@ impl HolmEngine {
         let storage = self.lock_storage()?;
         let blobs = prepare_push(&storage, &device_id, &key)?;
         Ok(blobs.into_iter().map(Into::into).collect())
+    }
+
+    /// Packages unsynced local `oplog` entries with explicit opt-in for global Shaper Memory sync (`batch_version = 2`).
+    pub fn sync_prepare_push_with_options(
+        &self,
+        device_id: String,
+        master_key: Vec<u8>,
+        include_global_prefs: bool,
+    ) -> Result<Vec<FfiEncryptedDeltaBlob>, HolmFfiError> {
+        let key = MasterKey::from_slice(&master_key)?;
+        let storage = self.lock_storage()?;
+        let blobs = prepare_push_with_options(&storage, &device_id, &key, include_global_prefs)?;
+        Ok(blobs.into_iter().map(Into::into).collect())
+    }
+
+    /// Runs the one-time v0.2.0 rescan of quarantined blobs so v2 global preference envelopes can be retried.
+    pub fn sync_rescan_quarantined_v2_once(&self) -> Result<Vec<String>, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        Ok(rescan_quarantined_blobs_for_v2_once(&storage)?)
     }
 
     /// Marks uploaded `op_ids` as pushed (`synced_at = now_ms`).

@@ -57,10 +57,33 @@ public struct HolmIOSRootView: View {
 
                                     Button {
                                         Task {
+                                            await appModel.openBatchImport()
+                                        }
+                                    } label: {
+                                        Label(
+                                            appModel.appLanguage.isEnglish() ? "Batch Import Records" : "批量录入 / 导入 CSV",
+                                            systemImage: "square.and.arrow.down.on.square"
+                                        )
+                                    }
+
+                                    Button {
+                                        appModel.isIslandImportFilePickerPresented = true
+                                    } label: {
+                                        Label(
+                                            appModel.appLanguage.isEnglish() ? "Import Island (.html / .json)" : "导入小岛 (.html / .json)",
+                                            systemImage: "tray.and.arrow.down"
+                                        )
+                                    }
+
+                                    Button {
+                                        Task {
                                             await appModel.exportCurrentIsland()
                                         }
                                     } label: {
-                                        Label("导出全量 JSON", systemImage: "square.and.arrow.up")
+                                        Label(
+                                            appModel.appLanguage.isEnglish() ? "Share / Export (HTML / JSON)" : "导出分享 (HTML / JSON)",
+                                            systemImage: "square.and.arrow.up"
+                                        )
                                     }
 
                                     Divider()
@@ -106,6 +129,7 @@ public struct HolmIOSRootView: View {
                 isSelectionMode: appModel.pointToEdit.isSelectionMode,
                 isShortcutSuppressed: appModel.isSyncOverlayPresented,
                 onOpenModelSettings: {
+                    appModel.shaper.returnToShaperAfterSettings = true
                     pendingOpenSettings = true
                     appModel.isShaperPresented = false
                 },
@@ -120,7 +144,15 @@ public struct HolmIOSRootView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $appModel.isSettingsPresented) {
+        .sheet(
+            isPresented: $appModel.isSettingsPresented,
+            onDismiss: {
+                if appModel.shaper.returnToShaperAfterSettings {
+                    appModel.shaper.returnToShaperAfterSettings = false
+                    appModel.isShaperPresented = true
+                }
+            }
+        ) {
             ByokSettingsView(appModel: appModel)
         }
         .sheet(isPresented: $appModel.isSyncSettingsPresented) {

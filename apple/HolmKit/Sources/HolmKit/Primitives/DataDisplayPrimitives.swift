@@ -529,17 +529,35 @@ public struct HolmEmptyStateView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            if let label = props.actionLabel, let action = props.action {
-                Button(label) {
-                    guard !context.blocksBusinessInteraction else { return }
-                    Task {
-                        await context.triggerAction(action)
+            if (props.actionLabel != nil && props.action != nil) || (!context.isPreviewMode && context.onOpenBatchImport != nil) {
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    if let label = props.actionLabel, let action = props.action {
+                        Button(label) {
+                            guard !context.blocksBusinessInteraction else { return }
+                            Task {
+                                await context.triggerAction(action)
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .tint(context.accentColor)
+                        .allowsHitTesting(!context.isSelectionMode)
+                    }
+                    if !context.isPreviewMode, let onOpenBatchImport = context.onOpenBatchImport {
+                        Button {
+                            guard !context.blocksBusinessInteraction else { return }
+                            onOpenBatchImport()
+                        } label: {
+                            Label(
+                                HolmKitL10n.isEnglish() ? "Paste / Import CSV" : "粘贴或 CSV 批量导入",
+                                systemImage: "square.and.arrow.down.on.square"
+                            )
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .allowsHitTesting(!context.isSelectionMode)
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .tint(context.accentColor)
-                .allowsHitTesting(!context.isSelectionMode)
                 .padding(.top, DesignTokens.Spacing.xs)
             }
         }

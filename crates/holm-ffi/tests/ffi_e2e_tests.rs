@@ -139,6 +139,7 @@ fn ffi_engine_end_to_end_seeds_actions_shaper_rollback_and_export() {
                 selected_ir_node_id: Some("card_active_mg".to_string()),
             },
             instruction: "将当前体内残留卡片色调改为 warning 并新增必填 field".to_string(),
+            inject_memories: true,
         })
         .expect("begin_shape");
     let session_id = match step1 {
@@ -210,6 +211,7 @@ fn ffi_engine_end_to_end_seeds_actions_shaper_rollback_and_export() {
         .begin_shape(FfiShapeRequest {
             mode: FfiShapeMode::CreateIsland,
             instruction: "测试丢弃会话".to_string(),
+            inject_memories: true,
         })
         .expect("begin discard shape");
     if let FfiShapeStep::NeedLlm { session_id, .. } = discard_step {
@@ -282,6 +284,7 @@ fn ffi_engine_file_db_and_rollback_gate_rejection() {
                     selected_ir_node_id: None,
                 },
                 instruction: "在支出分类中新增「奖金」选项".to_string(),
+                inject_memories: true,
             })
             .expect("begin_shape");
         let sid = match step {
@@ -514,6 +517,7 @@ fn ffi_menubar_snapshot_refine_cancel_and_desktop_column_e2e() {
                 selected_ir_node_id: Some("sec_quick_add".to_string()),
             },
             instruction: "把快捷打卡区设为通栏".to_string(),
+            inject_memories: true,
         })
         .expect("begin_shape");
     let sid = match step0 {

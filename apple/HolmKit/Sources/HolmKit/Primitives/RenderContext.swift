@@ -8,8 +8,13 @@ public struct RenderContext {
     public let viewId: String
     public let accentColor: Color
     public let isPreviewMode: Bool
+    /// Allows Point-to-Edit selection and right-click/hover AI Modify on New Island (L3) Ghost Previews
+    /// while keeping all business mutations strictly disabled.
+    public let allowPointToEditInPreview: Bool
     public let isShortcutSuppressed: Bool
     public let onRequestAiModify: (@MainActor (_ irNodeId: String, _ suggestedPrompt: String?) -> Void)?
+    /// Optional empty-state entry opening the Batch Record Import sheet (Journey 2).
+    public let onOpenBatchImport: (@MainActor () -> Void)?
     /// Point-to-Edit selection mode. Leaf controls ignore hit-testing and business callbacks while `true`.
     public let isSelectionMode: Bool
     /// Depth of the node currently being rendered (`Page` root is `0`).
@@ -23,8 +28,10 @@ public struct RenderContext {
         viewId: String,
         accentColor: Color = .accentColor,
         isPreviewMode: Bool = false,
+        allowPointToEditInPreview: Bool = false,
         isShortcutSuppressed: Bool = false,
         onRequestAiModify: (@MainActor (_ irNodeId: String, _ suggestedPrompt: String?) -> Void)? = nil,
+        onOpenBatchImport: (@MainActor () -> Void)? = nil,
         isSelectionMode: Bool = false,
         depth: Int = 0,
         ancestorPath: [AncestorBreadcrumbItem] = []
@@ -34,8 +41,10 @@ public struct RenderContext {
         self.viewId = viewId
         self.accentColor = accentColor
         self.isPreviewMode = isPreviewMode
+        self.allowPointToEditInPreview = allowPointToEditInPreview
         self.isShortcutSuppressed = isShortcutSuppressed
         self.onRequestAiModify = onRequestAiModify
+        self.onOpenBatchImport = onOpenBatchImport
         self.isSelectionMode = isSelectionMode
         self.depth = depth
         self.ancestorPath = ancestorPath
@@ -61,8 +70,10 @@ public struct RenderContext {
             viewId: viewId,
             accentColor: accentColor,
             isPreviewMode: isPreviewMode,
+            allowPointToEditInPreview: allowPointToEditInPreview,
             isShortcutSuppressed: isShortcutSuppressed,
             onRequestAiModify: onRequestAiModify,
+            onOpenBatchImport: onOpenBatchImport,
             isSelectionMode: isSelectionMode,
             depth: depth + 1,
             ancestorPath: ancestorPath + [item]
@@ -77,8 +88,10 @@ public struct RenderContext {
             viewId: viewId,
             accentColor: accentColor,
             isPreviewMode: isPreviewMode,
+            allowPointToEditInPreview: allowPointToEditInPreview,
             isShortcutSuppressed: isShortcutSuppressed,
             onRequestAiModify: onRequestAiModify,
+            onOpenBatchImport: onOpenBatchImport,
             isSelectionMode: isSelectionMode,
             depth: depth,
             ancestorPath: ancestorPath
@@ -172,7 +185,7 @@ struct AiModifyContextModifier: ViewModifier {
     @State private var isHovered = false
 
     func body(content: Content) -> some View {
-        let isAvailable = enabled && !context.isPreviewMode && !context.isSelectionMode
+        let isAvailable = enabled && (!context.isPreviewMode || context.allowPointToEditInPreview) && !context.isSelectionMode
         content
             .contextMenu {
                 if isAvailable, let handler = context.onRequestAiModify {

@@ -586,6 +586,7 @@ public struct BatchRecordImportSheet: View {
 
         return VStack(alignment: .leading, spacing: 2) {
             if isEditing {
+                #if os(macOS)
                 TextField(field.name, text: $editingDraftText)
                     .textFieldStyle(.roundedBorder)
                     .font(.caption)
@@ -596,6 +597,15 @@ public struct BatchRecordImportSheet: View {
                     .onExitCommand {
                         editingCell = nil
                     }
+                #else
+                TextField(field.name, text: $editingDraftText)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.caption)
+                    .focused($isInlineEditorFocused)
+                    .onSubmit {
+                        commitInlineEdit(row: row, fieldName: field.name)
+                    }
+                #endif
             } else {
                 Text(value.isEmpty ? "—" : value)
                     .font(.caption)

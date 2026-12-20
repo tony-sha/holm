@@ -40,6 +40,34 @@ extension LiveHolmEngineClient: HolmSyncEngineClient {
         }
     }
 
+    public func syncPreparePushWithOptions(
+        deviceId: String,
+        masterKey: Data,
+        includeGlobalPrefs: Bool
+    ) async throws -> [EncryptedDeltaBlob] {
+        do {
+            return try engine
+                .syncPreparePushWithOptions(
+                    deviceId: deviceId,
+                    masterKey: masterKey,
+                    includeGlobalPrefs: includeGlobalPrefs
+                )
+                .map { blob in
+                    EncryptedDeltaBlob(fileName: blob.fileName, bytes: blob.bytes, opIds: blob.opIds)
+                }
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func syncRescanQuarantinedV2Once() async throws -> [String] {
+        do {
+            return try engine.syncRescanQuarantinedV2Once()
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
     public func syncMarkPushed(opIds: [String], nowMs: Int64) async throws -> UInt64 {
         do {
             return try engine.syncMarkPushed(opIds: opIds, nowMs: nowMs)

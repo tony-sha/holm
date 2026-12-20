@@ -19,9 +19,32 @@ public struct ShaperOverlayView: View {
     public let onDismiss: (() -> Void)?
     public let isShortcutSuppressed: Bool
 
-    @State private var promptText: String = ""
     @State private var followUpText: String = ""
     @State private var applyError: String?
+    @State private var isMemoryEditorPresented: Bool = false
+    @State private var editingMemory: ShaperMemoryItem?
+    @State private var memorySlugDraft: String = ""
+    @State private var memoryContentDraft: String = ""
+    @State private var memoryCategoryDraft: ShaperMemoryCategory = .styleLayout
+    @State private var memoryErrorText: String?
+
+    private var promptBinding: Binding<String> {
+        let key = targetScopeKey
+        let fallback = initialPrompt
+        return Binding(
+            get: { coordinator.draftText(for: key, initialPrompt: fallback) },
+            set: { coordinator.setDraftText($0, for: key) }
+        )
+    }
+
+    private var promptText: String {
+        get { coordinator.draftText(for: targetScopeKey, initialPrompt: initialPrompt) }
+        nonmutating set { coordinator.setDraftText(newValue, for: targetScopeKey) }
+    }
+
+    private var suggestionLanguage: SuggestionLanguage {
+        HolmKitL10n.isEnglish() ? .en : .zhHans
+    }
 
     public init(
         coordinator: ShaperCoordinator,
@@ -51,26 +74,58 @@ public struct ShaperOverlayView: View {
         self.onDismiss = onDismiss
     }
 
+    private var dimensionChips: [PromptDimensionChip] {
+        PromptSuggestionEngine.dimensionChips(language: suggestionLanguage)
+    }
+
     private var suggestions: [String] {
+        if let islandId, let ctx = coordinator.suggestionContexts[islandId] {
+            let items = PromptSuggestionEngine.contextSuggestions(
+                context: ctx,
+                selectedNodeType: nil,
+                language: suggestionLanguage
+            )
+            if !items.isEmpty {
+                return items.map(\.instruction)
+            }
+        }
         if islandId == nil {
-            return [
-                "做一个读书笔记岛，记录书名、页数和评分",
-                "创建一个睡眠追踪岛，统计每日入睡时长",
-                "建一个订阅管理岛，追踪月度固定开销",
-            ]
+            return suggestionLanguage == .en
+                ? [
+                    "Build a reading log island tracking title, pages, and rating",
+                    "Create a sleep tracker island for daily duration and quality",
+                    "Build a subscription tracker island for monthly fixed costs",
+                ]
+                : [
+                    "做一个读书笔记岛，记录书名、页数和评分",
+                    "创建一个睡眠追踪岛，统计每日入睡时长",
+                    "建一个订阅管理岛，追踪月度固定开销",
+                ]
         }
         if targetIrNodeId != nil {
-            return [
-                "增加一个今日提醒横幅",
-                "调整指标卡片颜色与副标题文案",
-                "增加高阈值警告状态提示",
-            ]
+            return suggestionLanguage == .en
+                ? [
+                    "Add a daily reminder banner",
+                    "Refine metric card colors and subtitle copy",
+                    "Add a high-threshold warning indicator",
+                ]
+                : [
+                    "增加一个今日提醒横幅",
+                    "调整指标卡片颜色与副标题文案",
+                    "增加高阈值警告状态提示",
+                ]
         }
-        return [
-            "增加每日目标提示卡片",
-            "在首页加入更直观的趋势提示",
-            "补充一条快捷操作按钮",
-        ]
+        return suggestionLanguage == .en
+            ? [
+                "Add a daily goal card",
+                "Highlight a 7-day trend summary on home",
+                "Add a quick-log action button",
+            ]
+            : [
+                "增加每日目标提示卡片",
+                "在首页加入更直观的趋势提示",
+                "补充一条快捷操作按钮",
+            ]
     }
 
     private var targetScopeKey: String {
@@ -101,6 +156,38 @@ public struct ShaperOverlayView: View {
                         }
                     }
                 }
+
+                // Design v2 §8.2: compact secondary row so scopeBadge + ModelQuickSwitcher never crowd 300-340pt inspector.
+                MemoryStatusCapsule(
+                    memories: coordinator.memories,
+                    injectMemoriesForRequest: coordinator.injectMemoriesForNextRequest,
+                    language: suggestionLanguage,
+                    onToggleInjectForRequest: { enabled in
+                        coordinator.injectMemoriesForNextRequest = enabled
+                    },
+                    onToggleMemoryEnabled: { id, enabled in
+                        Task { await coordinator.toggleMemoryEnabled(memoryId: id, enabled: enabled) }
+                    },
+                    onDeleteMemory: { id in
+                        Task { await coordinator.deleteMemory(memoryId: id) }
+                    },
+                    onEditMemory: { item in
+                        editingMemory = item
+                        memoryCategoryDraft = item.category
+                        memorySlugDraft = item.keySlug
+                        memoryContentDraft = item.content
+                        memoryErrorText = nil
+                        isMemoryEditorPresented = true
+                    },
+                    onAddMemory: {
+                        editingMemory = nil
+                        memoryCategoryDraft = .styleLayout
+                        memorySlugDraft = ""
+                        memoryContentDraft = ""
+                        memoryErrorText = nil
+                        isMemoryEditorPresented = true
+                    }
+                )
 
                 if !hasSelectedModel {
                     HStack(spacing: DesignTokens.Spacing.sm) {
@@ -152,20 +239,85 @@ public struct ShaperOverlayView: View {
             }
             .padding(DesignTokens.Spacing.lg)
         }
-        .onAppear {
-            promptText = initialPrompt
+        .task(id: targetScopeKey) {
             applyError = nil
+            await coordinator.refreshMemories()
+            if let islandId {
+                await coordinator.loadSuggestionContext(for: islandId)
+            }
         }
-        .onChange(of: targetScopeKey) { _, _ in
-            promptText = initialPrompt
-            followUpText = ""
+        .onAppear {
+            if coordinator.promptDrafts[targetScopeKey] == nil && !initialPrompt.isEmpty {
+                coordinator.setDraftText(initialPrompt, for: targetScopeKey)
+            }
             applyError = nil
         }
         .onChange(of: initialPrompt) { _, newValue in
-            if !newValue.isEmpty {
-                promptText = newValue
+            if !newValue.isEmpty && coordinator.draftText(for: targetScopeKey).isEmpty {
+                coordinator.setDraftText(newValue, for: targetScopeKey)
             }
         }
+        .sheet(isPresented: $isMemoryEditorPresented) {
+            memoryEditorSheet
+        }
+    }
+
+    private var memoryEditorSheet: some View {
+        NavigationStack {
+            Form {
+                Picker(suggestionLanguage == .en ? "Category" : "偏好分类", selection: $memoryCategoryDraft) {
+                    Text(suggestionLanguage == .en ? "Style & Layout" : "风格与布局").tag(ShaperMemoryCategory.styleLayout)
+                    Text(suggestionLanguage == .en ? "Units & Thresholds" : "单位与阈值").tag(ShaperMemoryCategory.unitThreshold)
+                    Text(suggestionLanguage == .en ? "Favorite Instruction" : "常用指令").tag(ShaperMemoryCategory.favoriteInstruction)
+                }
+                TextField(suggestionLanguage == .en ? "Key slug (e.g. compact_grid)" : "标识（如 compact_grid）", text: $memorySlugDraft)
+                TextField(suggestionLanguage == .en ? "Preference content" : "偏好内容（如默认使用紧凑双列网格）", text: $memoryContentDraft, axis: .vertical)
+                    .lineLimit(2 ... 5)
+                if let memoryErrorText {
+                    Text(memoryErrorText)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle(
+                editingMemory == nil
+                    ? (suggestionLanguage == .en ? "New Preference" : "新增偏好记忆")
+                    : (suggestionLanguage == .en ? "Edit Preference" : "编辑偏好记忆")
+            )
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(suggestionLanguage == .en ? "Cancel" : "取消") {
+                        isMemoryEditorPresented = false
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(suggestionLanguage == .en ? "Save" : "保存") {
+                        Task {
+                            do {
+                                try await coordinator.upsertMemory(
+                                    memoryId: editingMemory?.memoryId,
+                                    category: memoryCategoryDraft,
+                                    keySlug: memorySlugDraft,
+                                    content: memoryContentDraft,
+                                    enabled: editingMemory?.enabled ?? true
+                                )
+                                isMemoryEditorPresented = false
+                            } catch {
+                                memoryErrorText = error.localizedDescription
+                            }
+                        }
+                    }
+                    .disabled(
+                        memorySlugDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || memoryContentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    )
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 380, minHeight: 280)
+        #endif
     }
 
     @ViewBuilder
@@ -174,7 +326,7 @@ public struct ShaperOverlayView: View {
             Text(islandId == nil ? "描述你想创造的新小岛" : "告诉 Shaper 如何调整")
                 .font(.subheadline.weight(.medium))
 
-            TextEditor(text: $promptText)
+            TextEditor(text: promptBinding)
                 .font(.body)
                 .frame(minHeight: 84, maxHeight: 130)
                 .padding(DesignTokens.Spacing.xs)
@@ -184,6 +336,30 @@ public struct ShaperOverlayView: View {
                         .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
                 )
                 .disabled(coordinator.isRunning)
+        }
+
+        if islandId == nil {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: DesignTokens.Spacing.xs) {
+                    ForEach(dimensionChips) { chip in
+                        let selected = PromptSuggestionEngine.isChipSelected(chip, in: promptText)
+                        Button {
+                            promptText = PromptSuggestionEngine.toggleDimensionChip(
+                                chip,
+                                in: promptText,
+                                language: suggestionLanguage
+                            )
+                        } label: {
+                            Text(chip.label)
+                                .font(.caption)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .tint(selected ? .accentColor : .secondary)
+                        .disabled(coordinator.isRunning)
+                    }
+                }
+            }
         }
 
         ScrollView(.horizontal, showsIndicators: false) {
@@ -288,15 +464,18 @@ public struct ShaperOverlayView: View {
             EmptyView()
 
         case let .running(_, attempt, stageLabel):
-            HStack(spacing: DesignTokens.Spacing.sm) {
-                ProgressView()
-                    .controlSize(.small)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(stageLabel)
-                        .font(.subheadline.weight(.medium))
-                    Text("第 \(attempt)/6 轮 · 脱敏上下文与四道校验闸门保护中")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+                ShaperStageProgressBar(currentStage: coordinator.currentStage)
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    ProgressView()
+                        .controlSize(.small)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(stageLabel)
+                            .font(.subheadline.weight(.medium))
+                        Text("第 \(attempt)/6 轮 · 脱敏上下文与四道校验闸门保护中")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .padding(DesignTokens.Spacing.md)
@@ -348,6 +527,32 @@ public struct ShaperOverlayView: View {
                     Text("继续追问微调（在当前预览上叠加）")
                         .font(.caption.weight(.semibold))
 
+                    if let previewTargetId = coordinator.previewTargetIrNodeId {
+                        HStack(spacing: DesignTokens.Spacing.xs) {
+                            Image(systemName: "scope")
+                                .font(.caption2)
+                            Text(
+                                coordinator.previewTargetDisplayLabel.map { "定向修改 · \($0) (\(previewTargetId))" }
+                                    ?? "定向修改 · \(previewTargetId)"
+                            )
+                            .font(.caption2.weight(.medium))
+                            .lineLimit(1)
+                            Spacer(minLength: 4)
+                            Button {
+                                coordinator.clearPreviewTarget()
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.caption2)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("清除定向目标")
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.accentColor.opacity(0.12), in: Capsule())
+                        .foregroundStyle(Color.accentColor)
+                    }
+
                     TextEditor(text: $followUpText)
                         .font(.body)
                         .frame(minHeight: 62, maxHeight: 96)
@@ -371,10 +576,11 @@ public struct ShaperOverlayView: View {
                         applyError = nil
                         let trimmed = followUpText.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !trimmed.isEmpty else { return }
+                        let effectiveTarget = coordinator.previewTargetIrNodeId ?? targetIrNodeId
                         followUpText = ""
                         coordinator.refineShaping(
                             instruction: trimmed,
-                            targetIrNodeId: targetIrNodeId
+                            targetIrNodeId: effectiveTarget
                         )
                     } label: {
                         Label("追加微调", systemImage: "wand.and.stars")

@@ -606,14 +606,45 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func beginShape(req: FfiShapeRequest) throws  -> FfiShapeStep
     
     /**
+     * Channel 2B: builds a privacy-safe prompt containing ONLY `EntitySpec` + pasted text (0 real records).
+     */
+    func buildBatchExtractPrompt(islandId: String, entity: String, rawText: String) throws  -> String
+    
+    /**
+     * Channel 2C: builds a repair prompt containing ONLY schema + invalid rows and their field errors.
+     */
+    func buildRepairRowsPrompt(islandId: String, entity: String, errorRowsJson: String) throws  -> String
+    
+    /**
+     * Channel 2A: builds a smart column-mapping prompt containing ONLY headers + up to 3 sample rows + `EntitySpec`.
+     */
+    func buildSmartColumnMappingPrompt(islandId: String, entity: String, rawInput: String, format: FfiBatchInputFormat) throws  -> String
+    
+    /**
      * Cancels an in-flight refinement round while preserving any prior validated preview.
      */
     func cancelRefine(sessionId: String) 
     
     /**
+     * Revalidates every approved row and commits them in one atomic SQLite transaction.
+     * Rolls back the entire batch if any row fails validation or storage insertion.
+     */
+    func commitBatchRecords(islandId: String, entity: String, approvedRowsJson: String, nowMs: Int64, tzOffsetSecs: Int32) throws  -> UInt64
+    
+    /**
+     * Validates (Gates 1..=4), conflict-renames if needed, and commits an imported island package.
+     */
+    func commitImportIslandFile(fileContent: String, nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiIslandSummary
+    
+    /**
      * Atomically commits a validated Shaper preview session as a new island or revision.
      */
     func commitShape(sessionId: String, nowMs: Int64) throws  -> FfiRevisionInfo
+    
+    /**
+     * Soft-deletes a Shaper Memory (syncable tombstone with HLC LWW).
+     */
+    func deleteShaperMemory(memoryId: String, nowMs: Int64) throws 
     
     /**
      * Discards an active Shaper session with zero storage side effects.
@@ -626,14 +657,29 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func executeAction(req: FfiActionRequest) throws  -> FfiActionOutcome
     
     /**
+     * Compiles an island into a self-contained zero-network single-file HTML document.
+     */
+    func exportIslandHtml(islandId: String, mode: FfiHtmlExportMode, locale: String, nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiHtmlExportResult
+    
+    /**
      * Exports an island's metadata, revision history, and active records as deterministic JSON.
      */
     func exportIslandJson(islandId: String) throws  -> String
     
     /**
+     * Exports a pure `.holm.json` template package containing zero real user records.
+     */
+    func exportIslandPackageJson(islandId: String) throws  -> String
+    
+    /**
      * Returns the declarative pre-confirmation specification (`confirm`) for an action, if any.
      */
     func getActionConfirm(islandId: String, actionId: String) throws  -> FfiConfirmSpec?
+    
+    /**
+     * Computes a zero-PII structural summary of an island for local prompt recommendations.
+     */
+    func getIslandSuggestionContext(islandId: String) throws  -> FfiSuggestionContext
     
     /**
      * Installs a validated seed IR JSON into storage if `meta.island_id` does not yet exist.
@@ -652,6 +698,11 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func listRevisions(islandId: String) throws  -> [FfiRevisionInfo]
     
     /**
+     * Lists persisted Shaper Memories (excluding soft-deleted rows).
+     */
+    func listShaperMemories(includeDisabled: Bool) throws  -> [FfiShaperMemory]
+    
+    /**
      * Evaluates queries and builds a flat `FfiResolvedArena` snapshot for `view_id`.
      */
     func loadIslandSnapshot(islandId: String, viewId: String, viewState: [String: FfiHolmValue], routeParams: [String: FfiHolmValue], snapshotSeq: UInt64, nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiIslandSnapshot
@@ -660,6 +711,36 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      * Evaluates `home` with `view_state` and extracts a flat Menu Bar snapshot.
      */
     func loadMenubarSnapshot(islandId: String, viewState: [String: FfiHolmValue], snapshotSeq: UInt64, nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiMenuBarSnapshot
+    
+    /**
+     * Channel 2B: strips Markdown fences, unwraps `{"rows": [...]}`, and validates every row via `holm-runtime::import`.
+     */
+    func parseBatchExtractResponse(islandId: String, entity: String, llmRawResponse: String, nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiBatchParseResult
+    
+    /**
+     * Channel 1: deterministically parses CSV/TSV/JSON text (0 LLM calls).
+     */
+    func parseBatchRecords(islandId: String, entity: String, rawInput: String, format: FfiBatchInputFormat, columnOverrides: [String: String], nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiBatchParseResult
+    
+    /**
+     * Channel 1 (bytes variant): validates UTF-8 and returns a friendly error for GBK/Shift-JIS.
+     */
+    func parseBatchRecordsBytes(islandId: String, entity: String, rawBytes: Data, format: FfiBatchInputFormat, columnOverrides: [String: String], nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiBatchParseResult
+    
+    /**
+     * Channel 2C: parses LLM repair response and revalidates each repaired row deterministically.
+     */
+    func parseRepairRowsResponse(islandId: String, entity: String, llmRawResponse: String, nowMs: Int64, tzOffsetSecs: Int32) throws  -> [FfiImportRowPreview]
+    
+    /**
+     * Channel 2A: parses LLM column mapping JSON and filters out unknown target fields.
+     */
+    func parseSmartColumnMappingResponse(islandId: String, entity: String, llmRawResponse: String) throws  -> [String: String]
+    
+    /**
+     * Parses and validates an `.html` or `.holm.json` island package without mutating storage.
+     */
+    func previewImportIslandFile(fileContent: String, nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiImportPreview
     
     /**
      * Starts a follow-up refinement round on an existing ready Shaper preview session.
@@ -717,6 +798,16 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func syncPreparePush(deviceId: String, masterKey: Data) throws  -> [FfiEncryptedDeltaBlob]
     
     /**
+     * Packages unsynced local `oplog` entries with explicit opt-in for global Shaper Memory sync (`batch_version = 2`).
+     */
+    func syncPreparePushWithOptions(deviceId: String, masterKey: Data, includeGlobalPrefs: Bool) throws  -> [FfiEncryptedDeltaBlob]
+    
+    /**
+     * Runs the one-time v0.2.0 rescan of quarantined blobs so v2 global preference envelopes can be retried.
+     */
+    func syncRescanQuarantinedV2Once() throws  -> [String]
+    
+    /**
      * Resets `oplog.synced_at` to `NULL` so local operations can be re-pushed.
      */
     func syncResetPushCursor() throws  -> UInt64
@@ -731,6 +822,11 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      * (including pulled remote history) and clears `sync_downloaded_blobs`.
      */
     func syncSynthesizeFullOplogBaseline(nowMs: Int64) throws  -> UInt64
+    
+    /**
+     * Creates or updates a Shaper Memory with privacy leak checks enforced in Rust.
+     */
+    func upsertShaperMemory(memoryId: String?, category: FfiMemoryCategory, keySlug: String, content: String, enabled: Bool, nowMs: Int64) throws  -> FfiShaperMemory
     
 }
 /**
@@ -833,6 +929,46 @@ open func beginShape(req: FfiShapeRequest)throws  -> FfiShapeStep  {
 }
     
     /**
+     * Channel 2B: builds a privacy-safe prompt containing ONLY `EntitySpec` + pasted text (0 real records).
+     */
+open func buildBatchExtractPrompt(islandId: String, entity: String, rawText: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_build_batch_extract_prompt(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(entity),
+        FfiConverterString.lower(rawText),$0
+    )
+})
+}
+    
+    /**
+     * Channel 2C: builds a repair prompt containing ONLY schema + invalid rows and their field errors.
+     */
+open func buildRepairRowsPrompt(islandId: String, entity: String, errorRowsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_build_repair_rows_prompt(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(entity),
+        FfiConverterString.lower(errorRowsJson),$0
+    )
+})
+}
+    
+    /**
+     * Channel 2A: builds a smart column-mapping prompt containing ONLY headers + up to 3 sample rows + `EntitySpec`.
+     */
+open func buildSmartColumnMappingPrompt(islandId: String, entity: String, rawInput: String, format: FfiBatchInputFormat)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_build_smart_column_mapping_prompt(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(entity),
+        FfiConverterString.lower(rawInput),
+        FfiConverterTypeFfiBatchInputFormat_lower(format),$0
+    )
+})
+}
+    
+    /**
      * Cancels an in-flight refinement round while preserving any prior validated preview.
      */
 open func cancelRefine(sessionId: String)  {try! rustCall() {
@@ -840,6 +976,35 @@ open func cancelRefine(sessionId: String)  {try! rustCall() {
         FfiConverterString.lower(sessionId),$0
     )
 }
+}
+    
+    /**
+     * Revalidates every approved row and commits them in one atomic SQLite transaction.
+     * Rolls back the entire batch if any row fails validation or storage insertion.
+     */
+open func commitBatchRecords(islandId: String, entity: String, approvedRowsJson: String, nowMs: Int64, tzOffsetSecs: Int32)throws  -> UInt64  {
+    return try  FfiConverterUInt64.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_commit_batch_records(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(entity),
+        FfiConverterString.lower(approvedRowsJson),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterInt32.lower(tzOffsetSecs),$0
+    )
+})
+}
+    
+    /**
+     * Validates (Gates 1..=4), conflict-renames if needed, and commits an imported island package.
+     */
+open func commitImportIslandFile(fileContent: String, nowMs: Int64, tzOffsetSecs: Int32)throws  -> FfiIslandSummary  {
+    return try  FfiConverterTypeFfiIslandSummary_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_commit_import_island_file(self.uniffiClonePointer(),
+        FfiConverterString.lower(fileContent),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterInt32.lower(tzOffsetSecs),$0
+    )
+})
 }
     
     /**
@@ -852,6 +1017,17 @@ open func commitShape(sessionId: String, nowMs: Int64)throws  -> FfiRevisionInfo
         FfiConverterInt64.lower(nowMs),$0
     )
 })
+}
+    
+    /**
+     * Soft-deletes a Shaper Memory (syncable tombstone with HLC LWW).
+     */
+open func deleteShaperMemory(memoryId: String, nowMs: Int64)throws   {try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_delete_shaper_memory(self.uniffiClonePointer(),
+        FfiConverterString.lower(memoryId),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+}
 }
     
     /**
@@ -876,11 +1052,37 @@ open func executeAction(req: FfiActionRequest)throws  -> FfiActionOutcome  {
 }
     
     /**
+     * Compiles an island into a self-contained zero-network single-file HTML document.
+     */
+open func exportIslandHtml(islandId: String, mode: FfiHtmlExportMode, locale: String, nowMs: Int64, tzOffsetSecs: Int32)throws  -> FfiHtmlExportResult  {
+    return try  FfiConverterTypeFfiHtmlExportResult_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_export_island_html(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterTypeFfiHtmlExportMode_lower(mode),
+        FfiConverterString.lower(locale),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterInt32.lower(tzOffsetSecs),$0
+    )
+})
+}
+    
+    /**
      * Exports an island's metadata, revision history, and active records as deterministic JSON.
      */
 open func exportIslandJson(islandId: String)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_method_holmengine_export_island_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),$0
+    )
+})
+}
+    
+    /**
+     * Exports a pure `.holm.json` template package containing zero real user records.
+     */
+open func exportIslandPackageJson(islandId: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_export_island_package_json(self.uniffiClonePointer(),
         FfiConverterString.lower(islandId),$0
     )
 })
@@ -894,6 +1096,17 @@ open func getActionConfirm(islandId: String, actionId: String)throws  -> FfiConf
     uniffi_holm_ffi_fn_method_holmengine_get_action_confirm(self.uniffiClonePointer(),
         FfiConverterString.lower(islandId),
         FfiConverterString.lower(actionId),$0
+    )
+})
+}
+    
+    /**
+     * Computes a zero-PII structural summary of an island for local prompt recommendations.
+     */
+open func getIslandSuggestionContext(islandId: String)throws  -> FfiSuggestionContext  {
+    return try  FfiConverterTypeFfiSuggestionContext_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_get_island_suggestion_context(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),$0
     )
 })
 }
@@ -932,6 +1145,17 @@ open func listRevisions(islandId: String)throws  -> [FfiRevisionInfo]  {
 }
     
     /**
+     * Lists persisted Shaper Memories (excluding soft-deleted rows).
+     */
+open func listShaperMemories(includeDisabled: Bool)throws  -> [FfiShaperMemory]  {
+    return try  FfiConverterSequenceTypeFfiShaperMemory.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_list_shaper_memories(self.uniffiClonePointer(),
+        FfiConverterBool.lower(includeDisabled),$0
+    )
+})
+}
+    
+    /**
      * Evaluates queries and builds a flat `FfiResolvedArena` snapshot for `view_id`.
      */
 open func loadIslandSnapshot(islandId: String, viewId: String, viewState: [String: FfiHolmValue], routeParams: [String: FfiHolmValue], snapshotSeq: UInt64, nowMs: Int64, tzOffsetSecs: Int32)throws  -> FfiIslandSnapshot  {
@@ -957,6 +1181,96 @@ open func loadMenubarSnapshot(islandId: String, viewState: [String: FfiHolmValue
         FfiConverterString.lower(islandId),
         FfiConverterDictionaryStringTypeFfiHolmValue.lower(viewState),
         FfiConverterUInt64.lower(snapshotSeq),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterInt32.lower(tzOffsetSecs),$0
+    )
+})
+}
+    
+    /**
+     * Channel 2B: strips Markdown fences, unwraps `{"rows": [...]}`, and validates every row via `holm-runtime::import`.
+     */
+open func parseBatchExtractResponse(islandId: String, entity: String, llmRawResponse: String, nowMs: Int64, tzOffsetSecs: Int32)throws  -> FfiBatchParseResult  {
+    return try  FfiConverterTypeFfiBatchParseResult_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_parse_batch_extract_response(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(entity),
+        FfiConverterString.lower(llmRawResponse),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterInt32.lower(tzOffsetSecs),$0
+    )
+})
+}
+    
+    /**
+     * Channel 1: deterministically parses CSV/TSV/JSON text (0 LLM calls).
+     */
+open func parseBatchRecords(islandId: String, entity: String, rawInput: String, format: FfiBatchInputFormat, columnOverrides: [String: String], nowMs: Int64, tzOffsetSecs: Int32)throws  -> FfiBatchParseResult  {
+    return try  FfiConverterTypeFfiBatchParseResult_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_parse_batch_records(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(entity),
+        FfiConverterString.lower(rawInput),
+        FfiConverterTypeFfiBatchInputFormat_lower(format),
+        FfiConverterDictionaryStringString.lower(columnOverrides),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterInt32.lower(tzOffsetSecs),$0
+    )
+})
+}
+    
+    /**
+     * Channel 1 (bytes variant): validates UTF-8 and returns a friendly error for GBK/Shift-JIS.
+     */
+open func parseBatchRecordsBytes(islandId: String, entity: String, rawBytes: Data, format: FfiBatchInputFormat, columnOverrides: [String: String], nowMs: Int64, tzOffsetSecs: Int32)throws  -> FfiBatchParseResult  {
+    return try  FfiConverterTypeFfiBatchParseResult_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_parse_batch_records_bytes(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(entity),
+        FfiConverterData.lower(rawBytes),
+        FfiConverterTypeFfiBatchInputFormat_lower(format),
+        FfiConverterDictionaryStringString.lower(columnOverrides),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterInt32.lower(tzOffsetSecs),$0
+    )
+})
+}
+    
+    /**
+     * Channel 2C: parses LLM repair response and revalidates each repaired row deterministically.
+     */
+open func parseRepairRowsResponse(islandId: String, entity: String, llmRawResponse: String, nowMs: Int64, tzOffsetSecs: Int32)throws  -> [FfiImportRowPreview]  {
+    return try  FfiConverterSequenceTypeFfiImportRowPreview.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_parse_repair_rows_response(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(entity),
+        FfiConverterString.lower(llmRawResponse),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterInt32.lower(tzOffsetSecs),$0
+    )
+})
+}
+    
+    /**
+     * Channel 2A: parses LLM column mapping JSON and filters out unknown target fields.
+     */
+open func parseSmartColumnMappingResponse(islandId: String, entity: String, llmRawResponse: String)throws  -> [String: String]  {
+    return try  FfiConverterDictionaryStringString.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_parse_smart_column_mapping_response(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(entity),
+        FfiConverterString.lower(llmRawResponse),$0
+    )
+})
+}
+    
+    /**
+     * Parses and validates an `.html` or `.holm.json` island package without mutating storage.
+     */
+open func previewImportIslandFile(fileContent: String, nowMs: Int64, tzOffsetSecs: Int32)throws  -> FfiImportPreview  {
+    return try  FfiConverterTypeFfiImportPreview_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_preview_import_island_file(self.uniffiClonePointer(),
+        FfiConverterString.lower(fileContent),
         FfiConverterInt64.lower(nowMs),
         FfiConverterInt32.lower(tzOffsetSecs),$0
     )
@@ -1095,6 +1409,29 @@ open func syncPreparePush(deviceId: String, masterKey: Data)throws  -> [FfiEncry
 }
     
     /**
+     * Packages unsynced local `oplog` entries with explicit opt-in for global Shaper Memory sync (`batch_version = 2`).
+     */
+open func syncPreparePushWithOptions(deviceId: String, masterKey: Data, includeGlobalPrefs: Bool)throws  -> [FfiEncryptedDeltaBlob]  {
+    return try  FfiConverterSequenceTypeFfiEncryptedDeltaBlob.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_sync_prepare_push_with_options(self.uniffiClonePointer(),
+        FfiConverterString.lower(deviceId),
+        FfiConverterData.lower(masterKey),
+        FfiConverterBool.lower(includeGlobalPrefs),$0
+    )
+})
+}
+    
+    /**
+     * Runs the one-time v0.2.0 rescan of quarantined blobs so v2 global preference envelopes can be retried.
+     */
+open func syncRescanQuarantinedV2Once()throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_sync_rescan_quarantined_v2_once(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
      * Resets `oplog.synced_at` to `NULL` so local operations can be re-pushed.
      */
 open func syncResetPushCursor()throws  -> UInt64  {
@@ -1121,6 +1458,22 @@ open func syncResolveRevisionBranch(branchRevId: String)throws   {try rustCallWi
 open func syncSynthesizeFullOplogBaseline(nowMs: Int64)throws  -> UInt64  {
     return try  FfiConverterUInt64.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_method_holmengine_sync_synthesize_full_oplog_baseline(self.uniffiClonePointer(),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Creates or updates a Shaper Memory with privacy leak checks enforced in Rust.
+     */
+open func upsertShaperMemory(memoryId: String?, category: FfiMemoryCategory, keySlug: String, content: String, enabled: Bool, nowMs: Int64)throws  -> FfiShaperMemory  {
+    return try  FfiConverterTypeFfiShaperMemory_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_upsert_shaper_memory(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(memoryId),
+        FfiConverterTypeFfiMemoryCategory_lower(category),
+        FfiConverterString.lower(keySlug),
+        FfiConverterString.lower(content),
+        FfiConverterBool.lower(enabled),
         FfiConverterInt64.lower(nowMs),$0
     )
 })
@@ -1509,6 +1862,108 @@ public func FfiConverterTypeFfiActionRequest_lift(_ buf: RustBuffer) throws -> F
 #endif
 public func FfiConverterTypeFfiActionRequest_lower(_ value: FfiActionRequest) -> RustBuffer {
     return FfiConverterTypeFfiActionRequest.lower(value)
+}
+
+
+public struct FfiBatchParseResult {
+    public var detectedFormat: FfiBatchInputFormat
+    public var entity: String
+    public var sourceColumns: [String]
+    public var columnMappings: [String: String]
+    public var unmappedColumns: [String]
+    public var rows: [FfiImportRowPreview]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(detectedFormat: FfiBatchInputFormat, entity: String, sourceColumns: [String], columnMappings: [String: String], unmappedColumns: [String], rows: [FfiImportRowPreview]) {
+        self.detectedFormat = detectedFormat
+        self.entity = entity
+        self.sourceColumns = sourceColumns
+        self.columnMappings = columnMappings
+        self.unmappedColumns = unmappedColumns
+        self.rows = rows
+    }
+}
+
+#if compiler(>=6)
+extension FfiBatchParseResult: Sendable {}
+#endif
+
+
+extension FfiBatchParseResult: Equatable, Hashable {
+    public static func ==(lhs: FfiBatchParseResult, rhs: FfiBatchParseResult) -> Bool {
+        if lhs.detectedFormat != rhs.detectedFormat {
+            return false
+        }
+        if lhs.entity != rhs.entity {
+            return false
+        }
+        if lhs.sourceColumns != rhs.sourceColumns {
+            return false
+        }
+        if lhs.columnMappings != rhs.columnMappings {
+            return false
+        }
+        if lhs.unmappedColumns != rhs.unmappedColumns {
+            return false
+        }
+        if lhs.rows != rhs.rows {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(detectedFormat)
+        hasher.combine(entity)
+        hasher.combine(sourceColumns)
+        hasher.combine(columnMappings)
+        hasher.combine(unmappedColumns)
+        hasher.combine(rows)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiBatchParseResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiBatchParseResult {
+        return
+            try FfiBatchParseResult(
+                detectedFormat: FfiConverterTypeFfiBatchInputFormat.read(from: &buf), 
+                entity: FfiConverterString.read(from: &buf), 
+                sourceColumns: FfiConverterSequenceString.read(from: &buf), 
+                columnMappings: FfiConverterDictionaryStringString.read(from: &buf), 
+                unmappedColumns: FfiConverterSequenceString.read(from: &buf), 
+                rows: FfiConverterSequenceTypeFfiImportRowPreview.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiBatchParseResult, into buf: inout [UInt8]) {
+        FfiConverterTypeFfiBatchInputFormat.write(value.detectedFormat, into: &buf)
+        FfiConverterString.write(value.entity, into: &buf)
+        FfiConverterSequenceString.write(value.sourceColumns, into: &buf)
+        FfiConverterDictionaryStringString.write(value.columnMappings, into: &buf)
+        FfiConverterSequenceString.write(value.unmappedColumns, into: &buf)
+        FfiConverterSequenceTypeFfiImportRowPreview.write(value.rows, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiBatchParseResult_lift(_ buf: RustBuffer) throws -> FfiBatchParseResult {
+    return try FfiConverterTypeFfiBatchParseResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiBatchParseResult_lower(_ value: FfiBatchParseResult) -> RustBuffer {
+    return FfiConverterTypeFfiBatchParseResult.lower(value)
 }
 
 
@@ -2186,6 +2641,100 @@ public func FfiConverterTypeFfiDiagnosticError_lower(_ value: FfiDiagnosticError
 }
 
 
+public struct FfiDiffSummaryCounts {
+    public var added: UInt32
+    public var modified: UInt32
+    public var moved: UInt32
+    public var removed: UInt32
+    public var schemaChanged: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(added: UInt32, modified: UInt32, moved: UInt32, removed: UInt32, schemaChanged: UInt32) {
+        self.added = added
+        self.modified = modified
+        self.moved = moved
+        self.removed = removed
+        self.schemaChanged = schemaChanged
+    }
+}
+
+#if compiler(>=6)
+extension FfiDiffSummaryCounts: Sendable {}
+#endif
+
+
+extension FfiDiffSummaryCounts: Equatable, Hashable {
+    public static func ==(lhs: FfiDiffSummaryCounts, rhs: FfiDiffSummaryCounts) -> Bool {
+        if lhs.added != rhs.added {
+            return false
+        }
+        if lhs.modified != rhs.modified {
+            return false
+        }
+        if lhs.moved != rhs.moved {
+            return false
+        }
+        if lhs.removed != rhs.removed {
+            return false
+        }
+        if lhs.schemaChanged != rhs.schemaChanged {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(added)
+        hasher.combine(modified)
+        hasher.combine(moved)
+        hasher.combine(removed)
+        hasher.combine(schemaChanged)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiDiffSummaryCounts: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiDiffSummaryCounts {
+        return
+            try FfiDiffSummaryCounts(
+                added: FfiConverterUInt32.read(from: &buf), 
+                modified: FfiConverterUInt32.read(from: &buf), 
+                moved: FfiConverterUInt32.read(from: &buf), 
+                removed: FfiConverterUInt32.read(from: &buf), 
+                schemaChanged: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiDiffSummaryCounts, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.added, into: &buf)
+        FfiConverterUInt32.write(value.modified, into: &buf)
+        FfiConverterUInt32.write(value.moved, into: &buf)
+        FfiConverterUInt32.write(value.removed, into: &buf)
+        FfiConverterUInt32.write(value.schemaChanged, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiDiffSummaryCounts_lift(_ buf: RustBuffer) throws -> FfiDiffSummaryCounts {
+    return try FfiConverterTypeFfiDiffSummaryCounts.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiDiffSummaryCounts_lower(_ value: FfiDiffSummaryCounts) -> RustBuffer {
+    return FfiConverterTypeFfiDiffSummaryCounts.lower(value)
+}
+
+
 public struct FfiDiscoveredModelRaw {
     public var rawId: String
     public var displayHint: String?
@@ -2538,6 +3087,100 @@ public func FfiConverterTypeFfiFlatResolvedNode_lower(_ value: FfiFlatResolvedNo
 }
 
 
+public struct FfiHtmlExportResult {
+    public var suggestedFileName: String
+    public var htmlContent: String
+    public var mode: FfiHtmlExportMode
+    public var byteLen: UInt64
+    public var includedRecordCount: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(suggestedFileName: String, htmlContent: String, mode: FfiHtmlExportMode, byteLen: UInt64, includedRecordCount: UInt64) {
+        self.suggestedFileName = suggestedFileName
+        self.htmlContent = htmlContent
+        self.mode = mode
+        self.byteLen = byteLen
+        self.includedRecordCount = includedRecordCount
+    }
+}
+
+#if compiler(>=6)
+extension FfiHtmlExportResult: Sendable {}
+#endif
+
+
+extension FfiHtmlExportResult: Equatable, Hashable {
+    public static func ==(lhs: FfiHtmlExportResult, rhs: FfiHtmlExportResult) -> Bool {
+        if lhs.suggestedFileName != rhs.suggestedFileName {
+            return false
+        }
+        if lhs.htmlContent != rhs.htmlContent {
+            return false
+        }
+        if lhs.mode != rhs.mode {
+            return false
+        }
+        if lhs.byteLen != rhs.byteLen {
+            return false
+        }
+        if lhs.includedRecordCount != rhs.includedRecordCount {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(suggestedFileName)
+        hasher.combine(htmlContent)
+        hasher.combine(mode)
+        hasher.combine(byteLen)
+        hasher.combine(includedRecordCount)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiHtmlExportResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiHtmlExportResult {
+        return
+            try FfiHtmlExportResult(
+                suggestedFileName: FfiConverterString.read(from: &buf), 
+                htmlContent: FfiConverterString.read(from: &buf), 
+                mode: FfiConverterTypeFfiHtmlExportMode.read(from: &buf), 
+                byteLen: FfiConverterUInt64.read(from: &buf), 
+                includedRecordCount: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiHtmlExportResult, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.suggestedFileName, into: &buf)
+        FfiConverterString.write(value.htmlContent, into: &buf)
+        FfiConverterTypeFfiHtmlExportMode.write(value.mode, into: &buf)
+        FfiConverterUInt64.write(value.byteLen, into: &buf)
+        FfiConverterUInt64.write(value.includedRecordCount, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiHtmlExportResult_lift(_ buf: RustBuffer) throws -> FfiHtmlExportResult {
+    return try FfiConverterTypeFfiHtmlExportResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiHtmlExportResult_lower(_ value: FfiHtmlExportResult) -> RustBuffer {
+    return FfiConverterTypeFfiHtmlExportResult.lower(value)
+}
+
+
 public struct FfiHttpHeaderEntry {
     public var name: String
     public var value: String
@@ -2605,6 +3248,210 @@ public func FfiConverterTypeFfiHttpHeaderEntry_lift(_ buf: RustBuffer) throws ->
 #endif
 public func FfiConverterTypeFfiHttpHeaderEntry_lower(_ value: FfiHttpHeaderEntry) -> RustBuffer {
     return FfiConverterTypeFfiHttpHeaderEntry.lower(value)
+}
+
+
+public struct FfiImportPreview {
+    public var originalIslandId: String
+    public var resolvedIslandId: String
+    public var renamedDueToConflict: Bool
+    public var islandName: String
+    public var entityCount: UInt32
+    public var viewCount: UInt32
+    public var diagnostics: [FfiDiagnosticError]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(originalIslandId: String, resolvedIslandId: String, renamedDueToConflict: Bool, islandName: String, entityCount: UInt32, viewCount: UInt32, diagnostics: [FfiDiagnosticError]) {
+        self.originalIslandId = originalIslandId
+        self.resolvedIslandId = resolvedIslandId
+        self.renamedDueToConflict = renamedDueToConflict
+        self.islandName = islandName
+        self.entityCount = entityCount
+        self.viewCount = viewCount
+        self.diagnostics = diagnostics
+    }
+}
+
+#if compiler(>=6)
+extension FfiImportPreview: Sendable {}
+#endif
+
+
+extension FfiImportPreview: Equatable, Hashable {
+    public static func ==(lhs: FfiImportPreview, rhs: FfiImportPreview) -> Bool {
+        if lhs.originalIslandId != rhs.originalIslandId {
+            return false
+        }
+        if lhs.resolvedIslandId != rhs.resolvedIslandId {
+            return false
+        }
+        if lhs.renamedDueToConflict != rhs.renamedDueToConflict {
+            return false
+        }
+        if lhs.islandName != rhs.islandName {
+            return false
+        }
+        if lhs.entityCount != rhs.entityCount {
+            return false
+        }
+        if lhs.viewCount != rhs.viewCount {
+            return false
+        }
+        if lhs.diagnostics != rhs.diagnostics {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(originalIslandId)
+        hasher.combine(resolvedIslandId)
+        hasher.combine(renamedDueToConflict)
+        hasher.combine(islandName)
+        hasher.combine(entityCount)
+        hasher.combine(viewCount)
+        hasher.combine(diagnostics)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiImportPreview: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiImportPreview {
+        return
+            try FfiImportPreview(
+                originalIslandId: FfiConverterString.read(from: &buf), 
+                resolvedIslandId: FfiConverterString.read(from: &buf), 
+                renamedDueToConflict: FfiConverterBool.read(from: &buf), 
+                islandName: FfiConverterString.read(from: &buf), 
+                entityCount: FfiConverterUInt32.read(from: &buf), 
+                viewCount: FfiConverterUInt32.read(from: &buf), 
+                diagnostics: FfiConverterSequenceTypeFfiDiagnosticError.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiImportPreview, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.originalIslandId, into: &buf)
+        FfiConverterString.write(value.resolvedIslandId, into: &buf)
+        FfiConverterBool.write(value.renamedDueToConflict, into: &buf)
+        FfiConverterString.write(value.islandName, into: &buf)
+        FfiConverterUInt32.write(value.entityCount, into: &buf)
+        FfiConverterUInt32.write(value.viewCount, into: &buf)
+        FfiConverterSequenceTypeFfiDiagnosticError.write(value.diagnostics, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiImportPreview_lift(_ buf: RustBuffer) throws -> FfiImportPreview {
+    return try FfiConverterTypeFfiImportPreview.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiImportPreview_lower(_ value: FfiImportPreview) -> RustBuffer {
+    return FfiConverterTypeFfiImportPreview.lower(value)
+}
+
+
+public struct FfiImportRowPreview {
+    public var rowIndex: UInt32
+    public var valid: Bool
+    public var fields: [String: String]
+    public var fieldErrors: [String: String]
+    public var defaultedFields: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(rowIndex: UInt32, valid: Bool, fields: [String: String], fieldErrors: [String: String], defaultedFields: [String]) {
+        self.rowIndex = rowIndex
+        self.valid = valid
+        self.fields = fields
+        self.fieldErrors = fieldErrors
+        self.defaultedFields = defaultedFields
+    }
+}
+
+#if compiler(>=6)
+extension FfiImportRowPreview: Sendable {}
+#endif
+
+
+extension FfiImportRowPreview: Equatable, Hashable {
+    public static func ==(lhs: FfiImportRowPreview, rhs: FfiImportRowPreview) -> Bool {
+        if lhs.rowIndex != rhs.rowIndex {
+            return false
+        }
+        if lhs.valid != rhs.valid {
+            return false
+        }
+        if lhs.fields != rhs.fields {
+            return false
+        }
+        if lhs.fieldErrors != rhs.fieldErrors {
+            return false
+        }
+        if lhs.defaultedFields != rhs.defaultedFields {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(rowIndex)
+        hasher.combine(valid)
+        hasher.combine(fields)
+        hasher.combine(fieldErrors)
+        hasher.combine(defaultedFields)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiImportRowPreview: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiImportRowPreview {
+        return
+            try FfiImportRowPreview(
+                rowIndex: FfiConverterUInt32.read(from: &buf), 
+                valid: FfiConverterBool.read(from: &buf), 
+                fields: FfiConverterDictionaryStringString.read(from: &buf), 
+                fieldErrors: FfiConverterDictionaryStringString.read(from: &buf), 
+                defaultedFields: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiImportRowPreview, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.rowIndex, into: &buf)
+        FfiConverterBool.write(value.valid, into: &buf)
+        FfiConverterDictionaryStringString.write(value.fields, into: &buf)
+        FfiConverterDictionaryStringString.write(value.fieldErrors, into: &buf)
+        FfiConverterSequenceString.write(value.defaultedFields, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiImportRowPreview_lift(_ buf: RustBuffer) throws -> FfiImportRowPreview {
+    return try FfiConverterTypeFfiImportRowPreview.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiImportRowPreview_lower(_ value: FfiImportRowPreview) -> RustBuffer {
+    return FfiConverterTypeFfiImportRowPreview.lower(value)
 }
 
 
@@ -4042,12 +4889,14 @@ public func FfiConverterTypeFfiSegmentedOption_lower(_ value: FfiSegmentedOption
 public struct FfiShapeRequest {
     public var mode: FfiShapeMode
     public var instruction: String
+    public var injectMemories: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(mode: FfiShapeMode, instruction: String) {
+    public init(mode: FfiShapeMode, instruction: String, injectMemories: Bool = true) {
         self.mode = mode
         self.instruction = instruction
+        self.injectMemories = injectMemories
     }
 }
 
@@ -4064,12 +4913,16 @@ extension FfiShapeRequest: Equatable, Hashable {
         if lhs.instruction != rhs.instruction {
             return false
         }
+        if lhs.injectMemories != rhs.injectMemories {
+            return false
+        }
         return true
     }
 
     public func hash(into hasher: inout Hasher) {
         hasher.combine(mode)
         hasher.combine(instruction)
+        hasher.combine(injectMemories)
     }
 }
 
@@ -4083,13 +4936,15 @@ public struct FfiConverterTypeFfiShapeRequest: FfiConverterRustBuffer {
         return
             try FfiShapeRequest(
                 mode: FfiConverterTypeFfiShapeMode.read(from: &buf), 
-                instruction: FfiConverterString.read(from: &buf)
+                instruction: FfiConverterString.read(from: &buf), 
+                injectMemories: FfiConverterBool.read(from: &buf)
         )
     }
 
     public static func write(_ value: FfiShapeRequest, into buf: inout [UInt8]) {
         FfiConverterTypeFfiShapeMode.write(value.mode, into: &buf)
         FfiConverterString.write(value.instruction, into: &buf)
+        FfiConverterBool.write(value.injectMemories, into: &buf)
     }
 }
 
@@ -4106,6 +4961,256 @@ public func FfiConverterTypeFfiShapeRequest_lift(_ buf: RustBuffer) throws -> Ff
 #endif
 public func FfiConverterTypeFfiShapeRequest_lower(_ value: FfiShapeRequest) -> RustBuffer {
     return FfiConverterTypeFfiShapeRequest.lower(value)
+}
+
+
+public struct FfiShaperMemory {
+    public var memoryId: String
+    public var category: FfiMemoryCategory
+    public var keySlug: String
+    public var content: String
+    public var enabled: Bool
+    public var createdAtMs: Int64
+    public var updatedAtMs: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(memoryId: String, category: FfiMemoryCategory, keySlug: String, content: String, enabled: Bool, createdAtMs: Int64, updatedAtMs: Int64) {
+        self.memoryId = memoryId
+        self.category = category
+        self.keySlug = keySlug
+        self.content = content
+        self.enabled = enabled
+        self.createdAtMs = createdAtMs
+        self.updatedAtMs = updatedAtMs
+    }
+}
+
+#if compiler(>=6)
+extension FfiShaperMemory: Sendable {}
+#endif
+
+
+extension FfiShaperMemory: Equatable, Hashable {
+    public static func ==(lhs: FfiShaperMemory, rhs: FfiShaperMemory) -> Bool {
+        if lhs.memoryId != rhs.memoryId {
+            return false
+        }
+        if lhs.category != rhs.category {
+            return false
+        }
+        if lhs.keySlug != rhs.keySlug {
+            return false
+        }
+        if lhs.content != rhs.content {
+            return false
+        }
+        if lhs.enabled != rhs.enabled {
+            return false
+        }
+        if lhs.createdAtMs != rhs.createdAtMs {
+            return false
+        }
+        if lhs.updatedAtMs != rhs.updatedAtMs {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(memoryId)
+        hasher.combine(category)
+        hasher.combine(keySlug)
+        hasher.combine(content)
+        hasher.combine(enabled)
+        hasher.combine(createdAtMs)
+        hasher.combine(updatedAtMs)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiShaperMemory: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiShaperMemory {
+        return
+            try FfiShaperMemory(
+                memoryId: FfiConverterString.read(from: &buf), 
+                category: FfiConverterTypeFfiMemoryCategory.read(from: &buf), 
+                keySlug: FfiConverterString.read(from: &buf), 
+                content: FfiConverterString.read(from: &buf), 
+                enabled: FfiConverterBool.read(from: &buf), 
+                createdAtMs: FfiConverterInt64.read(from: &buf), 
+                updatedAtMs: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiShaperMemory, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.memoryId, into: &buf)
+        FfiConverterTypeFfiMemoryCategory.write(value.category, into: &buf)
+        FfiConverterString.write(value.keySlug, into: &buf)
+        FfiConverterString.write(value.content, into: &buf)
+        FfiConverterBool.write(value.enabled, into: &buf)
+        FfiConverterInt64.write(value.createdAtMs, into: &buf)
+        FfiConverterInt64.write(value.updatedAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiShaperMemory_lift(_ buf: RustBuffer) throws -> FfiShaperMemory {
+    return try FfiConverterTypeFfiShaperMemory.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiShaperMemory_lower(_ value: FfiShaperMemory) -> RustBuffer {
+    return FfiConverterTypeFfiShaperMemory.lower(value)
+}
+
+
+public struct FfiSuggestionContext {
+    public var islandId: String
+    public var entityCount: UInt32
+    /**
+     * Coarse privacy-safe bucket: `"empty" | "low" | "medium" | "high"`.
+     */
+    public var recordBucket: String
+    public var hasTimestampField: Bool
+    public var hasNumberField: Bool
+    public var hasEnumField: Bool
+    public var hasChart: Bool
+    public var hasSearchBar: Bool
+    public var hasSegmentedControl: Bool
+    public var hasProgressBar: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(islandId: String, entityCount: UInt32, 
+        /**
+         * Coarse privacy-safe bucket: `"empty" | "low" | "medium" | "high"`.
+         */recordBucket: String, hasTimestampField: Bool, hasNumberField: Bool, hasEnumField: Bool, hasChart: Bool, hasSearchBar: Bool, hasSegmentedControl: Bool, hasProgressBar: Bool) {
+        self.islandId = islandId
+        self.entityCount = entityCount
+        self.recordBucket = recordBucket
+        self.hasTimestampField = hasTimestampField
+        self.hasNumberField = hasNumberField
+        self.hasEnumField = hasEnumField
+        self.hasChart = hasChart
+        self.hasSearchBar = hasSearchBar
+        self.hasSegmentedControl = hasSegmentedControl
+        self.hasProgressBar = hasProgressBar
+    }
+}
+
+#if compiler(>=6)
+extension FfiSuggestionContext: Sendable {}
+#endif
+
+
+extension FfiSuggestionContext: Equatable, Hashable {
+    public static func ==(lhs: FfiSuggestionContext, rhs: FfiSuggestionContext) -> Bool {
+        if lhs.islandId != rhs.islandId {
+            return false
+        }
+        if lhs.entityCount != rhs.entityCount {
+            return false
+        }
+        if lhs.recordBucket != rhs.recordBucket {
+            return false
+        }
+        if lhs.hasTimestampField != rhs.hasTimestampField {
+            return false
+        }
+        if lhs.hasNumberField != rhs.hasNumberField {
+            return false
+        }
+        if lhs.hasEnumField != rhs.hasEnumField {
+            return false
+        }
+        if lhs.hasChart != rhs.hasChart {
+            return false
+        }
+        if lhs.hasSearchBar != rhs.hasSearchBar {
+            return false
+        }
+        if lhs.hasSegmentedControl != rhs.hasSegmentedControl {
+            return false
+        }
+        if lhs.hasProgressBar != rhs.hasProgressBar {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(islandId)
+        hasher.combine(entityCount)
+        hasher.combine(recordBucket)
+        hasher.combine(hasTimestampField)
+        hasher.combine(hasNumberField)
+        hasher.combine(hasEnumField)
+        hasher.combine(hasChart)
+        hasher.combine(hasSearchBar)
+        hasher.combine(hasSegmentedControl)
+        hasher.combine(hasProgressBar)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiSuggestionContext: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiSuggestionContext {
+        return
+            try FfiSuggestionContext(
+                islandId: FfiConverterString.read(from: &buf), 
+                entityCount: FfiConverterUInt32.read(from: &buf), 
+                recordBucket: FfiConverterString.read(from: &buf), 
+                hasTimestampField: FfiConverterBool.read(from: &buf), 
+                hasNumberField: FfiConverterBool.read(from: &buf), 
+                hasEnumField: FfiConverterBool.read(from: &buf), 
+                hasChart: FfiConverterBool.read(from: &buf), 
+                hasSearchBar: FfiConverterBool.read(from: &buf), 
+                hasSegmentedControl: FfiConverterBool.read(from: &buf), 
+                hasProgressBar: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiSuggestionContext, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.islandId, into: &buf)
+        FfiConverterUInt32.write(value.entityCount, into: &buf)
+        FfiConverterString.write(value.recordBucket, into: &buf)
+        FfiConverterBool.write(value.hasTimestampField, into: &buf)
+        FfiConverterBool.write(value.hasNumberField, into: &buf)
+        FfiConverterBool.write(value.hasEnumField, into: &buf)
+        FfiConverterBool.write(value.hasChart, into: &buf)
+        FfiConverterBool.write(value.hasSearchBar, into: &buf)
+        FfiConverterBool.write(value.hasSegmentedControl, into: &buf)
+        FfiConverterBool.write(value.hasProgressBar, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiSuggestionContext_lift(_ buf: RustBuffer) throws -> FfiSuggestionContext {
+    return try FfiConverterTypeFfiSuggestionContext.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiSuggestionContext_lower(_ value: FfiSuggestionContext) -> RustBuffer {
+    return FfiConverterTypeFfiSuggestionContext.lower(value)
 }
 
 
@@ -4648,6 +5753,90 @@ public func FfiConverterTypeFfiAuthInjection_lower(_ value: FfiAuthInjection) ->
 
 
 extension FfiAuthInjection: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiBatchInputFormat {
+    
+    case auto
+    case csv
+    case tsv
+    case jsonArray
+}
+
+
+#if compiler(>=6)
+extension FfiBatchInputFormat: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiBatchInputFormat: FfiConverterRustBuffer {
+    typealias SwiftType = FfiBatchInputFormat
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiBatchInputFormat {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .auto
+        
+        case 2: return .csv
+        
+        case 3: return .tsv
+        
+        case 4: return .jsonArray
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiBatchInputFormat, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .auto:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .csv:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .tsv:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .jsonArray:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiBatchInputFormat_lift(_ buf: RustBuffer) throws -> FfiBatchInputFormat {
+    return try FfiConverterTypeFfiBatchInputFormat.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiBatchInputFormat_lower(_ value: FfiBatchInputFormat) -> RustBuffer {
+    return FfiConverterTypeFfiBatchInputFormat.lower(value)
+}
+
+
+extension FfiBatchInputFormat: Equatable, Hashable {}
 
 
 
@@ -6098,6 +7287,76 @@ extension FfiHolmValue: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum FfiHtmlExportMode {
+    
+    case templateSynthetic
+    case fullArchive
+}
+
+
+#if compiler(>=6)
+extension FfiHtmlExportMode: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiHtmlExportMode: FfiConverterRustBuffer {
+    typealias SwiftType = FfiHtmlExportMode
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiHtmlExportMode {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .templateSynthetic
+        
+        case 2: return .fullArchive
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiHtmlExportMode, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .templateSynthetic:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .fullArchive:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiHtmlExportMode_lift(_ buf: RustBuffer) throws -> FfiHtmlExportMode {
+    return try FfiConverterTypeFfiHtmlExportMode.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiHtmlExportMode_lower(_ value: FfiHtmlExportMode) -> RustBuffer {
+    return FfiConverterTypeFfiHtmlExportMode.lower(value)
+}
+
+
+extension FfiHtmlExportMode: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum FfiHttpMethod {
     
     case get
@@ -6396,6 +7655,83 @@ public func FfiConverterTypeFfiLlmErrorCategory_lower(_ value: FfiLlmErrorCatego
 
 
 extension FfiLlmErrorCategory: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiMemoryCategory {
+    
+    case styleLayout
+    case unitThreshold
+    case favoriteInstruction
+}
+
+
+#if compiler(>=6)
+extension FfiMemoryCategory: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiMemoryCategory: FfiConverterRustBuffer {
+    typealias SwiftType = FfiMemoryCategory
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiMemoryCategory {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .styleLayout
+        
+        case 2: return .unitThreshold
+        
+        case 3: return .favoriteInstruction
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiMemoryCategory, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .styleLayout:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .unitThreshold:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .favoriteInstruction:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiMemoryCategory_lift(_ buf: RustBuffer) throws -> FfiMemoryCategory {
+    return try FfiConverterTypeFfiMemoryCategory.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiMemoryCategory_lower(_ value: FfiMemoryCategory) -> RustBuffer {
+    return FfiConverterTypeFfiMemoryCategory.lower(value)
+}
+
+
+extension FfiMemoryCategory: Equatable, Hashable {}
 
 
 
@@ -7092,11 +8428,95 @@ extension FfiShapeMode: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum FfiShapeStage {
+    
+    case understandingIntent
+    case generatingStructure
+    case validatingGates
+    case renderingPreview
+}
+
+
+#if compiler(>=6)
+extension FfiShapeStage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiShapeStage: FfiConverterRustBuffer {
+    typealias SwiftType = FfiShapeStage
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiShapeStage {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .understandingIntent
+        
+        case 2: return .generatingStructure
+        
+        case 3: return .validatingGates
+        
+        case 4: return .renderingPreview
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiShapeStage, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .understandingIntent:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .generatingStructure:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .validatingGates:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .renderingPreview:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiShapeStage_lift(_ buf: RustBuffer) throws -> FfiShapeStage {
+    return try FfiConverterTypeFfiShapeStage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiShapeStage_lower(_ value: FfiShapeStage) -> RustBuffer {
+    return FfiConverterTypeFfiShapeStage.lower(value)
+}
+
+
+extension FfiShapeStage: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum FfiShapeStep {
     
     case needLlm(sessionId: String, attempt: UInt8, stageLabel: String, systemPrompt: String, userPrompt: String
     )
-    case readyForPreview(sessionId: String, summary: String, changeItems: [FfiChangeSummaryItem], previewArena: FfiResolvedArena
+    case readyForPreview(sessionId: String, summary: String, changeItems: [FfiChangeSummaryItem], diffCounts: FfiDiffSummaryCounts, previewArena: FfiResolvedArena
     )
     case failed(message: String, diagnostics: [FfiDiagnosticError]
     )
@@ -7120,7 +8540,7 @@ public struct FfiConverterTypeFfiShapeStep: FfiConverterRustBuffer {
         case 1: return .needLlm(sessionId: try FfiConverterString.read(from: &buf), attempt: try FfiConverterUInt8.read(from: &buf), stageLabel: try FfiConverterString.read(from: &buf), systemPrompt: try FfiConverterString.read(from: &buf), userPrompt: try FfiConverterString.read(from: &buf)
         )
         
-        case 2: return .readyForPreview(sessionId: try FfiConverterString.read(from: &buf), summary: try FfiConverterString.read(from: &buf), changeItems: try FfiConverterSequenceTypeFfiChangeSummaryItem.read(from: &buf), previewArena: try FfiConverterTypeFfiResolvedArena.read(from: &buf)
+        case 2: return .readyForPreview(sessionId: try FfiConverterString.read(from: &buf), summary: try FfiConverterString.read(from: &buf), changeItems: try FfiConverterSequenceTypeFfiChangeSummaryItem.read(from: &buf), diffCounts: try FfiConverterTypeFfiDiffSummaryCounts.read(from: &buf), previewArena: try FfiConverterTypeFfiResolvedArena.read(from: &buf)
         )
         
         case 3: return .failed(message: try FfiConverterString.read(from: &buf), diagnostics: try FfiConverterSequenceTypeFfiDiagnosticError.read(from: &buf)
@@ -7143,11 +8563,12 @@ public struct FfiConverterTypeFfiShapeStep: FfiConverterRustBuffer {
             FfiConverterString.write(userPrompt, into: &buf)
             
         
-        case let .readyForPreview(sessionId,summary,changeItems,previewArena):
+        case let .readyForPreview(sessionId,summary,changeItems,diffCounts,previewArena):
             writeInt(&buf, Int32(2))
             FfiConverterString.write(sessionId, into: &buf)
             FfiConverterString.write(summary, into: &buf)
             FfiConverterSequenceTypeFfiChangeSummaryItem.write(changeItems, into: &buf)
+            FfiConverterTypeFfiDiffSummaryCounts.write(diffCounts, into: &buf)
             FfiConverterTypeFfiResolvedArena.write(previewArena, into: &buf)
             
         
@@ -8549,6 +9970,31 @@ fileprivate struct FfiConverterSequenceTypeFfiHttpHeaderEntry: FfiConverterRustB
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiImportRowPreview: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiImportRowPreview]
+
+    public static func write(_ value: [FfiImportRowPreview], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiImportRowPreview.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiImportRowPreview] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiImportRowPreview]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiImportRowPreview.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiIslandSummary: FfiConverterRustBuffer {
     typealias SwiftType = [FfiIslandSummary]
 
@@ -8741,6 +10187,31 @@ fileprivate struct FfiConverterSequenceTypeFfiSegmentedOption: FfiConverterRustB
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeFfiSegmentedOption.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiShaperMemory: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiShaperMemory]
+
+    public static func write(_ value: [FfiShaperMemory], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiShaperMemory.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiShaperMemory] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiShaperMemory]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiShaperMemory.read(from: &buf))
         }
         return seq
     }
@@ -9123,10 +10594,28 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_begin_shape() != 188) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_build_batch_extract_prompt() != 7594) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_build_repair_rows_prompt() != 44345) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_build_smart_column_mapping_prompt() != 39126) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_cancel_refine() != 39387) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_commit_batch_records() != 63488) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_commit_import_island_file() != 46820) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_commit_shape() != 51674) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_delete_shaper_memory() != 20206) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_discard_shape() != 44837) {
@@ -9135,10 +10624,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_execute_action() != 37839) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_export_island_html() != 27924) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_export_island_json() != 20703) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_export_island_package_json() != 20295) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_get_action_confirm() != 61824) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_get_island_suggestion_context() != 44634) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_install_seed_if_empty() != 34286) {
@@ -9150,10 +10648,31 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_list_revisions() != 63262) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_list_shaper_memories() != 26343) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_load_island_snapshot() != 1287) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_load_menubar_snapshot() != 65252) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_parse_batch_extract_response() != 33519) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_parse_batch_records() != 9818) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_parse_batch_records_bytes() != 12214) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_parse_repair_rows_response() != 29747) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_parse_smart_column_mapping_response() != 40703) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_preview_import_island_file() != 890) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_refine_shape() != 28956) {
@@ -9189,6 +10708,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_sync_prepare_push() != 30158) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_sync_prepare_push_with_options() != 4431) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_sync_rescan_quarantined_v2_once() != 41033) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_sync_reset_push_cursor() != 32085) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -9196,6 +10721,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_sync_synthesize_full_oplog_baseline() != 62489) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_upsert_shaper_memory() != 54147) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_constructor_holmengine_open() != 13826) {

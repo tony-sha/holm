@@ -49,6 +49,7 @@ public struct SyncSettingsView: View {
     @State private var feedbackMessage: String?
     @State private var feedbackIsError: Bool = false
     @State private var isResetConfirmationPresented: Bool = false
+    @State private var isGlobalPrefsConfirmPresented: Bool = false
     @State private var settingsSurfaceToken = UUID()
     @State private var filePanelToken = UUID()
 
@@ -78,6 +79,7 @@ public struct SyncSettingsView: View {
             Form {
                 statusSection
                 identitySection
+                preferencesSyncSection
                 backendSection
                 if coordinator.hasAlerts || !coordinator.warnings.isEmpty {
                     diagnosticsSection
@@ -182,10 +184,51 @@ public struct SyncSettingsView: View {
             } message: {
                 Text("不会删除本地小岛数据，但未备份恢复码将无法再解密已同步的云端密文。")
             }
+            .confirmationDialog(
+                HolmKitL10n.isEnglish() ? "Enable Shaper Memory Sync?" : "开启偏好记忆跨端同步？",
+                isPresented: $isGlobalPrefsConfirmPresented,
+                titleVisibility: .visible
+            ) {
+                Button(HolmKitL10n.isEnglish() ? "Confirm & Enable" : "确认双端已升至 v0.2.0 并开启") {
+                    coordinator.isGlobalPrefsSyncEnabled = true
+                }
+                Button(HolmKitL10n.isEnglish() ? "Cancel" : "取消", role: .cancel) {}
+            } message: {
+                Text(
+                    HolmKitL10n.isEnglish()
+                        ? "Global Shaper Memory uses envelope v2. Enable only after both Mac and iPhone are updated to v0.2.0."
+                        : "偏好记忆使用 v2 加密信封。请确保你的 Mac 与 iPhone 均已升级至 v0.2.0 后再开启，避免旧版设备误报损坏密文告警。"
+                )
+            }
         }
     }
 
     // MARK: - Sections
+
+    private var preferencesSyncSection: some View {
+        Section(HolmKitL10n.isEnglish() ? "Shaper Memory Sync (v0.2.0)" : "偏好记忆同步（默认关闭）") {
+            Toggle(
+                HolmKitL10n.isEnglish() ? "Sync Shaper Memories across devices" : "跨端同步 Shaper 偏好记忆",
+                isOn: Binding(
+                    get: { coordinator.isGlobalPrefsSyncEnabled },
+                    set: { newValue in
+                        if newValue {
+                            isGlobalPrefsConfirmPresented = true
+                        } else {
+                            coordinator.isGlobalPrefsSyncEnabled = false
+                        }
+                    }
+                )
+            )
+            Text(
+                HolmKitL10n.isEnglish()
+                    ? "Off by default for v0.1.0 compatibility. Never syncs real records; only redacted style/unit preferences."
+                    : "为兼容 v0.1.0 客户端默认关闭。仅同步脱敏后的风格与单位偏好，永不同步真实记录。"
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+    }
 
     private var statusSection: some View {
         Section("同步状态") {

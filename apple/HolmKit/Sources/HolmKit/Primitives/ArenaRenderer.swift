@@ -7,8 +7,12 @@ public struct ArenaRootView: View {
     public let viewId: String
     public let accentColor: Color
     public let isPreviewMode: Bool
+    /// When `true`, allows Point-to-Edit selection on a New Island (L3) Ghost Preview while keeping
+    /// business mutations disabled. Defaults to `false` so legacy Ghost Previews stay inert.
+    public let allowPointToEditInPreview: Bool
     public let isShortcutSuppressed: Bool
     public let onRequestAiModify: (@MainActor (_ irNodeId: String, _ suggestedPrompt: String?) -> Void)?
+    public let onOpenBatchImport: (@MainActor () -> Void)?
     /// Shared Point-to-Edit state. `nil` (the default) keeps Ghost Preview and legacy call sites inert.
     public let pointToEdit: PointToEditController?
 
@@ -18,8 +22,10 @@ public struct ArenaRootView: View {
         viewId: String = "home",
         accentColor: Color = .accentColor,
         isPreviewMode: Bool = false,
+        allowPointToEditInPreview: Bool = false,
         isShortcutSuppressed: Bool = false,
         onRequestAiModify: (@MainActor (_ irNodeId: String, _ suggestedPrompt: String?) -> Void)? = nil,
+        onOpenBatchImport: (@MainActor () -> Void)? = nil,
         pointToEdit: PointToEditController? = nil
     ) {
         self.arena = arena
@@ -27,14 +33,17 @@ public struct ArenaRootView: View {
         self.viewId = viewId
         self.accentColor = accentColor
         self.isPreviewMode = isPreviewMode
+        self.allowPointToEditInPreview = allowPointToEditInPreview
         self.isShortcutSuppressed = isShortcutSuppressed
         self.onRequestAiModify = onRequestAiModify
+        self.onOpenBatchImport = onOpenBatchImport
         self.pointToEdit = pointToEdit
     }
 
-    /// Ghost preview always disables selection; otherwise only the topmost container reacts.
+    /// Ghost preview disables selection unless explicitly enabled for a New Island (L3) preview;
+    /// otherwise only the topmost container reacts.
     private var isSelectionMode: Bool {
-        guard !isPreviewMode, let pointToEdit else { return false }
+        guard (!isPreviewMode || allowPointToEditInPreview), let pointToEdit else { return false }
         return pointToEdit.isActiveHost(viewId: viewId)
     }
 
@@ -45,8 +54,10 @@ public struct ArenaRootView: View {
             viewId: viewId,
             accentColor: accentColor,
             isPreviewMode: isPreviewMode,
+            allowPointToEditInPreview: allowPointToEditInPreview,
             isShortcutSuppressed: isShortcutSuppressed,
             onRequestAiModify: onRequestAiModify,
+            onOpenBatchImport: onOpenBatchImport,
             isSelectionMode: isSelectionMode
         )
     }

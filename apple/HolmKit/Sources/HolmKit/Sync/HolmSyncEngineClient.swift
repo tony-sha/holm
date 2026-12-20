@@ -221,6 +221,12 @@ public struct SyncKeyBundle: Sendable, Equatable {
 /// Instance-level sync FFI surface of `HolmEngine` (see §3.1 of the design doc).
 public protocol HolmSyncEngineClient: Sendable {
     func syncPreparePush(deviceId: String, masterKey: Data) async throws -> [EncryptedDeltaBlob]
+    func syncPreparePushWithOptions(
+        deviceId: String,
+        masterKey: Data,
+        includeGlobalPrefs: Bool
+    ) async throws -> [EncryptedDeltaBlob]
+    func syncRescanQuarantinedV2Once() async throws -> [String]
     func syncMarkPushed(opIds: [String], nowMs: Int64) async throws -> UInt64
     func syncIngestRemoteBlobs(
         blobs: [RemoteSyncBlobInput],
@@ -235,6 +241,20 @@ public protocol HolmSyncEngineClient: Sendable {
     func syncPendingPushCount() async throws -> UInt64
     func syncHasPushedOplog() async throws -> Bool
     func syncSynthesizeFullOplogBaseline(nowMs: Int64) async throws -> UInt64
+}
+
+public extension HolmSyncEngineClient {
+    func syncPreparePushWithOptions(
+        deviceId: String,
+        masterKey: Data,
+        includeGlobalPrefs: Bool
+    ) async throws -> [EncryptedDeltaBlob] {
+        try await syncPreparePush(deviceId: deviceId, masterKey: masterKey)
+    }
+
+    func syncRescanQuarantinedV2Once() async throws -> [String] {
+        []
+    }
 }
 
 /// Top-level (engine-less) key helpers from the sync FFI: `sync_generate_identity`,

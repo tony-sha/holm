@@ -9,6 +9,8 @@ members = [
     "crates/holm-validator",
     "crates/holm-agent-bridge",
     "crates/holm-model-hub",
+    "crates/holm-html",
+    "crates/holm-cli",
     "crates/holm-ffi",
     "crates/holm-eval",
 ]

@@ -1,11 +1,9 @@
-[workspace]
-
 [package]
 name = "holm-html"
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
-repository = "https://github.com/tony-sha/holm"
+license.workspace = true
+repository.workspace = true
 description = "Zero-network single-file offline HTML export and validated round-trip import engine for Holm"
 
 [dependencies]

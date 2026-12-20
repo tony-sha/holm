@@ -165,15 +165,364 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         targetIrNodeId: String?,
         userInstruction: String
     ) async throws -> ShapeStep {
+        try await beginShape(
+            islandId: islandId,
+            targetIrNodeId: targetIrNodeId,
+            userInstruction: userInstruction,
+            injectMemories: true
+        )
+    }
+
+    public func beginShape(
+        islandId: String?,
+        targetIrNodeId: String?,
+        userInstruction: String,
+        injectMemories: Bool
+    ) async throws -> ShapeStep {
         let mode: FfiShapeMode = if let islandId {
             .patchIsland(islandId: islandId, selectedIrNodeId: targetIrNodeId)
         } else {
             .createIsland
         }
-        let req = FfiShapeRequest(mode: mode, instruction: userInstruction)
+        let req = FfiShapeRequest(
+            mode: mode,
+            instruction: userInstruction,
+            injectMemories: injectMemories
+        )
         do {
             let step = try engine.beginShape(req: req)
             return Self.mapShapeStep(step)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    // MARK: - v0.2.0 Shaper Memory & Context
+
+    public func listShaperMemories(includeDisabled: Bool) async throws -> [ShaperMemoryItem] {
+        do {
+            return try engine.listShaperMemories(includeDisabled: includeDisabled).map { row in
+                ShaperMemoryItem(
+                    memoryId: row.memoryId,
+                    category: Self.mapMemoryCategory(row.category),
+                    keySlug: row.keySlug,
+                    content: row.content,
+                    enabled: row.enabled,
+                    createdAtMs: row.createdAtMs,
+                    updatedAtMs: row.updatedAtMs
+                )
+            }
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func upsertShaperMemory(
+        memoryId: String?,
+        category: ShaperMemoryCategory,
+        keySlug: String,
+        content: String,
+        enabled: Bool,
+        nowMs: Int64
+    ) async throws -> ShaperMemoryItem {
+        do {
+            let row = try engine.upsertShaperMemory(
+                memoryId: memoryId,
+                category: Self.toFfiMemoryCategory(category),
+                keySlug: keySlug,
+                content: content,
+                enabled: enabled,
+                nowMs: nowMs
+            )
+            return ShaperMemoryItem(
+                memoryId: row.memoryId,
+                category: Self.mapMemoryCategory(row.category),
+                keySlug: row.keySlug,
+                content: row.content,
+                enabled: row.enabled,
+                createdAtMs: row.createdAtMs,
+                updatedAtMs: row.updatedAtMs
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func deleteShaperMemory(memoryId: String, nowMs: Int64) async throws {
+        do {
+            try engine.deleteShaperMemory(memoryId: memoryId, nowMs: nowMs)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func getIslandSuggestionContext(islandId: String) async throws -> IslandSuggestionContext? {
+        do {
+            let ctx = try engine.getIslandSuggestionContext(islandId: islandId)
+            return IslandSuggestionContext(
+                islandId: ctx.islandId,
+                entityCount: Int(ctx.entityCount),
+                recordBucket: RecordCountBucket(rawValue: ctx.recordBucket) ?? .empty,
+                hasTimestampField: ctx.hasTimestampField,
+                hasNumberField: ctx.hasNumberField,
+                hasEnumField: ctx.hasEnumField,
+                hasChart: ctx.hasChart,
+                hasSearchBar: ctx.hasSearchBar,
+                hasSegmentedControl: ctx.hasSegmentedControl,
+                hasProgressBar: ctx.hasProgressBar
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    // MARK: - v0.2.0 Offline HTML & Package Import/Export
+
+    public func exportIslandHtml(
+        islandId: String,
+        mode: HtmlExportMode,
+        locale: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> HtmlExportResult {
+        do {
+            let ffiMode: FfiHtmlExportMode = (mode == .fullArchive) ? .fullArchive : .templateSynthetic
+            let res = try engine.exportIslandHtml(
+                islandId: islandId,
+                mode: ffiMode,
+                locale: locale,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs
+            )
+            return HtmlExportResult(
+                suggestedFileName: res.suggestedFileName,
+                htmlContent: res.htmlContent,
+                mode: res.mode == .fullArchive ? .fullArchive : .templateSynthetic,
+                byteLen: res.byteLen,
+                includedRecordCount: res.includedRecordCount
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func exportIslandPackageJson(islandId: String) async throws -> String {
+        do {
+            return try engine.exportIslandPackageJson(islandId: islandId)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func previewImportIslandFile(
+        fileContent: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> IslandImportPreview {
+        do {
+            let preview = try engine.previewImportIslandFile(
+                fileContent: fileContent,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs
+            )
+            return IslandImportPreview(
+                originalIslandId: preview.originalIslandId,
+                resolvedIslandId: preview.resolvedIslandId,
+                renamedDueToConflict: preview.renamedDueToConflict,
+                islandName: preview.islandName,
+                entityCount: preview.entityCount,
+                viewCount: preview.viewCount,
+                diagnostics: preview.diagnostics.map(Self.mapDiagnosticError)
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func commitImportIslandFile(
+        fileContent: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> IslandSummary {
+        do {
+            let summary = try engine.commitImportIslandFile(
+                fileContent: fileContent,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs
+            )
+            return Self.mapIslandSummary(summary)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    // MARK: - v0.2.0 Batch Record Import
+
+    public func parseBatchRecords(
+        islandId: String,
+        entity: String,
+        rawInput: String,
+        format: BatchInputFormat,
+        columnOverrides: [String: String],
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> BatchParseResult {
+        do {
+            let res = try engine.parseBatchRecords(
+                islandId: islandId,
+                entity: entity,
+                rawInput: rawInput,
+                format: Self.toFfiBatchFormat(format),
+                columnOverrides: columnOverrides,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs
+            )
+            return Self.mapBatchParseResult(res)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func parseBatchRecordsBytes(
+        islandId: String,
+        entity: String,
+        rawBytes: Data,
+        format: BatchInputFormat,
+        columnOverrides: [String: String],
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> BatchParseResult {
+        do {
+            let res = try engine.parseBatchRecordsBytes(
+                islandId: islandId,
+                entity: entity,
+                rawBytes: rawBytes,
+                format: Self.toFfiBatchFormat(format),
+                columnOverrides: columnOverrides,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs
+            )
+            return Self.mapBatchParseResult(res)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func buildBatchExtractPrompt(islandId: String, entity: String, rawText: String) async throws -> String {
+        do {
+            return try engine.buildBatchExtractPrompt(islandId: islandId, entity: entity, rawText: rawText)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func parseBatchExtractResponse(
+        islandId: String,
+        entity: String,
+        llmRawResponse: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> BatchParseResult {
+        do {
+            let res = try engine.parseBatchExtractResponse(
+                islandId: islandId,
+                entity: entity,
+                llmRawResponse: llmRawResponse,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs
+            )
+            return Self.mapBatchParseResult(res)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func buildSmartColumnMappingPrompt(
+        islandId: String,
+        entity: String,
+        rawInput: String,
+        format: BatchInputFormat
+    ) async throws -> String {
+        do {
+            return try engine.buildSmartColumnMappingPrompt(
+                islandId: islandId,
+                entity: entity,
+                rawInput: rawInput,
+                format: Self.toFfiBatchFormat(format)
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func parseSmartColumnMappingResponse(
+        islandId: String,
+        entity: String,
+        llmRawResponse: String
+    ) async throws -> [String: String] {
+        do {
+            return try engine.parseSmartColumnMappingResponse(
+                islandId: islandId,
+                entity: entity,
+                llmRawResponse: llmRawResponse
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func buildRepairRowsPrompt(
+        islandId: String,
+        entity: String,
+        errorRowsJson: String
+    ) async throws -> String {
+        do {
+            return try engine.buildRepairRowsPrompt(
+                islandId: islandId,
+                entity: entity,
+                errorRowsJson: errorRowsJson
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func parseRepairRowsResponse(
+        islandId: String,
+        entity: String,
+        llmRawResponse: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> [BatchImportRowPreview] {
+        do {
+            let rows = try engine.parseRepairRowsResponse(
+                islandId: islandId,
+                entity: entity,
+                llmRawResponse: llmRawResponse,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs
+            )
+            return rows.map(Self.mapBatchRowPreview)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func commitBatchRecords(
+        islandId: String,
+        entity: String,
+        approvedRowsJson: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> UInt64 {
+        do {
+            return try engine.commitBatchRecords(
+                islandId: islandId,
+                entity: entity,
+                approvedRowsJson: approvedRowsJson,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs
+            )
         } catch {
             throw Self.mapError(error)
         }
@@ -802,7 +1151,7 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 userPrompt: userPrompt
             )
 
-        case let .readyForPreview(sessionId, summary, changeItems, previewArena):
+        case let .readyForPreview(sessionId, summary, changeItems, diffCounts, previewArena):
             let mappedItems = changeItems.enumerated().map { idx, item in
                 mapChangeSummaryItem(item, index: idx)
             }
@@ -810,6 +1159,13 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 sessionId: sessionId,
                 summary: summary,
                 changeItems: mappedItems,
+                diffCounts: DiffSummaryCounts(
+                    added: diffCounts.added,
+                    modified: diffCounts.modified,
+                    moved: diffCounts.moved,
+                    removed: diffCounts.removed,
+                    schemaChanged: diffCounts.schemaChanged
+                ),
                 previewArena: mapResolvedArena(previewArena)
             )
 
@@ -864,6 +1220,60 @@ public actor LiveHolmEngineClient: HolmEngineClient {
             fieldType: nil,
             errorCode: diag.code,
             message: detail
+        )
+    }
+
+    static func mapMemoryCategory(_ category: FfiMemoryCategory) -> ShaperMemoryCategory {
+        switch category {
+        case .styleLayout: .styleLayout
+        case .unitThreshold: .unitThreshold
+        case .favoriteInstruction: .favoriteInstruction
+        }
+    }
+
+    static func toFfiMemoryCategory(_ category: ShaperMemoryCategory) -> FfiMemoryCategory {
+        switch category {
+        case .styleLayout: .styleLayout
+        case .unitThreshold: .unitThreshold
+        case .favoriteInstruction: .favoriteInstruction
+        }
+    }
+
+    static func toFfiBatchFormat(_ format: BatchInputFormat) -> FfiBatchInputFormat {
+        switch format {
+        case .auto: .auto
+        case .csv: .csv
+        case .tsv: .tsv
+        case .jsonArray: .jsonArray
+        }
+    }
+
+    static func mapBatchFormat(_ format: FfiBatchInputFormat) -> BatchInputFormat {
+        switch format {
+        case .auto: .auto
+        case .csv: .csv
+        case .tsv: .tsv
+        case .jsonArray: .jsonArray
+        }
+    }
+
+    static func mapBatchRowPreview(_ row: FfiImportRowPreview) -> BatchImportRowPreview {
+        BatchImportRowPreview(
+            rowIndex: row.rowIndex,
+            valid: row.valid,
+            fields: row.fields,
+            fieldErrors: row.fieldErrors,
+            defaultedFields: row.defaultedFields
+        )
+    }
+
+    static func mapBatchParseResult(_ result: FfiBatchParseResult) -> BatchParseResult {
+        BatchParseResult(
+            detectedFormat: mapBatchFormat(result.detectedFormat),
+            entity: result.entity,
+            sourceColumns: result.sourceColumns,
+            columnMappings: result.columnMappings,
+            rows: result.rows.map(mapBatchRowPreview)
         )
     }
 

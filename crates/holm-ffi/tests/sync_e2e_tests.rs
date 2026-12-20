@@ -125,6 +125,7 @@ fn t_e2e_rs_01_two_file_dbs_concurrent_sync_shuffled_duplicates_and_baseline_res
                 selected_ir_node_id: None,
             },
             instruction: "Add memo field".to_string(),
+            inject_memories: true,
         })
         .expect("begin_shape");
     let session_id = match step {
@@ -395,6 +396,7 @@ fn ffi_sync_revision_branch_fork_and_resolve_roundtrip() {
                     selected_ir_node_id: None,
                 },
                 instruction: format!("Add {field}"),
+                inject_memories: true,
             })
             .unwrap();
         let sid = match step {

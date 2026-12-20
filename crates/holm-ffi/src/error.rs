@@ -1,6 +1,7 @@
 use holm_agent_bridge::BridgeError;
+use holm_html::HtmlError;
 use holm_model_hub::HubCodecError;
-use holm_runtime::RuntimeError;
+use holm_runtime::{ImportError, RuntimeError};
 use holm_storage::StorageError;
 use holm_sync::SyncError;
 
@@ -105,6 +106,36 @@ impl From<SyncError> for HolmFfiError {
             SyncError::Json(_) | SyncError::RandomFailure(_) | SyncError::Crypto(_) => Self::Sync {
                 message: err.to_string(),
             },
+        }
+    }
+}
+
+impl From<HtmlError> for HolmFfiError {
+    fn from(err: HtmlError) -> Self {
+        match err {
+            HtmlError::Storage(e) => e.into(),
+            HtmlError::IslandNotFound(id) => Self::NotFound {
+                message: format!("island '{id}' not found"),
+            },
+            HtmlError::ValidationFailed { diagnostics } => {
+                let msg = diagnostics
+                    .iter()
+                    .map(|d| format!("[Gate {} {}] {}: {}", d.gate, d.code, d.path, d.hint))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                Self::ValidationFailed { message: msg }
+            }
+            _ => Self::InvalidInput {
+                message: err.to_string(),
+            },
+        }
+    }
+}
+
+impl From<ImportError> for HolmFfiError {
+    fn from(err: ImportError) -> Self {
+        Self::InvalidInput {
+            message: err.to_string(),
         }
     }
 }

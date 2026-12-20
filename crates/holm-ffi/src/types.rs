@@ -985,6 +985,8 @@ impl From<FfiShapeMode> for ShapeMode {
 pub struct FfiShapeRequest {
     pub mode: FfiShapeMode,
     pub instruction: String,
+    #[uniffi(default = true)]
+    pub inject_memories: bool,
 }
 
 impl From<FfiShapeRequest> for ShapeRequest {
@@ -994,6 +996,35 @@ impl From<FfiShapeRequest> for ShapeRequest {
             instruction: v.instruction,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Record)]
+pub struct FfiDiffSummaryCounts {
+    pub added: u32,
+    pub modified: u32,
+    pub moved: u32,
+    pub removed: u32,
+    pub schema_changed: u32,
+}
+
+impl From<holm_ir::DiffSummaryCounts> for FfiDiffSummaryCounts {
+    fn from(v: holm_ir::DiffSummaryCounts) -> Self {
+        Self {
+            added: v.added,
+            modified: v.modified,
+            moved: v.moved,
+            removed: v.removed,
+            schema_changed: v.schema_changed,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiShapeStage {
+    UnderstandingIntent,
+    GeneratingStructure,
+    ValidatingGates,
+    RenderingPreview,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -1051,6 +1082,7 @@ pub enum FfiShapeStep {
         session_id: String,
         summary: String,
         change_items: Vec<FfiChangeSummaryItem>,
+        diff_counts: FfiDiffSummaryCounts,
         preview_arena: FfiResolvedArena,
     },
     Failed {
@@ -1080,12 +1112,16 @@ impl From<ShapeStep> for FfiShapeStep {
                 summary,
                 change_items,
                 preview_arena,
-            } => Self::ReadyForPreview {
-                session_id,
-                summary,
-                change_items: change_items.into_iter().map(Into::into).collect(),
-                preview_arena: preview_arena.into(),
-            },
+            } => {
+                let diff_counts = holm_ir::count_diff_summary(&change_items).into();
+                Self::ReadyForPreview {
+                    session_id,
+                    summary,
+                    change_items: change_items.into_iter().map(Into::into).collect(),
+                    diff_counts,
+                    preview_arena: preview_arena.into(),
+                }
+            }
             ShapeStep::Failed {
                 message,
                 diagnostics,

@@ -4,6 +4,7 @@ import PackageDescription
 
 let package = Package(
     name: "HolmKit",
+    defaultLocalization: "en",
     platforms: [
         .iOS(.v18),
         .macOS(.v15),
@@ -41,6 +42,7 @@ let package = Package(
             path: "HolmKit/Sources/HolmKit",
             resources: [
                 .copy("Resources/Seeds"),
+                .process("Resources/Localizable.xcstrings"),
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),

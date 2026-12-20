@@ -947,6 +947,13 @@ public actor PreviewMockEngineClient: HolmEngineClient {
             sessionId: sessionId,
             summary: summary,
             changeItems: changeItems,
+            diffCounts: DiffSummaryCounts(
+                added: UInt32(changeItems.filter { $0.kind == .added }.count),
+                modified: UInt32(changeItems.filter { $0.kind == .modified }.count),
+                moved: 0,
+                removed: UInt32(changeItems.filter { $0.kind == .removed }.count),
+                schemaChanged: UInt32(changeItems.filter { $0.kind == .schemaChanged }.count)
+            ),
             previewArena: previewArena
         )
     }

@@ -5,6 +5,9 @@
 uniffi::setup_scaffolding!();
 
 pub mod error;
+pub mod html;
+pub mod import;
+pub mod memory;
 pub mod model_hub;
 pub mod sync;
 pub mod types;
@@ -24,6 +27,9 @@ use holm_storage::HolmStorage;
 use holm_validator::{validate_candidate, validate_rollback, DiagnosticError};
 
 pub use error::HolmFfiError;
+pub use html::*;
+pub use import::*;
+pub use memory::*;
 pub use model_hub::*;
 pub use sync::*;
 pub use types::*;
@@ -245,9 +251,10 @@ impl HolmEngine {
 
     /// Starts an inversion-of-control Shaper Step Loop session (zero network IO, zero real record reads).
     pub fn begin_shape(&self, req: FfiShapeRequest) -> Result<FfiShapeStep, HolmFfiError> {
+        let inject_memories = req.inject_memories;
         let shaper = self.lock_shaper()?;
         let storage = self.lock_storage()?;
-        let step = shaper.begin_shape(&storage, req.into())?;
+        let step = shaper.begin_shape_with_options(&storage, req.into(), inject_memories)?;
         Ok(step.into())
     }
 

@@ -201,4 +201,85 @@ struct WsAV020Tests {
         )
         #expect(bar.isShortcutSuppressed)
     }
+
+    @Test("New Island (L3) preview supports module-granularity targetIrNodeId refinement and exits cleanly on Apply/Discard")
+    @MainActor
+    func newIslandPreviewPointToEditAndCleanExit() async throws {
+        actor RecordingEngine: HolmEngineClient {
+            let inner = PreviewMockEngineClient()
+            var recordedRefineTargets: [String?] = []
+
+            func listIslands() async throws -> [IslandSummary] { try await inner.listIslands() }
+            func loadIslandSnapshot(islandId: String, viewId: String, params: [String: HolmValue], viewState: [String: HolmValue], snapshotSeq: UInt64, nowMs: Int64, tzOffsetSecs: Int32) async throws -> ResolvedArena {
+                try await inner.loadIslandSnapshot(islandId: islandId, viewId: viewId, params: params, viewState: viewState, snapshotSeq: snapshotSeq, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+            }
+            func executeAction(islandId: String, actionId: String, args: [String: HolmValue], formDraft: [String: HolmValue], viewId: String, params: [String: HolmValue], viewState: [String: HolmValue], snapshotSeq: UInt64, nowMs: Int64, tzOffsetSecs: Int32) async throws -> ActionOutcome {
+                try await inner.executeAction(islandId: islandId, actionId: actionId, args: args, formDraft: formDraft, viewId: viewId, params: params, viewState: viewState, snapshotSeq: snapshotSeq, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+            }
+            func beginShape(islandId: String?, targetIrNodeId: String?, userInstruction: String) async throws -> ShapeStep {
+                try await inner.beginShape(islandId: islandId, targetIrNodeId: targetIrNodeId, userInstruction: userInstruction)
+            }
+            func refineShape(sessionId: String, followUpInstruction: String, targetIrNodeId: String?) async throws -> ShapeStep {
+                recordedRefineTargets.append(targetIrNodeId)
+                return try await inner.refineShape(sessionId: sessionId, followUpInstruction: followUpInstruction, targetIrNodeId: targetIrNodeId)
+            }
+            func stepShape(sessionId: String, rawLlmOutput: String) async throws -> ShapeStep {
+                try await inner.stepShape(sessionId: sessionId, rawLlmOutput: rawLlmOutput)
+            }
+            func commitShape(sessionId: String) async throws -> RevisionInfo {
+                try await inner.commitShape(sessionId: sessionId)
+            }
+            func discardShape(sessionId: String) async throws {
+                try await inner.discardShape(sessionId: sessionId)
+            }
+            func listRevisions(islandId: String) async throws -> [RevisionInfo] {
+                try await inner.listRevisions(islandId: islandId)
+            }
+            func rollbackToRevision(islandId: String, revId: String) async throws -> RevisionInfo {
+                try await inner.rollbackToRevision(islandId: islandId, revId: revId)
+            }
+            func exportIslandJson(islandId: String) async throws -> String {
+                try await inner.exportIslandJson(islandId: islandId)
+            }
+        }
+
+        let recorder = RecordingEngine()
+        let service = HolmEngineService(client: recorder)
+        let llm = StubLlmClient(responses: [
+            "{\"kind\":\"create_island\"}",
+            "{\"kind\":\"patch_ops\",\"ops\":[]}",
+        ])
+        let coordinator = ShaperCoordinator(engine: service, llmClient: llm)
+
+        let createTask = coordinator.startShaping(islandId: nil, targetIrNodeId: nil, instruction: "做一个读书笔记岛")
+        await createTask.value
+        #expect(coordinator.isNewIslandPreviewReady)
+
+        // Pick a module in the L3 preview and issue a scoped follow-up refinement.
+        coordinator.setPreviewTarget(irNodeId: "card_books_total", displayLabel: "总阅读页数")
+        #expect(coordinator.previewTargetIrNodeId == "card_books_total")
+        #expect(coordinator.previewTargetDisplayLabel == "总阅读页数")
+
+        let refineTask = coordinator.refineShaping(instruction: "改成 accent 色调并突出本周增量")
+        await refineTask.value
+
+        let targets = await recorder.recordedRefineTargets
+        #expect(targets == ["card_books_total"])
+        #expect(coordinator.previewTargetIrNodeId == nil)
+        #expect(coordinator.targetIrNodeId == nil)
+
+        // Setting another preview target and discarding clears it cleanly.
+        coordinator.setPreviewTarget(irNodeId: "chart_weekly", displayLabel: "本周趋势")
+        await coordinator.discardOrCancel()
+        #expect(coordinator.previewTargetIrNodeId == nil)
+        #expect(coordinator.previewTargetDisplayLabel == nil)
+
+        // Verify RenderContext allowPointToEditInPreview gate stays false by default.
+        let store = IslandStore(engine: service)
+        let emptyArena = ResolvedArena(snapshotSeq: 1, refreshPolicy: .onMutationOnly, rootIndex: 0, nodes: [])
+        let defaultPreview = ArenaRootView(arena: emptyArena, store: store, isPreviewMode: true)
+        #expect(!defaultPreview.allowPointToEditInPreview)
+        let interactivePreview = ArenaRootView(arena: emptyArena, store: store, isPreviewMode: true, allowPointToEditInPreview: true)
+        #expect(interactivePreview.allowPointToEditInPreview)
+    }
 }

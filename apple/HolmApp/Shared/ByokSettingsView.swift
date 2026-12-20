@@ -24,7 +24,32 @@ public struct ByokSettingsView: View {
                 }
         }
         #else
-        ModelHubSettingsView(store: appModel.modelHub)
+        TabView {
+            ModelHubSettingsView(store: appModel.modelHub)
+                .tabItem {
+                    Label(appModel.appLanguage.isEnglish() ? "Models" : "模型与渠道", systemImage: "cpu")
+                }
+
+            Form {
+                Section(appModel.appLanguage.isEnglish() ? "Language" : "显示语言") {
+                    Picker(appModel.appLanguage.isEnglish() ? "App Language" : "应用语言", selection: $appModel.appLanguage) {
+                        ForEach(AppLanguage.allCases) { lang in
+                            Text(lang.displayName).tag(lang)
+                        }
+                    }
+                    Text(
+                        appModel.appLanguage.isEnglish()
+                            ? "Changes take effect immediately. System camera/LAN permission prompts follow iOS Settings."
+                            : "切换后立即生效；系统相机/局域网权限弹窗仅跟随 iOS 系统设置。"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+            }
+            .tabItem {
+                Label(appModel.appLanguage.isEnglish() ? "General" : "通用", systemImage: "globe")
+            }
+        }
         #endif
     }
 }
@@ -46,6 +71,21 @@ private struct DesktopMenuBarSettingsTab: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section(appModel.appLanguage.isEnglish() ? "Language" : "显示语言") {
+                    Picker(appModel.appLanguage.isEnglish() ? "App Language" : "应用语言", selection: $appModel.appLanguage) {
+                        ForEach(AppLanguage.allCases) { lang in
+                            Text(lang.displayName).tag(lang)
+                        }
+                    }
+                    Text(
+                        appModel.appLanguage.isEnglish()
+                            ? "Changes take effect immediately across the interface, exports, and suggestions."
+                            : "切换后即时作用于界面、导出与智能建议。"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+
                 Section("菜单栏常驻微视图") {
                     Toggle("在菜单栏显示 Holm 微视图", isOn: $appModel.isMenuBarEnabled)
 

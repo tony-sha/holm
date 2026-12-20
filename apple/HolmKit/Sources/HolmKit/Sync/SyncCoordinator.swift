@@ -139,6 +139,18 @@ public final class SyncCoordinator {
     public private(set) var warnings: [String] = []
 
     public let deviceId: String
+    /// Opt-in E2EE sync for global Shaper Memory (`batch_version = 2`).
+    /// Defaults to `false` so v0.1.0 peers are never alarmed before both devices upgrade (Design v2 §12 R1).
+    public static let globalPrefsSyncDefaultsKey = "holm.sync.global_prefs_enabled"
+    public var isGlobalPrefsSyncEnabled: Bool {
+        didSet {
+            guard oldValue != isGlobalPrefsSyncEnabled else { return }
+            UserDefaults.standard.set(isGlobalPrefsSyncEnabled, forKey: Self.globalPrefsSyncDefaultsKey)
+            if isGlobalPrefsSyncEnabled {
+                notifyLocalChange()
+            }
+        }
+    }
 
     public var hasAlerts: Bool {
         !forkBranches.isEmpty || !quarantinedBranches.isEmpty || !schemaConflicts.isEmpty
@@ -223,6 +235,7 @@ public final class SyncCoordinator {
         self.scheduler = scheduler
         self.options = options
         self.now = now
+        self.isGlobalPrefsSyncEnabled = UserDefaults.standard.bool(forKey: Self.globalPrefsSyncDefaultsKey)
     }
 
     // MARK: - Lifecycle
@@ -233,6 +246,7 @@ public final class SyncCoordinator {
         reloadKeyState()
         refreshPhaseForConfiguration()
         await refreshPendingPushCount()
+        _ = try? await engine.syncRescanQuarantinedV2Once()
         if isConfigured {
             beginObservingRemote()
             startPolling()
@@ -899,7 +913,11 @@ public final class SyncCoordinator {
         generation: UInt64,
         transportToken: UUID
     ) async throws {
-        let blobs = try await engine.syncPreparePush(deviceId: deviceId, masterKey: key)
+        let blobs = try await engine.syncPreparePushWithOptions(
+            deviceId: deviceId,
+            masterKey: key,
+            includeGlobalPrefs: isGlobalPrefsSyncEnabled
+        )
         guard generation == configGeneration, transportToken == activeTransportToken, !Task.isCancelled else {
             throw CancellationError()
         }

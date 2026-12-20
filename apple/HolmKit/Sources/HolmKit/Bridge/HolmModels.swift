@@ -912,6 +912,31 @@ public struct ChangeSummaryItem: Sendable, Equatable, Hashable, Codable, Identif
 }
 
 /// Synchronous Step Loop state returned by `holm-agent-bridge` across UniFFI.
+/// Aggregated deterministic change counts returned by Rust `count_diff_summary`.
+public struct DiffSummaryCounts: Sendable, Equatable, Hashable, Codable {
+    public let added: UInt32
+    public let modified: UInt32
+    public let moved: UInt32
+    public let removed: UInt32
+    public let schemaChanged: UInt32
+
+    public static let zero = DiffSummaryCounts()
+
+    public init(
+        added: UInt32 = 0,
+        modified: UInt32 = 0,
+        moved: UInt32 = 0,
+        removed: UInt32 = 0,
+        schemaChanged: UInt32 = 0
+    ) {
+        self.added = added
+        self.modified = modified
+        self.moved = moved
+        self.removed = removed
+        self.schemaChanged = schemaChanged
+    }
+}
+
 public enum ShapeStep: Sendable, Equatable, Codable {
     case needLlm(
         sessionId: String,
@@ -924,6 +949,7 @@ public enum ShapeStep: Sendable, Equatable, Codable {
         sessionId: String,
         summary: String,
         changeItems: [ChangeSummaryItem],
+        diffCounts: DiffSummaryCounts,
         previewArena: ResolvedArena
     )
     case failed(

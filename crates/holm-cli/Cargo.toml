@@ -1,11 +1,9 @@
-[workspace]
-
 [package]
 name = "holm-cli"
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
-repository = "https://github.com/tony-sha/holm"
+license.workspace = true
+repository.workspace = true
 description = "Zero-network local CLI and stdio MCP server for Holm"
 
 [[bin]]

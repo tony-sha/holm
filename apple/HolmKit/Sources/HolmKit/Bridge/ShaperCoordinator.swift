@@ -36,6 +36,89 @@ public final class ShaperCoordinator {
     public private(set) var refinementRound: UInt32 = 0
     public private(set) var instructionHistory: [String] = []
     public private(set) var isDemoMode: Bool = false
+    /// Current deterministic 4-stage progress indicator (zero layout shift).
+    public private(set) var currentStage: GhostShapeStage = .understandingIntent
+    /// Aggregated diff counts for the currently staged preview.
+    public private(set) var diffCounts: DiffSummaryCounts = .zero
+    /// Module-level target picked via Point-to-Edit during a New Island (L3) Ghost Preview.
+    public private(set) var previewTargetIrNodeId: String?
+    /// Human-readable label for `previewTargetIrNodeId` (badge display only; never sent to the model).
+    public private(set) var previewTargetDisplayLabel: String?
+    /// Per-scope hoisted prompt drafts surviving modal/settings transitions (Journey 1).
+    public var promptDrafts: [String: String] = [:]
+    /// When `true`, dismissing Model Hub returns automatically to the Shaper with drafts preserved.
+    public var returnToShaperAfterSettings: Bool = false
+    /// Single-shot toggle to disable Shaper Memory injection for the next request.
+    public var injectMemoriesForNextRequest: Bool = true
+    /// Loaded Shaper Memories displayed in the secondary `MemoryStatusCapsule` row.
+    public private(set) var memories: [ShaperMemoryItem] = []
+    /// Cached redacted suggestion context keyed by `islandId`.
+    public private(set) var suggestionContexts: [String: IslandSuggestionContext] = [:]
+
+    /// Reads/writes hoisted prompt text for a given Shaper scope key without losing drafts across modals.
+    public func draftText(for scopeKey: String, initialPrompt: String = "") -> String {
+        if let existing = promptDrafts[scopeKey] {
+            return existing
+        }
+        return initialPrompt
+    }
+
+    public func setDraftText(_ text: String, for scopeKey: String) {
+        promptDrafts[scopeKey] = text
+    }
+
+    public func clearDraftText(for scopeKey: String) {
+        promptDrafts.removeValue(forKey: scopeKey)
+    }
+
+    public func refreshMemories() async {
+        if let items = try? await engine.listShaperMemories(includeDisabled: true) {
+            memories = items
+        }
+    }
+
+    public func upsertMemory(
+        memoryId: String? = nil,
+        category: ShaperMemoryCategory,
+        keySlug: String,
+        content: String,
+        enabled: Bool = true
+    ) async throws {
+        _ = try await engine.upsertShaperMemory(
+            memoryId: memoryId,
+            category: category,
+            keySlug: keySlug,
+            content: content,
+            enabled: enabled
+        )
+        await refreshMemories()
+        onCommitted?()
+    }
+
+    public func toggleMemoryEnabled(memoryId: String, enabled: Bool) async {
+        guard let item = memories.first(where: { $0.memoryId == memoryId }) else { return }
+        _ = try? await engine.upsertShaperMemory(
+            memoryId: item.memoryId,
+            category: item.category,
+            keySlug: item.keySlug,
+            content: item.content,
+            enabled: enabled
+        )
+        await refreshMemories()
+        onCommitted?()
+    }
+
+    public func deleteMemory(memoryId: String) async {
+        try? await engine.deleteShaperMemory(memoryId: memoryId)
+        await refreshMemories()
+        onCommitted?()
+    }
+
+    public func loadSuggestionContext(for islandId: String) async {
+        if let ctx = try? await engine.getIslandSuggestionContext(islandId: islandId) {
+            suggestionContexts[islandId] = ctx
+        }
+    }
 
     /// Invoked after a Shaper preview is committed as a new revision (a local write that sync must push).
     public var onCommitted: (@MainActor () -> Void)?
@@ -60,6 +143,26 @@ public final class ShaperCoordinator {
     public var isPreviewReady: Bool {
         if case .preview = phase { return true }
         return false
+    }
+
+    public var isNewIslandPreviewReady: Bool {
+        isPreviewReady && targetIslandId == nil
+    }
+
+    /// Selects or clears a target IR node inside the currently staged preview for follow-up refinement.
+    public func setPreviewTarget(irNodeId: String?, displayLabel: String? = nil) {
+        guard isPreviewReady, let irNodeId, !irNodeId.isEmpty else {
+            previewTargetIrNodeId = nil
+            previewTargetDisplayLabel = nil
+            return
+        }
+        previewTargetIrNodeId = irNodeId
+        previewTargetDisplayLabel = displayLabel
+    }
+
+    public func clearPreviewTarget() {
+        previewTargetIrNodeId = nil
+        previewTargetDisplayLabel = nil
     }
 
     public var canRestorePreviousPreview: Bool {
@@ -131,7 +234,9 @@ public final class ShaperCoordinator {
             lastInstruction: lastInstruction
         )
 
-        let effectiveTarget = targetIrNodeId ?? self.targetIrNodeId
+        let effectiveTarget: String? = isNewIslandPreviewReady
+            ? (targetIrNodeId ?? previewTargetIrNodeId)
+            : (targetIrNodeId ?? previewTargetIrNodeId ?? self.targetIrNodeId)
         self.targetIrNodeId = effectiveTarget
         self.lastInstruction = trimmed
         self.activeSessionId = sessionId
@@ -147,7 +252,7 @@ public final class ShaperCoordinator {
             await self.runRefineLoop(
                 sessionId: sessionId,
                 instruction: trimmed,
-                targetIrNodeId: targetIrNodeId,
+                targetIrNodeId: effectiveTarget,
                 demoClient: demoClient
             )
         }
@@ -183,6 +288,7 @@ public final class ShaperCoordinator {
         refinementRound = 0
         instructionHistory = []
         isDemoMode = false
+        clearPreviewTarget()
         phase = .committed(rev)
         onCommitted?()
         return rev
@@ -208,6 +314,7 @@ public final class ShaperCoordinator {
         refinementRound = 0
         instructionHistory = []
         isDemoMode = false
+        clearPreviewTarget()
         if let sessionToDiscard {
             try? await engine.discardShape(sessionId: sessionToDiscard)
         } else if case let .preview(sessionId, _, _, _) = phase {
@@ -223,6 +330,7 @@ public final class ShaperCoordinator {
         refinementRound = 0
         instructionHistory = []
         isDemoMode = false
+        clearPreviewTarget()
         phase = .idle
     }
 
@@ -243,6 +351,9 @@ public final class ShaperCoordinator {
         self.targetIslandId = islandId
         self.targetIrNodeId = targetIrNodeId
         self.lastInstruction = instruction
+        self.currentStage = .understandingIntent
+        self.diffCounts = .zero
+        clearPreviewTarget()
         self.phase = .running(sessionId: nil, attempt: 1, stageLabel: "正在准备精简上下文")
 
         let task = Task { @MainActor [weak self] in
@@ -282,17 +393,20 @@ public final class ShaperCoordinator {
             var step = try await engine.beginShape(
                 islandId: islandId,
                 targetIrNodeId: targetIrNodeId,
-                userInstruction: instruction
+                userInstruction: instruction,
+                injectMemories: injectMemoriesForNextRequest
             )
 
             while case let .needLlm(sessionId, attempt, stageLabel, systemPrompt, userPrompt) = step {
                 try Task.checkCancellation()
                 activeSessionId = sessionId
+                currentStage = .generatingStructure
                 phase = .running(sessionId: sessionId, attempt: attempt, stageLabel: stageLabel)
 
                 let rawOutput = try await sessionClient.complete(system: systemPrompt, user: userPrompt)
                 try Task.checkCancellation()
 
+                currentStage = .validatingGates
                 step = try await engine.stepShape(sessionId: sessionId, rawLlmOutput: rawOutput)
             }
 
@@ -300,11 +414,13 @@ public final class ShaperCoordinator {
             switch step {
             case .needLlm:
                 break
-            case let .readyForPreview(sessionId, summary, changeItems, previewArena):
+            case let .readyForPreview(sessionId, summary, changeItems, counts, previewArena):
                 activeSessionId = sessionId
                 refinementRound = 0
                 instructionHistory = [instruction]
                 stashedPreviewBeforeRefine = nil
+                diffCounts = counts
+                currentStage = .renderingPreview
                 phase = .preview(
                     sessionId: sessionId,
                     summary: summary,
@@ -356,11 +472,13 @@ public final class ShaperCoordinator {
             while case let .needLlm(stepSessionId, attempt, stageLabel, systemPrompt, userPrompt) = step {
                 try Task.checkCancellation()
                 activeSessionId = stepSessionId
+                currentStage = .generatingStructure
                 phase = .running(sessionId: stepSessionId, attempt: attempt, stageLabel: stageLabel)
 
                 let rawOutput = try await sessionClient.complete(system: systemPrompt, user: userPrompt)
                 try Task.checkCancellation()
 
+                currentStage = .validatingGates
                 step = try await engine.stepShape(sessionId: stepSessionId, rawLlmOutput: rawOutput)
             }
 
@@ -368,11 +486,17 @@ public final class ShaperCoordinator {
             switch step {
             case .needLlm:
                 break
-            case let .readyForPreview(newSessionId, summary, changeItems, previewArena):
+            case let .readyForPreview(newSessionId, summary, changeItems, counts, previewArena):
                 activeSessionId = newSessionId
                 refinementRound += 1
                 instructionHistory.append(instruction)
                 stashedPreviewBeforeRefine = nil
+                diffCounts = counts
+                currentStage = .renderingPreview
+                clearPreviewTarget()
+                if self.targetIslandId == nil {
+                    self.targetIrNodeId = nil
+                }
                 phase = .preview(
                     sessionId: newSessionId,
                     summary: summary,

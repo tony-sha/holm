@@ -17,6 +17,7 @@ path = "src/bin/uniffi-bindgen.rs"
 [dependencies]
 holm-agent-bridge = { path = "../holm-agent-bridge" }
 holm-expr = { path = "../holm-expr" }
+holm-html = { path = "../holm-html" }
 holm-ir = { path = "../holm-ir" }
 holm-model-hub = { path = "../holm-model-hub" }
 holm-runtime = { path = "../holm-runtime" }

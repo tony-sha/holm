@@ -4,7 +4,9 @@ import SwiftUI
 /// Uses `TextField.onSubmit` so Chinese IME candidate confirmation never triggers accidental execution.
 public struct CommandPaletteView: View {
     public let items: [CommandPaletteItem]
+    public let currentIslandId: String?
     public let onSelect: (CommandPaletteItem) -> Void
+    public let onSelectRouteIntent: ((CommandPaletteRouteIntent) -> Void)?
     public let onDismiss: () -> Void
 
     @State private var query: String = ""
@@ -13,16 +15,30 @@ public struct CommandPaletteView: View {
 
     public init(
         items: [CommandPaletteItem],
+        currentIslandId: String? = nil,
         onSelect: @escaping (CommandPaletteItem) -> Void,
+        onSelectRouteIntent: ((CommandPaletteRouteIntent) -> Void)? = nil,
         onDismiss: @escaping () -> Void
     ) {
         self.items = items
+        self.currentIslandId = currentIslandId
         self.onSelect = onSelect
+        self.onSelectRouteIntent = onSelectRouteIntent
         self.onDismiss = onDismiss
     }
 
     private var filteredItems: [CommandPaletteItem] {
         CommandPaletteMatcher.filter(items: items, query: query)
+    }
+
+    private var routeSuggestions: [CommandPaletteRouteSuggestion] {
+        guard onSelectRouteIntent != nil else { return [] }
+        return CommandPaletteMatcher.matchRouteIntents(
+            query: query,
+            currentIslandId: currentIslandId,
+            hasHighScoreCommandHit: !filteredItems.isEmpty,
+            language: HolmKitL10n.isEnglish() ? .en : .zhHans
+        )
     }
 
     public var body: some View {
@@ -103,7 +119,8 @@ public struct CommandPaletteView: View {
             Divider()
 
             let results = filteredItems
-            if results.isEmpty {
+            let routes = routeSuggestions
+            if results.isEmpty && routes.isEmpty {
                 VStack(spacing: DesignTokens.Spacing.sm) {
                     Image(systemName: "magnifyingglass")
                         .font(.title2)
@@ -114,9 +131,41 @@ public struct CommandPaletteView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                .frame(maxWidth: .infinity, minHeight: 180)
-                .padding(DesignTokens.Spacing.lg)
+                    .frame(maxWidth: .infinity, minHeight: 180)
+                    .padding(DesignTokens.Spacing.lg)
             } else {
+                if !routes.isEmpty, let onSelectRouteIntent {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(routes) { route in
+                            Button {
+                                dismissPalette()
+                                onSelectRouteIntent(route.intent)
+                            } label: {
+                                HStack(spacing: DesignTokens.Spacing.sm) {
+                                    Image(systemName: route.systemImage)
+                                        .foregroundStyle(Color.accentColor)
+                                        .frame(width: 20)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(route.title)
+                                            .font(.subheadline.weight(.medium))
+                                        Text(route.subtitle)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                }
+                                .padding(.horizontal, DesignTokens.Spacing.md)
+                                .padding(.vertical, 6)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, DesignTokens.Spacing.xs)
+                    if !results.isEmpty {
+                        Divider()
+                    }
+                }
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 2) {

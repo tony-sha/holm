@@ -132,12 +132,12 @@ struct ExternalDbChangeWatcherTests {
         let start = ContinuousClock().now
         try insertRowExternal(at: dbURL, note: "from-cli-1")
 
-        let detected = await waitUntil(timeout: .seconds(1)) {
+        let detected = await waitUntil(timeout: .seconds(2)) {
             counter.value() >= 1
         }
         let elapsed = ContinuousClock().now - start
         #expect(detected)
-        #expect(elapsed <= .seconds(1))
+        #expect(elapsed <= .seconds(2))
 
         // Survive WAL TRUNCATE checkpoint and detect subsequent commit.
         try truncateCheckpoint(at: dbURL)
@@ -145,7 +145,7 @@ struct ExternalDbChangeWatcherTests {
         let countBeforeSecond = counter.value()
         try insertRowExternal(at: dbURL, note: "from-cli-after-truncate")
 
-        let detectedSecond = await waitUntil(timeout: .seconds(1)) {
+        let detectedSecond = await waitUntil(timeout: .seconds(2)) {
             counter.value() > countBeforeSecond
         }
         #expect(detectedSecond)

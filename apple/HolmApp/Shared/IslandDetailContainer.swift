@@ -1,5 +1,6 @@
 import HolmKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Renders the currently selected island's live Arena (or Shadow-DB Ghost Preview Arena when active),
 /// along with Push/Sheet navigation for sub-views and Escape-Hatch JSON Export / Time Machine sheets.
@@ -27,9 +28,23 @@ public struct IslandDetailContainer: View {
         return false
     }
 
-    /// Container that currently receives Point-to-Edit gestures: sheet > pushed page > main page.
+    private var isNewIslandPreviewInteractive: Bool {
+        appModel.isShaperPreviewVisible
+            && appModel.shaper.targetIslandId == nil
+            && !isHoldComparingOriginal
+            && !isCompareLocked
+    }
+
+    private var shouldBlockPreviewPointToEdit: Bool {
+        isGhostPreviewActive && !isNewIslandPreviewInteractive
+    }
+
+    /// Container that currently receives Point-to-Edit gestures: preview home > sheet > pushed page > main page.
     private var topmostViewId: String {
-        appModel.store.presentedSheet?.viewId
+        if isNewIslandPreviewInteractive {
+            return "home"
+        }
+        return appModel.store.presentedSheet?.viewId
             ?? appModel.store.navigationPath.last?.viewId
             ?? appModel.store.currentViewId
     }
@@ -49,6 +64,12 @@ public struct IslandDetailContainer: View {
     /// Point-to-Edit breadcrumb. The selection was already persisted by `commitForShaper`.
     private func requestAiModify(irNodeId: String, suggestedPrompt: String?) {
         let displayLabel = appModel.pointToEdit.currentSelection?.displayLabel
+        if isNewIslandPreviewInteractive {
+            appModel.pointToEdit.exitSelectionMode(clearSelection: true)
+            appModel.shaper.setPreviewTarget(irNodeId: irNodeId, displayLabel: displayLabel)
+            appModel.isShaperPresented = true
+            return
+        }
         if appModel.store.presentedSheet != nil {
             pendingShaperLaunch = PendingShaperLaunch(
                 irNodeId: irNodeId,
@@ -94,9 +115,9 @@ public struct IslandDetailContainer: View {
             isCommandPalettePresented: appModel.isCommandPalettePresented,
             isModelSettingsPresented: appModel.isSettingsPresented,
             isTimeMachinePresented: appModel.isTimeMachinePresented,
-            isJsonExportPresented: appModel.exportedJsonContent != nil,
+            isJsonExportPresented: appModel.isShareExportPresented,
             isShaperPresented: appModel.isShaperPresented,
-            isSyncOverlayPresented: appModel.isSyncOverlayPresented
+            isSyncOverlayPresented: appModel.isPointToEditModalBlocked
         )
     }
 
@@ -113,8 +134,8 @@ public struct IslandDetailContainer: View {
             isCommandPalettePresented: appModel.isCommandPalettePresented,
             isModelSettingsPresented: appModel.isSettingsPresented,
             isTimeMachinePresented: appModel.isTimeMachinePresented,
-            isJsonExportPresented: appModel.exportedJsonContent != nil,
-            isSyncOverlayPresented: appModel.isSyncOverlayPresented
+            isJsonExportPresented: appModel.isShareExportPresented,
+            isSyncOverlayPresented: appModel.isPointToEditModalBlocked
         )
     }
 
@@ -182,13 +203,24 @@ public struct IslandDetailContainer: View {
 
                     Divider()
 
+                    let previewAiModifyHandler: (@MainActor (String, String?) -> Void)? = {
+                        if isNewIslandPreviewInteractive {
+                            return { irNodeId, suggestedPrompt in
+                                requestAiModify(irNodeId: irNodeId, suggestedPrompt: suggestedPrompt)
+                            }
+                        }
+                        return nil
+                    }()
                     ArenaRootView(
                         arena: displayedArena,
                         store: appModel.store,
                         viewId: "home",
                         accentColor: accentColor,
                         isPreviewMode: true,
-                        isShortcutSuppressed: true
+                        allowPointToEditInPreview: isNewIslandPreviewInteractive,
+                        isShortcutSuppressed: !isNewIslandPreviewInteractive,
+                        onRequestAiModify: previewAiModifyHandler,
+                        pointToEdit: isNewIslandPreviewInteractive ? appModel.pointToEdit : nil
                     )
                 }
 
@@ -244,6 +276,9 @@ public struct IslandDetailContainer: View {
                     onRequestAiModify: { irNodeId, suggestedPrompt in
                         requestAiModify(irNodeId: irNodeId, suggestedPrompt: suggestedPrompt)
                     },
+                    onOpenBatchImport: {
+                        Task { await appModel.openBatchImport() }
+                    },
                     pointToEdit: appModel.pointToEdit
                 )
             } else if appModel.store.isLoading {
@@ -257,10 +292,14 @@ public struct IslandDetailContainer: View {
                 )
             }
         }
-        .onChange(of: isGhostPreviewActive, initial: true) { _, isPreview in
-            appModel.pointToEdit.setPreviewBlocked(isPreview)
+        .onChange(of: shouldBlockPreviewPointToEdit, initial: true) { _, isBlocked in
+            appModel.pointToEdit.setPreviewBlocked(isBlocked)
         }
-        .onChange(of: appModel.isSyncOverlayPresented, initial: true) { _, isBlocked in
+        .onChange(of: appModel.store.currentIslandId) { _, _ in
+            appModel.pointToEdit.exitSelectionMode(clearSelection: true)
+            appModel.pointToEdit.releaseCommitted()
+        }
+        .onChange(of: appModel.isPointToEditModalBlocked, initial: true) { _, isBlocked in
             appModel.pointToEdit.setModalBlocked(isBlocked)
         }
         .onChange(of: topmostViewId, initial: true) { _, viewId in
@@ -335,23 +374,113 @@ public struct IslandDetailContainer: View {
             .frame(minWidth: 480, minHeight: 420)
             #endif
         }
-        .sheet(
-            isPresented: Binding(
-                get: { appModel.exportedJsonContent != nil },
-                set: { if !$0 { appModel.exportedJsonContent = nil } }
-            )
-        ) {
-            if let json = appModel.exportedJsonContent {
-                JsonExportSheet(
-                    islandName: appModel.store.currentIslandSummary?.name ?? "Holm Island",
-                    jsonContent: json
+        .sheet(isPresented: $appModel.isShareExportPresented) {
+            if let islandId = appModel.store.currentIslandId {
+                IslandShareExportSheet(
+                    islandName: appModel.store.currentIslandSummary?.name ?? islandId,
+                    islandId: islandId,
+                    preferredLocaleTag: appModel.appLanguage.resolvedCode(),
+                    handlers: appModel.makeShareExportHandlers(for: islandId)
                 ) {
-                    appModel.exportedJsonContent = nil
+                    appModel.isShareExportPresented = false
                 }
                 #if os(macOS)
-                .frame(minWidth: 520, minHeight: 440)
+                .frame(minWidth: 540, minHeight: 460)
                 #endif
             }
+        }
+        .sheet(isPresented: $appModel.isBatchImportPresented) {
+            if let islandId = appModel.store.currentIslandId {
+                BatchRecordImportSheet(
+                    islandName: appModel.store.currentIslandSummary?.name ?? islandId,
+                    entities: appModel.batchImportEntities,
+                    selectedModelName: appModel.modelHub.activeProfile?.modelId,
+                    callbacks: appModel.makeBatchImportCallbacks(for: islandId),
+                    onImported: { count in
+                        Task {
+                            await appModel.store.reloadCurrentIsland()
+                            await appModel.store.refreshIslandsSummaryOnly()
+                            appModel.syncCoordinator?.notifyLocalChange()
+                            appModel.store.activeToast = ToastMessage(
+                                message: appModel.appLanguage.isEnglish()
+                                    ? "Imported \(count) records"
+                                    : "已导入 \(count) 条记录",
+                                tone: .positive
+                            )
+                        }
+                    }
+                ) {
+                    appModel.isBatchImportPresented = false
+                }
+                #if os(macOS)
+                .frame(minWidth: 720, minHeight: 540)
+                #endif
+            }
+        }
+        .sheet(isPresented: $appModel.isIslandImportSheetPresented) {
+            if let preview = appModel.pendingIslandImportPreview {
+                NavigationStack {
+                    Form {
+                        Section(appModel.appLanguage.isEnglish() ? "Island Package Preview" : "小岛包导入预览") {
+                            LabeledContent(appModel.appLanguage.isEnglish() ? "Name" : "名称", value: preview.islandName)
+                            LabeledContent(appModel.appLanguage.isEnglish() ? "Original ID" : "原始 ID", value: preview.originalIslandId)
+                            LabeledContent(
+                                appModel.appLanguage.isEnglish() ? "Target ID" : "导入后 ID",
+                                value: preview.renamedDueToConflict ? "\(preview.resolvedIslandId) (auto-renamed)" : preview.resolvedIslandId
+                            )
+                            LabeledContent(appModel.appLanguage.isEnglish() ? "Entities" : "实体数", value: "\(preview.entityCount)")
+                            LabeledContent(appModel.appLanguage.isEnglish() ? "Views" : "视图数", value: "\(preview.viewCount)")
+                        }
+                        if !preview.diagnostics.isEmpty {
+                            Section(appModel.appLanguage.isEnglish() ? "Validation Errors" : "校验未通过") {
+                                ForEach(preview.diagnostics) { diag in
+                                    Text("[\(diag.gate) · \(diag.errorCode)] \(diag.path): \(diag.message)")
+                                        .font(.caption)
+                                        .foregroundStyle(.red)
+                                }
+                            }
+                        }
+                    }
+                    .formStyle(.grouped)
+                    .navigationTitle(appModel.appLanguage.isEnglish() ? "Import Island" : "导入小岛")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(appModel.appLanguage.isEnglish() ? "Cancel" : "取消") {
+                                appModel.isIslandImportSheetPresented = false
+                            }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(appModel.appLanguage.isEnglish() ? "Import" : "确认导入") {
+                                Task { await appModel.commitPendingIslandImport() }
+                            }
+                            .disabled(!preview.isValid)
+                        }
+                    }
+                }
+                #if os(macOS)
+                .frame(minWidth: 460, minHeight: 360)
+                #endif
+            }
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first else { return false }
+            let ext = url.pathExtension.lowercased()
+            guard ext == "html" || ext == "json" else { return false }
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            guard let content = try? String(contentsOf: url, encoding: .utf8) else { return false }
+            Task { await appModel.previewImportIslandFileContent(content) }
+            return true
+        }
+        .fileImporter(
+            isPresented: $appModel.isIslandImportFilePickerPresented,
+            allowedContentTypes: [.html, .json]
+        ) { result in
+            guard case let .success(url) = result else { return }
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            guard let content = try? String(contentsOf: url, encoding: .utf8) else { return }
+            Task { await appModel.previewImportIslandFileContent(content) }
         }
     }
 
@@ -437,9 +566,10 @@ public struct PointToEditToggleButton: View {
     }
 
     private var isDisabled: Bool {
-        appModel.store.currentIslandId == nil
+        let canSelectInNewIslandPreview = appModel.shaper.isNewIslandPreviewReady && !appModel.pointToEdit.isPreviewBlocked
+        return (appModel.store.currentIslandId == nil && !canSelectInNewIslandPreview)
             || appModel.pointToEdit.isPreviewBlocked
-            || appModel.shaper.isPreviewReady
+            || appModel.pointToEdit.isModalBlocked
     }
 
     public var body: some View {

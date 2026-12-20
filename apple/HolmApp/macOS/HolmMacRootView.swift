@@ -58,13 +58,39 @@ public struct HolmMacRootView: View {
 
                             Button {
                                 Task {
+                                    await appModel.openBatchImport()
+                                }
+                            } label: {
+                                Label(
+                                    appModel.appLanguage.isEnglish() ? "Import Records" : "批量导入",
+                                    systemImage: "square.and.arrow.down.on.square"
+                                )
+                            }
+                            .disabled(appModel.store.currentIslandId == nil)
+                            .help(appModel.appLanguage.isEnglish() ? "Batch import CSV / TSV / JSON or pasted text" : "从 CSV / TSV / JSON 或粘贴文本批量导入记录")
+
+                            Button {
+                                appModel.isIslandImportFilePickerPresented = true
+                            } label: {
+                                Label(
+                                    appModel.appLanguage.isEnglish() ? "Import Island" : "导入小岛",
+                                    systemImage: "tray.and.arrow.down"
+                                )
+                            }
+                            .help(appModel.appLanguage.isEnglish() ? "Import a .html or .holm.json island package" : "导入 .html 或 .holm.json 小岛包")
+
+                            Button {
+                                Task {
                                     await appModel.exportCurrentIsland()
                                 }
                             } label: {
-                                Label("导出 JSON", systemImage: "square.and.arrow.up")
+                                Label(
+                                    appModel.appLanguage.isEnglish() ? "Share / Export" : "导出分享",
+                                    systemImage: "square.and.arrow.up"
+                                )
                             }
                             .disabled(appModel.store.currentIslandId == nil)
-                            .help("导出当前小岛全部版本与数据 (Day-1 逃生舱)")
+                            .help(appModel.appLanguage.isEnglish() ? "Export standalone offline HTML or JSON" : "导出单文件离线 HTML 或 JSON")
 
                             Button {
                                 appModel.isSettingsPresented = true
@@ -88,6 +114,7 @@ public struct HolmMacRootView: View {
                     isSelectionMode: appModel.pointToEdit.isSelectionMode,
                     isShortcutSuppressed: appModel.isSyncOverlayPresented,
                     onOpenModelSettings: {
+                        appModel.shaper.returnToShaperAfterSettings = true
                         appModel.isSettingsPresented = true
                     },
                     onStartDemo: {
@@ -110,8 +137,12 @@ public struct HolmMacRootView: View {
                 )
                 CommandPaletteView(
                     items: items,
+                    currentIslandId: appModel.store.currentIslandId,
                     onSelect: { item in
                         handleCommandPaletteAction(item.action)
+                    },
+                    onSelectRouteIntent: { intent in
+                        handleRouteIntent(intent)
                     },
                     onDismiss: {
                         appModel.isCommandPalettePresented = false
@@ -129,7 +160,15 @@ public struct HolmMacRootView: View {
                 }
             }
         }
-        .sheet(isPresented: $appModel.isSettingsPresented) {
+        .sheet(
+            isPresented: $appModel.isSettingsPresented,
+            onDismiss: {
+                if appModel.shaper.returnToShaperAfterSettings {
+                    appModel.shaper.returnToShaperAfterSettings = false
+                    appModel.isShaperPresented = true
+                }
+            }
+        ) {
             ByokSettingsView(appModel: appModel)
                 .frame(
                     minWidth: 600,
@@ -146,6 +185,24 @@ public struct HolmMacRootView: View {
                     appModel.isSyncSettingsPresented = false
                 }
                 .frame(minWidth: 580, minHeight: 540)
+            }
+        }
+    }
+
+    private func handleRouteIntent(_ intent: CommandPaletteRouteIntent) {
+        switch intent {
+        case let .quickLogCurrentIsland(suggestedFormViewId):
+            Task {
+                await appModel.store.loadSheetView(RouteDestination(viewId: suggestedFormViewId, params: [:]))
+            }
+        case let .shapeWithPrompt(instruction):
+            Task {
+                await appModel.openShaperForCurrentIsland(suggestedPrompt: instruction)
+            }
+        case let .createIslandWithPrompt(instruction):
+            Task {
+                await appModel.openShaperForNewIsland()
+                appModel.shaper.setDraftText(instruction, for: "__create__#__root__")
             }
         }
     }

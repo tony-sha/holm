@@ -16,8 +16,8 @@ use serde_json::{Map, Value};
 use ulid::Ulid;
 
 use crate::context::{
-    build_create_user_prompt, build_patch_user_prompt, build_refine_user_prompt,
-    SHAPER_SYSTEM_PROMPT,
+    append_memories_to_user_prompt, build_create_user_prompt, build_patch_user_prompt,
+    build_refine_user_prompt, SHAPER_SYSTEM_PROMPT,
 };
 use crate::error::BridgeError;
 use crate::normalize::{normalize_output, AppliedRepair, NormalizeContext};
@@ -171,6 +171,10 @@ struct ShaperSession {
     #[allow(dead_code)]
     mode: ShapeMode,
     system_prompt: String,
+    /// Whether active StyleLayout / UnitThreshold Shaper Memories are injected into prompts.
+    inject_memories: bool,
+    /// Snapshot of eligible memories captured at `begin_shape` for follow-up refinement rounds.
+    captured_memories: Vec<holm_storage::ShaperMemory>,
     /// Original persisted IR in SQLite before this session started (`None` for `CreateIsland`).
     original_base_ir: Option<IslandIr>,
     /// Latest validated preview (always preserved during follow-up refine, cancel, or failure).
@@ -199,13 +203,31 @@ impl ShaperSessionStore {
         storage: &HolmStorage,
         req: ShapeRequest,
     ) -> Result<ShapeStep, BridgeError> {
+        self.begin_shape_with_options(storage, req, true)
+    }
+
+    /// Starts a new shaping session with explicit control over whether active Shaper Memories
+    /// (`StyleLayout` / `UnitThreshold`, hard-capped at `<= 200` tokens) are appended to the
+    /// user prompt.
+    pub fn begin_shape_with_options(
+        &self,
+        storage: &HolmStorage,
+        req: ShapeRequest,
+        inject_memories: bool,
+    ) -> Result<ShapeStep, BridgeError> {
         if req.instruction.trim().is_empty() {
             return Err(BridgeError::InvalidRequest(
                 "instruction must not be empty".to_string(),
             ));
         }
 
-        let (base_ir, user_prompt, ir_context_bytes) = match &req.mode {
+        let captured_memories = if inject_memories {
+            storage.list_shaper_memories(false)?
+        } else {
+            Vec::new()
+        };
+
+        let (base_ir, raw_user_prompt, ir_context_bytes) = match &req.mode {
             ShapeMode::PatchIsland {
                 island_id,
                 selected_ir_node_id,
@@ -227,12 +249,20 @@ impl ShaperSessionStore {
             ShapeMode::CreateIsland => (None, build_create_user_prompt(&req.instruction), 0),
         };
 
+        let (user_prompt, _included_memories) = if inject_memories {
+            append_memories_to_user_prompt(&raw_user_prompt, &captured_memories)
+        } else {
+            (raw_user_prompt, 0)
+        };
+
         let session_id = Ulid::new().to_string();
         let system_prompt = SHAPER_SYSTEM_PROMPT.to_string();
         let last_prompt_bytes = user_prompt.len();
         let session = ShaperSession {
             mode: req.mode,
             system_prompt: system_prompt.clone(),
+            inject_memories,
+            captured_memories,
             original_base_ir: base_ir.clone(),
             pending_commit: None,
             in_flight: Some(InFlightRefinement {
@@ -302,12 +332,17 @@ impl ShaperSessionStore {
             });
         };
 
-        let user_prompt = build_refine_user_prompt(
+        let raw_user_prompt = build_refine_user_prompt(
             &prev.candidate_ir,
             selected_ir_node_id,
             &prev.instruction_history,
             follow_up_instruction,
         )?;
+        let (user_prompt, _included_memories) = if entry.inject_memories {
+            append_memories_to_user_prompt(&raw_user_prompt, &entry.captured_memories)
+        } else {
+            (raw_user_prompt, 0)
+        };
         let next_round = prev.refinement_round + 1;
         let system_prompt = entry.system_prompt.clone();
 
