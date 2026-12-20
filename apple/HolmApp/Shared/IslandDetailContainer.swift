@@ -233,6 +233,7 @@ public struct IslandDetailContainer: View {
                     isCompareLocked: isCompareLocked,
                     refinementRound: appModel.shaper.refinementRound,
                     hasChart: hasChart,
+                    degradationNote: appModel.shaper.degradationNote,
                     onQuickRefine: { instruction in
                         appModel.shaper.refineShaping(
                             instruction: instruction,

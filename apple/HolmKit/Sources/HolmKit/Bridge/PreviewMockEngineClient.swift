@@ -954,7 +954,8 @@ public actor PreviewMockEngineClient: HolmEngineClient {
                 removed: UInt32(changeItems.filter { $0.kind == .removed }.count),
                 schemaChanged: UInt32(changeItems.filter { $0.kind == .schemaChanged }.count)
             ),
-            previewArena: previewArena
+            previewArena: previewArena,
+            degradationNote: nil
         )
     }
 

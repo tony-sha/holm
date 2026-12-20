@@ -1069,6 +1069,21 @@ impl From<DiagnosticError> for FfiDiagnosticError {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiUnsupportedAlternative {
+    pub label: String,
+    pub prompt: String,
+}
+
+impl From<holm_ir::UnsupportedAlternative> for FfiUnsupportedAlternative {
+    fn from(v: holm_ir::UnsupportedAlternative) -> Self {
+        Self {
+            label: v.label,
+            prompt: v.prompt,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum FfiShapeStep {
     NeedLlm {
@@ -1084,6 +1099,11 @@ pub enum FfiShapeStep {
         change_items: Vec<FfiChangeSummaryItem>,
         diff_counts: FfiDiffSummaryCounts,
         preview_arena: FfiResolvedArena,
+        degradation_note: Option<String>,
+    },
+    UnsupportedCapability {
+        reason: String,
+        alternatives: Vec<FfiUnsupportedAlternative>,
     },
     Failed {
         message: String,
@@ -1112,6 +1132,7 @@ impl From<ShapeStep> for FfiShapeStep {
                 summary,
                 change_items,
                 preview_arena,
+                degradation_note,
             } => {
                 let diff_counts = holm_ir::count_diff_summary(&change_items).into();
                 Self::ReadyForPreview {
@@ -1120,8 +1141,16 @@ impl From<ShapeStep> for FfiShapeStep {
                     change_items: change_items.into_iter().map(Into::into).collect(),
                     diff_counts,
                     preview_arena: preview_arena.into(),
+                    degradation_note,
                 }
             }
+            ShapeStep::UnsupportedCapability {
+                reason,
+                alternatives,
+            } => Self::UnsupportedCapability {
+                reason,
+                alternatives: alternatives.into_iter().map(Into::into).collect(),
+            },
             ShapeStep::Failed {
                 message,
                 diagnostics,

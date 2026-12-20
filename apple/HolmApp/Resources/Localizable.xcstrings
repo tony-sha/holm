@@ -901,6 +901,24 @@
       },
       "comment": "Share subject"
     },
+    "ghost.degradation.prefix": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adapted locally"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已使用原生组件等价实现"
+          }
+        }
+      },
+      "comment": "Subtle prefix label for degradation note"
+    },
     "hub.model_hub": {
       "extractionState": "manual",
       "localizations": {
@@ -1512,6 +1530,114 @@
         }
       },
       "comment": "Settings tab"
+    },
+    "shaper.boundary.alternatives_hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try one of these local-first alternatives:"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以试试以下本地可行替代方案："
+          }
+        }
+      },
+      "comment": "Hint above clickable alternative pills"
+    },
+    "shaper.boundary.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not supported in this version"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前版本暂不支持这项能力"
+          }
+        }
+      },
+      "comment": "Gentle capability boundary card title"
+    },
+    "shaper.failure.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your prompt draft is saved above. You can simplify the request and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的输入草稿已保留在上方，可稍作简化后重试。"
+          }
+        }
+      },
+      "comment": "Friendly failure card body"
+    },
+    "shaper.failure.retry": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试生成"
+          }
+        }
+      },
+      "comment": "Retry button on friendly failure card"
+    },
+    "shaper.failure.technical_details": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Technical details"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看技术详情"
+          }
+        }
+      },
+      "comment": "Collapsible technical diagnostics label"
+    },
+    "shaper.failure.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't finish this update"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂时没能完成这次生成"
+          }
+        }
+      },
+      "comment": "Friendly failure card title"
     },
     "toolbar.export_full_json": {
       "extractionState": "manual",

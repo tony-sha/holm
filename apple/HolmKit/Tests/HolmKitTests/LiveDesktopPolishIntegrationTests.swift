@@ -92,7 +92,7 @@ struct LiveDesktopPolishIntegrationTests {
         {"kind":"patch","summary":"快捷打卡通栏","ops":[{"op":"ui.update_node","view_id":"home","node_id":"sec_quick_add","props_patch":{"column":"full"}}]}
         """
         let preview0 = try await service.stepShape(sessionId: sessionId, rawLlmOutput: round0)
-        guard case let .readyForPreview(_, _, _, _, previewArena0) = preview0 else {
+        guard case let .readyForPreview(_, _, _, _, previewArena0, _) = preview0 else {
             Issue.record("Expected readyForPreview, got \(preview0)")
             return
         }
@@ -121,7 +121,7 @@ struct LiveDesktopPolishIntegrationTests {
         {"kind":"patch","summary":"快捷打卡改右栏","ops":[{"op":"ui.update_node","view_id":"home","node_id":"sec_quick_add","props_patch":{"column":"right"}}]}
         """
         let preview2 = try await service.stepShape(sessionId: sessionId, rawLlmOutput: round2)
-        guard case let .readyForPreview(_, _, _, _, previewArena2) = preview2 else {
+        guard case let .readyForPreview(_, _, _, _, previewArena2, _) = preview2 else {
             Issue.record("Expected readyForPreview for refine round, got \(preview2)")
             return
         }

@@ -698,7 +698,8 @@ fn run_case_inner(
                                 extract_heal_diagnostics(user_prompt)
                             }
                             (ShapeStep::Failed { diagnostics, .. }, None) => diagnostics.clone(),
-                            (ShapeStep::ReadyForPreview { .. }, None) => Vec::new(),
+                            (ShapeStep::ReadyForPreview { .. }, None)
+                            | (ShapeStep::UnsupportedCapability { .. }, None) => Vec::new(),
                         };
                         for d in &diags {
                             let json = serde_json::to_string(d).unwrap_or_default();
@@ -731,6 +732,11 @@ fn run_case_inner(
                 }
             }
             ShapeStep::ReadyForPreview { session_id, .. } => break LoopEnd::Ready { session_id },
+            ShapeStep::UnsupportedCapability { reason, .. } => {
+                break LoopEnd::Rejected {
+                    message: format!("unsupported: {reason}"),
+                }
+            }
             ShapeStep::Failed { message, .. } => break LoopEnd::Rejected { message },
         }
     };

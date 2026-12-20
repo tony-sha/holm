@@ -27,6 +27,7 @@ public struct ShaperOverlayView: View {
     @State private var memoryContentDraft: String = ""
     @State private var memoryCategoryDraft: ShaperMemoryCategory = .styleLayout
     @State private var memoryErrorText: String?
+    @State private var isTechnicalDetailsExpanded: Bool = false
 
     private var promptBinding: Binding<String> {
         let key = targetScopeKey
@@ -326,16 +327,27 @@ public struct ShaperOverlayView: View {
             Text(islandId == nil ? "描述你想创造的新小岛" : "告诉 Shaper 如何调整")
                 .font(.subheadline.weight(.medium))
 
-            TextEditor(text: promptBinding)
-                .font(.body)
-                .frame(minHeight: 84, maxHeight: 130)
-                .padding(DesignTokens.Spacing.xs)
-                .background(DesignTokens.surfaceBackground, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                        .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
-                )
-                .disabled(coordinator.isRunning)
+            ShaperMultilineEditor(
+                text: promptBinding,
+                placeholder: islandId == nil
+                    ? HolmKitL10n.string(
+                        "shaper.prompt.placeholder_new",
+                        defaultValue: HolmKitL10n.pick(
+                            en: "Describe the island you want to build…",
+                            zhHans: "描述你想创建的小岛、字段与视图…"
+                        )
+                    )
+                    : HolmKitL10n.string(
+                        "shaper.prompt.placeholder_edit",
+                        defaultValue: HolmKitL10n.pick(
+                            en: "Describe the adjustment you want…",
+                            zhHans: "描述你想调整的内容…"
+                        )
+                    ),
+                minHeight: 96,
+                maxHeight: 180,
+                isEnabled: !coordinator.isRunning
+            )
         }
 
         if islandId == nil {
@@ -553,15 +565,19 @@ public struct ShaperOverlayView: View {
                         .foregroundStyle(Color.accentColor)
                     }
 
-                    TextEditor(text: $followUpText)
-                        .font(.body)
-                        .frame(minHeight: 62, maxHeight: 96)
-                        .padding(DesignTokens.Spacing.xs)
-                        .background(DesignTokens.surfaceBackground, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                                .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
-                        )
+                    ShaperMultilineEditor(
+                        text: $followUpText,
+                        placeholder: HolmKitL10n.string(
+                            "shaper.refine_placeholder",
+                            defaultValue: HolmKitL10n.pick(
+                                en: "Ask for a follow-up tweak…",
+                                zhHans: "输入继续微调的要求…"
+                            )
+                        ),
+                        minHeight: 72,
+                        maxHeight: 132,
+                        isEnabled: true
+                    )
 
                     if coordinator.isDemoMode {
                         Button("把近 7 日柱状图改成折线图") {
@@ -639,47 +655,271 @@ public struct ShaperOverlayView: View {
                     .strokeBorder(Color.green.opacity(0.28), lineWidth: 1)
             )
 
+        case let .unsupported(reason, alternatives):
+            unsupportedBoundaryCard(reason: reason, alternatives: alternatives)
+
         case let .failed(message, diagnostics):
-            VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
-                Label("校验未通过", systemImage: "exclamationmark.triangle.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.red)
-                Text(message)
-                    .font(.caption)
-                ForEach(diagnostics) { diag in
-                    Text("[\(diag.gate) · \(diag.errorCode)] \(diag.path): \(diag.message)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-
-                if coordinator.canRestorePreviousPreview {
-                    HStack(spacing: DesignTokens.Spacing.sm) {
-                        Button("回到上一轮预览") {
-                            coordinator.restorePreviousPreview()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-
-                        Button("放弃全部预览") {
-                            Task {
-                                await coordinator.discardOrCancel()
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                    }
-                    .padding(.top, DesignTokens.Spacing.xs)
-                }
-            }
-            .padding(DesignTokens.Spacing.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+            friendlyFailureCard(message: message, diagnostics: diagnostics)
 
         case let .committed(rev):
             Label("已提交版本 v\(rev.schemaRev)", systemImage: "checkmark.circle.fill")
                 .font(.caption)
                 .foregroundStyle(.green)
         }
+    }
+
+    private func unsupportedBoundaryCard(
+        reason: String,
+        alternatives: [UnsupportedAlternative]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            HStack(alignment: .top, spacing: DesignTokens.Spacing.sm) {
+                Image(systemName: "info.circle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(
+                        HolmKitL10n.string(
+                            "shaper.boundary.title",
+                            defaultValue: HolmKitL10n.pick(
+                                en: "Not supported in this version",
+                                zhHans: "当前版本暂不支持这项能力"
+                            )
+                        )
+                    )
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+
+                    Text(reason)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            if !alternatives.isEmpty {
+                Text(
+                    HolmKitL10n.string(
+                        "shaper.boundary.alternatives_hint",
+                        defaultValue: HolmKitL10n.pick(
+                            en: "Try one of these local-first alternatives:",
+                            zhHans: "可以试试以下本地可行替代方案："
+                        )
+                    )
+                )
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+
+                ShaperFlowChipsLayout(spacing: DesignTokens.Spacing.xs) {
+                    ForEach(alternatives) { alt in
+                        Button {
+                            applyError = nil
+                            isTechnicalDetailsExpanded = false
+                            coordinator.applyUnsupportedAlternative(
+                                alt,
+                                scopeKey: targetScopeKey,
+                                islandId: islandId,
+                                targetIrNodeId: targetIrNodeId
+                            )
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "sparkles")
+                                    .font(.caption2)
+                                Text(alt.label)
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color.accentColor.opacity(0.10), in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(Color.accentColor.opacity(0.24), lineWidth: 1)
+                            )
+                            .foregroundStyle(Color.accentColor)
+                        }
+                        .buttonStyle(.plain)
+                        .help(alt.prompt)
+                    }
+                }
+            }
+
+            if coordinator.canRestorePreviousPreview {
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    Button(
+                        HolmKitL10n.string(
+                            "shaper.action.back_previous",
+                            defaultValue: HolmKitL10n.pick(
+                                en: "Back to previous preview",
+                                zhHans: "回到上一轮预览"
+                            )
+                        )
+                    ) {
+                        coordinator.restorePreviousPreview()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+
+                    Button(
+                        HolmKitL10n.string(
+                            "shaper.action.discard_all",
+                            defaultValue: HolmKitL10n.pick(
+                                en: "Discard preview",
+                                zhHans: "放弃全部预览"
+                            )
+                        )
+                    ) {
+                        Task {
+                            await coordinator.discardOrCancel()
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .padding(.top, 2)
+            }
+        }
+        .padding(DesignTokens.Spacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DesignTokens.cardBackground, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.md))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
+        )
+    }
+
+    private func friendlyFailureCard(
+        message: String,
+        diagnostics: [DiagnosticError]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            HStack(alignment: .top, spacing: DesignTokens.Spacing.sm) {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(DesignTokens.toneColor(.warning))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(
+                        HolmKitL10n.string(
+                            "shaper.failure.title",
+                            defaultValue: HolmKitL10n.pick(
+                                en: "Couldn't finish this update",
+                                zhHans: "暂时没能完成这次生成"
+                            )
+                        )
+                    )
+                    .font(.subheadline.weight(.semibold))
+
+                    Text(
+                        HolmKitL10n.string(
+                            "shaper.failure.body",
+                            defaultValue: HolmKitL10n.pick(
+                                en: "Your prompt draft is saved above. You can simplify the request and try again.",
+                                zhHans: "你的输入草稿已保留在上方，可稍作简化后重试。"
+                            )
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                if coordinator.canRestorePreviousPreview {
+                    Button(
+                        HolmKitL10n.string(
+                            "shaper.action.back_previous",
+                            defaultValue: HolmKitL10n.pick(
+                                en: "Back to previous preview",
+                                zhHans: "回到上一轮预览"
+                            )
+                        )
+                    ) {
+                        isTechnicalDetailsExpanded = false
+                        coordinator.restorePreviousPreview()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+
+                    Button(
+                        HolmKitL10n.string(
+                            "shaper.action.discard_all",
+                            defaultValue: HolmKitL10n.pick(
+                                en: "Discard preview",
+                                zhHans: "放弃全部预览"
+                            )
+                        )
+                    ) {
+                        Task {
+                            isTechnicalDetailsExpanded = false
+                            await coordinator.discardOrCancel()
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                } else if !promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && canRunRealInference {
+                    Button(
+                        HolmKitL10n.string(
+                            "shaper.failure.retry",
+                            defaultValue: HolmKitL10n.pick(
+                                en: "Retry",
+                                zhHans: "重试生成"
+                            )
+                        )
+                    ) {
+                        applyError = nil
+                        isTechnicalDetailsExpanded = false
+                        let trimmed = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else { return }
+                        coordinator.startShaping(
+                            islandId: islandId,
+                            targetIrNodeId: targetIrNodeId,
+                            instruction: trimmed
+                        )
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+            }
+
+            DisclosureGroup(
+                isExpanded: $isTechnicalDetailsExpanded
+            ) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(message)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                    ForEach(diagnostics) { diag in
+                        Text("[\(diag.gate) · \(diag.errorCode)] \(diag.path): \(diag.message)")
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                }
+                .padding(.top, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } label: {
+                Text(
+                    HolmKitL10n.string(
+                        "shaper.failure.technical_details",
+                        defaultValue: HolmKitL10n.pick(
+                            en: "Technical details",
+                            zhHans: "查看技术详情"
+                        )
+                    )
+                )
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+            }
+        }
+        .padding(DesignTokens.Spacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.07), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.md))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
+        )
     }
 }
 
@@ -724,6 +964,218 @@ public struct ChangeSummaryRow: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+}
+
+#if os(macOS)
+import AppKit
+
+/// Scroll view wrapper that prevents an enclosing SwiftUI `ScrollView` from stealing wheel /
+/// trackpad gestures while the inner multiline text editor has vertical overflow.
+final class ShaperInputScrollView: NSScrollView {
+    override func scrollWheel(with event: NSEvent) {
+        guard let documentView else {
+            super.scrollWheel(with: event)
+            return
+        }
+        let maxOffsetY = max(0, documentView.frame.height - contentView.bounds.height)
+        guard maxOffsetY > 0.5 else {
+            super.scrollWheel(with: event)
+            return
+        }
+        let deltaY = event.scrollingDeltaY
+        let currentY = contentView.bounds.origin.y
+        let atTop = currentY <= 0.5
+        let atBottom = currentY >= maxOffsetY - 0.5
+
+        if abs(deltaY) > 0 && ((deltaY > 0 && atTop) || (deltaY < 0 && atBottom)) {
+            super.scrollWheel(with: event)
+            return
+        }
+        // Consume vertical scroll locally inside the text view.
+        let step = event.hasPreciseScrollingDeltas ? -deltaY : -deltaY * 14
+        let nextY = min(max(currentY + step, 0), maxOffsetY)
+        contentView.scroll(to: NSPoint(x: 0, y: nextY))
+        reflectScrolledClipView(contentView)
+    }
+}
+
+private struct MacShaperTextView: NSViewRepresentable {
+    @Binding var text: String
+    let isEnabled: Bool
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: MacShaperTextView
+        var isUpdatingFromSwiftUI = false
+
+        init(_ parent: MacShaperTextView) {
+            self.parent = parent
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard !isUpdatingFromSwiftUI,
+                  let textView = notification.object as? NSTextView else {
+                return
+            }
+            parent.text = textView.string
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> ShaperInputScrollView {
+        let scrollView = ShaperInputScrollView()
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.scrollerStyle = .overlay
+
+        let textView = NSTextView()
+        textView.delegate = context.coordinator
+        textView.isRichText = false
+        textView.isEditable = isEnabled
+        textView.isSelectable = true
+        textView.allowsUndo = true
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.drawsBackground = false
+        textView.font = .preferredFont(forTextStyle: .body)
+        textView.textColor = .labelColor
+        textView.textContainerInset = NSSize(width: 4, height: 6)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.containerSize = NSSize(
+            width: scrollView.contentSize.width,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        textView.string = text
+
+        scrollView.documentView = textView
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: ShaperInputScrollView, context: Context) {
+        context.coordinator.parent = self
+        guard let textView = scrollView.documentView as? NSTextView else { return }
+        if textView.isEditable != isEnabled {
+            textView.isEditable = isEnabled
+        }
+        if textView.string != text {
+            context.coordinator.isUpdatingFromSwiftUI = true
+            let selected = textView.selectedRanges
+            textView.string = text
+            let maxLen = (text as NSString).length
+            let clamped = selected.map { value -> NSValue in
+                let range = value.rangeValue
+                let loc = min(range.location, maxLen)
+                let len = min(range.length, maxLen - loc)
+                return NSValue(range: NSRange(location: loc, length: len))
+            }
+            if !clamped.isEmpty {
+                textView.selectedRanges = clamped
+            }
+            context.coordinator.isUpdatingFromSwiftUI = false
+        }
+    }
+}
+#endif
+
+/// Bounded, smoothly vertically scrollable multiline prompt editor with placeholder overlay.
+/// Uses an AppKit `NSScrollView` + `NSTextView` on macOS so long prompts scroll cleanly inside
+/// an enclosing SwiftUI `ScrollView` without clipping or losing trackpad/wheel events.
+struct ShaperMultilineEditor: View {
+    @Binding var text: String
+    let placeholder: String
+    let minHeight: CGFloat
+    let maxHeight: CGFloat
+    let isEnabled: Bool
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            #if os(macOS)
+            MacShaperTextView(text: $text, isEnabled: isEnabled)
+                .frame(minHeight: minHeight, maxHeight: maxHeight)
+            #else
+            TextEditor(text: $text)
+                .font(.body)
+                .scrollContentBackground(.hidden)
+                .frame(minHeight: minHeight, maxHeight: maxHeight)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+                .disabled(!isEnabled)
+            #endif
+
+            if text.isEmpty {
+                Text(placeholder)
+                    .font(.body)
+                    .foregroundStyle(.tertiary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .allowsHitTesting(false)
+            }
+        }
+        .opacity(isEnabled ? 1.0 : 0.65)
+        .background(DesignTokens.surfaceBackground, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
+        )
+    }
+}
+
+/// Simple wrapping horizontal layout for 1–3 clickable alternative capsule buttons.
+private struct ShaperFlowChipsLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .greatestFiniteMagnitude
+        var currentX: CGFloat = 0
+        var currentY: CGFloat = 0
+        var lineHeight: CGFloat = 0
+        var usedWidth: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if currentX > 0 && currentX + size.width > maxWidth {
+                currentX = 0
+                currentY += lineHeight + spacing
+                lineHeight = 0
+            }
+            currentX += size.width + (currentX > 0 ? spacing : 0)
+            usedWidth = max(usedWidth, currentX)
+            lineHeight = max(lineHeight, size.height)
+        }
+        return CGSize(width: usedWidth, height: currentY + lineHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var currentX = bounds.minX
+        var currentY = bounds.minY
+        var lineHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if currentX > bounds.minX && currentX + size.width > bounds.maxX {
+                currentX = bounds.minX
+                currentY += lineHeight + spacing
+                lineHeight = 0
+            }
+            subview.place(
+                at: CGPoint(x: currentX, y: currentY),
+                proposal: ProposedViewSize(size)
+            )
+            currentX += size.width + spacing
+            lineHeight = max(lineHeight, size.height)
         }
     }
 }

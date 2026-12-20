@@ -5675,6 +5675,76 @@ public func FfiConverterTypeFfiToastEffect_lower(_ value: FfiToastEffect) -> Rus
     return FfiConverterTypeFfiToastEffect.lower(value)
 }
 
+
+public struct FfiUnsupportedAlternative {
+    public var label: String
+    public var prompt: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(label: String, prompt: String) {
+        self.label = label
+        self.prompt = prompt
+    }
+}
+
+#if compiler(>=6)
+extension FfiUnsupportedAlternative: Sendable {}
+#endif
+
+
+extension FfiUnsupportedAlternative: Equatable, Hashable {
+    public static func ==(lhs: FfiUnsupportedAlternative, rhs: FfiUnsupportedAlternative) -> Bool {
+        if lhs.label != rhs.label {
+            return false
+        }
+        if lhs.prompt != rhs.prompt {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(label)
+        hasher.combine(prompt)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiUnsupportedAlternative: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiUnsupportedAlternative {
+        return
+            try FfiUnsupportedAlternative(
+                label: FfiConverterString.read(from: &buf), 
+                prompt: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiUnsupportedAlternative, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.prompt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiUnsupportedAlternative_lift(_ buf: RustBuffer) throws -> FfiUnsupportedAlternative {
+    return try FfiConverterTypeFfiUnsupportedAlternative.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiUnsupportedAlternative_lower(_ value: FfiUnsupportedAlternative) -> RustBuffer {
+    return FfiConverterTypeFfiUnsupportedAlternative.lower(value)
+}
+
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
@@ -8516,7 +8586,9 @@ public enum FfiShapeStep {
     
     case needLlm(sessionId: String, attempt: UInt8, stageLabel: String, systemPrompt: String, userPrompt: String
     )
-    case readyForPreview(sessionId: String, summary: String, changeItems: [FfiChangeSummaryItem], diffCounts: FfiDiffSummaryCounts, previewArena: FfiResolvedArena
+    case readyForPreview(sessionId: String, summary: String, changeItems: [FfiChangeSummaryItem], diffCounts: FfiDiffSummaryCounts, previewArena: FfiResolvedArena, degradationNote: String?
+    )
+    case unsupportedCapability(reason: String, alternatives: [FfiUnsupportedAlternative]
     )
     case failed(message: String, diagnostics: [FfiDiagnosticError]
     )
@@ -8540,10 +8612,13 @@ public struct FfiConverterTypeFfiShapeStep: FfiConverterRustBuffer {
         case 1: return .needLlm(sessionId: try FfiConverterString.read(from: &buf), attempt: try FfiConverterUInt8.read(from: &buf), stageLabel: try FfiConverterString.read(from: &buf), systemPrompt: try FfiConverterString.read(from: &buf), userPrompt: try FfiConverterString.read(from: &buf)
         )
         
-        case 2: return .readyForPreview(sessionId: try FfiConverterString.read(from: &buf), summary: try FfiConverterString.read(from: &buf), changeItems: try FfiConverterSequenceTypeFfiChangeSummaryItem.read(from: &buf), diffCounts: try FfiConverterTypeFfiDiffSummaryCounts.read(from: &buf), previewArena: try FfiConverterTypeFfiResolvedArena.read(from: &buf)
+        case 2: return .readyForPreview(sessionId: try FfiConverterString.read(from: &buf), summary: try FfiConverterString.read(from: &buf), changeItems: try FfiConverterSequenceTypeFfiChangeSummaryItem.read(from: &buf), diffCounts: try FfiConverterTypeFfiDiffSummaryCounts.read(from: &buf), previewArena: try FfiConverterTypeFfiResolvedArena.read(from: &buf), degradationNote: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 3: return .failed(message: try FfiConverterString.read(from: &buf), diagnostics: try FfiConverterSequenceTypeFfiDiagnosticError.read(from: &buf)
+        case 3: return .unsupportedCapability(reason: try FfiConverterString.read(from: &buf), alternatives: try FfiConverterSequenceTypeFfiUnsupportedAlternative.read(from: &buf)
+        )
+        
+        case 4: return .failed(message: try FfiConverterString.read(from: &buf), diagnostics: try FfiConverterSequenceTypeFfiDiagnosticError.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -8563,17 +8638,24 @@ public struct FfiConverterTypeFfiShapeStep: FfiConverterRustBuffer {
             FfiConverterString.write(userPrompt, into: &buf)
             
         
-        case let .readyForPreview(sessionId,summary,changeItems,diffCounts,previewArena):
+        case let .readyForPreview(sessionId,summary,changeItems,diffCounts,previewArena,degradationNote):
             writeInt(&buf, Int32(2))
             FfiConverterString.write(sessionId, into: &buf)
             FfiConverterString.write(summary, into: &buf)
             FfiConverterSequenceTypeFfiChangeSummaryItem.write(changeItems, into: &buf)
             FfiConverterTypeFfiDiffSummaryCounts.write(diffCounts, into: &buf)
             FfiConverterTypeFfiResolvedArena.write(previewArena, into: &buf)
+            FfiConverterOptionString.write(degradationNote, into: &buf)
+            
+        
+        case let .unsupportedCapability(reason,alternatives):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(reason, into: &buf)
+            FfiConverterSequenceTypeFfiUnsupportedAlternative.write(alternatives, into: &buf)
             
         
         case let .failed(message,diagnostics):
-            writeInt(&buf, Int32(3))
+            writeInt(&buf, Int32(4))
             FfiConverterString.write(message, into: &buf)
             FfiConverterSequenceTypeFfiDiagnosticError.write(diagnostics, into: &buf)
             
@@ -10262,6 +10344,31 @@ fileprivate struct FfiConverterSequenceTypeFfiToastEffect: FfiConverterRustBuffe
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeFfiToastEffect.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiUnsupportedAlternative: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiUnsupportedAlternative]
+
+    public static func write(_ value: [FfiUnsupportedAlternative], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiUnsupportedAlternative.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiUnsupportedAlternative] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiUnsupportedAlternative]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiUnsupportedAlternative.read(from: &buf))
         }
         return seq
     }

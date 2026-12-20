@@ -91,13 +91,30 @@ pub struct PatchBundle {
     pub ops: Vec<PatchOp>,
 }
 
-/// Unified Shaper output covering both incremental patches (L1/L2) and new island creation (L3).
+/// Clickable alternative prompt suggested when a user request falls outside Holm's local sandbox.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnsupportedAlternative {
+    pub label: String,
+    pub prompt: String,
+}
+
+/// Structured response returned when a user request exceeds Holm's offline native sandbox.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnsupportedCapability {
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternatives: Vec<UnsupportedAlternative>,
+}
+
+/// Unified Shaper output covering incremental patches (L1/L2), new island creation (L3),
+/// and structured out-of-sandbox capability boundary notices.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[allow(clippy::large_enum_variant)]
 pub enum ShapeOutput {
     Patch(PatchBundle),
     CreateIsland(IslandIr),
+    Unsupported(UnsupportedCapability),
 }
 
 /// Structured error code emitted when applying a [`PatchBundle`] fails.

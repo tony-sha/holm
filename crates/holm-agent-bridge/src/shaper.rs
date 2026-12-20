@@ -6,7 +6,7 @@ use holm_expr::EvalClock;
 use holm_ir::{
     apply_patch_bundle, diff_ir, ActionDef, ActionStep, ChangeScope, ChangeSummaryItem, FieldSpec,
     IslandIr, IslandMeta, NodeDiffKind, PatchBundle, PatchOp, QuerySpec, SchemaSpec, ShapeOutput,
-    StateFieldSpec, ViewNode,
+    StateFieldSpec, UnsupportedAlternative, UnsupportedCapability, ViewNode,
 };
 use holm_runtime::{build_resolved_arena, ResolvedArena};
 use holm_storage::{HolmStorage, RevisionRow};
@@ -107,6 +107,11 @@ pub enum ShapeStep {
         summary: String,
         change_items: Vec<ChangeSummaryItem>,
         preview_arena: ResolvedArena,
+        degradation_note: Option<String>,
+    },
+    UnsupportedCapability {
+        reason: String,
+        alternatives: Vec<UnsupportedAlternative>,
     },
     Failed {
         message: String,
@@ -470,6 +475,7 @@ impl ShaperSessionStore {
                 is_create,
                 repairs,
                 accumulated_patch_ops,
+                degradation_note,
             } => {
                 let trace = trace_for(repairs, Vec::new());
                 let mut map = self
@@ -504,6 +510,32 @@ impl ShaperSessionStore {
                         summary,
                         change_items,
                         preview_arena,
+                        degradation_note,
+                    },
+                    trace,
+                })
+            }
+            AttemptEvaluation::Unsupported {
+                capability,
+                repairs,
+            } => {
+                // Immediately terminate without retrying or counting as a Gate failure.
+                let trace = trace_for(repairs, Vec::new());
+                let mut map = self
+                    .sessions
+                    .lock()
+                    .map_err(|_| BridgeError::LockPoisoned)?;
+                if let Some(entry) = map.get_mut(session_id) {
+                    if entry.pending_commit.is_some() {
+                        entry.in_flight = None;
+                    } else {
+                        map.remove(session_id);
+                    }
+                }
+                Ok(TracedShapeStep {
+                    step: ShapeStep::UnsupportedCapability {
+                        reason: capability.reason,
+                        alternatives: capability.alternatives,
                     },
                     trace,
                 })
@@ -729,6 +761,11 @@ enum AttemptEvaluation {
         preview_arena: ResolvedArena,
         is_create: bool,
         accumulated_patch_ops: Vec<PatchOp>,
+        degradation_note: Option<String>,
+        repairs: Vec<AppliedRepair>,
+    },
+    Unsupported {
+        capability: UnsupportedCapability,
         repairs: Vec<AppliedRepair>,
     },
     Diagnostics {
@@ -746,7 +783,7 @@ fn evaluate_llm_attempt(
     tz_offset_secs: i32,
 ) -> Result<AttemptEvaluation, BridgeError> {
     let norm_ctx = NormalizeContext::new(in_flight.working_base_ir.as_ref());
-    let normalized = match normalize_output(raw_llm_output, &norm_ctx) {
+    let mut normalized = match normalize_output(raw_llm_output, &norm_ctx) {
         Ok(out) => out,
         Err(diag) => {
             return Ok(AttemptEvaluation::Diagnostics {
@@ -756,6 +793,16 @@ fn evaluate_llm_attempt(
         }
     };
     let mut repairs = normalized.repairs;
+
+    // Extract transient UI-only degradation note so it never leaks into persisted IR/patch JSON.
+    let degradation_note = normalized
+        .value
+        .as_object_mut()
+        .and_then(|obj| obj.remove("degradation_note"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .and_then(|s| {
+            crate::normalize::sanitize_user_copy(&s, crate::normalize::MAX_DEGRADATION_NOTE_CHARS)
+        });
 
     let parsed = match parse_normalized_shape_output(&normalized.value) {
         Ok(out) => out,
@@ -768,6 +815,12 @@ fn evaluate_llm_attempt(
     };
 
     let (mut candidate_ir, patch_bundle_opt) = match (in_flight.working_base_ir.as_ref(), parsed) {
+        (_, ShapeOutput::Unsupported(capability)) => {
+            return Ok(AttemptEvaluation::Unsupported {
+                capability,
+                repairs,
+            });
+        }
         (Some(working_base), ShapeOutput::Patch(bundle)) => {
             match apply_patch_bundle(working_base, &bundle) {
                 Ok(cand) => (cand, Some(bundle)),
@@ -874,6 +927,7 @@ fn evaluate_llm_attempt(
         is_create,
         repairs,
         accumulated_patch_ops: diff_summary.accumulated_patch_ops,
+        degradation_note,
     })
 }
 
@@ -896,7 +950,7 @@ fn parse_normalized_shape_output(value: &Value) -> Result<ShapeOutput, Box<Diagn
             1,
             diag_path,
             "llm_output_parse_error",
-            "valid ShapeOutput JSON (`kind`: \"patch\" or \"create_island\")",
+            "valid ShapeOutput JSON (`kind`: \"patch\", \"create_island\", or \"unsupported\")",
             "invalid_json_or_schema",
             build_shape_schema_hint(&specific_err),
         ))
@@ -947,9 +1001,11 @@ fn diagnose_shape_value_error(value: &Value, fallback_err: &str) -> (String, Str
     match root.get("kind").and_then(Value::as_str) {
         Some("create_island") => diagnose_create_island_error(root, fallback_err),
         Some("patch") => diagnose_patch_error(root, fallback_err),
+        Some("unsupported") => ("shape_output".to_string(), fallback_err.to_string()),
         _ => (
             "shape_output.kind".to_string(),
-            "missing field `kind` (expected \"create_island\" or \"patch\")".to_string(),
+            "missing field `kind` (expected \"create_island\", \"patch\", or \"unsupported\")"
+                .to_string(),
         ),
     }
 }
@@ -1150,7 +1206,7 @@ fn build_shape_schema_hint(err_msg: &str) -> String {
         );
     }
     if err_msg.contains("missing field `kind`") {
-        return "Top-level JSON must include \"kind\":\"create_island\" (L3) or \"kind\":\"patch\" (L1/L2)."
+        return "Top-level JSON must include \"kind\":\"create_island\" (L3), \"kind\":\"patch\" (L1/L2), or \"kind\":\"unsupported\"."
             .to_string();
     }
     if err_msg.contains("missing field `position`") {

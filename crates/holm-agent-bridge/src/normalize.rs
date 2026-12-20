@@ -28,6 +28,24 @@ use serde_json::{json, Map, Value};
 /// Hard cap on the number of repairs recorded (and applied) in one normalize round.
 pub const MAX_REPAIRS_PER_ROUND: usize = 32;
 
+/// Maximum Unicode scalar values preserved for a 1-line `degradation_note`.
+pub const MAX_DEGRADATION_NOTE_CHARS: usize = 160;
+
+/// Maximum Unicode scalar values preserved for `unsupported.reason`.
+pub const MAX_UNSUPPORTED_REASON_CHARS: usize = 240;
+
+/// Maximum Unicode scalar values preserved for each `unsupported.alternatives[*].label`.
+pub const MAX_UNSUPPORTED_ALT_LABEL_CHARS: usize = 48;
+
+/// Maximum Unicode scalar values preserved for each `unsupported.alternatives[*].prompt`.
+pub const MAX_UNSUPPORTED_ALT_PROMPT_CHARS: usize = 240;
+
+/// Maximum number of alternative suggestions preserved in `kind: "unsupported"`.
+pub const MAX_UNSUPPORTED_ALTERNATIVES: usize = 3;
+
+const DEFAULT_UNSUPPORTED_REASON: &str =
+    "当前版本暂不支持这项需要外部能力或系统权限的操作，可改用本地记录与统计方式实现。";
+
 /// Auditable record of one deterministic repair. Contains **no values**, only codes, structural
 /// paths and type labels.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,7 +184,7 @@ pub(crate) fn json_syntax_diagnostic(err_msg: &str) -> Box<DiagnosticError> {
         1,
         "shape_output",
         "llm_output_parse_error",
-        "valid ShapeOutput JSON (`kind`: \"patch\" or \"create_island\")",
+        "valid ShapeOutput JSON (`kind`: \"patch\", \"create_island\", or \"unsupported\")",
         "invalid_json_syntax",
         format!(
             "Return a single valid JSON object (no trailing commas or unescaped quotes); wrap in ```json if needed. Syntax: {err_msg}"
@@ -737,7 +755,7 @@ fn lenient_extract(text: &str) -> Option<LenientExtract> {
         if let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(&cand.text) {
             if matches!(
                 obj.get("kind").and_then(Value::as_str),
-                Some("create_island" | "patch")
+                Some("create_island" | "patch" | "unsupported")
             ) {
                 return root_candidate;
             }
@@ -758,7 +776,7 @@ fn lenient_extract(text: &str) -> Option<LenientExtract> {
             if let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(&candidate.text) {
                 if matches!(
                     obj.get("kind").and_then(Value::as_str),
-                    Some("create_island" | "patch")
+                    Some("create_island" | "patch" | "unsupported")
                 ) {
                     return Some(candidate);
                 }
@@ -1443,6 +1461,7 @@ const KNOWN_KEYS: &[&str] = &[
     "active",
     "aggregate",
     "alignment",
+    "alternatives",
     "anchor",
     "capabilities",
     "chart_type",
@@ -1459,6 +1478,7 @@ const KNOWN_KEYS: &[&str] = &[
     "days",
     "def",
     "default",
+    "degradation_note",
     "deprecated_at",
     "description",
     "desktop_layout",
@@ -1512,9 +1532,11 @@ const KNOWN_KEYS: &[&str] = &[
     "position",
     "presentation",
     "progress",
+    "prompt",
     "props_patch",
     "queries",
     "query_id",
+    "reason",
     "record_id",
     "required",
     "schema",
@@ -2053,6 +2075,7 @@ fn normalize_top_level_shape_output(root: &mut Map<String, Value>, log: &mut Rep
         let normalized_kind = match collapse(&kind_str).as_str() {
             "createisland" => Some("create_island"),
             "patch" | "patchisland" | "patchbundle" => Some("patch"),
+            "unsupported" | "unsupportedcapability" | "notsupported" => Some("unsupported"),
             _ => None,
         };
         if let Some(k) = normalized_kind {
@@ -2091,6 +2114,10 @@ fn normalize_top_level_shape_output(root: &mut Map<String, Value>, log: &mut Rep
 
     let kind_opt = root.get("kind").and_then(Value::as_str).map(str::to_owned);
     match kind_opt.as_deref() {
+        Some("unsupported") => {
+            normalize_unsupported_capability(root, log);
+            return;
+        }
         Some("create_island") if !root.contains_key("views") && !root.contains_key("meta") => {
             unwrap_alias_object(root, CREATE_ALIASES, log);
         }
@@ -2155,6 +2182,137 @@ fn normalize_top_level_shape_output(root: &mut Map<String, Value>, log: &mut Rep
         }
         _ => {}
     }
+
+    normalize_optional_degradation_note(root, log);
+}
+
+/// Normalizes and sanitizes optional 1-line `degradation_note` on `patch` / `create_island`.
+fn normalize_optional_degradation_note(root: &mut Map<String, Value>, log: &mut RepairLog) {
+    let Some(raw_val) = root.get("degradation_note").cloned() else {
+        return;
+    };
+    let cleaned = raw_val
+        .as_str()
+        .and_then(|s| sanitize_user_copy(s, MAX_DEGRADATION_NOTE_CHARS));
+    match cleaned {
+        Some(note) => {
+            if raw_val.as_str() != Some(note.as_str()) {
+                log.apply(
+                    "sanitize_degradation_note",
+                    "degradation_note",
+                    "raw_note",
+                    "sanitized_note",
+                );
+                root.insert("degradation_note".to_string(), Value::String(note));
+            }
+        }
+        None => {
+            log.apply(
+                "drop_empty_degradation_note",
+                "degradation_note",
+                "invalid_or_empty",
+                "removed",
+            );
+            root.remove("degradation_note");
+        }
+    }
+}
+
+/// Normalizes `kind: "unsupported"` payloads: sanitizes/truncates `reason`, preserves up to 3
+/// non-empty `{label, prompt}` alternatives (sanitized and bounded), and strips stray keys.
+fn normalize_unsupported_capability(root: &mut Map<String, Value>, log: &mut RepairLog) {
+    let raw_reason = root
+        .get("reason")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let reason = raw_reason
+        .as_deref()
+        .and_then(|s| sanitize_user_copy(s, MAX_UNSUPPORTED_REASON_CHARS))
+        .unwrap_or_else(|| DEFAULT_UNSUPPORTED_REASON.to_string());
+    if raw_reason.as_deref() != Some(reason.as_str()) {
+        log.apply(
+            "sanitize_unsupported_reason",
+            "reason",
+            "raw_reason",
+            "sanitized_reason",
+        );
+    }
+
+    let raw_alts = root.get("alternatives").and_then(Value::as_array).cloned();
+    let mut normalized_alts: Vec<Value> = Vec::new();
+    let mut alts_changed = raw_alts.is_none() && root.contains_key("alternatives");
+    if let Some(items) = raw_alts {
+        let orig_len = items.len();
+        for item in items {
+            if normalized_alts.len() >= MAX_UNSUPPORTED_ALTERNATIVES {
+                alts_changed = true;
+                break;
+            }
+            let Some(obj) = item.as_object() else {
+                alts_changed = true;
+                continue;
+            };
+            let raw_label = obj.get("label").and_then(Value::as_str);
+            let raw_prompt = obj.get("prompt").and_then(Value::as_str);
+            let (Some(label), Some(prompt)) = (
+                raw_label.and_then(|s| sanitize_user_copy(s, MAX_UNSUPPORTED_ALT_LABEL_CHARS)),
+                raw_prompt.and_then(|s| sanitize_user_copy(s, MAX_UNSUPPORTED_ALT_PROMPT_CHARS)),
+            ) else {
+                alts_changed = true;
+                continue;
+            };
+            if raw_label != Some(label.as_str())
+                || raw_prompt != Some(prompt.as_str())
+                || obj.len() != 2
+            {
+                alts_changed = true;
+            }
+            normalized_alts.push(json!({
+                "label": label,
+                "prompt": prompt,
+            }));
+        }
+        if orig_len > normalized_alts.len() {
+            alts_changed = true;
+        }
+    }
+    if alts_changed {
+        log.apply(
+            "normalize_unsupported_alternatives",
+            "alternatives",
+            "raw_alternatives",
+            "bounded_alternatives",
+        );
+    }
+
+    root.retain(|k, _| matches!(k.as_str(), "kind" | "reason" | "alternatives"));
+    root.insert("kind".to_string(), Value::String("unsupported".to_string()));
+    root.insert("reason".to_string(), Value::String(reason));
+    root.insert("alternatives".to_string(), Value::Array(normalized_alts));
+}
+
+/// Collapses whitespace into single spaces, redacts emails/credentials/6+ digit runs, and caps
+/// length at `max_chars` Unicode scalar values.
+pub(crate) fn sanitize_user_copy(raw: &str, max_chars: usize) -> Option<String> {
+    let collapsed: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        return None;
+    }
+    let redacted = redact_snippet_tokens(&collapsed);
+    let trimmed = redacted.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let char_count = trimmed.chars().count();
+    if char_count <= max_chars {
+        return Some(trimmed.to_string());
+    }
+    if max_chars == 0 {
+        return None;
+    }
+    let mut out: String = trimmed.chars().take(max_chars.saturating_sub(1)).collect();
+    out.push('…');
+    Some(out)
 }
 
 fn unwrap_alias_object(root: &mut Map<String, Value>, aliases: &[&str], log: &mut RepairLog) {

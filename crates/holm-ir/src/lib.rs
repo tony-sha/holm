@@ -18,6 +18,6 @@ pub use ir::{
 };
 pub use patch::{
     apply_patch_bundle, PatchBundle, PatchDiagnostic, PatchErrorCode, PatchOp, PositionAnchor,
-    ShapeOutput,
+    ShapeOutput, UnsupportedAlternative, UnsupportedCapability,
 };
 pub use value::HolmValue;

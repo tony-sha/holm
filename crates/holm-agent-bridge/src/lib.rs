@@ -13,10 +13,11 @@ pub use context::{
     SHAPER_PROMPT_TOKEN_BASELINE, SHAPER_PROMPT_TOKEN_LIMIT, SHAPER_SYSTEM_PROMPT,
 };
 pub use error::BridgeError;
+pub use holm_ir::{UnsupportedAlternative, UnsupportedCapability};
 pub use normalize::{
     auto_repair_candidate_ir, auto_repair_shape_json, normalize_output, normalize_value,
     strip_markdown_json_fence, AppliedRepair, NormalizeContext, NormalizedOutput,
-    MAX_REPAIRS_PER_ROUND,
+    MAX_DEGRADATION_NOTE_CHARS, MAX_REPAIRS_PER_ROUND, MAX_UNSUPPORTED_ALTERNATIVES,
 };
 pub use shaper::{
     HealLevel, ShapeMode, ShapeRequest, ShapeStep, ShaperSessionStore, StepAttemptTrace,

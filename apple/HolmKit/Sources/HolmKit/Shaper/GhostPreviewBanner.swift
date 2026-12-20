@@ -136,6 +136,7 @@ public struct GhostPreviewBanner: View {
     public let isCompareLocked: Bool
     public let refinementRound: UInt32
     public let hasChart: Bool
+    public let degradationNote: String?
     public let onQuickRefine: ((String) -> Void)?
     public let onHoldComparingChanged: ((Bool) -> Void)?
     public let onToggleCompareLock: (() -> Void)?
@@ -151,6 +152,7 @@ public struct GhostPreviewBanner: View {
         isCompareLocked: Bool = false,
         refinementRound: UInt32 = 0,
         hasChart: Bool = false,
+        degradationNote: String? = nil,
         onQuickRefine: ((String) -> Void)? = nil,
         onHoldComparingChanged: ((Bool) -> Void)? = nil,
         onToggleCompareLock: (() -> Void)? = nil,
@@ -163,6 +165,7 @@ public struct GhostPreviewBanner: View {
         self.isCompareLocked = isCompareLocked
         self.refinementRound = refinementRound
         self.hasChart = hasChart
+        self.degradationNote = degradationNote
         self.onQuickRefine = onQuickRefine
         self.onHoldComparingChanged = onHoldComparingChanged
         self.onToggleCompareLock = onToggleCompareLock
@@ -172,6 +175,29 @@ public struct GhostPreviewBanner: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            if let trimmedNote = degradationNote?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !trimmedNote.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text(trimmedNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, DesignTokens.Spacing.sm)
+                .padding(.vertical, 5)
+                .background(
+                    Color.primary.opacity(0.04),
+                    in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                )
+                .help(trimmedNote)
+                .accessibilityElement(children: .combine)
+            }
+
             HStack(alignment: .center, spacing: DesignTokens.Spacing.sm) {
                 Image(systemName: "theatermasks.fill")
                     .foregroundStyle(Color.accentColor)

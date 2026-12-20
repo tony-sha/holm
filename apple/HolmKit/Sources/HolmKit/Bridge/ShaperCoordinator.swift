@@ -15,6 +15,10 @@ public final class ShaperCoordinator {
             changeItems: [ChangeSummaryItem],
             previewArena: ResolvedArena
         )
+        case unsupported(
+            reason: String,
+            alternatives: [UnsupportedAlternative]
+        )
         case failed(message: String, diagnostics: [DiagnosticError])
         case committed(RevisionInfo)
     }
@@ -24,6 +28,7 @@ public final class ShaperCoordinator {
         let summary: String
         let changeItems: [ChangeSummaryItem]
         let previewArena: ResolvedArena
+        let degradationNote: String?
         let refinementRound: UInt32
         let instructionHistory: [String]
         let lastInstruction: String
@@ -40,6 +45,8 @@ public final class ShaperCoordinator {
     public private(set) var currentStage: GhostShapeStage = .understandingIntent
     /// Aggregated diff counts for the currently staged preview.
     public private(set) var diffCounts: DiffSummaryCounts = .zero
+    /// Optional 1-line gentle explanation when the preview uses an equivalent native primitive.
+    public private(set) var degradationNote: String?
     /// Module-level target picked via Point-to-Edit during a New Island (L3) Ghost Preview.
     public private(set) var previewTargetIrNodeId: String?
     /// Human-readable label for `previewTargetIrNodeId` (badge display only; never sent to the model).
@@ -229,6 +236,7 @@ public final class ShaperCoordinator {
             summary: summary,
             changeItems: changeItems,
             previewArena: previewArena,
+            degradationNote: degradationNote,
             refinementRound: refinementRound,
             instructionHistory: instructionHistory,
             lastInstruction: lastInstruction
@@ -268,11 +276,34 @@ public final class ShaperCoordinator {
         refinementRound = stashed.refinementRound
         instructionHistory = stashed.instructionHistory
         lastInstruction = stashed.lastInstruction
+        degradationNote = stashed.degradationNote
         phase = .preview(
             sessionId: stashed.sessionId,
             summary: stashed.summary,
             changeItems: stashed.changeItems,
             previewArena: stashed.previewArena
+        )
+    }
+
+    /// Populates the prompt draft with a suggested alternative and immediately starts shaping.
+    @discardableResult
+    public func applyUnsupportedAlternative(
+        _ alternative: UnsupportedAlternative,
+        scopeKey: String,
+        islandId: String?,
+        targetIrNodeId: String?
+    ) -> Task<Void, Never> {
+        let prompt = alternative.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prompt.isEmpty else { return Task { @MainActor in } }
+        setDraftText(prompt, for: scopeKey)
+        if stashedPreviewBeforeRefine != nil {
+            restorePreviousPreview()
+            return refineShaping(instruction: prompt, targetIrNodeId: targetIrNodeId)
+        }
+        return startShaping(
+            islandId: islandId,
+            targetIrNodeId: targetIrNodeId,
+            instruction: prompt
         )
     }
 
@@ -287,6 +318,7 @@ public final class ShaperCoordinator {
         stashedPreviewBeforeRefine = nil
         refinementRound = 0
         instructionHistory = []
+        degradationNote = nil
         isDemoMode = false
         clearPreviewTarget()
         phase = .committed(rev)
@@ -313,6 +345,7 @@ public final class ShaperCoordinator {
         stashedPreviewBeforeRefine = nil
         refinementRound = 0
         instructionHistory = []
+        degradationNote = nil
         isDemoMode = false
         clearPreviewTarget()
         if let sessionToDiscard {
@@ -329,6 +362,7 @@ public final class ShaperCoordinator {
         stashedPreviewBeforeRefine = nil
         refinementRound = 0
         instructionHistory = []
+        degradationNote = nil
         isDemoMode = false
         clearPreviewTarget()
         phase = .idle
@@ -353,6 +387,7 @@ public final class ShaperCoordinator {
         self.lastInstruction = instruction
         self.currentStage = .understandingIntent
         self.diffCounts = .zero
+        self.degradationNote = nil
         clearPreviewTarget()
         self.phase = .running(sessionId: nil, attempt: 1, stageLabel: "正在准备精简上下文")
 
@@ -414,12 +449,13 @@ public final class ShaperCoordinator {
             switch step {
             case .needLlm:
                 break
-            case let .readyForPreview(sessionId, summary, changeItems, counts, previewArena):
+            case let .readyForPreview(sessionId, summary, changeItems, counts, previewArena, note):
                 activeSessionId = sessionId
                 refinementRound = 0
                 instructionHistory = [instruction]
                 stashedPreviewBeforeRefine = nil
                 diffCounts = counts
+                degradationNote = note
                 currentStage = .renderingPreview
                 phase = .preview(
                     sessionId: sessionId,
@@ -427,9 +463,15 @@ public final class ShaperCoordinator {
                     changeItems: changeItems,
                     previewArena: previewArena
                 )
+            case let .unsupportedCapability(reason, alternatives):
+                activeSessionId = nil
+                isDemoMode = false
+                degradationNote = nil
+                phase = .unsupported(reason: reason, alternatives: alternatives)
             case let .failed(message, diagnostics):
                 activeSessionId = nil
                 isDemoMode = false
+                degradationNote = nil
                 phase = .failed(message: message, diagnostics: diagnostics)
             }
         } catch is CancellationError {
@@ -486,12 +528,13 @@ public final class ShaperCoordinator {
             switch step {
             case .needLlm:
                 break
-            case let .readyForPreview(newSessionId, summary, changeItems, counts, previewArena):
+            case let .readyForPreview(newSessionId, summary, changeItems, counts, previewArena, note):
                 activeSessionId = newSessionId
                 refinementRound += 1
                 instructionHistory.append(instruction)
                 stashedPreviewBeforeRefine = nil
                 diffCounts = counts
+                degradationNote = note
                 currentStage = .renderingPreview
                 clearPreviewTarget()
                 if self.targetIslandId == nil {
@@ -503,6 +546,9 @@ public final class ShaperCoordinator {
                     changeItems: changeItems,
                     previewArena: previewArena
                 )
+            case let .unsupportedCapability(reason, alternatives):
+                activeSessionId = stashedPreviewBeforeRefine?.sessionId
+                phase = .unsupported(reason: reason, alternatives: alternatives)
             case let .failed(message, diagnostics):
                 activeSessionId = stashedPreviewBeforeRefine?.sessionId
                 phase = .failed(message: message, diagnostics: diagnostics)

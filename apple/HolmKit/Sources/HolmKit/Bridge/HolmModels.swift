@@ -937,6 +937,18 @@ public struct DiffSummaryCounts: Sendable, Equatable, Hashable, Codable {
     }
 }
 
+/// Clickable alternative prompt suggested when a user request falls outside Holm's offline sandbox.
+public struct UnsupportedAlternative: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public var id: String { "\(label)#\(prompt)" }
+    public let label: String
+    public let prompt: String
+
+    public init(label: String, prompt: String) {
+        self.label = label
+        self.prompt = prompt
+    }
+}
+
 public enum ShapeStep: Sendable, Equatable, Codable {
     case needLlm(
         sessionId: String,
@@ -950,7 +962,12 @@ public enum ShapeStep: Sendable, Equatable, Codable {
         summary: String,
         changeItems: [ChangeSummaryItem],
         diffCounts: DiffSummaryCounts,
-        previewArena: ResolvedArena
+        previewArena: ResolvedArena,
+        degradationNote: String? = nil
+    )
+    case unsupportedCapability(
+        reason: String,
+        alternatives: [UnsupportedAlternative]
     )
     case failed(
         message: String,

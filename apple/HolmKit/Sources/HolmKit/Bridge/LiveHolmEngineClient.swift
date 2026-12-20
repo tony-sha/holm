@@ -1151,7 +1151,7 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 userPrompt: userPrompt
             )
 
-        case let .readyForPreview(sessionId, summary, changeItems, diffCounts, previewArena):
+        case let .readyForPreview(sessionId, summary, changeItems, diffCounts, previewArena, degradationNote):
             let mappedItems = changeItems.enumerated().map { idx, item in
                 mapChangeSummaryItem(item, index: idx)
             }
@@ -1166,7 +1166,16 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                     removed: diffCounts.removed,
                     schemaChanged: diffCounts.schemaChanged
                 ),
-                previewArena: mapResolvedArena(previewArena)
+                previewArena: mapResolvedArena(previewArena),
+                degradationNote: degradationNote
+            )
+
+        case let .unsupportedCapability(reason, alternatives):
+            return .unsupportedCapability(
+                reason: reason,
+                alternatives: alternatives.map {
+                    UnsupportedAlternative(label: $0.label, prompt: $0.prompt)
+                }
             )
 
         case let .failed(message, diagnostics):

@@ -223,6 +223,7 @@ fn run_10_core_deterministic_eval_cases() {
                     summary,
                     change_items,
                     preview_arena,
+                    ..
                 } => {
                     assert_eq!(
                         case.expected_final_status, "ready_and_committed",
@@ -269,6 +270,12 @@ fn run_10_core_deterministic_eval_cases() {
                         case.id
                     );
                     break;
+                }
+                ShapeStep::UnsupportedCapability { reason, .. } => {
+                    panic!(
+                        "{}: unexpected UnsupportedCapability step: {reason}",
+                        case.id
+                    );
                 }
                 ShapeStep::Failed {
                     message,
