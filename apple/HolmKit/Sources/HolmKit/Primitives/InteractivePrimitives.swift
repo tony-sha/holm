@@ -452,9 +452,6 @@ public struct HolmFieldInputView: View {
                 .strokeBorder(errorText != nil ? Color.red.opacity(0.75) : DesignTokens.subtleBorder, lineWidth: 1)
         )
         .onAppear {
-            if let defaultValue = HolmFormView.defaultControlValue(for: props) {
-                draftStore.setDefaultIfMissing(defaultValue, for: formKey, field: props.field)
-            }
             if autoFocusOnAppear, !context.isPreviewMode, !context.isSelectionMode {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(60))

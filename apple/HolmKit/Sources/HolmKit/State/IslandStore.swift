@@ -19,6 +19,7 @@ public struct PendingConfirmation: Identifiable, Sendable, Equatable {
     public let formKey: FormDraftKey?
     public let sourceViewId: String
     public let overrideParams: [String: HolmValue]?
+    public let extraDraftDefaults: [String: HolmValue]
 
     public init(
         id: UUID = UUID(),
@@ -26,7 +27,8 @@ public struct PendingConfirmation: Identifiable, Sendable, Equatable {
         invocation: ActionInvocation,
         formKey: FormDraftKey? = nil,
         sourceViewId: String = "home",
-        overrideParams: [String: HolmValue]? = nil
+        overrideParams: [String: HolmValue]? = nil,
+        extraDraftDefaults: [String: HolmValue] = [:]
     ) {
         self.id = id
         self.spec = spec
@@ -34,6 +36,7 @@ public struct PendingConfirmation: Identifiable, Sendable, Equatable {
         self.formKey = formKey
         self.sourceViewId = sourceViewId
         self.overrideParams = overrideParams
+        self.extraDraftDefaults = extraDraftDefaults
     }
 }
 
@@ -478,7 +481,8 @@ public final class IslandStore {
         _ invocation: ActionInvocation,
         formKey: FormDraftKey? = nil,
         overrideViewId: String? = nil,
-        overrideParams: [String: HolmValue]? = nil
+        overrideParams: [String: HolmValue]? = nil,
+        extraDraftDefaults: [String: HolmValue] = [:]
     ) async {
         let sourceViewId = overrideViewId ?? currentViewId
         let effectiveOverrideParams = overrideParams ?? (
@@ -490,7 +494,8 @@ public final class IslandStore {
                 invocation: invocation,
                 formKey: formKey,
                 sourceViewId: sourceViewId,
-                overrideParams: effectiveOverrideParams
+                overrideParams: effectiveOverrideParams,
+                extraDraftDefaults: extraDraftDefaults
             )
             return
         }
@@ -498,7 +503,8 @@ public final class IslandStore {
             invocation,
             formKey: formKey,
             overrideViewId: overrideViewId,
-            overrideParams: effectiveOverrideParams
+            overrideParams: effectiveOverrideParams,
+            extraDraftDefaults: extraDraftDefaults
         )
     }
 
@@ -510,7 +516,8 @@ public final class IslandStore {
             pending.invocation,
             formKey: pending.formKey,
             overrideViewId: overrideView,
-            overrideParams: pending.overrideParams
+            overrideParams: pending.overrideParams,
+            extraDraftDefaults: pending.extraDraftDefaults
         )
     }
 
@@ -550,24 +557,31 @@ public final class IslandStore {
     public func submitForm(form: FormProps, viewId: String, formNodeId: String) async {
         let key = FormDraftKey(viewId: viewId, formNodeId: formNodeId, recordId: form.recordId)
         var params = routeParams
-        if let recordId = form.recordId {
-            params["record_id"] = .text(recordId)
-        } else if let sheetRecordId = presentedSheet?.params["record_id"] {
-            params["record_id"] = sheetRecordId
-        } else if let pushedRecordId = navigationPath.last?.params["record_id"] {
-            params["record_id"] = pushedRecordId
+        let resolvedRecordId: String? = form.recordId
+            ?? presentedSheet?.params["record_id"]?.stringValue
+            ?? navigationPath.last?.params["record_id"]?.stringValue
+            ?? routeParams["record_id"]?.stringValue
+        if let resolvedRecordId, !resolvedRecordId.isEmpty {
+            params["record_id"] = .text(resolvedRecordId)
         }
         let confirmSpec: ConfirmSpec? = if let islandId = currentIslandId {
             try? await engine.getActionConfirm(islandId: islandId, actionId: form.submitActionId)
         } else {
             nil
         }
-        let invocation = ActionInvocation(actionId: form.submitActionId, confirm: confirmSpec)
+        var args: [String: HolmValue] = [:]
+        var extraDraftDefaults: [String: HolmValue] = [:]
+        if form.mode == .edit, let resolvedRecordId, !resolvedRecordId.isEmpty {
+            args["record_id"] = .text(resolvedRecordId)
+            extraDraftDefaults["_id"] = .text(resolvedRecordId)
+        }
+        let invocation = ActionInvocation(actionId: form.submitActionId, args: args, confirm: confirmSpec)
         await triggerAction(
             invocation,
             formKey: key,
             overrideViewId: viewId,
-            overrideParams: params
+            overrideParams: params,
+            extraDraftDefaults: extraDraftDefaults
         )
     }
 
@@ -579,10 +593,14 @@ public final class IslandStore {
         _ invocation: ActionInvocation,
         formKey: FormDraftKey?,
         overrideViewId: String?,
-        overrideParams: [String: HolmValue]?
+        overrideParams: [String: HolmValue]?,
+        extraDraftDefaults: [String: HolmValue] = [:]
     ) async {
         guard let islandId = currentIslandId else { return }
-        let draft = formKey.map { formDraftStore.draft(for: $0) } ?? [:]
+        var draft = formKey.map { formDraftStore.draft(for: $0) } ?? [:]
+        for (field, value) in extraDraftDefaults where draft[field] == nil {
+            draft[field] = value
+        }
         let effectiveViewId = overrideViewId ?? currentViewId
         let effectiveParams = overrideParams ?? routeParams
 
@@ -626,8 +644,11 @@ public final class IslandStore {
                         duration: .seconds(4)
                     )
                 }
-            } else if let formKey {
-                formDraftStore.clearDraft(for: formKey)
+            } else {
+                errorMessage = nil
+                if let formKey {
+                    formDraftStore.clearDraft(for: formKey)
+                }
             }
 
             if let updatedArena = outcome.arena {

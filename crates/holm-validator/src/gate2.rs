@@ -1417,6 +1417,7 @@ fn validate_view_node_gate2(
         }
         ViewNodeKind::Form {
             entity,
+            mode,
             record_id,
             submit_action,
             submit_label,
@@ -1468,13 +1469,19 @@ fn validate_view_node_gate2(
                 ));
             } else {
                 if let Some(req) = action_required_args.get(submit_action) {
-                    if !req.is_empty() {
+                    let unbound_count = req
+                        .iter()
+                        .filter(|arg| {
+                            !(*mode == holm_ir::FormMode::Edit && arg.as_str() == "record_id")
+                        })
+                        .count();
+                    if unbound_count > 0 {
                         errors.push(DiagnosticError::sanitized(
                             2,
                             format!("{path}.submit_action"),
                             "action_args_mismatch",
                             "submit_action with no unbound args.*",
-                            format!("requires {} args", req.len()),
+                            format!("requires {unbound_count} args"),
                             "Form submit actions read `form.*`, not `args.*`",
                         ));
                     }
@@ -1482,6 +1489,9 @@ fn validate_view_node_gate2(
                 if let (Some(es), Some(fkeys)) = (entity_spec, action_form_keys.get(submit_action))
                 {
                     for fk in fkeys {
+                        if *mode == holm_ir::FormMode::Edit && fk == "_id" {
+                            continue;
+                        }
                         if !es.fields.contains_key(fk) {
                             errors.push(DiagnosticError::sanitized(
                                 2,

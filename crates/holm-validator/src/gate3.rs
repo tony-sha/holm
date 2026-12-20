@@ -368,6 +368,7 @@ fn evaluate_static_action_args(binding: &ActionBinding) -> Option<BTreeMap<Strin
     let mut args = BTreeMap::new();
     for (k, raw) in &binding.params {
         let trimmed = raw.trim();
+        let has_braces = trimmed.starts_with("{{") && trimmed.ends_with("}}");
         let inner = trimmed
             .strip_prefix("{{")
             .and_then(|s| s.strip_suffix("}}"))
@@ -382,9 +383,22 @@ fn evaluate_static_action_args(binding: &ActionBinding) -> Option<BTreeMap<Strin
         {
             return None;
         }
+        // Any braced `{{...}}` expression must parse to a pure literal AST node (never coerce
+        // expressions like `{{10+5}}` or `{{now()}}` into plain text strings).
+        if has_braces {
+            let expr = holm_expr::parse_expr(inner).ok()?;
+            let holm_expr::Expr::Literal(lit) = expr else {
+                return None;
+            };
+            args.insert(k.clone(), expr_literal_to_holm(lit));
+            continue;
+        }
         let val = if let Ok(n) = inner.parse::<i64>() {
             HolmValue::Int(n)
         } else if let Ok(f) = inner.parse::<f64>() {
+            if !f.is_finite() {
+                return None;
+            }
             HolmValue::Float(f)
         } else if inner == "true" {
             HolmValue::Bool(true)
@@ -397,11 +411,39 @@ fn evaluate_static_action_args(binding: &ActionBinding) -> Option<BTreeMap<Strin
         {
             HolmValue::Text(unquoted.to_string())
         } else {
+            // Unquoted non-literal expressions (e.g. `now()`, `today()`, `10 + 5`) are dynamic
+            // runtime expressions — skip static dry-run instead of mis-binding them as text.
+            if inner.contains('(')
+                || inner.contains(')')
+                || inner.contains("{{")
+                || inner.contains("}}")
+                || inner.contains('+')
+                || inner.contains('*')
+                || inner.contains('/')
+                || inner.contains("==")
+                || inner.contains("!=")
+                || inner.contains("&&")
+                || inner.contains("||")
+                || inner.contains('?')
+            {
+                return None;
+            }
             HolmValue::Text(inner.to_string())
         };
         args.insert(k.clone(), val);
     }
     Some(args)
+}
+
+fn expr_literal_to_holm(lit: holm_expr::ExprValue) -> HolmValue {
+    match lit {
+        holm_expr::ExprValue::Null => HolmValue::Null,
+        holm_expr::ExprValue::Bool(b) => HolmValue::Bool(b),
+        holm_expr::ExprValue::Int(n) => HolmValue::Int(n),
+        holm_expr::ExprValue::Float(f) => HolmValue::Float(f),
+        holm_expr::ExprValue::Text(s) => HolmValue::Text(s),
+        holm_expr::ExprValue::TimestampMs(ms) => HolmValue::TimestampMs(ms),
+    }
 }
 
 fn dry_run_forms_and_quick_actions(
@@ -431,7 +473,9 @@ fn dry_run_forms_and_quick_actions(
 
         let mut form_fields = std::collections::BTreeSet::new();
         collect_input_field_names(form.node, &mut form_fields);
-        let form_draft = synthesize_form_draft_for_dry_run(entity_spec, &form_fields, clock.now_ms);
+        let mut form_draft =
+            synthesize_form_draft_for_dry_run(entity_spec, &form_fields, clock.now_ms);
+        let mut action_args = BTreeMap::new();
         let mut route_params = BTreeMap::new();
         let mut view_state = BTreeMap::new();
 
@@ -442,15 +486,25 @@ fn dry_run_forms_and_quick_actions(
                 &mut route_params,
                 &mut view_state,
             );
-            if let (Some(sample_id), Some(tmpl)) = (
-                sample_record_id_by_entity.get(form.entity),
-                form.record_id_tmpl,
-            ) {
-                if let Some(("params" | "route", key)) = extract_simple_binding_path(tmpl) {
-                    route_params
-                        .entry(key.to_string())
-                        .or_insert_with(|| HolmValue::Text(sample_id.clone()));
+            if let Some(sample_id) = sample_record_id_by_entity.get(form.entity) {
+                if let Some(tmpl) = form.record_id_tmpl {
+                    if let Some(("params" | "route", key)) = extract_simple_binding_path(tmpl) {
+                        route_params
+                            .entry(key.to_string())
+                            .or_insert_with(|| HolmValue::Text(sample_id.clone()));
+                    }
                 }
+                // Mirror SwiftUI `IslandStore.submitForm` edit payload so `args.record_id`,
+                // `params.record_id`, and `form._id` all resolve consistently.
+                route_params
+                    .entry("record_id".to_string())
+                    .or_insert_with(|| HolmValue::Text(sample_id.clone()));
+                action_args
+                    .entry("record_id".to_string())
+                    .or_insert_with(|| HolmValue::Text(sample_id.clone()));
+                form_draft
+                    .entry("_id".to_string())
+                    .or_insert_with(|| HolmValue::Text(sample_id.clone()));
             }
         }
 
@@ -461,7 +515,7 @@ fn dry_run_forms_and_quick_actions(
                 island_id,
                 action_id: form.submit_action,
                 active_view_id: form.view_id,
-                args: BTreeMap::new(),
+                args: action_args,
                 form_draft,
                 view_state,
                 route_params,

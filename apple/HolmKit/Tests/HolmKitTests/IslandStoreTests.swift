@@ -5,7 +5,7 @@ import Testing
 /// Recording spy engine used to test `snapshotSeq` ordering, 120ms search debounce,
 /// and `ConfirmSpec` gating deterministically.
 actor SpyEngineClient: HolmEngineClient {
-    private(set) var executedActions: [(actionId: String, args: [String: HolmValue], formDraft: [String: HolmValue])] = []
+    private(set) var executedActions: [(actionId: String, args: [String: HolmValue], formDraft: [String: HolmValue], params: [String: HolmValue])] = []
     private(set) var searchQueriesReceived: [String] = []
     private(set) var snapshotRequests: [(viewId: String, params: [String: HolmValue], state: [String: HolmValue])] = []
     private var nextSeq: UInt64 = 1
@@ -69,7 +69,7 @@ actor SpyEngineClient: HolmEngineClient {
         nowMs: Int64,
         tzOffsetSecs: Int32
     ) async throws -> ActionOutcome {
-        executedActions.append((actionId, args, formDraft))
+        executedActions.append((actionId, args, formDraft, params))
         let seq: UInt64
         if snapshotSeq > 0 {
             seq = snapshotSeq
@@ -456,5 +456,56 @@ struct IslandStoreTests {
 
         store.dismissErrorMessage()
         #expect(store.errorMessage == nil)
+    }
+
+    @Test("Successful action clears any prior errorMessage banner")
+    @MainActor
+    func testSuccessfulActionClearsPreviousErrorMessage() async {
+        let spy = SpyEngineClient()
+        let service = HolmEngineService(client: spy)
+        let store = IslandStore(engine: service)
+        await store.loadIslands()
+
+        await store.triggerAction(ActionInvocation(actionId: "silent_failure_action"))
+        #expect(store.errorMessage != nil)
+
+        await store.triggerAction(ActionInvocation(actionId: "normal_ok_action"))
+        #expect(store.errorMessage == nil)
+    }
+
+    @Test("Edit form submit forwards record_id across args, params, and draft _id without overwriting explicit _id")
+    @MainActor
+    func testEditFormSubmitForwardsRecordIdAcrossArgsParamsAndDraft() async {
+        let spy = SpyEngineClient()
+        let service = HolmEngineService(client: spy)
+        let store = IslandStore(engine: service)
+        await store.loadIslands()
+
+        let formProps = FormProps(
+            entity: "entry",
+            mode: .edit,
+            recordId: "rec_edit_42",
+            submitActionId: "save_edit",
+            submitLabel: "保存",
+            initialValues: [:],
+            fieldDefaults: [:]
+        )
+        let formKey = FormDraftKey(viewId: "edit_sheet", formNodeId: "edit_form", recordId: "rec_edit_42")
+        store.formDraftStore.setValue(.text("Updated"), for: formKey, field: "title")
+        await store.submitForm(form: formProps, viewId: "edit_sheet", formNodeId: "edit_form")
+
+        let first = await spy.executedActions.last
+        #expect(first?.args["record_id"] == .text("rec_edit_42"))
+        #expect(first?.params["record_id"] == .text("rec_edit_42"))
+        #expect(first?.formDraft["_id"] == .text("rec_edit_42"))
+        #expect(first?.formDraft["title"] == .text("Updated"))
+
+        // Explicit `_id` in draft must not be overwritten.
+        store.formDraftStore.setValue(.text("explicit_override"), for: formKey, field: "_id")
+        await store.submitForm(form: formProps, viewId: "edit_sheet", formNodeId: "edit_form")
+        let second = await spy.executedActions.last
+        #expect(second?.formDraft["_id"] == .text("explicit_override"))
+        #expect(second?.args["record_id"] == .text("rec_edit_42"))
+        #expect(second?.params["record_id"] == .text("rec_edit_42"))
     }
 }

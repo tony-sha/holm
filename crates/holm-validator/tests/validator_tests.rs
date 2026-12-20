@@ -1095,3 +1095,180 @@ fn gate3_dry_run_catches_failing_create_and_edit_forms_and_accepts_valid_forms()
         good_report.errors
     );
 }
+
+#[test]
+fn gate3_static_args_skip_dynamic_calls_and_edit_form_receives_record_id_across_scopes() {
+    let storage = holm_storage::HolmStorage::open_in_memory().expect("in-memory storage");
+
+    // 1. Edit form referencing `args.record_id` and `form._id` both pass Gate 3 dry-run.
+    for expr in ["args.record_id", "params.record_id", "form._id"] {
+        let ir: IslandIr = serde_json::from_value(serde_json::json!({
+            "ir_version": "0.5",
+            "meta": {
+                "island_id": "edit_scope_parity",
+                "name": "编辑作用域",
+                "icon": "pencil",
+                "accent": "indigo"
+            },
+            "schema": {
+                "entities": {
+                    "note": {
+                        "fields": {
+                            "title": { "field_type": "text", "required": true, "default": "" },
+                            "ts": { "field_type": "timestamp", "required": true, "default": 0 }
+                        }
+                    }
+                }
+            },
+            "state": {},
+            "queries": {},
+            "views": {
+                "home": {
+                    "id": "home_page",
+                    "type": "page",
+                    "title": "主页",
+                    "children": [
+                        {
+                            "id": "btn_dyn_add",
+                            "type": "button",
+                            "label": "快记",
+                            "action": {
+                                "action": "quick_note",
+                                "params": {
+                                    "title": "'动态标题'",
+                                    "ts": "{{now()}}"
+                                }
+                            }
+                        },
+                        {
+                            "id": "btn_expr_add",
+                            "type": "button",
+                            "label": "计算快记",
+                            "action": {
+                                "action": "quick_note",
+                                "params": {
+                                    "title": "'计算'",
+                                    "ts": "{{10 + 5}}"
+                                }
+                            }
+                        }
+                    ]
+                },
+                "edit": {
+                    "id": "edit_page",
+                    "type": "page",
+                    "title": "编辑",
+                    "children": [
+                        {
+                            "id": "edit_form",
+                            "type": "form",
+                            "entity": "note",
+                            "mode": "edit",
+                            "record_id": "{{params.record_id}}",
+                            "submit_action": "save_note",
+                            "children": [
+                                { "id": "in_title", "type": "field_input", "field": "title", "label": "标题" }
+                            ]
+                        }
+                    ]
+                }
+            },
+            "actions": {
+                "open_edit": {
+                    "steps": [
+                        {
+                            "op": "navigate",
+                            "view_id": "edit",
+                            "presentation": "sheet",
+                            "params": { "record_id": "args.record_id" }
+                        }
+                    ]
+                },
+                "quick_note": {
+                    "steps": [
+                        {
+                            "op": "insert_record",
+                            "entity": "note",
+                            "data": {
+                                "title": "args.title",
+                                "ts": "args.ts"
+                            }
+                        }
+                    ]
+                },
+                "save_note": {
+                    "steps": [
+                        {
+                            "op": "update_record",
+                            "entity": "note",
+                            "record_id": expr,
+                            "data": {
+                                "title": "form.title"
+                            }
+                        }
+                    ]
+                }
+            }
+        }))
+        .expect("valid IR");
+
+        let report = validate_candidate(None, &ir, Some(&storage), NOW_MS, TZ_OFFSET_SECS);
+        assert!(
+            report.is_valid(),
+            "record_id={expr} and dynamic quick-add params should pass Gates 1-4, got: {:?}",
+            report.errors
+        );
+    }
+
+    // 2. Empty `record_id` in `update_record` reports real entity name instead of `""`.
+    let empty_id_ir: IslandIr = serde_json::from_value(serde_json::json!({
+        "ir_version": "0.5",
+        "meta": { "island_id": "empty_id_test", "name": "空ID", "icon": "pencil", "accent": "blue" },
+        "schema": { "entities": { "book": { "fields": { "title": { "field_type": "text", "required": true, "default": "" } } } } },
+        "state": {},
+        "queries": {},
+        "views": { "home": { "id": "home", "type": "page", "title": "H", "children": [] } },
+        "actions": {
+            "bad_update": {
+                "steps": [
+                    {
+                        "op": "update_record",
+                        "entity": "book",
+                        "record_id": "''",
+                        "data": { "title": "'x'" }
+                    }
+                ]
+            }
+        }
+    }))
+    .unwrap();
+    storage
+        .create_island(
+            "empty_id_test",
+            "空ID",
+            &serde_json::to_string(&empty_id_ir).unwrap(),
+            "init",
+            NOW_MS,
+        )
+        .unwrap();
+    let err = holm_runtime::execute_action(
+        &empty_id_ir,
+        &storage,
+        holm_runtime::ActionRequest {
+            island_id: "empty_id_test",
+            action_id: "bad_update",
+            active_view_id: "home",
+            args: std::collections::BTreeMap::new(),
+            form_draft: std::collections::BTreeMap::new(),
+            view_state: std::collections::BTreeMap::new(),
+            route_params: std::collections::BTreeMap::new(),
+            clock: holm_runtime::EvalClock::new(NOW_MS, TZ_OFFSET_SECS),
+            snapshot_seq: 1,
+        },
+    )
+    .expect_err("empty record_id must fail");
+    assert!(
+        err.to_string().contains("book"),
+        "expected error to include entity name 'book', got: {err}"
+    );
+}

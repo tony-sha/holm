@@ -1884,6 +1884,8 @@ fn path_last_segment(path: &str) -> &str {
 
 const NUMBER_KEYS: &[&str] = &[
     "spacing",
+    "gap",
+    "padding",
     "columns",
     "limit",
     "days",
@@ -1891,6 +1893,19 @@ const NUMBER_KEYS: &[&str] = &[
     "max",
     "deprecated_at",
 ];
+const LAYOUT_SIZE_U32_KEYS: &[&str] = &["spacing", "gap", "padding"];
+
+fn parse_layout_u32_token(raw: &str) -> Option<u32> {
+    match collapse(raw).as_str() {
+        "none" | "zero" => Some(0),
+        "xs" | "xsmall" | "extrasmall" | "tiny" => Some(4),
+        "sm" | "small" | "compact" | "tight" => Some(8),
+        "md" | "medium" | "normal" | "regular" | "default" => Some(12),
+        "lg" | "large" | "relaxed" | "wide" => Some(16),
+        "xl" | "xlarge" | "extralarge" | "spacious" => Some(24),
+        _ => None,
+    }
+}
 const BOOL_KEYS: &[&str] = &["required", "destructive", "show_percentage"];
 const STRING_FROM_SCALAR_KEYS: &[&str] = &["current", "target", "progress", "disabled", "active"];
 
@@ -1998,11 +2013,18 @@ fn apply_scalar_rules(
         }
     }
 
-    // Numbers written as strings.
+    // Numbers written as strings (plus named size tokens for layout u32 keys like `spacing: "medium"`).
     let wants_number = NUMBER_KEYS.contains(&key) || (in_threshold_line && key == "value");
     if wants_number {
         if let Some(Value::String(s)) = map.get(key) {
-            if let Some(num) = parse_json_number(s) {
+            let coerced = parse_json_number(s).or_else(|| {
+                if LAYOUT_SIZE_U32_KEYS.contains(&key) {
+                    parse_layout_u32_token(s).map(|v| Value::Number(v.into()))
+                } else {
+                    None
+                }
+            });
+            if let Some(num) = coerced {
                 if log.apply("coerce_scalar_type", key_path, "string", "number") {
                     map.insert(key.to_string(), num);
                 }
@@ -2543,6 +2565,9 @@ fn is_year_month_literal(s: &str) -> bool {
 }
 
 fn parse_iso_date_or_datetime_ms(s: &str) -> Option<i64> {
+    if !s.is_ascii() {
+        return None;
+    }
     let b = s.as_bytes();
     if b.len() < 10 || b[4] != b'-' || b[7] != b'-' {
         return None;

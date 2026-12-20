@@ -409,7 +409,7 @@ public struct IslandDetailContainer: View {
                 }
             }
             #if os(macOS)
-            .frame(minWidth: 420, minHeight: 440)
+            .frame(minWidth: 420, idealWidth: 480, minHeight: 540, idealHeight: 580)
             #endif
         }
         .sheet(isPresented: $appModel.isTimeMachinePresented) {

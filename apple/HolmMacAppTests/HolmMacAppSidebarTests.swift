@@ -385,5 +385,6 @@ struct HolmMacAppSidebarTests {
         #expect(!source.contains("ToolbarItem(placement: .primaryAction) {\n                        PointToEditToggleButton"))
         #expect(!source.contains("ToolbarItem(placement: .primaryAction) {\n                    PointToEditToggleButton"))
         #expect(source.contains("storeErrorBanner"))
+        #expect(source.contains(".frame(minWidth: 420, idealWidth: 480, minHeight: 540, idealHeight: 580)"))
     }
 }

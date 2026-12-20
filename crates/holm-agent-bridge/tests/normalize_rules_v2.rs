@@ -2255,3 +2255,97 @@ fn state_iso_date_default_converts_to_timestamp_ms_without_dropping() {
         1_797_726_600_000i64
     );
 }
+
+#[test]
+fn parse_iso_date_or_datetime_ms_rejects_non_ascii_without_panic() {
+    let raw = json!({
+        "kind": "create_island",
+        "ir_version": "0.5",
+        "meta": { "island_id": "non_ascii_ts", "name": "日期", "icon": "calendar", "accent": "blue" },
+        "schema": { "entities": {} },
+        "state": {
+            "d1": { "field_type": "timestamp", "default": "2026-01-中" },
+            "d2": { "field_type": "timestamp", "default": "2026-12-20T08:30:00+08:中" },
+            "d3": { "field_type": "timestamp", "default": "2026年12月" }
+        },
+        "queries": {},
+        "views": { "home": { "id": "home", "type": "page", "title": "H", "children": [] } },
+        "actions": {}
+    });
+    let out = normalize_value(raw, &NormalizeContext::default());
+    for (key, expected) in [
+        ("d1", "2026-01-中"),
+        ("d2", "2026-12-20T08:30:00+08:中"),
+        ("d3", "2026年12月"),
+    ] {
+        assert_eq!(out.value["state"][key]["field_type"], "text");
+        assert_eq!(out.value["state"][key]["default"], expected);
+    }
+}
+
+#[test]
+fn layout_u32_tokens_coerce_deterministically() {
+    let raw = json!({
+        "kind": "create_island",
+        "ir_version": "0.5",
+        "meta": { "island_id": "layout_u32", "name": "布局", "icon": "square.grid.2x2", "accent": "indigo" },
+        "schema": { "entities": { "item": { "fields": { "title": { "field_type": "text", "required": true, "default": "" } } } } },
+        "state": {},
+        "queries": {
+            "recent": { "entity": "item", "limit": "50" }
+        },
+        "views": {
+            "home": {
+                "id": "home",
+                "type": "page",
+                "title": "H",
+                "children": [
+                    {
+                        "id": "stack_md",
+                        "type": "vstack",
+                        "spacing": "medium",
+                        "padding": "none",
+                        "gap": "small",
+                        "children": [
+                            { "id": "grid_1", "type": "metric_grid", "columns": "2", "children": [] },
+                            { "id": "row_lg", "type": "hstack", "spacing": "large", "children": [] },
+                            { "id": "row_xl", "type": "hstack", "spacing": "xl", "children": [] },
+                            { "id": "row_xs", "type": "hstack", "spacing": "extra-small", "children": [] }
+                        ]
+                    }
+                ]
+            }
+        },
+        "actions": {}
+    });
+    let out = normalize_value(raw, &NormalizeContext::default());
+    assert_eq!(out.value["queries"]["recent"]["limit"], 50);
+    let stack = &out.value["views"]["home"]["children"][0];
+    assert_eq!(stack["spacing"], 12);
+    assert_eq!(stack["padding"], 0);
+    assert_eq!(stack["gap"], 8);
+    assert_eq!(stack["children"][0]["columns"], 2);
+    assert_eq!(stack["children"][1]["spacing"], 16);
+    assert_eq!(stack["children"][2]["spacing"], 24);
+    assert_eq!(stack["children"][3]["spacing"], 4);
+
+    // Ensure `columns` / `limit` do not coerce size words like "medium".
+    let non_size = json!({
+        "kind": "create_island",
+        "ir_version": "0.5",
+        "meta": { "island_id": "non_size", "name": "布局", "icon": "square.grid.2x2", "accent": "indigo" },
+        "schema": { "entities": {} },
+        "state": {},
+        "queries": { "q": { "entity": "item", "limit": "medium" } },
+        "views": { "home": { "id": "home", "type": "page", "title": "H", "children": [
+            { "id": "g", "type": "metric_grid", "columns": "medium", "children": [] }
+        ] } },
+        "actions": {}
+    });
+    let out2 = normalize_value(non_size, &NormalizeContext::default());
+    assert_eq!(out2.value["queries"]["q"]["limit"], "medium");
+    assert_eq!(
+        out2.value["views"]["home"]["children"][0]["columns"],
+        "medium"
+    );
+}

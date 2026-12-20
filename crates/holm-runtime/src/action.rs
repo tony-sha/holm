@@ -369,8 +369,11 @@ impl<'a> ActionRunner<'a> {
                             entity: entity.clone(),
                         }
                     })?;
-                    let resolved_id =
-                        self.eval_string_id(record_id, "action.update_record.record_id")?;
+                    let resolved_id = self.eval_string_id(
+                        record_id,
+                        "action.update_record.record_id",
+                        Some(entity),
+                    )?;
 
                     let mut partial = BTreeMap::new();
                     for (field_name, expr_str) in data {
@@ -404,8 +407,11 @@ impl<'a> ActionRunner<'a> {
                             entity: entity.clone(),
                         });
                     }
-                    let resolved_id =
-                        self.eval_string_id(record_id, "action.delete_record.record_id")?;
+                    let resolved_id = self.eval_string_id(
+                        record_id,
+                        "action.delete_record.record_id",
+                        Some(entity),
+                    )?;
                     self.storage.soft_delete_record(
                         self.island_id,
                         entity,
@@ -461,12 +467,17 @@ impl<'a> ActionRunner<'a> {
         Ok(())
     }
 
-    fn eval_string_id(&mut self, expr_str: &str, context: &str) -> Result<String, RuntimeError> {
+    fn eval_string_id(
+        &mut self,
+        expr_str: &str,
+        context: &str,
+        entity_hint: Option<&str>,
+    ) -> Result<String, RuntimeError> {
         let val = self.eval_expr(expr_str, context)?;
         match val {
             HolmValue::Text(s) if !s.trim().is_empty() => Ok(s),
             HolmValue::Text(_) | HolmValue::Null => Err(RuntimeError::RecordNotFound {
-                entity: String::new(),
+                entity: entity_hint.unwrap_or_default().to_string(),
                 record_id: String::new(),
             }),
             other => Err(RuntimeError::Expr {

@@ -142,4 +142,73 @@ struct FormDraftStoreTests {
         #expect(store.value(for: key, field: "amount") == nil)
         #expect(store.errorMessage(for: key, field: "_form") == "保存失败")
     }
+
+    @Test("Edit form hydration preserves initialValues and non-first fieldDefaults before backfill")
+    @MainActor
+    func testEditFormHydrationOrderPreservesInitialAndNonFirstDefaults() throws {
+        let store = FormDraftStore()
+        let key = FormDraftKey(viewId: "edit_item", formNodeId: "item_form", recordId: "rec_7")
+        let fixedNow = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let enumProps = FieldInputProps(
+            field: "category",
+            label: "分类",
+            fieldType: .enumOptions([
+                EnumOption(value: "food", label: "餐饮"),
+                EnumOption(value: "transit", label: "交通"),
+            ]),
+            required: true
+        )
+        let dateProps = FieldInputProps(
+            field: "occurred_at",
+            label: "日期",
+            fieldType: .date,
+            required: true
+        )
+        let toggleProps = FieldInputProps(
+            field: "is_fixed",
+            label: "固定支出",
+            fieldType: .toggle,
+            required: false
+        )
+        let children = [
+            FlatResolvedNode(irNodeId: "in_cat", renderId: "in_cat", kind: .fieldInput(enumProps)),
+            FlatResolvedNode(irNodeId: "in_date", renderId: "in_date", kind: .fieldInput(dateProps)),
+            FlatResolvedNode(irNodeId: "in_toggle", renderId: "in_toggle", kind: .fieldInput(toggleProps)),
+        ]
+
+        // Parent `HolmFormView.onAppear` runs `hydrateIfNeeded` before `backfillUntouchedControlDefaults`.
+        store.hydrateIfNeeded(
+            key: key,
+            initialValues: [
+                "occurred_at": .timestampMs(1_600_000_000_000),
+                "is_fixed": .bool(true),
+            ],
+            fieldDefaults: [
+                "category": .text("transit"), // non-first option
+            ]
+        )
+        HolmFormView.backfillUntouchedControlDefaults(
+            children: children,
+            formKey: key,
+            draftStore: store,
+            now: fixedNow
+        )
+
+        #expect(store.value(for: key, field: "category") == .text("transit"))
+        #expect(store.value(for: key, field: "occurred_at") == .timestampMs(1_600_000_000_000))
+        #expect(store.value(for: key, field: "is_fixed") == .bool(true))
+
+        // Verify HolmFieldInputView.onAppear never calls setDefaultIfMissing ahead of parent hydration.
+        let testFile = URL(fileURLWithPath: #filePath)
+        let primitivesPath = testFile
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Sources/HolmKit/Primitives/InteractivePrimitives.swift")
+        let source = try String(contentsOf: primitivesPath, encoding: .utf8)
+        let fieldInputSection = try #require(source.components(separatedBy: "public struct HolmFieldInputView").dropFirst().first)
+        let bodyBeforeSegmented = fieldInputSection.components(separatedBy: "public struct HolmErrorPlaceholderView").first ?? fieldInputSection
+        #expect(!bodyBeforeSegmented.contains("setDefaultIfMissing"))
+    }
 }
