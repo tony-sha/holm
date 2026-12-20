@@ -58,6 +58,38 @@ public struct CommandPaletteItem: Identifiable, Sendable, Equatable {
     }
 }
 
+/// Additive lightweight "quick log + shape" route intents for `⌘K` (Design v2 §3.3).
+/// Kept separate from `CommandPaletteAction` so host apps can wire it cleanly without breaking
+/// existing exhaustive switches. Never performs direct natural-language database writes.
+public enum CommandPaletteRouteIntent: Sendable, Equatable {
+    case quickLogCurrentIsland(suggestedFormViewId: String)
+    case shapeWithPrompt(instruction: String)
+    case createIslandWithPrompt(instruction: String)
+}
+
+/// Displayable dynamic route suggestion surfaced by `CommandPaletteMatcher.matchRouteIntents`.
+public struct CommandPaletteRouteSuggestion: Identifiable, Sendable, Equatable {
+    public let id: String
+    public let title: String
+    public let subtitle: String
+    public let systemImage: String
+    public let intent: CommandPaletteRouteIntent
+
+    public init(
+        id: String,
+        title: String,
+        subtitle: String,
+        systemImage: String,
+        intent: CommandPaletteRouteIntent
+    ) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.systemImage = systemImage
+        self.intent = intent
+    }
+}
+
 /// Pure fuzzy matching and dynamic item builder for the `⌘K` Command Palette.
 public enum CommandPaletteMatcher: Sendable {
     /// Builds the ordered Command Palette item list:
@@ -307,6 +339,78 @@ public enum CommandPaletteMatcher: Sendable {
         let span = max(1, lastMatchIdx - startIdx + 1)
         let tightnessBonus = max(0, 80 - (span - queryChars.count) * 4)
         return 180 + boundaryHits * 45 + consecutiveHits * 25 + tightnessBonus
+    }
+
+    /// Evaluates lightweight "quick log + shape" route intents without calling any LLM or
+    /// parsing free-form records into SQLite (Design v2 §3.3).
+    public static func matchRouteIntents(
+        query: String,
+        currentIslandId: String?,
+        defaultCreateFormViewId: String = "create",
+        hasHighScoreCommandHit: Bool = false,
+        language: SuggestionLanguage = .zhHans
+    ) -> [CommandPaletteRouteSuggestion] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return []
+        }
+
+        let lower = trimmed.lowercased()
+        var suggestions: [CommandPaletteRouteSuggestion] = []
+
+        if currentIslandId != nil, isQuickLogQuery(lower) {
+            suggestions.append(
+                CommandPaletteRouteSuggestion(
+                    id: "route:quick_log",
+                    title: language == .en ? "Quick log in current island" : "快速记一笔（打开录入表单）",
+                    subtitle: language == .en
+                        ? "Opens the native create form sheet with full validation"
+                        : "打开当前小岛原生录入表单，避免误解析写入脏数据",
+                    systemImage: "plus.circle.fill",
+                    intent: .quickLogCurrentIsland(suggestedFormViewId: defaultCreateFormViewId)
+                )
+            )
+        }
+
+        if trimmed.count >= 4 && !hasHighScoreCommandHit {
+            if currentIslandId != nil {
+                suggestions.append(
+                    CommandPaletteRouteSuggestion(
+                        id: "route:shape_prompt",
+                        title: language == .en
+                            ? "Ask Shaper: \(trimmed)"
+                            : "让 Shaper 修改：\(trimmed)",
+                        subtitle: language == .en
+                            ? "Opens Shaper Inspector with this instruction prefilled"
+                            : "带入当前输入打开 Shaper 面板进行预览与校验",
+                        systemImage: "sparkles",
+                        intent: .shapeWithPrompt(instruction: trimmed)
+                    )
+                )
+            }
+            suggestions.append(
+                CommandPaletteRouteSuggestion(
+                    id: "route:create_island_prompt",
+                    title: language == .en
+                        ? "Create island: \(trimmed)"
+                        : "新建小岛：\(trimmed)",
+                    subtitle: language == .en
+                        ? "Opens L3 island creation with this prompt prefilled"
+                        : "带入当前需求打开新建小岛（L3）流程",
+                    systemImage: "plus.app",
+                    intent: .createIslandWithPrompt(instruction: trimmed)
+                )
+            )
+        }
+
+        return suggestions
+    }
+
+    private static func isQuickLogQuery(_ lower: String) -> Bool {
+        let prefixes = ["记", "+", "add", "log", "喝水", "打卡", "记账"]
+        return prefixes.contains { prefix in
+            lower == prefix || lower.hasPrefix("\(prefix) ") || (prefix == "记" && lower.hasPrefix("记")) || (prefix == "+" && lower.hasPrefix("+"))
+        }
     }
 
     private static func seedAliases(for islandId: String) -> [String] {

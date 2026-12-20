@@ -1,6 +1,7 @@
 mod error;
 mod export;
 mod hlc;
+mod memory;
 mod records;
 mod revisions;
 mod schema;
@@ -13,11 +14,15 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use rusqlite::backup::Backup;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 pub use error::{Result, StorageError};
 pub use hlc::{compare_hlc, HlcClock, SEED_HLC};
-pub use schema::{SCHEMA_DDL, SCHEMA_V2_DDL, SCHEMA_VERSION};
+pub use memory::{
+    validate_memory_input, MemoryCategory, MemorySyncTx, ShaperMemory, GLOBAL_PREFS_ISLAND_ID,
+    MAX_MEMORY_CONTENT_CHARS, MAX_MEMORY_KEY_SLUG_CHARS, META_MEMORY_SYNC_V2_RESCAN_DONE,
+};
+pub use schema::{SCHEMA_DDL, SCHEMA_V2_DDL, SCHEMA_V3_DDL, SCHEMA_VERSION};
 pub use seed::{deterministic_seed_ids, SeedIds};
 pub use sync::{
     blob_status, branch_status, DownloadedBlob, PendingOp, RevisionBranch, RevisionMeta,
@@ -64,6 +69,30 @@ impl HolmStorage {
     pub fn open_in_memory_with_node_id(node_id: Option<&str>) -> Result<Self> {
         let conn = Connection::open_in_memory()?;
         Self::from_connection(conn, node_id)
+    }
+
+    /// Open an existing file-backed Holm SQLite database in strict read-only mode
+    /// (`SQLITE_OPEN_READ_ONLY`, `PRAGMA query_only = ON`, `busy_timeout = 5000`).
+    /// Never runs DDL, migrations, or writes to `sync_meta` (for `holm-cli` read-only tools).
+    pub fn open_read_only<P: AsRef<Path>>(path: P) -> Result<Self> {
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.execute_batch(
+            "PRAGMA busy_timeout = 5000;
+             PRAGMA query_only = ON;",
+        )?;
+        let device_id = read_device_id_if_present(&conn)?.unwrap_or_else(|| "readonly".to_string());
+        let mut clock = HlcClock::new(device_id);
+        seed_clock_from_existing_tables(&conn, &mut clock)?;
+        Ok(Self {
+            inner: Mutex::new(StorageInner {
+                conn,
+                clock,
+                ulid: MonotonicUlid::default(),
+            }),
+        })
     }
 
     fn from_connection(conn: Connection, node_id: Option<&str>) -> Result<Self> {
@@ -159,17 +188,70 @@ fn resolve_and_persist_device_id(conn: &Connection, node_id: Option<&str>) -> Re
     Ok(device_id)
 }
 
+fn table_has_column(conn: &Connection, table: &str, column: &str) -> Result<bool> {
+    let exists: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [table],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if exists.is_none() {
+        return Ok(false);
+    }
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let names = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(names.iter().any(|n| n == column))
+}
+
+fn read_device_id_if_present(conn: &Connection) -> Result<Option<String>> {
+    if !table_has_column(conn, "sync_meta", "value")? {
+        return Ok(None);
+    }
+    Ok(conn
+        .query_row(
+            "SELECT value FROM sync_meta WHERE key = ?1",
+            [META_LOCAL_DEVICE_ID],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+const HLC_CLOCK_SOURCES: &[(&str, &str)] = &[
+    ("records", "hlc_ts"),
+    ("records", "deleted_hlc"),
+    ("oplog", "hlc_ts"),
+    ("revisions", "hlc_ts"),
+    ("sync_applied_ops", "hlc_ts"),
+    ("sync_pending_ops", "hlc_ts"),
+    ("shaper_memories", "hlc_ts"),
+    ("shaper_memories", "deleted_hlc"),
+];
+
 /// Observe the maximum HLC of every table that carries one so cold-start ticks never go backwards.
 fn seed_clock_from_db(conn: &Connection, clock: &mut HlcClock) -> Result<()> {
-    const SOURCES: &[(&str, &str)] = &[
-        ("records", "hlc_ts"),
-        ("records", "deleted_hlc"),
-        ("oplog", "hlc_ts"),
-        ("revisions", "hlc_ts"),
-        ("sync_applied_ops", "hlc_ts"),
-        ("sync_pending_ops", "hlc_ts"),
-    ];
-    for (table, column) in SOURCES {
+    for (table, column) in HLC_CLOCK_SOURCES {
+        let max_hlc: Option<String> = conn
+            .query_row(&format!("SELECT MAX({column}) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .flatten();
+        if let Some(hlc) = max_hlc {
+            clock.observe(&hlc);
+        }
+    }
+    Ok(())
+}
+
+/// Observe existing HLC columns only (safe on legacy v1/v2 databases opened read-only).
+fn seed_clock_from_existing_tables(conn: &Connection, clock: &mut HlcClock) -> Result<()> {
+    for (table, column) in HLC_CLOCK_SOURCES {
+        if !table_has_column(conn, table, column)? {
+            continue;
+        }
         let max_hlc: Option<String> = conn
             .query_row(&format!("SELECT MAX({column}) FROM {table}"), [], |row| {
                 row.get(0)

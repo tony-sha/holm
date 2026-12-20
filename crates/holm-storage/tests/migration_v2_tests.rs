@@ -89,7 +89,7 @@ fn legacy_v1_database_migrates_idempotently_and_persists_device_id() {
         let ver: i64 = conn
             .query_row("PRAGMA user_version;", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(ver, 2);
+        assert_eq!(ver, 3);
 
         let deleted_hlc: Option<String> = conn
             .query_row(

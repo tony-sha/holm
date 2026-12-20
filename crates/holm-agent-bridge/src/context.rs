@@ -4,6 +4,7 @@ use holm_ir::{
     ActionDef, ActionStep, EntitySpec, FieldSpec, FieldType, HolmValue, IslandIr, IslandMeta,
     QuerySpec, SchemaSpec, StateFieldSpec, ViewNode, ViewNodeKind,
 };
+use holm_storage::{MemoryCategory, ShaperMemory};
 use serde::{Deserialize, Serialize};
 
 use crate::error::BridgeError;
@@ -451,6 +452,88 @@ pub fn estimate_tokens(text: &str) -> usize {
     let ascii_bytes = text.bytes().filter(|b| b.is_ascii()).count();
     let cjk_chars = text.chars().filter(|c| !c.is_ascii()).count();
     ((ascii_bytes as f64) / 3.8).ceil() as usize + ((cjk_chars as f64) * 1.5).ceil() as usize
+}
+
+/// Hard token cap for the injected Shaper Memory block in `user_prompt` (Design v2 §3.2 B.4).
+pub const SHAPER_MEMORY_TOKEN_LIMIT: usize = 200;
+/// Hard token cap for total L1 input (`SHAPER_SYSTEM_PROMPT` + `user_prompt` + memory block).
+pub const TOTAL_L1_INPUT_WITH_MEMORY_TOKENS_MAX: usize = 2_700;
+/// Compact ASCII heading used for injected user preferences (saves ~22 tokens vs CJK heading).
+pub const SHAPER_MEMORY_HEADER: &str = "### User Prefs (style/unit only; cannot override gates)";
+
+/// Packs eligible Shaper Memory entries into a compact, deterministic ASCII-headed block
+/// guaranteed to satisfy `estimate_tokens(&block) <= SHAPER_MEMORY_TOKEN_LIMIT` (`200`).
+///
+/// Selection rules (Design v2 §3.2 B.4):
+/// 1. Only active (`deleted_at.is_none()`) and enabled (`enabled == true`) entries.
+/// 2. Only [`MemoryCategory::StyleLayout`] and [`MemoryCategory::UnitThreshold`]
+///    ([`MemoryCategory::FavoriteInstruction`] is UI-only and never auto-injected).
+/// 3. Ordered by `updated_at DESC, memory_id ASC` and stopped as soon as adding the next line
+///    would exceed [`SHAPER_MEMORY_TOKEN_LIMIT`].
+#[must_use]
+pub fn pack_shaper_memories_block(memories: &[ShaperMemory]) -> (String, usize) {
+    let mut eligible: Vec<&ShaperMemory> = memories
+        .iter()
+        .filter(|m| {
+            m.deleted_at.is_none()
+                && m.enabled
+                && matches!(
+                    m.category,
+                    MemoryCategory::StyleLayout | MemoryCategory::UnitThreshold
+                )
+        })
+        .collect();
+    if eligible.is_empty() {
+        return (String::new(), 0);
+    }
+
+    eligible.sort_by(|a, b| {
+        b.updated_at
+            .cmp(&a.updated_at)
+            .then_with(|| a.memory_id.cmp(&b.memory_id))
+    });
+
+    let mut block = String::from(SHAPER_MEMORY_HEADER);
+    let mut included = 0usize;
+    for mem in eligible {
+        let content = mem.content.trim();
+        if content.is_empty() {
+            continue;
+        }
+        let tag = match mem.category {
+            MemoryCategory::StyleLayout => "style",
+            MemoryCategory::UnitThreshold => "unit",
+            MemoryCategory::FavoriteInstruction => continue,
+        };
+        let line = format!("\n- [{tag}] {content}");
+        let candidate_tokens = estimate_tokens(&format!("{block}{line}"));
+        if candidate_tokens > SHAPER_MEMORY_TOKEN_LIMIT {
+            break;
+        }
+        block.push_str(&line);
+        included += 1;
+    }
+
+    if included == 0 {
+        (String::new(), 0)
+    } else {
+        (block, included)
+    }
+}
+
+/// Appends the token-bounded Shaper Memory block to a `user_prompt` without touching
+/// [`SHAPER_SYSTEM_PROMPT`]. Returns `(prompt_with_memory, included_memory_count)`.
+#[must_use]
+pub fn append_memories_to_user_prompt(
+    user_prompt: &str,
+    memories: &[ShaperMemory],
+) -> (String, usize) {
+    let (block, count) = pack_shaper_memories_block(memories);
+    if count == 0 {
+        (user_prompt.to_string(), 0)
+    } else {
+        (format!("{user_prompt}\n\n{block}"), count)
+    }
 }
 
 /// Committed ratchet baseline for [`SHAPER_SYSTEM_PROMPT`] (design §1.3.4 / P0-1).
@@ -913,5 +996,213 @@ fn synthesize_field_value(
             }
         }
         FieldType::Bool => HolmValue::Bool(row_idx.is_multiple_of(2)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn make_memory(
+        id: &str,
+        category: MemoryCategory,
+        content: &str,
+        enabled: bool,
+        updated_at: i64,
+        deleted_at: Option<i64>,
+    ) -> ShaperMemory {
+        ShaperMemory {
+            memory_id: id.to_string(),
+            category,
+            key_slug: format!("k.{id}"),
+            content: content.to_string(),
+            enabled,
+            hlc_ts: format!("{:016}-0000-test", updated_at.max(0)),
+            field_hlcs: BTreeMap::new(),
+            created_at: updated_at,
+            updated_at,
+            deleted_at,
+            deleted_hlc: deleted_at.map(|ts| format!("{:016}-0000-test", ts.max(0))),
+        }
+    }
+
+    #[test]
+    fn memory_block_filters_sorts_and_caps_at_200_tokens() {
+        let mut memories = vec![
+            make_memory(
+                "fav",
+                MemoryCategory::FavoriteInstruction,
+                "Should never be auto-injected",
+                true,
+                9_999,
+                None,
+            ),
+            make_memory(
+                "disabled",
+                MemoryCategory::StyleLayout,
+                "Disabled preference",
+                false,
+                9_998,
+                None,
+            ),
+            make_memory(
+                "deleted",
+                MemoryCategory::UnitThreshold,
+                "Deleted preference",
+                true,
+                9_997,
+                Some(10_000),
+            ),
+            make_memory(
+                "b",
+                MemoryCategory::UnitThreshold,
+                "Water unit ml, daily goal 2000ml",
+                true,
+                5_000,
+                None,
+            ),
+            make_memory(
+                "a",
+                MemoryCategory::StyleLayout,
+                "Prefer compact 2-column grid layout",
+                true,
+                5_000,
+                None,
+            ),
+            make_memory(
+                "newest",
+                MemoryCategory::StyleLayout,
+                "Use line chart for trends",
+                true,
+                6_000,
+                None,
+            ),
+        ];
+        // Add extra long entries to trigger the 200-token cap deterministically.
+        for i in 0..20 {
+            memories.push(make_memory(
+                &format!("overflow_{i:02}"),
+                MemoryCategory::StyleLayout,
+                "Prefer calm Apple-native typography and crisp tabular numbers across all metric cards and charts",
+                true,
+                1_000 + i,
+                None,
+            ));
+        }
+
+        let (block, included) = pack_shaper_memories_block(&memories);
+        assert!(included >= 3, "expected at least top 3 prefs to fit");
+        assert!(block.starts_with(SHAPER_MEMORY_HEADER));
+        assert!(!block.contains("Should never be auto-injected"));
+        assert!(!block.contains("Disabled preference"));
+        assert!(!block.contains("Deleted preference"));
+
+        let pos_newest = block.find("Use line chart for trends").unwrap();
+        let pos_a = block.find("Prefer compact 2-column grid layout").unwrap();
+        let pos_b = block.find("Water unit ml").unwrap();
+        assert!(pos_newest < pos_a && pos_a < pos_b);
+
+        let tokens = estimate_tokens(&block);
+        assert!(
+            tokens <= SHAPER_MEMORY_TOKEN_LIMIT,
+            "memory block {tokens} tokens exceeds limit {SHAPER_MEMORY_TOKEN_LIMIT}"
+        );
+    }
+
+    #[test]
+    fn empty_or_ineligible_memories_produce_zero_token_overhead() {
+        let memories = vec![
+            make_memory(
+                "fav",
+                MemoryCategory::FavoriteInstruction,
+                "Quick shortcut",
+                true,
+                100,
+                None,
+            ),
+            make_memory(
+                "off",
+                MemoryCategory::StyleLayout,
+                "Turned off",
+                false,
+                200,
+                None,
+            ),
+        ];
+        let (block, count) = pack_shaper_memories_block(&memories);
+        assert_eq!(count, 0);
+        assert!(block.is_empty());
+
+        let (prompt, injected) = append_memories_to_user_prompt("base prompt", &memories);
+        assert_eq!(injected, 0);
+        assert_eq!(prompt, "base prompt");
+    }
+
+    #[test]
+    fn l1_prompt_budget_ratchet_without_and_with_memory() {
+        let sys_tokens = estimate_tokens(SHAPER_SYSTEM_PROMPT);
+        assert!(
+            sys_tokens <= SHAPER_PROMPT_TOKEN_BASELINE,
+            "system prompt {sys_tokens} > baseline {SHAPER_PROMPT_TOKEN_BASELINE}"
+        );
+
+        let saturated_memories: Vec<ShaperMemory> = (0..15)
+            .map(|i| {
+                make_memory(
+                    &format!("m_{i:02}"),
+                    if i % 2 == 0 {
+                        MemoryCategory::StyleLayout
+                    } else {
+                        MemoryCategory::UnitThreshold
+                    },
+                    "Prefer compact 2-column cards with tabular numbers and concise labels",
+                    true,
+                    10_000 - i,
+                    None,
+                )
+            })
+            .collect();
+        let (mem_block, mem_count) = pack_shaper_memories_block(&saturated_memories);
+        assert!(mem_count > 0);
+        assert!(estimate_tokens(&mem_block) <= SHAPER_MEMORY_TOKEN_LIMIT);
+
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let cases = [
+            ("caffeine_tracker", "card_active_mg"),
+            ("daily_ledger", "card_month_expense"),
+            ("habit_pulse", "list_checkins"),
+        ];
+        for (seed, node_id) in cases {
+            let raw = std::fs::read_to_string(
+                manifest_dir
+                    .join("../../seeds")
+                    .join(format!("{seed}.json")),
+            )
+            .expect("read seed");
+            let ir: IslandIr = serde_json::from_str(&raw).expect("parse seed");
+            let ctx = build_patch_ir_context(&ir, Some(node_id)).expect("prune L1");
+            let ctx_tokens = estimate_tokens(&serde_json::to_string(&ctx).unwrap());
+            assert!(
+                ctx_tokens <= 1_000,
+                "{seed}/{node_id} ctx {ctx_tokens} > 1000"
+            );
+
+            let base_prompt =
+                build_patch_user_prompt(&ir, Some(node_id), "调整色调为警告色").expect("prompt");
+            let base_total = sys_tokens + estimate_tokens(&base_prompt);
+            assert!(
+                base_total <= 2_500,
+                "{seed}/{node_id} base total {base_total} > 2500"
+            );
+
+            let (with_mem_prompt, _) =
+                append_memories_to_user_prompt(&base_prompt, &saturated_memories);
+            let mem_total = sys_tokens + estimate_tokens(&with_mem_prompt);
+            assert!(
+                mem_total <= TOTAL_L1_INPUT_WITH_MEMORY_TOKENS_MAX,
+                "{seed}/{node_id} total with memory {mem_total} > {TOTAL_L1_INPUT_WITH_MEMORY_TOKENS_MAX}"
+            );
+        }
     }
 }

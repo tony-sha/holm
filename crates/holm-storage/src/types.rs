@@ -138,11 +138,13 @@ pub struct OplogEntry {
     pub synced_at: Option<i64>,
 }
 
-/// Known `oplog.op_kind` values frozen in v3 design §4.5.
+/// Known `oplog.op_kind` values frozen in v3 design §4.5 and v0.2.0 §3.2.
 pub mod op_kind {
     pub const RECORD_UPSERT: &str = "record_upsert";
     pub const RECORD_DELETE: &str = "record_delete";
     pub const REVISION_COMMIT: &str = "revision_commit";
+    pub const MEMORY_UPSERT: &str = "memory_upsert";
+    pub const MEMORY_DELETE: &str = "memory_delete";
 }
 
 /// Full Day-1 JSON escape hatch payload for an island.

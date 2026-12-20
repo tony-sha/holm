@@ -4,7 +4,7 @@ use crate::error::Result;
 use crate::hlc::HlcClock;
 
 /// Current `PRAGMA user_version` of the Holm SQLite schema.
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 /// Phase-1 base DDL (schema v1). Always executed idempotently; schema v2 is layered on top by
 /// [`migrate_to_v2`] so that legacy databases created before the E2EE sync work open unchanged.
@@ -132,6 +132,26 @@ CREATE TABLE IF NOT EXISTS sync_meta (
 );
 "#;
 
+/// Schema v3 additions (local-first Shaper Memory with field-level HLC LWW & soft-delete tombstones).
+pub const SCHEMA_V3_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS shaper_memories (
+    memory_id       TEXT PRIMARY KEY,
+    category        TEXT NOT NULL,
+    key_slug        TEXT NOT NULL,
+    content         TEXT NOT NULL,
+    enabled         INTEGER NOT NULL DEFAULT 1,
+    hlc_ts          TEXT NOT NULL,
+    field_hlcs_json TEXT NOT NULL DEFAULT '{}',
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    deleted_at      INTEGER,
+    deleted_hlc     TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_shaper_memories_active_cat
+    ON shaper_memories (deleted_at, enabled, category, updated_at DESC);
+"#;
+
 /// Configure required SQLite pragmas (WAL, Foreign Keys, busy timeout), run base DDL, then migrate.
 pub(crate) fn initialize_connection(conn: &Connection) -> Result<()> {
     conn.execute_batch(
@@ -142,6 +162,7 @@ pub(crate) fn initialize_connection(conn: &Connection) -> Result<()> {
     )?;
     conn.execute_batch(SCHEMA_DDL)?;
     migrate_to_v2(conn)?;
+    migrate_to_v3(conn)?;
     Ok(())
 }
 
@@ -162,8 +183,9 @@ fn add_column_if_missing(conn: &Connection, table: &str, column: &str, decl: &st
 
 /// Idempotent, backward-compatible migration `v1 -> v2` gated by `PRAGMA user_version`.
 pub(crate) fn migrate_to_v2(conn: &Connection) -> Result<()> {
+    const V2: i64 = 2;
     let version: i64 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
-    if version >= SCHEMA_VERSION {
+    if version >= V2 {
         return Ok(());
     }
 
@@ -229,6 +251,33 @@ pub(crate) fn migrate_to_v2(conn: &Connection) -> Result<()> {
             )?;
         }
 
+        conn.execute_batch(&format!("PRAGMA user_version = {V2};"))?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            conn.execute_batch("COMMIT;")?;
+            Ok(())
+        }
+        Err(err) => {
+            let _ = conn.execute_batch("ROLLBACK;");
+            Err(err)
+        }
+    }
+}
+
+/// Idempotent, backward-compatible migration `v2 -> v3` gated by `PRAGMA user_version`.
+/// Adds the independent `shaper_memories` table inside an atomic `BEGIN IMMEDIATE` transaction
+/// without modifying any existing v1/v2 tables or columns.
+pub(crate) fn migrate_to_v3(conn: &Connection) -> Result<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
+    if version >= SCHEMA_VERSION {
+        return Ok(());
+    }
+
+    conn.execute_batch("BEGIN IMMEDIATE;")?;
+    let result = (|| -> Result<()> {
+        conn.execute_batch(SCHEMA_V3_DDL)?;
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
         Ok(())
     })();

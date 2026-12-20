@@ -1,0 +1,1120 @@
+use std::collections::BTreeMap;
+
+use holm_agent_bridge::generate_synthetic_samples;
+use holm_ir::{
+    ButtonStyle, DesktopColumn, DesktopLayout, FieldType, FormMode, HolmValue, IslandIr,
+    StackAlignment, TextStyle,
+};
+use holm_runtime::{
+    build_resolved_arena_with_queries, evaluate_queries, holm_to_storage_json, ir_entity_binding,
+    EvalClock, FlatNodeKind, FlatResolvedNode, ResolvedArena,
+};
+use holm_storage::{HolmStorage, RecordFilter};
+
+use crate::assets::{STATIC_CSS, STATIC_INLINE_JS, STATIC_INLINE_JS_SHA256};
+use crate::charts::render_chart_html;
+use crate::error::HtmlError;
+use crate::icons::render_icon_svg;
+use crate::package::{
+    HolmIslandPackage, HtmlExportMode, HtmlExportOptions, HtmlExportResult, HtmlLocale,
+};
+use crate::security::{
+    accent_class, build_csp_meta, escape_html, escape_json_for_script, tone_class,
+};
+use crate::seed_l10n::localize_seed_text;
+
+struct RenderStrings {
+    toggle_theme: &'static str,
+    print_pdf: &'static str,
+    mode_template: &'static str,
+    mode_archive: &'static str,
+    readonly_hint: &'static str,
+    chart_empty: &'static str,
+    schema_section: &'static str,
+    secondary_views: &'static str,
+    col_field: &'static str,
+    col_type: &'static str,
+    col_required: &'static str,
+    col_constraints: &'static str,
+    yes: &'static str,
+    no: &'static str,
+    footer_brand: &'static str,
+    footer_template: &'static str,
+    footer_archive: &'static str,
+    mode_create: &'static str,
+    mode_edit: &'static str,
+}
+
+impl RenderStrings {
+    const fn for_locale(locale: HtmlLocale) -> Self {
+        match locale {
+            HtmlLocale::En => Self {
+                toggle_theme: "Theme",
+                print_pdf: "Print / PDF",
+                mode_template: "Template · 0 personal records",
+                mode_archive: "Archive Snapshot",
+                readonly_hint: "Read-only preview — import into Holm App to interact.",
+                chart_empty: "No chart data yet",
+                schema_section: "Data Schema",
+                secondary_views: "Forms & Secondary Views",
+                col_field: "Field",
+                col_type: "Type",
+                col_required: "Required",
+                col_constraints: "Constraints",
+                yes: "Yes",
+                no: "No",
+                footer_brand: "Generated offline by Holm · 0 external network requests",
+                footer_template: "Synthetic sample data · Safe to share publicly",
+                footer_archive: "Static archive snapshot · Embedded #holm-spec excludes records",
+                mode_create: "Create Form",
+                mode_edit: "Edit Form",
+            },
+            HtmlLocale::ZhHans => Self {
+                toggle_theme: "外观",
+                print_pdf: "打印 / PDF",
+                mode_template: "分享模板 · 0 真实数据",
+                mode_archive: "完整归档快照",
+                readonly_hint: "只读预览 — 导入 Holm App 后可交互记账。",
+                chart_empty: "暂无图表数据",
+                schema_section: "数据结构说明",
+                secondary_views: "表单与附属视图预览",
+                col_field: "字段",
+                col_type: "类型",
+                col_required: "必填",
+                col_constraints: "约束",
+                yes: "是",
+                no: "否",
+                footer_brand: "由 Holm 离线生成 · 零外部网络请求",
+                footer_template: "合成示例数据 · 可安全公开分享",
+                footer_archive: "静态归档快照 · 内嵌 #holm-spec 不含真实记录",
+                mode_create: "新建表单",
+                mode_edit: "编辑表单",
+            },
+        }
+    }
+}
+
+/// Exports a stored island as a standalone single-file offline HTML document.
+///
+/// In `TemplateSynthetic` mode (the default), zero user records are ever read from `storage`.
+pub fn export_island_html(
+    storage: &HolmStorage,
+    island_id: &str,
+    opts: HtmlExportOptions,
+) -> Result<HtmlExportResult, HtmlError> {
+    if storage.get_island(island_id)?.is_none() {
+        return Err(HtmlError::IslandNotFound(island_id.to_string()));
+    }
+    let rev = storage.get_head_revision(island_id)?;
+    let ir: IslandIr = serde_json::from_str(&rev.ir_json)?;
+    export_island_html_from_ir(&ir, Some(storage), opts)
+}
+
+/// Compiles an `IslandIr` into a standalone single-file offline HTML document.
+///
+/// When `opts.mode == HtmlExportMode::TemplateSynthetic`, `live_storage` is completely ignored
+/// and an ephemeral `:memory:` store is populated exclusively with `generate_synthetic_samples`.
+pub fn export_island_html_from_ir(
+    ir: &IslandIr,
+    live_storage: Option<&HolmStorage>,
+    opts: HtmlExportOptions,
+) -> Result<HtmlExportResult, HtmlError> {
+    let clock = EvalClock::new(opts.now_ms, opts.tz_offset_secs);
+    let strings = RenderStrings::for_locale(opts.locale);
+
+    let (ephemeral_opt, included_record_count) = match opts.mode {
+        HtmlExportMode::TemplateSynthetic => {
+            let mem = build_synthetic_storage(ir, opts.now_ms)?;
+            (Some(mem), 0u64)
+        }
+        HtmlExportMode::FullArchive => {
+            if let Some(st) = live_storage {
+                let count = count_active_records_for_ir(st, ir)?;
+                (None, count)
+            } else {
+                let empty = HolmStorage::open_in_memory()?;
+                let ir_json = serde_json::to_string(ir)?;
+                empty.create_island(
+                    &ir.meta.island_id,
+                    &ir.meta.name,
+                    &ir_json,
+                    "empty",
+                    opts.now_ms,
+                )?;
+                (Some(empty), 0u64)
+            }
+        }
+    };
+
+    let active_storage: &HolmStorage = match (&ephemeral_opt, live_storage) {
+        (Some(mem), _) => mem,
+        (None, Some(st)) => st,
+        (None, None) => unreachable!("handled above"),
+    };
+
+    let empty_state = BTreeMap::new();
+    let empty_params = BTreeMap::new();
+    let evaluated = evaluate_queries(
+        ir,
+        active_storage,
+        &ir.meta.island_id,
+        &empty_state,
+        &empty_params,
+        clock,
+    )?;
+
+    let primary_view_key = if ir.views.contains_key("home") {
+        "home".to_string()
+    } else {
+        ir.views
+            .keys()
+            .next()
+            .cloned()
+            .unwrap_or_else(|| "home".to_string())
+    };
+
+    let mut primary_html = String::new();
+    if let Some(root_view) = ir.views.get(&primary_view_key) {
+        let arena = build_resolved_arena_with_queries(
+            ir,
+            active_storage,
+            &ir.meta.island_id,
+            root_view,
+            &evaluated,
+            &empty_state,
+            &empty_params,
+            clock,
+            1,
+            None,
+        )?;
+        primary_html = render_arena_root(&arena, ir, opts.locale, &strings);
+    }
+
+    let mut secondary_views_html = String::new();
+    let sample_record_ids = collect_sample_record_ids(active_storage, ir);
+    for (view_id, view_node) in &ir.views {
+        if view_id == &primary_view_key {
+            continue;
+        }
+        let mut route_params = BTreeMap::new();
+        if let Some(sample_id) = find_sample_record_id_for_view(view_node, &sample_record_ids) {
+            route_params.insert("record_id".to_string(), HolmValue::Text(sample_id));
+        }
+        let arena = build_resolved_arena_with_queries(
+            ir,
+            active_storage,
+            &ir.meta.island_id,
+            view_node,
+            &evaluated,
+            &empty_state,
+            &route_params,
+            clock,
+            1,
+            None,
+        )?;
+        secondary_views_html.push_str(&render_secondary_view(
+            &arena,
+            view_id,
+            ir,
+            opts.locale,
+            &strings,
+        ));
+    }
+
+    let schema_html = render_schema_details(ir, opts.locale, &strings);
+
+    // Embedded package JSON strictly excludes all real user records.
+    let pkg = HolmIslandPackage::new(ir.clone(), opts.mode, opts.now_ms);
+    let raw_spec_json = serde_json::to_string(&pkg)?;
+    let safe_spec_json = escape_json_for_script(&raw_spec_json);
+
+    let title = localize_seed_text(&ir.meta.island_id, opts.locale, &ir.meta.name);
+    let accent_cls = accent_class(&ir.meta.accent);
+    let csp_meta = build_csp_meta(STATIC_INLINE_JS_SHA256);
+    let mode_pill_cls = match opts.mode {
+        HtmlExportMode::TemplateSynthetic => "holm-mode-pill",
+        HtmlExportMode::FullArchive => "holm-mode-pill archive",
+    };
+    let mode_pill_text = match opts.mode {
+        HtmlExportMode::TemplateSynthetic => strings.mode_template,
+        HtmlExportMode::FullArchive => strings.mode_archive,
+    };
+    let footer_mode_text = match opts.mode {
+        HtmlExportMode::TemplateSynthetic => strings.footer_template,
+        HtmlExportMode::FullArchive => strings.footer_archive,
+    };
+
+    let mut html =
+        String::with_capacity(primary_html.len() + STATIC_CSS.len() + raw_spec_json.len() + 2048);
+    html.push_str("<!DOCTYPE html>\n<html lang=\"");
+    html.push_str(opts.locale.bcp47());
+    html.push_str("\" class=\"");
+    html.push_str(accent_cls);
+    html.push_str("\">\n<head>\n<meta charset=\"utf-8\">\n");
+    html.push_str(&csp_meta);
+    html.push_str("\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"generator\" content=\"Holm Offline HTML Exporter\">\n<title>");
+    html.push_str(&escape_html(&title));
+    html.push_str(" · Holm</title>\n<style>");
+    html.push_str(STATIC_CSS);
+    html.push_str("</style>\n</head>\n<body>\n");
+
+    // Sticky top bar
+    html.push_str("<header class=\"holm-topbar\"><div class=\"holm-topbar-inner\">");
+    html.push_str("<div class=\"holm-brand\"><span class=\"holm-brand-dot\"></span><span>Holm</span><span class=\"");
+    html.push_str(mode_pill_cls);
+    html.push_str("\">");
+    html.push_str(escape_html(mode_pill_text).as_str());
+    html.push_str("</span></div>");
+    html.push_str("<div class=\"holm-topbar-actions\">");
+    html.push_str(&format!(
+        "<button type=\"button\" id=\"holm-theme-toggle\" class=\"holm-tool-btn\" aria-label=\"{lbl}\">{icon}<span class=\"btn-label\">{lbl}</span></button>",
+        lbl = escape_html(strings.toggle_theme),
+        icon = render_icon_svg("moon", "holm-icon")
+    ));
+    html.push_str(&format!(
+        "<button type=\"button\" id=\"holm-print-btn\" class=\"holm-tool-btn primary\" aria-label=\"{lbl}\">{icon}<span class=\"btn-label\">{lbl}</span></button>",
+        lbl = escape_html(strings.print_pdf),
+        icon = render_icon_svg("printer", "holm-icon")
+    ));
+    html.push_str("</div></div></header>\n");
+
+    // Main content
+    html.push_str("<main class=\"holm-shell\">");
+    html.push_str(&primary_html);
+    if !secondary_views_html.is_empty() {
+        html.push_str("<details class=\"holm-details\"><summary>");
+        html.push_str(&escape_html(strings.secondary_views));
+        html.push_str("</summary><div class=\"holm-details-body\">");
+        html.push_str(&secondary_views_html);
+        html.push_str("</div></details>");
+    }
+    html.push_str(&schema_html);
+    html.push_str("</main>\n");
+
+    // Footer
+    html.push_str("<footer class=\"holm-footer\"><span>");
+    html.push_str(&escape_html(strings.footer_brand));
+    html.push_str("</span><span>");
+    html.push_str(&escape_html(footer_mode_text));
+    html.push_str("</span></footer>\n");
+
+    // Toast + Embedded JSON spec + Static progressive-enhancement JS
+    html.push_str("<div id=\"holm-toast\" class=\"holm-toast\" role=\"status\" aria-live=\"polite\" hidden></div>\n");
+    html.push_str("<script type=\"application/json\" id=\"holm-spec\">");
+    html.push_str(&safe_spec_json);
+    html.push_str("</script>\n<script>");
+    html.push_str(STATIC_INLINE_JS);
+    html.push_str("</script>\n</body>\n</html>\n");
+
+    let suffix = match opts.mode {
+        HtmlExportMode::TemplateSynthetic => "template",
+        HtmlExportMode::FullArchive => "archive",
+    };
+    let suggested_file_name = format!(
+        "{}-{suffix}.html",
+        sanitize_filename_segment(&ir.meta.island_id)
+    );
+    let byte_len = html.len() as u64;
+
+    Ok(HtmlExportResult {
+        suggested_file_name,
+        html_content: html,
+        mode: opts.mode,
+        byte_len,
+        included_record_count,
+    })
+}
+
+fn sanitize_filename_segment(raw: &str) -> String {
+    let clean: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .take(48)
+        .collect();
+    if clean.is_empty() {
+        "island".to_string()
+    } else {
+        clean
+    }
+}
+
+fn build_synthetic_storage(ir: &IslandIr, now_ms: i64) -> Result<HolmStorage, HtmlError> {
+    let mem = HolmStorage::open_in_memory_with_node_id(Some("html_template"))?;
+    let ir_json = serde_json::to_string(ir)?;
+    mem.create_island(
+        &ir.meta.island_id,
+        &ir.meta.name,
+        &ir_json,
+        "template",
+        now_ms,
+    )?;
+
+    let samples = generate_synthetic_samples(&ir.schema);
+    // Anchor timestamps relative to `now_ms` so time-window queries (`is_today`, `last_7_days`) populate meaningfully.
+    let base_synthetic_ts = samples
+        .values()
+        .flat_map(|rows| rows.iter())
+        .flat_map(|row| row.values())
+        .filter_map(|v| match v {
+            HolmValue::TimestampMs(ts) => Some(*ts),
+            _ => None,
+        })
+        .max();
+    let ts_offset = base_synthetic_ts.map_or(0, |max_ts| now_ms.saturating_sub(max_ts));
+
+    for (entity_id, rows) in samples {
+        let binding = ir_entity_binding(ir, &entity_id);
+        for row in rows {
+            let mut payload = BTreeMap::new();
+            for (k, v) in row {
+                let adjusted = match v {
+                    HolmValue::TimestampMs(ts) => {
+                        HolmValue::TimestampMs(ts.saturating_add(ts_offset))
+                    }
+                    other => other,
+                };
+                payload.insert(k, holm_to_storage_json(&adjusted)?);
+            }
+            mem.insert_record(&ir.meta.island_id, &entity_id, 1, payload, &binding, now_ms)?;
+        }
+    }
+    Ok(mem)
+}
+
+fn count_active_records_for_ir(storage: &HolmStorage, ir: &IslandIr) -> Result<u64, HtmlError> {
+    let filter = RecordFilter::default();
+    let mut total = 0u64;
+    for entity_id in ir.schema.entities.keys() {
+        let rows = storage.list_records(&ir.meta.island_id, entity_id, Some(&filter))?;
+        total = total.saturating_add(rows.len() as u64);
+    }
+    Ok(total)
+}
+
+fn collect_sample_record_ids(storage: &HolmStorage, ir: &IslandIr) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    let filter = RecordFilter {
+        limit: Some(1),
+        ..RecordFilter::default()
+    };
+    for entity_id in ir.schema.entities.keys() {
+        if let Ok(rows) = storage.list_records(&ir.meta.island_id, entity_id, Some(&filter)) {
+            if let Some(first) = rows.first() {
+                map.insert(entity_id.clone(), first.record_id.clone());
+            }
+        }
+    }
+    map
+}
+
+fn find_sample_record_id_for_view(
+    node: &holm_ir::ViewNode,
+    samples: &BTreeMap<String, String>,
+) -> Option<String> {
+    if let holm_ir::ViewNodeKind::Form {
+        entity,
+        mode: FormMode::Edit,
+        ..
+    } = &node.kind
+    {
+        if let Some(id) = samples.get(entity) {
+            return Some(id.clone());
+        }
+    }
+    for (_, child) in node.all_child_nodes() {
+        if let Some(id) = find_sample_record_id_for_view(child, samples) {
+            return Some(id);
+        }
+    }
+    None
+}
+
+struct NodeCtx<'a> {
+    arena: &'a ResolvedArena,
+    ir: &'a IslandIr,
+    locale: HtmlLocale,
+    strings: &'a RenderStrings,
+}
+
+impl<'a> NodeCtx<'a> {
+    fn loc(&self, text: &str) -> String {
+        localize_seed_text(&self.ir.meta.island_id, self.locale, text)
+    }
+
+    fn render_node(&self, index: u32, inside_page_grid: bool) -> String {
+        let Some(node) = self.arena.nodes.get(index as usize) else {
+            return String::new();
+        };
+        let col_cls = if inside_page_grid {
+            match node.desktop_column {
+                Some(DesktopColumn::Left) => " col-left",
+                Some(DesktopColumn::Right) => " col-right",
+                Some(DesktopColumn::Full) | None => " col-full",
+            }
+        } else {
+            ""
+        };
+
+        let inner = self.render_node_inner(node);
+        if col_cls.is_empty() {
+            inner
+        } else {
+            format!("<div class=\"holm-grid-cell{col_cls}\">{inner}</div>")
+        }
+    }
+
+    fn render_node_inner(&self, node: &FlatResolvedNode) -> String {
+        match &node.kind {
+            FlatNodeKind::Page {
+                title,
+                subtitle,
+                desktop_layout,
+                toolbar_indices,
+            } => {
+                let mut out = String::new();
+                out.push_str("<section class=\"holm-page\">");
+                out.push_str(
+                    "<div class=\"holm-page-header\"><div class=\"holm-page-title-wrap\">",
+                );
+                out.push_str("<div class=\"holm-island-badge\">");
+                out.push_str(&render_icon_svg(&self.ir.meta.icon, "holm-icon"));
+                out.push_str("</div><div><h1 class=\"holm-page-title\">");
+                out.push_str(&escape_html(&self.loc(title)));
+                out.push_str("</h1>");
+                if let Some(sub) = subtitle.as_deref().filter(|s| !s.is_empty()) {
+                    out.push_str("<p class=\"holm-page-subtitle\">");
+                    out.push_str(&escape_html(&self.loc(sub)));
+                    out.push_str("</p>");
+                }
+                out.push_str("</div></div>");
+
+                if !toolbar_indices.is_empty() {
+                    out.push_str("<div class=\"holm-page-toolbar\">");
+                    for &ti in toolbar_indices {
+                        out.push_str(&self.render_node(ti, false));
+                    }
+                    out.push_str("</div>");
+                }
+                out.push_str("</div>");
+
+                let layout_cls = match desktop_layout {
+                    Some(DesktopLayout::TwoColumn) => "holm-grid layout-two-column",
+                    Some(DesktopLayout::Split) => "holm-grid layout-split",
+                    Some(DesktopLayout::SingleColumn) | None => "holm-grid layout-single",
+                };
+                let is_multi_col = matches!(
+                    desktop_layout,
+                    Some(DesktopLayout::TwoColumn | DesktopLayout::Split)
+                );
+                out.push_str(&format!("<div class=\"{layout_cls}\">"));
+                for &ci in &node.children_indices {
+                    out.push_str(&self.render_node(ci, is_multi_col));
+                }
+                out.push_str("</div></section>");
+                out
+            }
+            FlatNodeKind::Section { title, subtitle } => {
+                let mut out = String::from("<section class=\"holm-section\">");
+                if title.is_some() || subtitle.is_some() {
+                    out.push_str("<div class=\"holm-section-header\">");
+                    if let Some(t) = title.as_deref().filter(|s| !s.is_empty()) {
+                        out.push_str("<h2 class=\"holm-section-title\">");
+                        out.push_str(&escape_html(&self.loc(t)));
+                        out.push_str("</h2>");
+                    }
+                    if let Some(s) = subtitle.as_deref().filter(|s| !s.is_empty()) {
+                        out.push_str("<p class=\"holm-section-subtitle\">");
+                        out.push_str(&escape_html(&self.loc(s)));
+                        out.push_str("</p>");
+                    }
+                    out.push_str("</div>");
+                }
+                out.push_str("<div class=\"holm-vstack\">");
+                for &ci in &node.children_indices {
+                    out.push_str(&self.render_node(ci, false));
+                }
+                out.push_str("</div></section>");
+                out
+            }
+            FlatNodeKind::VStack { alignment, .. } => {
+                let align_cls = alignment_class(*alignment);
+                let mut out = format!("<div class=\"holm-vstack {align_cls}\">");
+                for &ci in &node.children_indices {
+                    out.push_str(&self.render_node(ci, false));
+                }
+                out.push_str("</div>");
+                out
+            }
+            FlatNodeKind::HStack { alignment, .. } => {
+                let align_cls = alignment_class(*alignment);
+                let mut out = format!("<div class=\"holm-hstack {align_cls}\">");
+                for &ci in &node.children_indices {
+                    out.push_str(&self.render_node(ci, false));
+                }
+                out.push_str("</div>");
+                out
+            }
+            FlatNodeKind::MetricGrid { columns } => {
+                let cols_cls = match columns.unwrap_or(2) {
+                    1 => "cols-1",
+                    3 => "cols-3",
+                    4.. => "cols-4",
+                    _ => "cols-2",
+                };
+                let mut out = format!("<div class=\"holm-metric-grid {cols_cls}\">");
+                for &ci in &node.children_indices {
+                    out.push_str(&self.render_node(ci, false));
+                }
+                out.push_str("</div>");
+                out
+            }
+            FlatNodeKind::MetricCard {
+                label,
+                value,
+                subtitle,
+                tone,
+            } => {
+                let t_cls = tone_class(*tone);
+                let mut out = format!("<div class=\"holm-metric-card {t_cls}\">");
+                out.push_str("<div class=\"holm-metric-label\">");
+                out.push_str(&escape_html(&self.loc(label)));
+                out.push_str("</div><div class=\"holm-metric-value\">");
+                out.push_str(&escape_html(&self.loc(value)));
+                out.push_str("</div>");
+                if let Some(sub) = subtitle.as_deref().filter(|s| !s.is_empty()) {
+                    out.push_str("<div class=\"holm-metric-subtitle\">");
+                    out.push_str(&escape_html(&self.loc(sub)));
+                    out.push_str("</div>");
+                }
+                out.push_str("</div>");
+                out
+            }
+            FlatNodeKind::Chart {
+                chart_type,
+                title,
+                y_label,
+                threshold_line,
+                tone,
+                points,
+            } => {
+                let localized_title = title.as_deref().map(|t| self.loc(t));
+                let localized_th = threshold_line.as_ref().map(|th| holm_ir::ThresholdLine {
+                    value: th.value,
+                    label: th.label.as_deref().map(|l| self.loc(l)),
+                    tone: th.tone,
+                });
+                let localized_points: Vec<holm_runtime::ChartPoint> = points
+                    .iter()
+                    .map(|pt| holm_runtime::ChartPoint {
+                        x: pt.x.clone(),
+                        x_label: self.loc(&pt.x_label),
+                        y: pt.y,
+                    })
+                    .collect();
+                render_chart_html(
+                    *chart_type,
+                    localized_title.as_deref(),
+                    y_label.as_deref(),
+                    localized_th.as_ref(),
+                    *tone,
+                    &localized_points,
+                    self.strings.chart_empty,
+                )
+            }
+            FlatNodeKind::List { is_empty, .. } => {
+                let mut out = String::from("<div class=\"holm-list\" data-holm-list>");
+                if *is_empty && node.children_indices.is_empty() {
+                    out.push_str("<div class=\"holm-empty\"><div class=\"holm-empty-subtitle\">—</div></div>");
+                } else {
+                    for &ci in &node.children_indices {
+                        out.push_str(&self.render_node(ci, false));
+                    }
+                }
+                out.push_str("</div>");
+                out
+            }
+            FlatNodeKind::RecordRow {
+                title,
+                subtitle,
+                trailing,
+                badge,
+                tone,
+                progress,
+                ..
+            } => {
+                let t_cls = tone_class(*tone);
+                let l_title = self.loc(title);
+                let l_sub = subtitle.as_deref().map(|s| self.loc(s));
+                let l_badge = badge.as_deref().map(|b| self.loc(b));
+                let l_trail = trailing.as_deref().map(|tr| self.loc(tr));
+
+                // Include both raw and localized tokens so offline search & segmented controls match cleanly.
+                let mut search_parts = vec![title.as_str(), l_title.as_str()];
+                if let Some(s) = subtitle.as_deref() {
+                    search_parts.push(s);
+                }
+                if let Some(s) = l_sub.as_deref() {
+                    search_parts.push(s);
+                }
+                if let Some(b) = badge.as_deref() {
+                    search_parts.push(b);
+                }
+                if let Some(b) = l_badge.as_deref() {
+                    search_parts.push(b);
+                }
+                let search_attr = escape_html(&search_parts.join(" "));
+
+                let mut out = format!(
+                    "<div class=\"holm-record-row {t_cls}\" data-search-text=\"{search_attr}\" data-readonly-hint=\"{hint}\">",
+                    hint = escape_html(self.strings.readonly_hint)
+                );
+                out.push_str("<div class=\"holm-record-main\"><div class=\"holm-record-title-line\"><span class=\"holm-record-title\">");
+                out.push_str(&escape_html(&l_title));
+                out.push_str("</span>");
+                if let Some(b) = l_badge.as_deref().filter(|s| !s.is_empty()) {
+                    out.push_str("<span class=\"holm-badge\">");
+                    out.push_str(&escape_html(b));
+                    out.push_str("</span>");
+                }
+                out.push_str("</div>");
+                if let Some(s) = l_sub.as_deref().filter(|s| !s.is_empty()) {
+                    out.push_str("<div class=\"holm-record-subtitle\">");
+                    out.push_str(&escape_html(s));
+                    out.push_str("</div>");
+                }
+                if let Some(p) = progress {
+                    let pct = (if p.is_finite() { *p } else { 0.0 }).clamp(0.0, 1.0) * 100.0;
+                    let bucket = (pct / 5.0).round() as u32 * 5;
+                    out.push_str(&format!(
+                        "<div class=\"holm-row-progress\" role=\"progressbar\" aria-valuenow=\"{pct:.0}\" aria-valuemin=\"0\" aria-valuemax=\"100\"><span class=\"pct-{bucket}\"></span></div>"
+                    ));
+                }
+                out.push_str("</div>");
+                if let Some(tr) = l_trail.as_deref().filter(|s| !s.is_empty()) {
+                    out.push_str("<div class=\"holm-record-trailing\">");
+                    out.push_str(&escape_html(tr));
+                    out.push_str("</div>");
+                }
+                out.push_str("</div>");
+                out
+            }
+            FlatNodeKind::EmptyState {
+                icon,
+                title,
+                subtitle,
+                action_label,
+                ..
+            } => {
+                let mut out = String::from("<div class=\"holm-empty\">");
+                if let Some(ic) = icon.as_deref() {
+                    out.push_str("<div class=\"holm-empty-icon\">");
+                    out.push_str(&render_icon_svg(ic, "holm-icon"));
+                    out.push_str("</div>");
+                }
+                out.push_str("<div class=\"holm-empty-title\">");
+                out.push_str(&escape_html(&self.loc(title)));
+                out.push_str("</div>");
+                if let Some(sub) = subtitle.as_deref().filter(|s| !s.is_empty()) {
+                    out.push_str("<div class=\"holm-empty-subtitle\">");
+                    out.push_str(&escape_html(&self.loc(sub)));
+                    out.push_str("</div>");
+                }
+                if let Some(lbl) = action_label.as_deref().filter(|s| !s.is_empty()) {
+                    out.push_str(&format!(
+                        "<div class=\"holm-empty-action\"><button type=\"button\" class=\"holm-btn\" data-readonly-hint=\"{hint}\">{lbl}</button></div>",
+                        hint = escape_html(self.strings.readonly_hint),
+                        lbl = escape_html(&self.loc(lbl))
+                    ));
+                }
+                out.push_str("</div>");
+                out
+            }
+            FlatNodeKind::Text {
+                content,
+                style,
+                tone,
+            } => {
+                let style_cls = match style {
+                    Some(TextStyle::Headline) => "style-headline",
+                    Some(TextStyle::Subheadline) => "style-subheadline",
+                    Some(TextStyle::Caption) => "style-caption",
+                    Some(TextStyle::Monospace) => "style-monospace",
+                    Some(TextStyle::Body) | None => "style-body",
+                };
+                let t_cls = tone_class(*tone);
+                format!(
+                    "<p class=\"holm-text {style_cls} {t_cls}\">{}</p>",
+                    escape_html(&self.loc(content))
+                )
+            }
+            FlatNodeKind::ActionChips => {
+                let mut out = String::from("<div class=\"holm-chips\">");
+                for &ci in &node.children_indices {
+                    out.push_str(&self.render_node(ci, false));
+                }
+                out.push_str("</div>");
+                out
+            }
+            FlatNodeKind::ChipItem {
+                label,
+                icon,
+                active,
+                tone,
+                ..
+            } => {
+                let t_cls = tone_class(*tone);
+                let act_cls = if *active { " active" } else { "" };
+                let ic = icon
+                    .as_deref()
+                    .map(|name| render_icon_svg(name, "holm-icon"))
+                    .unwrap_or_default();
+                format!(
+                    "<button type=\"button\" class=\"holm-chip {t_cls}{act_cls}\" data-readonly-hint=\"{hint}\">{ic}<span>{}</span></button>",
+                    escape_html(&self.loc(label)),
+                    hint = escape_html(self.strings.readonly_hint)
+                )
+            }
+            FlatNodeKind::Button {
+                label,
+                icon,
+                style,
+                shortcut,
+                disabled,
+                ..
+            } => {
+                let btn_cls = match style {
+                    Some(ButtonStyle::Primary) => "btn-primary",
+                    Some(ButtonStyle::Destructive) => "btn-destructive",
+                    Some(ButtonStyle::Plain) => "btn-plain",
+                    Some(ButtonStyle::Secondary) | None => "btn-secondary",
+                };
+                let dis = if *disabled { " disabled" } else { "" };
+                let ic = icon
+                    .as_deref()
+                    .map(|name| render_icon_svg(name, "holm-icon"))
+                    .unwrap_or_default();
+                let sc = shortcut
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .map(|s| format!("<span class=\"holm-shortcut\">{}</span>", escape_html(s)))
+                    .unwrap_or_default();
+                format!(
+                    "<button type=\"button\" class=\"holm-btn {btn_cls}\" data-readonly-hint=\"{hint}\"{dis}>{ic}<span>{}</span>{sc}</button>",
+                    escape_html(&self.loc(label)),
+                    hint = escape_html(self.strings.readonly_hint)
+                )
+            }
+            FlatNodeKind::IconButton {
+                icon,
+                label,
+                shortcut,
+                disabled,
+                ..
+            } => {
+                let dis = if *disabled { " disabled" } else { "" };
+                let title_text = match shortcut.as_deref().filter(|s| !s.is_empty()) {
+                    Some(sc) => format!("{} ({sc})", self.loc(label)),
+                    None => self.loc(label),
+                };
+                format!(
+                    "<button type=\"button\" class=\"holm-icon-btn\" aria-label=\"{lbl}\" title=\"{lbl}\" data-readonly-hint=\"{hint}\"{dis}>{ic}</button>",
+                    lbl = escape_html(&title_text),
+                    hint = escape_html(self.strings.readonly_hint),
+                    ic = render_icon_svg(icon, "holm-icon")
+                )
+            }
+            FlatNodeKind::SearchBar {
+                state_key,
+                placeholder,
+                current_value,
+            } => {
+                let ph = placeholder.as_deref().unwrap_or("Search…");
+                format!(
+                    "<div class=\"holm-search-wrap\"><span class=\"holm-search-icon\">{ic}</span><input type=\"search\" class=\"holm-search-input\" data-holm-search=\"{key}\" value=\"{val}\" placeholder=\"{ph}\" aria-label=\"{ph}\"></div>",
+                    ic = render_icon_svg("magnifyingglass", "holm-icon"),
+                    key = escape_html(state_key),
+                    val = escape_html(current_value),
+                    ph = escape_html(&self.loc(ph))
+                )
+            }
+            FlatNodeKind::ProgressBar {
+                label,
+                current,
+                target,
+                ratio,
+                subtitle,
+                show_percentage,
+                tone,
+            } => {
+                let t_cls = tone_class(*tone);
+                let safe_ratio = (if ratio.is_finite() { *ratio } else { 0.0 }).clamp(0.0, 1.0);
+                let pct = safe_ratio * 100.0;
+                let bucket = (pct / 5.0).round() as u32 * 5;
+                let mut out = format!("<div class=\"holm-progress-card {t_cls}\">");
+                if label.is_some() || *show_percentage {
+                    out.push_str("<div class=\"holm-progress-head\">");
+                    if let Some(lbl) = label.as_deref() {
+                        out.push_str("<span class=\"holm-progress-label\">");
+                        out.push_str(&escape_html(&self.loc(lbl)));
+                        out.push_str("</span>");
+                    } else {
+                        out.push_str("<span></span>");
+                    }
+                    if *show_percentage {
+                        out.push_str(&format!(
+                            "<span class=\"holm-progress-pct\">{pct:.0}%</span>"
+                        ));
+                    }
+                    out.push_str("</div>");
+                }
+                out.push_str(&format!(
+                    "<div class=\"holm-progress-track\" role=\"progressbar\" aria-valuenow=\"{pct:.0}\" aria-valuemin=\"0\" aria-valuemax=\"100\"><div class=\"holm-progress-fill pct-{bucket}\"></div></div>"
+                ));
+                let sub_text = subtitle.as_deref().map(|s| self.loc(s)).unwrap_or_else(|| {
+                    let c = if current.is_finite() { *current } else { 0.0 };
+                    let t = if target.is_finite() { *target } else { 0.0 };
+                    format!("{c:.0} / {t:.0}")
+                });
+                out.push_str("<div class=\"holm-progress-subtitle\">");
+                out.push_str(&escape_html(&sub_text));
+                out.push_str("</div></div>");
+                out
+            }
+            FlatNodeKind::SegmentedControl {
+                state_key,
+                label,
+                current_value,
+                options,
+            } => {
+                let mut out = String::from("<div class=\"holm-segmented-wrap\">");
+                if let Some(lbl) = label.as_deref().filter(|s| !s.is_empty()) {
+                    out.push_str("<span class=\"holm-segmented-label\">");
+                    out.push_str(&escape_html(&self.loc(lbl)));
+                    out.push_str("</span>");
+                }
+                out.push_str("<div class=\"holm-segmented\" role=\"group\">");
+                for opt in options {
+                    let pressed = if opt.value == *current_value {
+                        "true"
+                    } else {
+                        "false"
+                    };
+                    let ic = opt
+                        .icon
+                        .as_deref()
+                        .map(|name| render_icon_svg(name, "holm-icon"))
+                        .unwrap_or_default();
+                    let l_opt = self.loc(&opt.label);
+                    out.push_str(&format!(
+                        "<button type=\"button\" class=\"holm-seg-btn\" data-seg-group=\"{grp}\" data-seg-value=\"{val}\" data-seg-label=\"{lbl}\" aria-pressed=\"{pressed}\">{ic}<span>{lbl}</span></button>",
+                        grp = escape_html(state_key),
+                        val = escape_html(&opt.value),
+                        lbl = escape_html(&l_opt),
+                    ));
+                }
+                out.push_str("</div></div>");
+                out
+            }
+            FlatNodeKind::Form {
+                entity,
+                mode,
+                submit_label,
+                ..
+            } => {
+                let mode_str = match mode {
+                    FormMode::Create => self.strings.mode_create,
+                    FormMode::Edit => self.strings.mode_edit,
+                };
+                let mut out = String::from("<div class=\"holm-form-preview\">");
+                out.push_str("<div class=\"holm-form-meta\">");
+                out.push_str(&format!(
+                    "<span class=\"holm-badge tone-accent\">{}</span><span class=\"holm-badge mono\">{}</span>",
+                    escape_html(mode_str),
+                    escape_html(entity)
+                ));
+                if let Some(lbl) = submit_label.as_deref().filter(|s| !s.is_empty()) {
+                    out.push_str(&format!(
+                        "<span class=\"holm-badge\">{}</span>",
+                        escape_html(&self.loc(lbl))
+                    ));
+                }
+                out.push_str("</div><div class=\"holm-field-list\">");
+                for &ci in &node.children_indices {
+                    out.push_str(&self.render_node(ci, false));
+                }
+                out.push_str("</div></div>");
+                out
+            }
+            FlatNodeKind::FieldInput {
+                field,
+                field_type,
+                label,
+                required,
+                min,
+                max,
+                enum_values,
+                ..
+            } => {
+                let type_str = field_type.map(field_type_str).unwrap_or("unknown");
+                let mut meta_parts = vec![format!("{field}: {type_str}")];
+                if let (Some(lo), Some(hi)) = (min, max) {
+                    meta_parts.push(format!("[{lo}..{hi}]"));
+                } else if let Some(lo) = min {
+                    meta_parts.push(format!("min={lo}"));
+                } else if let Some(hi) = max {
+                    meta_parts.push(format!("max={hi}"));
+                }
+                if let Some(vals) = enum_values {
+                    let preview: Vec<String> = vals.iter().map(|v| self.loc(v)).collect();
+                    meta_parts.push(format!("enum({})", preview.join("|")));
+                }
+                let req_badge = if *required {
+                    format!(
+                        "<span class=\"holm-badge tone-warning\">{}</span>",
+                        escape_html(self.strings.yes)
+                    )
+                } else {
+                    String::new()
+                };
+                format!(
+                    "<div class=\"holm-field-item\"><div class=\"holm-field-label\"><span>{}</span>{req_badge}</div><div class=\"holm-field-meta\">{}</div></div>",
+                    escape_html(&self.loc(label)),
+                    escape_html(&meta_parts.join(" · "))
+                )
+            }
+            FlatNodeKind::ErrorPlaceholder { code, message, .. } => {
+                format!(
+                    "<div class=\"holm-metric-card tone-danger\"><div class=\"holm-metric-label\">{}</div><div class=\"holm-metric-subtitle\">{}</div></div>",
+                    escape_html(code),
+                    escape_html(message)
+                )
+            }
+        }
+    }
+}
+
+fn alignment_class(alignment: Option<StackAlignment>) -> &'static str {
+    match alignment {
+        Some(StackAlignment::Leading) => "align-leading",
+        Some(StackAlignment::Center) => "align-center",
+        Some(StackAlignment::Trailing) => "align-trailing",
+        Some(StackAlignment::Top) => "align-top",
+        Some(StackAlignment::Bottom) => "align-bottom",
+        None => "",
+    }
+}
+
+fn field_type_str(ft: FieldType) -> &'static str {
+    match ft {
+        FieldType::Text => "text",
+        FieldType::Number => "number",
+        FieldType::Timestamp => "timestamp",
+        FieldType::Enum => "enum",
+        FieldType::Bool => "bool",
+    }
+}
+
+fn render_arena_root(
+    arena: &ResolvedArena,
+    ir: &IslandIr,
+    locale: HtmlLocale,
+    strings: &RenderStrings,
+) -> String {
+    let ctx = NodeCtx {
+        arena,
+        ir,
+        locale,
+        strings,
+    };
+    ctx.render_node(arena.root_index, false)
+}
+
+fn render_secondary_view(
+    arena: &ResolvedArena,
+    view_id: &str,
+    ir: &IslandIr,
+    locale: HtmlLocale,
+    strings: &RenderStrings,
+) -> String {
+    let ctx = NodeCtx {
+        arena,
+        ir,
+        locale,
+        strings,
+    };
+    let title = arena
+        .root()
+        .and_then(|n| match &n.kind {
+            FlatNodeKind::Page { title, .. } => Some(ctx.loc(title)),
+            _ => None,
+        })
+        .unwrap_or_else(|| view_id.to_string());
+    let mut out = format!(
+        "<div class=\"holm-secondary-view\"><h3 class=\"holm-section-title\">{} <span class=\"holm-badge mono\">{}</span></h3>",
+        escape_html(&title),
+        escape_html(view_id)
+    );
+    if let Some(root) = arena.root() {
+        for &ci in &root.children_indices {
+            out.push_str(&ctx.render_node(ci, false));
+        }
+    }
+    out.push_str("</div>");
+    out
+}
+
+fn render_schema_details(ir: &IslandIr, locale: HtmlLocale, strings: &RenderStrings) -> String {
+    if ir.schema.entities.is_empty() {
+        return String::new();
+    }
+    let mut out = format!(
+        "<details class=\"holm-details\"><summary>{}</summary><div class=\"holm-details-body\">",
+        escape_html(strings.schema_section)
+    );
+    for (entity_id, spec) in &ir.schema.entities {
+        let heading = spec
+            .label
+            .as_deref()
+            .map(|l| localize_seed_text(&ir.meta.island_id, locale, l))
+            .unwrap_or_else(|| entity_id.clone());
+        out.push_str(&format!(
+            "<div class=\"holm-form-meta\"><strong>{}</strong><span class=\"holm-badge mono\">{}</span></div>",
+            escape_html(&heading),
+            escape_html(entity_id)
+        ));
+        out.push_str(&format!(
+            "<table class=\"holm-schema-table\"><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+            escape_html(strings.col_field),
+            escape_html(strings.col_type),
+            escape_html(strings.col_required),
+            escape_html(strings.col_constraints)
+        ));
+        for (field_name, field_spec) in &spec.fields {
+            let mut constraints = Vec::new();
+            if let (Some(lo), Some(hi)) = (field_spec.min, field_spec.max) {
+                constraints.push(format!("{lo}..{hi}"));
+            } else if let Some(lo) = field_spec.min {
+                constraints.push(format!(">= {lo}"));
+            } else if let Some(hi) = field_spec.max {
+                constraints.push(format!("<= {hi}"));
+            }
+            if let Some(vals) = &field_spec.enum_values {
+                let localized: Vec<String> = vals
+                    .iter()
+                    .map(|v| localize_seed_text(&ir.meta.island_id, locale, v))
+                    .collect();
+                constraints.push(localized.join(" / "));
+            }
+            out.push_str(&format!(
+                "<tr><td class=\"mono\">{}</td><td class=\"mono\">{}</td><td>{}</td><td>{}</td></tr>",
+                escape_html(field_name),
+                escape_html(field_type_str(field_spec.field_type)),
+                escape_html(if field_spec.required { strings.yes } else { strings.no }),
+                escape_html(&constraints.join(" · "))
+            ));
+        }
+        out.push_str("</tbody></table>");
+    }
+    out.push_str("</div></details>");
+    out
+}

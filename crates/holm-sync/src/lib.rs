@@ -17,12 +17,13 @@ pub use crypto::{
     validate_safe_device_id, MasterKey, SyncKeyBundle,
 };
 pub use engine::{
-    ingest_remote_blobs, prepare_push, EncryptedDeltaBlob, RemoteSyncBlob, SchemaRecordConflict,
+    ingest_remote_blobs, prepare_push, prepare_push_with_options,
+    rescan_quarantined_blobs_for_v2_once, EncryptedDeltaBlob, RemoteSyncBlob, SchemaRecordConflict,
     SyncApplyReport, SyncBlobFailure,
 };
 pub use envelope::{
     build_canonical_aad, open_envelope, seal_batch, SyncDeltaBatch, SyncOpEnvelope, BATCH_VERSION,
-    CODEC_DEFLATE, CODEC_RAW, ENVELOPE_MAGIC, ENVELOPE_VERSION, MAX_DECOMPRESSED_BYTES,
-    MAX_OPS_PER_BLOB, MAX_UNCOMPRESSED_BATCH_BYTES,
+    BATCH_VERSION_GLOBAL_PREFS, CODEC_DEFLATE, CODEC_RAW, ENVELOPE_MAGIC, ENVELOPE_VERSION,
+    MAX_DECOMPRESSED_BYTES, MAX_OPS_PER_BLOB, MAX_UNCOMPRESSED_BATCH_BYTES,
 };
 pub use error::{Result, SyncBlobFailureKind, SyncError};
