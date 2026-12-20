@@ -13,7 +13,7 @@ public enum HolmSeedLoader {
     /// Resolves the `HolmKit_HolmKit.bundle` resource bundle safely in both SwiftPM (`swift test`)
     /// and packaged macOS/iOS `.app` bundles (`Contents/Resources/HolmKit_HolmKit.bundle`), avoiding
     /// SwiftPM's default `Bundle.module` `fatalError` when `.app` is relocated away from `.build/`.
-    private static var resourceBundle: Bundle {
+    internal static var resourceBundle: Bundle {
         let bundleName = "HolmKit_HolmKit.bundle"
         let candidates: [URL?] = [
             Bundle.main.resourceURL?.appendingPathComponent(bundleName),
@@ -38,7 +38,13 @@ public enum HolmSeedLoader {
             withExtension: "json",
             subdirectory: "Seeds"
         ) ?? bundle.url(forResource: name, withExtension: "json") else {
-            throw HolmEngineError.invalidInput("缺少内置种子资源：\(name).json")
+            throw HolmEngineError.invalidInput(
+                HolmKitL10n.format(
+                    "seed.error.missing",
+                    defaultValue: "Missing built-in seed resource: %@.json",
+                    name
+                )
+            )
         }
         return try String(contentsOf: url, encoding: .utf8)
     }
