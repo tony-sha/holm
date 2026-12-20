@@ -1,0 +1,28 @@
+[package]
+name = "holm-eval"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+repository.workspace = true
+description = "Offline-first Golden Eval harness and live multi-model matrix runner (pure synchronous, zero tokio) for Holm"
+
+[lib]
+name = "holm_eval"
+path = "src/lib.rs"
+
+[[bin]]
+name = "holm_eval"
+path = "src/bin/holm_eval.rs"
+
+[dependencies]
+holm-agent-bridge = { path = "../holm-agent-bridge" }
+holm-expr = { path = "../holm-expr" }
+holm-ir = { path = "../holm-ir" }
+holm-model-hub = { path = "../holm-model-hub" }
+holm-runtime = { path = "../holm-runtime" }
+holm-storage = { path = "../holm-storage" }
+holm-validator = { path = "../holm-validator" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+ureq = { version = "3", default-features = false, features = ["native-tls"] }

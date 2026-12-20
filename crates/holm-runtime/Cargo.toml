@@ -1,0 +1,16 @@
+[package]
+name = "holm-runtime"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+repository.workspace = true
+description = "Five-stage Query DAG pipeline, flat Arena ResolvedViewTree builder, and declarative Action executor for Holm"
+
+[dependencies]
+chrono = "0.4"
+holm-expr = { path = "../holm-expr" }
+holm-ir = { path = "../holm-ir" }
+holm-storage = { path = "../holm-storage" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"

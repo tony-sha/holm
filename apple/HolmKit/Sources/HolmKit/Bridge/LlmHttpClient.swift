@@ -1,0 +1,482 @@
+import Foundation
+
+/// Multi-protocol `URLSession` LLM client supporting OpenAI Compatible, Anthropic Messages,
+/// and Google Gemini REST, with session-scoped snapshot locking (`LlmSessionProviding`),
+/// custom/sensitive header validation, `ContinuousClock` latency measurement, and `LlmHubError` diagnostics.
+public struct LlmHttpClient: LlmSessionProviding, Sendable {
+    private static let reservedAuthHeaderNames: Set<String> = [
+        "authorization",
+        "x-api-key",
+        "x-goog-api-key",
+    ]
+
+    private let snapshotProvider: @Sendable () -> ActiveProfileSnapshotBox.Snapshot?
+    private let secretStore: any SecretStore
+    private let core: any ModelHubCoreClient
+    private let customSession: URLSession?
+
+    private static let defaultLoopbackSession = URLSession(
+        configuration: makeLoopbackSessionConfiguration()
+    )
+
+    public static func makeLoopbackSessionConfiguration() -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.ephemeral
+        config.connectionProxyDictionary = [:]
+        config.waitsForConnectivity = false
+        return config
+    }
+
+    public static func isLoopbackURL(_ url: URL?) -> Bool {
+        guard let host = url?.host?.lowercased() else { return false }
+        let stripped = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        return stripped == "127.0.0.1" || stripped == "localhost" || stripped == "::1"
+    }
+
+    public static func isDefaultMagpieEndpoint(_ baseURL: String) -> Bool {
+        guard let url = URL(string: baseURL),
+              isLoopbackURL(url),
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return false
+        }
+        return components.port == 3425
+    }
+
+    public func session(for url: URL?) -> URLSession {
+        if let customSession {
+            return customSession
+        }
+        return Self.isLoopbackURL(url) ? Self.defaultLoopbackSession : .shared
+    }
+
+    public init(
+        snapshotProvider: @escaping @Sendable () -> ActiveProfileSnapshotBox.Snapshot?,
+        secretStore: any SecretStore,
+        core: any ModelHubCoreClient = LiveModelHubCoreClient(),
+        session: URLSession? = nil
+    ) {
+        self.snapshotProvider = snapshotProvider
+        self.secretStore = secretStore
+        self.core = core
+        if let session, session !== URLSession.shared {
+            self.customSession = session
+        } else {
+            self.customSession = nil
+        }
+    }
+
+    // MARK: - LlmSessionProviding & LlmCompleting
+
+    public func makeSessionClient() -> any LlmCompleting {
+        let captured = snapshotProvider()
+        return LlmHttpClient(
+            snapshotProvider: { captured },
+            secretStore: secretStore,
+            core: core,
+            session: customSession
+        )
+    }
+
+    public func complete(system: String, user: String) async throws -> String {
+        try Task.checkCancellation()
+        guard let snapshot = snapshotProvider() else {
+            throw LlmHubError(missingModelError())
+        }
+        let modelId = snapshot.modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !modelId.isEmpty else {
+            throw LlmHubError(missingModelError())
+        }
+
+        let resolvedKey = try resolveAPIKey(
+            requiresAPIKey: snapshot.requiresAPIKey,
+            secretAccount: snapshot.secretAccount,
+            apiKeyOverride: nil,
+            protocolFamily: snapshot.protocolFamily,
+            baseURL: snapshot.baseURL,
+            defaultBearerToken: snapshot.defaultBearerToken
+        )
+
+        let spec = try core.buildChatRequest(
+            ChatRequestParams(
+                protocolFamily: snapshot.protocolFamily,
+                baseURL: snapshot.baseURL,
+                modelId: modelId,
+                systemPrompt: system,
+                userPrompt: user,
+                temperature: snapshot.temperature,
+                maxTokens: nil,
+                timeoutSecs: 60,
+                hasAPIKey: resolvedKey != nil,
+                isProbe: false,
+                isReasoningModel: nil
+            )
+        )
+
+        let request = try buildURLRequest(
+            from: spec,
+            apiKey: resolvedKey,
+            customHeaders: snapshot.customHeaders,
+            sensitiveHeaderAccounts: snapshot.sensitiveHeaderAccounts
+        )
+
+        let (data, httpResponse) = try await performRequest(request, protocolFamily: snapshot.protocolFamily)
+        let bodyString = String(data: data, encoding: .utf8) ?? ""
+
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            throw LlmHubError(
+                core.mapLlmError(
+                    protocolFamily: snapshot.protocolFamily,
+                    httpStatus: UInt16(clamping: httpResponse.statusCode),
+                    rawBody: bodyString,
+                    transportError: .none
+                )
+            )
+        }
+
+        return try core.parseChatResponse(protocolFamily: snapshot.protocolFamily, rawBody: bodyString).get()
+    }
+
+    // MARK: - Connection Probe & Model Discovery
+
+    /// Probes connectivity and measures round-trip latency using `ContinuousClock`.
+    ///
+    /// - Parameter apiKeyOverride:
+    ///   - `nil`: reads from `secretStore` via `secretAccount`.
+    ///   - `""` (empty or whitespace-only): explicitly treated as missing; NEVER falls back to `secretStore`.
+    public func probeConnection(
+        protocolFamily: ProtocolFamily,
+        baseURL: String,
+        modelId: String,
+        requiresAPIKey: Bool,
+        secretAccount: String?,
+        apiKeyOverride: String?,
+        customHeaders: [String: String] = [:],
+        sensitiveHeaderAccounts: [String: String] = [:],
+        providerId: String? = nil
+    ) async -> ConnectionProbeResult {
+        let clock = ContinuousClock()
+        let start = clock.now
+        do {
+            try Task.checkCancellation()
+            let selectedModelId = modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !selectedModelId.isEmpty else {
+                throw LlmHubError(missingModelError())
+            }
+            let resolvedKey = try resolveAPIKey(
+                requiresAPIKey: requiresAPIKey,
+                secretAccount: secretAccount,
+                apiKeyOverride: apiKeyOverride,
+                protocolFamily: protocolFamily,
+                baseURL: baseURL,
+                providerId: providerId
+            )
+
+            let spec = try core.buildProbeRequest(
+                protocolFamily: protocolFamily,
+                baseURL: baseURL,
+                modelId: selectedModelId,
+                hasAPIKey: resolvedKey != nil,
+                isReasoningModel: nil
+            )
+
+            let request = try buildURLRequest(
+                from: spec,
+                apiKey: resolvedKey,
+                customHeaders: customHeaders,
+                sensitiveHeaderAccounts: sensitiveHeaderAccounts
+            )
+
+            let (data, httpResponse) = try await performRequest(request, protocolFamily: protocolFamily)
+            let bodyString = String(data: data, encoding: .utf8) ?? ""
+
+            guard (200..<300).contains(httpResponse.statusCode) else {
+                let mapped = core.mapLlmError(
+                    protocolFamily: protocolFamily,
+                    httpStatus: UInt16(clamping: httpResponse.statusCode),
+                    rawBody: bodyString,
+                    transportError: .none
+                )
+                return ConnectionProbeResult(isSuccess: false, latencyMs: nil, error: mapped, responsePreview: nil)
+            }
+
+            switch core.parseChatResponse(protocolFamily: protocolFamily, rawBody: bodyString) {
+            case let .success(text):
+                let elapsed = start.duration(to: clock.now)
+                let ms = max(1, Self.durationMilliseconds(elapsed))
+                return ConnectionProbeResult(
+                    isSuccess: true,
+                    latencyMs: ms,
+                    error: nil,
+                    responsePreview: String(text.prefix(120))
+                )
+            case let .failure(hubError):
+                return ConnectionProbeResult(isSuccess: false, latencyMs: nil, error: hubError.mapped, responsePreview: nil)
+            }
+        } catch let hubError as LlmHubError {
+            return ConnectionProbeResult(isSuccess: false, latencyMs: nil, error: hubError.mapped, responsePreview: nil)
+        } catch {
+            let mapped = core.mapLlmError(
+                protocolFamily: protocolFamily,
+                httpStatus: nil,
+                rawBody: "",
+                transportError: TransportErrorKind.from(error: error)
+            )
+            return ConnectionProbeResult(isSuccess: false, latencyMs: nil, error: mapped, responsePreview: nil)
+        }
+    }
+
+    public func fetchModels(
+        protocolFamily: ProtocolFamily,
+        baseURL: String,
+        requiresAPIKey: Bool,
+        secretAccount: String?,
+        apiKeyOverride: String?,
+        customHeaders: [String: String] = [:],
+        sensitiveHeaderAccounts: [String: String] = [:],
+        providerId: String? = nil
+    ) async throws -> [DiscoveredModelRaw] {
+        try Task.checkCancellation()
+        let resolvedKey = try resolveAPIKey(
+            requiresAPIKey: requiresAPIKey,
+            secretAccount: secretAccount,
+            apiKeyOverride: apiKeyOverride,
+            protocolFamily: protocolFamily,
+            baseURL: baseURL,
+            providerId: providerId
+        )
+
+        let spec = try core.buildModelsRequest(
+            protocolFamily: protocolFamily,
+            baseURL: baseURL,
+            hasAPIKey: resolvedKey != nil
+        )
+
+        let request = try buildURLRequest(
+            from: spec,
+            apiKey: resolvedKey,
+            customHeaders: customHeaders,
+            sensitiveHeaderAccounts: sensitiveHeaderAccounts
+        )
+
+        let (data, httpResponse) = try await performRequest(request, protocolFamily: protocolFamily)
+        let bodyString = String(data: data, encoding: .utf8) ?? ""
+
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            throw LlmHubError(
+                core.mapLlmError(
+                    protocolFamily: protocolFamily,
+                    httpStatus: UInt16(clamping: httpResponse.statusCode),
+                    rawBody: bodyString,
+                    transportError: .none
+                )
+            )
+        }
+
+        return try core.parseModelsResponse(protocolFamily: protocolFamily, rawBody: bodyString).get()
+    }
+
+    // MARK: - Header Validation & Request Construction
+
+    public static func validateCustomHeader(name: String, value: String) throws {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let containsForbiddenScalar: (String) -> Bool = { input in
+            input.unicodeScalars.contains { scalar in
+                scalar == "\r" || scalar == "\n" || scalar == "\0"
+            }
+        }
+        guard !trimmedName.isEmpty,
+              !containsForbiddenScalar(name),
+              !containsForbiddenScalar(value),
+              !trimmedName.contains(":") else {
+            throw LlmHubError(
+                LlmMappedError(
+                    category: .badRequestOrUnsupportedModel,
+                    httpStatus: nil,
+                    title: "自定义请求头格式无效",
+                    message: "请求头名称或值包含非法字符（如换行符或冒号）。",
+                    actionableHint: "请移除自定义请求头中的换行符并确保名称非空。",
+                    retryable: false
+                )
+            )
+        }
+
+        if reservedAuthHeaderNames.contains(trimmedName.lowercased()) {
+            throw LlmHubError(
+                LlmMappedError(
+                    category: .badRequestOrUnsupportedModel,
+                    httpStatus: nil,
+                    title: "禁止覆盖协议鉴权请求头",
+                    message: "自定义请求头不允许覆盖 \(trimmedName)。",
+                    actionableHint: "请使用上方的 API Key 输入框配置鉴权凭证，勿在自定义请求头中填写 Authorization、x-api-key 或 x-goog-api-key。",
+                    retryable: false
+                )
+            )
+        }
+    }
+
+    public func buildURLRequest(
+        from spec: HttpRequestSpec,
+        apiKey: String?,
+        customHeaders: [String: String],
+        sensitiveHeaderAccounts: [String: String]
+    ) throws -> URLRequest {
+        guard let url = URL(string: spec.url) else {
+            throw LlmHubError(
+                LlmMappedError(
+                    category: .modelOrEndpointNotFound,
+                    httpStatus: nil,
+                    title: "请求 URL 无效",
+                    message: "无法解析目标端点地址。",
+                    actionableHint: "请检查 Base URL 配置是否正确。",
+                    retryable: false
+                )
+            )
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = spec.method.rawValue
+        request.timeoutInterval = TimeInterval(spec.timeoutSecs)
+
+        for entry in spec.headers {
+            request.setValue(entry.value, forHTTPHeaderField: entry.name)
+        }
+
+        // Validate and apply non-sensitive custom headers first, then sensitive headers from SecretStore.
+        for (name, value) in customHeaders.sorted(by: { $0.key < $1.key }) {
+            try Self.validateCustomHeader(name: name, value: value)
+            request.setValue(value, forHTTPHeaderField: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+
+        for (name, account) in sensitiveHeaderAccounts.sorted(by: { $0.key < $1.key }) {
+            if let secretValue = try secretStore.loadSecret(for: account), !secretValue.isEmpty {
+                try Self.validateCustomHeader(name: name, value: secretValue)
+                request.setValue(secretValue, forHTTPHeaderField: name.trimmingCharacters(in: .whitespacesAndNewlines))
+            } else {
+                try Self.validateCustomHeader(name: name, value: "")
+            }
+        }
+
+        // Inject protocol-managed authentication last so it can never be overwritten.
+        if let key = apiKey, !key.isEmpty {
+            switch spec.authInjection {
+            case .none:
+                break
+            case .bearerAuthorization:
+                request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+            case .xApiKey:
+                request.setValue(key, forHTTPHeaderField: "x-api-key")
+            case .xGoogApiKey:
+                request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+            }
+        }
+
+        if let bodyJSON = spec.bodyJSON {
+            request.httpBody = Data(bodyJSON.utf8)
+        }
+
+        return request
+    }
+
+    // MARK: - Private Helpers
+
+    private func resolveAPIKey(
+        requiresAPIKey: Bool,
+        secretAccount: String?,
+        apiKeyOverride: String?,
+        protocolFamily: ProtocolFamily,
+        baseURL: String,
+        providerId: String? = nil,
+        defaultBearerToken: String? = nil
+    ) throws -> String? {
+        let candidate: String?
+        if let override = apiKeyOverride {
+            let trimmed = override.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Explicit empty/whitespace override strictly forbids fallback to SecretStore.
+            candidate = trimmed.isEmpty ? nil : trimmed
+        } else if let account = secretAccount?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !account.isEmpty {
+            let loaded = try secretStore.loadSecret(for: account)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            candidate = (loaded?.isEmpty == false) ? loaded : nil
+        } else {
+            candidate = nil
+        }
+
+        if requiresAPIKey && candidate == nil {
+            throw LlmHubError(missingCredentialsError())
+        }
+
+        if candidate == nil,
+           !requiresAPIKey,
+           protocolFamily == .openAICompatible {
+            if let token = defaultBearerToken?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !token.isEmpty {
+                return token
+            }
+            if providerId == "magpie" || Self.isDefaultMagpieEndpoint(baseURL) {
+                return "magpie"
+            }
+        }
+
+        return candidate
+    }
+
+    private func performRequest(
+        _ request: URLRequest,
+        protocolFamily: ProtocolFamily
+    ) async throws -> (Data, HTTPURLResponse) {
+        do {
+            let targetSession = session(for: request.url)
+            let (data, response) = try await targetSession.data(for: request)
+            try Task.checkCancellation()
+            guard let http = response as? HTTPURLResponse else {
+                throw LlmHubError(
+                    core.mapLlmError(
+                        protocolFamily: protocolFamily,
+                        httpStatus: nil,
+                        rawBody: "",
+                        transportError: .other
+                    )
+                )
+            }
+            return (data, http)
+        } catch let hubError as LlmHubError {
+            throw hubError
+        } catch {
+            throw LlmHubError(
+                core.mapLlmError(
+                    protocolFamily: protocolFamily,
+                    httpStatus: nil,
+                    rawBody: "",
+                    transportError: TransportErrorKind.from(error: error)
+                )
+            )
+        }
+    }
+
+    private func missingCredentialsError() -> LlmMappedError {
+        LlmMappedError(
+            category: .missingCredentials,
+            httpStatus: nil,
+            title: "尚未配置 API Key",
+            message: "当前渠道需要提供 API Key 才能发起请求。",
+            actionableHint: "请填入对应服务商密钥或选择在线的本机 Magpie/Ollama/LM Studio 服务。",
+            retryable: false
+        )
+    }
+
+    private func missingModelError() -> LlmMappedError {
+        LlmMappedError(
+            category: .badRequestOrUnsupportedModel,
+            httpStatus: nil,
+            title: "尚未选择模型",
+            message: "当前配置未指定模型，无法发起真实推理请求。",
+            actionableHint: "请先在模型与渠道中心选择或填写模型，再重试。",
+            retryable: false
+        )
+    }
+
+    private static func durationMilliseconds(_ duration: Duration) -> Int {
+        let components = duration.components
+        let ms = Int(components.seconds) * 1000 + Int(components.attoseconds / 1_000_000_000_000_000)
+        return max(1, ms)
+    }
+}

@@ -1,0 +1,1 @@
+{"kind":"patch","summary":"bad: forbidden children replacement","ops":[{"op":"ui.update_node","view_id":"home","node_id":"card_active_mg","props_patch":{"children":[]}}]}

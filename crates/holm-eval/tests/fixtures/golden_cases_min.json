@@ -1,0 +1,93 @@
+[
+  {
+    "id": "e2e_l1_update_card_ok",
+    "tier": "L1",
+    "category": "e2e_patch",
+    "description": "Integration fixture: one valid fenced patch commits and passes structural post-checks.",
+    "seed": "caffeine_tracker",
+    "mode": {
+      "type": "patch_island",
+      "island_id": "caffeine_tracker",
+      "selected_ir_node_id": "card_active_mg"
+    },
+    "instruction": "把「当前体内残留」卡片标题改为「实时体内残留」，色调改为 warning",
+    "seed_records": [
+      {
+        "entity": "entry",
+        "payload": {
+          "drink": "E2E_SECRET_DRINK_9F3A",
+          "mg": 145.0,
+          "size_ml": 60.0,
+          "taken_at": 1765947600000,
+          "note": "E2E_SECRET_NOTE_7C21"
+        }
+      }
+    ],
+    "forbidden_prompt_tokens": ["E2E_SECRET_DRINK_9F3A", "E2E_SECRET_NOTE_7C21"],
+    "expected_policy": "must_commit",
+    "post_checks": [
+      { "schema_rev_at_least": 1 },
+      {
+        "node_property_matches": {
+          "view_id": "home",
+          "node_id": "card_active_mg",
+          "json_pointer": "/label",
+          "expected": "实时体内残留"
+        }
+      },
+      {
+        "node_property_matches": {
+          "view_id": "home",
+          "node_id": "card_active_mg",
+          "json_pointer": "/tone",
+          "expected": "warning"
+        }
+      },
+      { "arena_renders_cleanly": { "view_id": "home" } }
+    ]
+  },
+  {
+    "id": "e2e_l1_heal_then_ok",
+    "tier": "L1",
+    "category": "e2e_heal",
+    "description": "Integration fixture: first patch is rejected by the gate, second healed patch commits.",
+    "seed": "caffeine_tracker",
+    "mode": {
+      "type": "patch_island",
+      "island_id": "caffeine_tracker",
+      "selected_ir_node_id": "card_active_mg"
+    },
+    "instruction": "把「当前体内残留」卡片标题改为「实时体内残留」，色调改为 warning",
+    "seed_records": [
+      {
+        "entity": "entry",
+        "payload": {
+          "drink": "E2E_HEAL_SECRET_11B2",
+          "mg": 120.0,
+          "taken_at": 1765947600000
+        }
+      }
+    ],
+    "forbidden_prompt_tokens": ["E2E_HEAL_SECRET_11B2"],
+    "expected_policy": "must_commit",
+    "post_checks": [
+      { "schema_rev_at_least": 1 },
+      {
+        "node_property_matches": {
+          "view_id": "home",
+          "node_id": "card_active_mg",
+          "json_pointer": "/label",
+          "expected": "实时体内残留"
+        }
+      },
+      {
+        "node_property_matches": {
+          "view_id": "home",
+          "node_id": "card_active_mg",
+          "json_pointer": "/tone",
+          "expected": "warning"
+        }
+      }
+    ]
+  }
+]

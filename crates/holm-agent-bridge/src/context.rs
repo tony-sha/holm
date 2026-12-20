@@ -1,0 +1,917 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use holm_ir::{
+    ActionDef, ActionStep, EntitySpec, FieldSpec, FieldType, HolmValue, IslandIr, IslandMeta,
+    QuerySpec, SchemaSpec, StateFieldSpec, ViewNode, ViewNodeKind,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::error::BridgeError;
+
+/// Maximum total synthetic records included in a Shaper prompt.
+pub const MAX_SYNTHETIC_SAMPLES: usize = 3;
+
+const SYNTHETIC_BASE_TS_MS: i64 = 1_765_950_000_000;
+
+macro_rules! l3_create_example_literal {
+    () => {
+        r#"{
+  "kind": "create_island",
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "water_tracker",
+    "name": "每日饮水",
+    "description": "追踪每日饮水量与达标进度",
+    "icon": "drop.fill",
+    "accent": "cyan",
+    "capabilities": ["local_storage"]
+  },
+  "schema": {
+    "entities": {
+      "water_log": {
+        "label": "饮水记录",
+        "fields": {
+          "title": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "ml": {
+            "field_type": "number",
+            "required": true,
+            "min": 10.0,
+            "max": 3000.0,
+            "index_slot": "num_1"
+          },
+          "logged_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          },
+          "note": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "daily_goal_ml": {
+      "field_type": "number",
+      "default": 2000
+    }
+  },
+  "queries": {
+    "today_summary": {
+      "entity": "water_log",
+      "filter": "is_today(logged_at)",
+      "aggregate": {
+        "total_ml": "round(sum(ml), 0)",
+        "cup_count": "count()"
+      }
+    },
+    "today_logs": {
+      "entity": "water_log",
+      "filter": "is_today(logged_at)",
+      "order_by": {
+        "expr": "logged_at",
+        "direction": "desc"
+      },
+      "limit": 30
+    }
+  },
+  "views": {
+    "home": {
+      "id": "water_home_page",
+      "type": "page",
+      "title": "每日饮水",
+      "subtitle": "每日目标 {{state.daily_goal_ml}} ml",
+      "desktop_layout": "two_column",
+      "toolbar": [
+        {
+          "id": "tb_add_water",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "记一杯水",
+          "action": {
+            "action": "open_create"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "water_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "card_total_ml",
+              "type": "metric_card",
+              "label": "今日饮水",
+              "value": "{{queries.today_summary.total_ml}} ml",
+              "tone": "accent"
+            },
+            {
+              "id": "card_cup_count",
+              "type": "metric_card",
+              "label": "饮水次数",
+              "value": "{{queries.today_summary.cup_count}} 次",
+              "tone": "positive"
+            }
+          ]
+        },
+        {
+          "id": "sec_today_water",
+          "type": "section",
+          "title": "今日记录",
+          "children": [
+            {
+              "id": "list_today_water",
+              "type": "list",
+              "data": "queries.today_logs",
+              "item_template": {
+                "id": "row_today_water",
+                "type": "record_row",
+                "title": "{{item.title}}",
+                "subtitle": "{{item.note}}",
+                "trailing": "{{item.ml}} ml"
+              },
+              "empty_state": {
+                "id": "empty_today_water",
+                "type": "empty_state",
+                "icon": "drop",
+                "title": "今日暂无饮水记录",
+                "subtitle": "点击右上角 + 记一杯水",
+                "action_label": "记一杯",
+                "action": {
+                  "action": "open_create"
+                }
+              },
+              "on_delete": {
+                "action": "delete_log",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_log": {
+      "id": "create_water_page",
+      "type": "page",
+      "title": "新增饮水记录",
+      "children": [
+        {
+          "id": "form_create_water",
+          "type": "form",
+          "entity": "water_log",
+          "mode": "create",
+          "submit_action": "create_log",
+          "submit_label": "保存记录",
+          "children": [
+            {
+              "id": "input_water_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "饮品",
+              "placeholder": "如 温开水"
+            },
+            {
+              "id": "input_water_ml",
+              "type": "field_input",
+              "field": "ml",
+              "label": "水量 (ml)",
+              "placeholder": "10 ~ 3000"
+            },
+            {
+              "id": "input_water_logged_at",
+              "type": "field_input",
+              "field": "logged_at",
+              "label": "时间"
+            },
+            {
+              "id": "input_water_note",
+              "type": "field_input",
+              "field": "note",
+              "label": "备注"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "actions": {
+    "open_create": {
+      "confirm": null,
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_log",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "create_log": {
+      "confirm": null,
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "input_water_title",
+          "message": "请输入饮品名称"
+        },
+        {
+          "op": "insert_record",
+          "entity": "water_log",
+          "data": {
+            "title": "form.title",
+            "ml": "form.ml",
+            "logged_at": "coalesce(form.logged_at, now())",
+            "note": "coalesce(form.note, '')"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "已记录饮水",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "delete_log": {
+      "confirm": {
+        "title": "确认删除该饮水记录？",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "water_log",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "已删除记录",
+          "tone": "neutral"
+        }
+      ]
+    }
+  }
+}"#
+    };
+}
+
+macro_rules! patch_example_literal {
+    () => {
+        r#"{
+  "kind": "patch",
+  "summary": "调整体内残留卡片色调并新增抹茶快捷标签",
+  "ops": [
+    {
+      "op": "ui.update_node",
+      "view_id": "home",
+      "node_id": "card_active_mg",
+      "props_patch": {
+        "tone": "warning"
+      }
+    },
+    {
+      "op": "ui.insert_node",
+      "view_id": "home",
+      "parent_id": "quick_chips",
+      "slot": "children",
+      "anchor": {
+        "position": "append"
+      },
+      "node": {
+        "id": "chip_matcha",
+        "type": "chip_item",
+        "label": "抹茶 +60mg",
+        "icon": "leaf.fill",
+        "action": {
+          "action": "quick_add",
+          "params": {
+            "drink": "抹茶",
+            "mg": "60",
+            "size_ml": "300"
+          }
+        }
+      }
+    }
+  ]
+}"#
+    };
+}
+
+/// Complete, minimal L3 `CreateIsland` JSON example embedded verbatim into [`SHAPER_SYSTEM_PROMPT`]
+/// and verified by unit tests against Rust serde + Gates 1..=4.
+pub const L3_CREATE_EXAMPLE_JSON: &str = l3_create_example_literal!();
+
+/// Complete, minimal L1/L2 `Patch` JSON example embedded verbatim into [`SHAPER_SYSTEM_PROMPT`]
+/// and verified by unit tests against Rust serde + Gates 1..=4.
+pub const PATCH_EXAMPLE_JSON: &str = patch_example_literal!();
+
+/// Stable, token-ratcheted system prompt shared across L1/L2 patching and L3 creation.
+///
+/// Design v2 §1.3.4 / §3.5: the budget is [`SHAPER_PROMPT_TOKEN_LIMIT`] (`estimate_tokens <=
+/// 1_400`). Format drift (fences, `camelCase`, enum casing, quoted numbers, icon aliases) is
+/// handled deterministically by [`crate::normalize`], so this prompt keeps only the intent and the
+/// minimal IR contract. The full verified JSON examples remain available as
+/// [`L3_CREATE_EXAMPLE_JSON`] / [`PATCH_EXAMPLE_JSON`] for tests and targeted heal examples.
+pub const SHAPER_SYSTEM_PROMPT: &str = r#"你是 Holm Shaper, 把需求转成合法 Holm IR v0.5 ShapeOutput JSON。只输出一个 JSON 对象(可包 ```json)。
+kind: 改岛(L1/L2)={"kind":"patch","summary":"中文摘要","ops":[...]}; 新建(L3)={"kind":"create_island","ir_version":"0.5","meta":{},"schema":{"entities":{}},"state":{},"queries":{},"views":{"home":{}},"actions":{}}。
+标识: id/entity/field/state/query/action/view/node 名匹配 ^[a-z][a-z0-9_]{1,47}$, node.id 岛内唯一。meta={island_id,name,description?,icon,accent,capabilities:["local_storage"]}; accent∈amber|emerald|indigo|blue|teal|cyan|mint|green|yellow|orange|red|pink|purple|brown|gray|neutral。icon 取 Gate1 SF Symbols 白名单(plus.circle.fill,trash,pencil,checkmark.circle,star.fill,flame.fill,bolt.fill,calendar,clock,drop.fill,leaf,pills,book,tag,bell,gear,magnifyingglass,chart.bar,cup.and.saucer,mug,figure.run,dumbbell,list.bullet,doc.text,house 等); 别名 Rust 归一, 非法被拒并自愈。
+schema entities.<e>.fields.<f>={field_type:text|number|timestamp|enum|bool,required,default?,min?,max?,enum_values?(enum必填),index_slot?:ts_1|num_1|text_1}; 键名用 field_type; 新增 required 必给 default; 同实体 ts_1/num_1/text_1 各≤1。state.<k>={field_type,default}(时间戳 {"timestamp_ms":数})。queries.<id>={entity,filter?,group_by?,group_alias?,fill_empty_buckets?{kind:last_n_days,days,field},aggregate?{列:expr},compute?{列:expr},order_by?{expr,direction:asc|desc},limit?}; aggregate 查询只出 group_alias/聚合列; list 绑无 aggregate 明细查询。
+actions.<id>={confirm:null|{title,message?,confirm_label?,cancel_label?,destructive?},steps:[...]} 禁裸数组。step op: validate{condition,field_id?,message}; set_state{key,value}; branch{when,then,else_steps?}(else 键为 else_steps); insert_record{entity,data:{f:expr}}(含全部无 default 的 required); update_record{entity,record_id,data}; delete_record{entity,record_id}; navigate{view_id,presentation:push|sheet,params?}; dismiss; toast{message,tone?}; haptic{style}。
+ViewNode 必含 id,type; views 必含 home; 嵌套≤12。
+布局: page{title,subtitle?,desktop_layout?:single_column|two_column|split,toolbar?[n],children?}; section{title?,subtitle?,children?}; v_stack|h_stack{spacing?,alignment?:leading|center|trailing|top|bottom,children?}。
+展示: metric_grid{columns?,children:[metric_card]}; metric_card{label,value,subtitle?,tone?}; chart{chart_type:bar|line|area|pie|horizontal_bar,data:"queries.<id>",x,y,title?,y_label?,threshold_line?:{value:数,label?,tone?},tone?}(pie 忽略 threshold_line); progress_bar{current:"数或表达式(2000/queries.x.total)",target:"正数或正表达式",label?,subtitle?,show_percentage?,tone?}(ratio 自动 clamp; target≤0/非数降级); list{data,item_template:n,empty_state:{id,type:empty_state,title,icon?,action?},on_delete?}(禁 List 套 List); record_row{title,subtitle?,trailing?,badge?,tone?,progress?,on_tap?}; empty_state{title,icon?,subtitle?,action?,action_label?}; text{content,style?:headline|subheadline|body|caption|monospace,tone?}。
+交互: action_chips{children:[chip_item]}; chip_item{label,action,icon?,active?,tone?}; button{label,action,icon?,style?:primary|secondary|destructive|plain,shortcut?,disabled?}; icon_button{icon,label,action,shortcut?,disabled?}; search_bar{state_key,placeholder?}; segmented_control{state_key(绑 text|enum,default 须等于某 option.value),label?,options:[{value,label,icon?}](2~6 项,value 唯一)}; form{entity,mode:create|edit,submit_action,record_id?,submit_label?,children:[field_input]}(create 覆盖全部无 default 必填); field_input{field,label,placeholder?}。ActionBinding={action,params?:{k:"expr 或 {{template}}"}}; 子页用 params.record_id 时 navigate 须传 record_id。
+expr: round,floor,ceil,abs,pow,min,max,clamp; sum,avg,count,streak(仅 aggregate/compute); now,is_today,hours_since,days_since,day,year,month,in_month,format_month; coalesce,len,contains,lower,concat。字符串用单引号; queries.x.col 跨查询仅 GroupContext 且无环。
+ui.update_node.props_patch 禁改 id/type/children/toolbar/item_template/empty_state; 增删移动用 ui.insert_node/move_node/remove_node/replace_node。op: ui.insert_node{view_id,parent_id,slot:children|toolbar,anchor:{position:prepend|append|before|after,sibling_id?},node}; ui.update_node{view_id,node_id,props_patch}; ui.move_node; ui.replace_node; ui.remove_node{view_id,node_id}; schema.add_entity|add_field|deprecate_field; state.upsert|remove; query.upsert|remove; action.upsert|remove; meta.update。禁输出真实记录值; 清空 children/删实体查询页面被闸门拦截且不被修复绕过。"#;
+
+/// Ancestor breadcrumb summary kept in pruned L1 context so the model knows parent and sibling IDs without full unrelated subtrees.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AncestorStub {
+    pub id: String,
+    pub node_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub toolbar_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children_ids: Vec<String>,
+}
+
+/// Token-lean structural projection of an [`ActionDef`] carried by the L1 pruned context.
+///
+/// L1 point-to-edit prompts mutate one node subtree. The target subtree already contains every
+/// action *binding* (`action` id + params), and patches are applied on top of the full head IR,
+/// so untouched actions are preserved verbatim by the patch engine. The full action body —
+/// especially user-facing confirm/toast copy — dominates the `l1_context_tokens <= 1_000` budget
+/// but is not needed to emit a node-scoped patch. This brief keeps the step outline and every
+/// structural reference (`op` / `entity` / `view_id` / `key` / `when` / `data` / branch shape)
+/// while stripping prose. L2 uses [`PackedIrContext::FullL2`], which retains complete
+/// [`ActionDef`]s.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActionBrief {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm_destructive: Option<bool>,
+    pub steps: Vec<serde_json::Value>,
+}
+
+/// Strictly pruned L1 IR context containing only the target subtree, its ancestor chain,
+/// referenced queries/actions/state, and the full `SchemaSpec`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PrunedIrContext {
+    pub ir_version: String,
+    pub meta: IslandMeta,
+    pub target_view_id: String,
+    pub selected_ir_node_id: String,
+    pub ancestor_path: Vec<AncestorStub>,
+    pub target_subtree: ViewNode,
+    pub schema: SchemaSpec,
+    pub state: BTreeMap<String, StateFieldSpec>,
+    pub queries: BTreeMap<String, QuerySpec>,
+    pub actions: BTreeMap<String, ActionBrief>,
+}
+
+/// Full context payload serialized into `user_prompt` for PatchIsland mode.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "context_level", rename_all = "snake_case")]
+pub enum PackedIrContext {
+    PrunedL1(Box<PrunedIrContext>),
+    FullL2(Box<IslandIr>),
+}
+
+/// Prompt context envelope containing zero real user records (only ≤ 3 local synthetic samples).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PromptPayload {
+    pub instruction: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub previous_instructions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ir_context: Option<PackedIrContext>,
+    pub synthetic_samples: BTreeMap<String, Vec<BTreeMap<String, HolmValue>>>,
+}
+
+/// Builds the privacy-safe [`PackedIrContext`] for `PatchIsland` mode (L1 pruned or L2 full).
+///
+/// This is split out of [`build_patch_user_prompt`] so the Shaper session can persist the exact
+/// serialized context byte size for per-attempt traces (P1-5).
+pub fn build_patch_ir_context(
+    base_ir: &IslandIr,
+    selected_ir_node_id: Option<&str>,
+) -> Result<PackedIrContext, BridgeError> {
+    Ok(match selected_ir_node_id {
+        Some(node_id) => {
+            let pruned = prune_ir_for_node(base_ir, node_id)?;
+            PackedIrContext::PrunedL1(Box::new(pruned))
+        }
+        None => PackedIrContext::FullL2(Box::new(base_ir.clone())),
+    })
+}
+
+/// Builds the privacy-safe `user_prompt` for `PatchIsland` mode (L1 pruned or L2 full).
+pub fn build_patch_user_prompt(
+    base_ir: &IslandIr,
+    selected_ir_node_id: Option<&str>,
+    instruction: &str,
+) -> Result<String, BridgeError> {
+    let ir_context = build_patch_ir_context(base_ir, selected_ir_node_id)?;
+
+    let synthetic_samples = generate_synthetic_samples(&base_ir.schema);
+    let payload = PromptPayload {
+        instruction: instruction.to_string(),
+        previous_instructions: Vec::new(),
+        ir_context: Some(ir_context),
+        synthetic_samples,
+    };
+
+    // Compact JSON keeps the deterministic local token estimate (and real prompt tokens) well
+    // under the L1 budget; the normalize layer tolerates any formatting drift on the way back.
+    let json = serde_json::to_string(&payload)?;
+    Ok(format!(
+        "请根据以下脱敏后的岛屿上下文与合成示例数据（非真实用户记录），输出一个合法的 `ShapeOutput` (`kind: \"patch\"`) JSON：\n\n```json\n{json}\n```"
+    ))
+}
+
+/// Deterministic local token estimate used by the prompt ratchet and L1 budget checks
+/// (design §1.3.4): `ceil(ascii_bytes / 3.8) + ceil(cjk_chars * 1.5)`.
+///
+/// ASCII runs are counted in bytes; every non-ASCII char is treated as one CJK-ish character.
+#[must_use]
+pub fn estimate_tokens(text: &str) -> usize {
+    let ascii_bytes = text.bytes().filter(|b| b.is_ascii()).count();
+    let cjk_chars = text.chars().filter(|c| !c.is_ascii()).count();
+    ((ascii_bytes as f64) / 3.8).ceil() as usize + ((cjk_chars as f64) * 1.5).ceil() as usize
+}
+
+/// Committed ratchet baseline for [`SHAPER_SYSTEM_PROMPT`] (design §1.3.4 / P0-1).
+///
+/// The system prompt token estimate must never exceed this constant unless the baseline itself is
+/// deliberately lowered with deletion evidence. The hard budget is [`SHAPER_PROMPT_TOKEN_LIMIT`]
+/// (`<= 1_400`); the ratchet baseline records the WS-A post-extension value.
+pub const SHAPER_PROMPT_TOKEN_LIMIT: usize = 1_400;
+/// WS-A v2 compressed baseline measured with [`estimate_tokens`] (3 primitive docs included,
+/// format narratives and embedded full examples moved to the Rust normalize layer / constants).
+pub const SHAPER_PROMPT_TOKEN_BASELINE: usize = 1_385;
+
+/// Builds the privacy-safe `user_prompt` for follow-up refinement rounds (`k >= 1`)
+/// on the current validated candidate IR.
+///
+/// Uses L1 subtree pruning when `selected_ir_node_id` still exists in `current_candidate_ir`,
+/// falling back gracefully to `FullL2` if an earlier round renamed or removed that node.
+pub fn build_refine_user_prompt(
+    current_candidate_ir: &IslandIr,
+    selected_ir_node_id: Option<&str>,
+    instruction_history: &[String],
+    follow_up_instruction: &str,
+) -> Result<String, BridgeError> {
+    let ir_context = match selected_ir_node_id {
+        Some(node_id) => match prune_ir_for_node(current_candidate_ir, node_id) {
+            Ok(pruned) => PackedIrContext::PrunedL1(Box::new(pruned)),
+            Err(BridgeError::TargetNodeNotFound { .. }) => {
+                PackedIrContext::FullL2(Box::new(current_candidate_ir.clone()))
+            }
+            Err(err) => return Err(err),
+        },
+        None => PackedIrContext::FullL2(Box::new(current_candidate_ir.clone())),
+    };
+
+    let synthetic_samples = generate_synthetic_samples(&current_candidate_ir.schema);
+    let payload = PromptPayload {
+        instruction: follow_up_instruction.to_string(),
+        previous_instructions: instruction_history.to_vec(),
+        ir_context: Some(ir_context),
+        synthetic_samples,
+    };
+
+    let json = serde_json::to_string(&payload)?;
+    Ok(format!(
+        "请基于当前预览版 IR 上下文与前序指令历史，叠加完成本轮追问微调需求，并输出一个合法的 `ShapeOutput` (`kind: \"patch\"`) JSON（切勿包含真实用户记录）：\n\n```json\n{json}\n```"
+    ))
+}
+
+/// Builds the `user_prompt` for `CreateIsland` mode (L3).
+pub fn build_create_user_prompt(instruction: &str) -> String {
+    format!(
+        "请根据以下需求从零构建一个完整的 Holm 岛屿 IR v0.5，并输出合法的 `ShapeOutput` (`kind: \"create_island\"`) JSON：\n\n用户需求：{instruction}\n\n要求：\n1. 必须包含 `views.home`，且所有 `ViewNode.id` 全局唯一。\n2. `List` 必须提供非空 `empty_state`，且禁止 `List` 嵌套 `List`。\n3. `Form(create)` 必须覆盖实体所有无 `default` 的必填字段。\n4. 所有表达式与模板必须符合 `holm-expr` 白名单并在 Gate 1~4 一次通过。"
+    )
+}
+
+/// Extracts only the target node subtree, its ancestor path, referenced queries/actions/state,
+/// and the complete `SchemaSpec` for L1 scoped modifications.
+pub fn prune_ir_for_node(
+    ir: &IslandIr,
+    selected_ir_node_id: &str,
+) -> Result<PrunedIrContext, BridgeError> {
+    let mut found: Option<(&str, Vec<AncestorStub>, ViewNode)> = None;
+    for (view_id, root) in &ir.views {
+        let mut ancestors = Vec::new();
+        if let Some(target) = find_with_ancestors(root, selected_ir_node_id, &mut ancestors) {
+            found = Some((view_id.as_str(), ancestors, target.clone()));
+            break;
+        }
+    }
+
+    let Some((target_view_id, ancestor_path, target_subtree)) = found else {
+        return Err(BridgeError::TargetNodeNotFound {
+            island_id: ir.meta.island_id.clone(),
+            node_id: selected_ir_node_id.to_string(),
+        });
+    };
+
+    let mut ref_queries = BTreeSet::new();
+    let mut ref_actions = BTreeSet::new();
+    let mut ref_state = BTreeSet::new();
+
+    collect_node_refs(
+        &target_subtree,
+        &mut ref_queries,
+        &mut ref_actions,
+        &mut ref_state,
+    );
+
+    // Collect actions and any queries/state they reference. The L1 context carries only a
+    // token-lean structural brief of each action (full bodies remain in the head IR and in L2).
+    let mut actions = BTreeMap::new();
+    for aid in &ref_actions {
+        if let Some(def) = ir.actions.get(aid) {
+            collect_action_refs(def, &mut ref_queries, &mut ref_state);
+            actions.insert(aid.clone(), action_brief(def));
+        }
+    }
+
+    // Transitively resolve cross-query references (`queries.<other>.<col>`).
+    let mut queries = BTreeMap::new();
+    let mut queue: Vec<String> = ref_queries.iter().cloned().collect();
+    let mut visited_queries = BTreeSet::new();
+    while let Some(qid) = queue.pop() {
+        if !visited_queries.insert(qid.clone()) {
+            continue;
+        }
+        if let Some(qspec) = ir.queries.get(&qid) {
+            let mut sub_queries = BTreeSet::new();
+            collect_query_refs(qspec, &mut sub_queries, &mut ref_state);
+            for sub in sub_queries {
+                if !visited_queries.contains(&sub) {
+                    queue.push(sub);
+                }
+            }
+            queries.insert(qid, qspec.clone());
+        }
+    }
+
+    let mut state = BTreeMap::new();
+    for key in &ref_state {
+        if let Some(spec) = ir.state.get(key) {
+            state.insert(key.clone(), spec.clone());
+        }
+    }
+
+    Ok(PrunedIrContext {
+        ir_version: ir.ir_version.clone(),
+        meta: ir.meta.clone(),
+        target_view_id: target_view_id.to_string(),
+        selected_ir_node_id: selected_ir_node_id.to_string(),
+        ancestor_path,
+        target_subtree,
+        schema: ir.schema.clone(),
+        state,
+        queries,
+        actions,
+    })
+}
+
+fn find_with_ancestors<'a>(
+    node: &'a ViewNode,
+    target_id: &str,
+    ancestors: &mut Vec<AncestorStub>,
+) -> Option<&'a ViewNode> {
+    if node.id == target_id {
+        return Some(node);
+    }
+
+    let stub = AncestorStub {
+        id: node.id.clone(),
+        node_type: node.kind.type_name().to_string(),
+        label: node.display_label().map(str::to_owned),
+        toolbar_ids: match &node.kind {
+            ViewNodeKind::Page { toolbar, .. } => toolbar.iter().map(|n| n.id.clone()).collect(),
+            _ => Vec::new(),
+        },
+        children_ids: node
+            .all_child_nodes()
+            .into_iter()
+            .filter_map(|(slot, c)| {
+                if matches!(slot, holm_ir::ContainerSlot::Children) {
+                    Some(c.id.clone())
+                } else {
+                    None
+                }
+            })
+            .collect(),
+    };
+
+    ancestors.push(stub);
+    for (_, child) in node.all_child_nodes() {
+        if let Some(found) = find_with_ancestors(child, target_id, ancestors) {
+            return Some(found);
+        }
+    }
+    ancestors.pop();
+    None
+}
+
+fn collect_node_refs(
+    node: &ViewNode,
+    queries: &mut BTreeSet<String>,
+    actions: &mut BTreeSet<String>,
+    state: &mut BTreeSet<String>,
+) {
+    if let Ok(json_str) = serde_json::to_string(node) {
+        extract_prefixed_identifiers(&json_str, "queries.", queries);
+        extract_prefixed_identifiers(&json_str, "state.", state);
+    }
+
+    match &node.kind {
+        ViewNodeKind::Chart { data, .. } | ViewNodeKind::List { data, .. } => {
+            if let Some(qid) = data.trim().strip_prefix("queries.") {
+                if let Some(head) = qid.split('.').next() {
+                    if !head.is_empty() {
+                        queries.insert(head.to_string());
+                    }
+                }
+            }
+        }
+        ViewNodeKind::RecordRow {
+            on_tap: Some(binding),
+            ..
+        }
+        | ViewNodeKind::EmptyState {
+            action: Some(binding),
+            ..
+        } => {
+            actions.insert(binding.action.clone());
+        }
+        ViewNodeKind::ChipItem { action, .. }
+        | ViewNodeKind::Button { action, .. }
+        | ViewNodeKind::IconButton { action, .. } => {
+            actions.insert(action.action.clone());
+        }
+        ViewNodeKind::SearchBar { state_key, .. }
+        | ViewNodeKind::SegmentedControl { state_key, .. } => {
+            state.insert(state_key.clone());
+        }
+        ViewNodeKind::Form { submit_action, .. } => {
+            actions.insert(submit_action.clone());
+        }
+        _ => {}
+    }
+
+    if let ViewNodeKind::List {
+        on_delete: Some(binding),
+        ..
+    } = &node.kind
+    {
+        actions.insert(binding.action.clone());
+    }
+
+    for (_, child) in node.all_child_nodes() {
+        collect_node_refs(child, queries, actions, state);
+    }
+}
+
+fn collect_query_refs(
+    qspec: &QuerySpec,
+    queries: &mut BTreeSet<String>,
+    state: &mut BTreeSet<String>,
+) {
+    if let Ok(json_str) = serde_json::to_string(qspec) {
+        extract_prefixed_identifiers(&json_str, "queries.", queries);
+        extract_prefixed_identifiers(&json_str, "state.", state);
+    }
+}
+
+fn collect_action_refs(
+    def: &ActionDef,
+    queries: &mut BTreeSet<String>,
+    state: &mut BTreeSet<String>,
+) {
+    if let Ok(json_str) = serde_json::to_string(def) {
+        extract_prefixed_identifiers(&json_str, "queries.", queries);
+        extract_prefixed_identifiers(&json_str, "state.", state);
+    }
+    for step in &def.steps {
+        collect_step_state_refs(step, state);
+    }
+}
+
+fn collect_step_state_refs(step: &ActionStep, state: &mut BTreeSet<String>) {
+    match step {
+        ActionStep::SetState { key, .. } => {
+            state.insert(key.clone());
+        }
+        ActionStep::Branch {
+            then, else_steps, ..
+        } => {
+            for s in then.iter().chain(else_steps.iter()) {
+                collect_step_state_refs(s, state);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Builds the token-lean [`ActionBrief`] for an L1 context (see [`ActionBrief`]).
+fn action_brief(def: &ActionDef) -> ActionBrief {
+    ActionBrief {
+        confirm_destructive: def.confirm.as_ref().map(|c| c.destructive),
+        // Feedback-only steps (haptic/toast/dismiss) carry no structural reference and are
+        // preserved verbatim from the head IR by the patch engine, so omit them from the brief.
+        steps: def.steps.iter().filter_map(compact_step).collect(),
+    }
+}
+
+/// Projects one action step to structural JSON, dropping user-facing prose (`message`/
+/// confirm copy) and pure feedback steps (haptic/toast/dismiss). Preserves op kind, references,
+/// mappings and branch shape.
+fn compact_step(step: &ActionStep) -> Option<serde_json::Value> {
+    use serde_json::json;
+    Some(match step {
+        ActionStep::Validate {
+            condition,
+            field_id,
+            ..
+        } => {
+            let mut v = json!({ "op": "validate", "condition": condition });
+            if let Some(field_id) = field_id {
+                v["field_id"] = json!(field_id);
+            }
+            v
+        }
+        ActionStep::SetState { key, value } => {
+            json!({ "op": "set_state", "key": key, "value": value })
+        }
+        ActionStep::Branch {
+            when,
+            then,
+            else_steps,
+        } => json!({
+            "op": "branch",
+            "when": when,
+            "then": then.iter().filter_map(compact_step).collect::<Vec<_>>(),
+            "else_steps": else_steps.iter().filter_map(compact_step).collect::<Vec<_>>(),
+        }),
+        ActionStep::InsertRecord { entity, data } => {
+            json!({ "op": "insert_record", "entity": entity, "data": data })
+        }
+        ActionStep::UpdateRecord {
+            entity,
+            record_id,
+            data,
+        } => json!({
+            "op": "update_record",
+            "entity": entity,
+            "record_id": record_id,
+            "data": data,
+        }),
+        ActionStep::DeleteRecord { entity, record_id } => {
+            json!({ "op": "delete_record", "entity": entity, "record_id": record_id })
+        }
+        ActionStep::Navigate {
+            view_id,
+            presentation,
+            params,
+        } => json!({
+            "op": "navigate",
+            "view_id": view_id,
+            "presentation": presentation,
+            "params": params,
+        }),
+        ActionStep::Dismiss | ActionStep::Haptic { .. } | ActionStep::Toast { .. } => {
+            return None;
+        }
+    })
+}
+
+fn extract_prefixed_identifiers(text: &str, prefix: &str, out: &mut BTreeSet<String>) {
+    let mut rest = text;
+    while let Some(idx) = rest.find(prefix) {
+        let after = &rest[idx + prefix.len()..];
+        let ident: String = after
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        if !ident.is_empty() {
+            out.insert(ident);
+        }
+        rest = after;
+    }
+}
+
+/// Generates ≤ 3 deterministic synthetic mock records locally from [`SchemaSpec`] ONLY.
+///
+/// Strictly never reads SQLite `records` or any real user data.
+#[must_use]
+pub fn generate_synthetic_samples(
+    schema: &SchemaSpec,
+) -> BTreeMap<String, Vec<BTreeMap<String, HolmValue>>> {
+    let mut result = BTreeMap::new();
+    let entity_count = schema.entities.len();
+    if entity_count == 0 {
+        return result;
+    }
+
+    let mut remaining = MAX_SYNTHETIC_SAMPLES;
+    for (idx_entity, (entity_id, entity_spec)) in schema.entities.iter().enumerate() {
+        if remaining == 0 {
+            break;
+        }
+        let entities_left = entity_count - idx_entity;
+        let quota = if entities_left == 1 {
+            remaining
+        } else {
+            // Leave at least 1 slot per remaining entity when possible.
+            let max_here = remaining.saturating_sub(entities_left - 1).max(1);
+            max_here.min(remaining)
+        };
+
+        let rows = (0..quota)
+            .map(|row_idx| synthesize_row(entity_id, entity_spec, row_idx))
+            .collect();
+        remaining -= quota;
+        result.insert(entity_id.clone(), rows);
+    }
+
+    result
+}
+
+fn synthesize_row(
+    entity_id: &str,
+    entity_spec: &EntitySpec,
+    row_idx: usize,
+) -> BTreeMap<String, HolmValue> {
+    let mut row = BTreeMap::new();
+    for (field_name, field_spec) in &entity_spec.fields {
+        row.insert(
+            field_name.clone(),
+            synthesize_field_value(entity_id, field_name, field_spec, row_idx),
+        );
+    }
+    row
+}
+
+fn synthesize_field_value(
+    entity_id: &str,
+    field_name: &str,
+    spec: &FieldSpec,
+    row_idx: usize,
+) -> HolmValue {
+    match spec.field_type {
+        FieldType::Text => {
+            if let Some(HolmValue::Text(def)) = &spec.default {
+                if !def.is_empty() && row_idx == 0 {
+                    return HolmValue::Text(def.clone());
+                }
+            }
+            HolmValue::Text(format!("mock_{entity_id}_{field_name}_{}", row_idx + 1))
+        }
+        FieldType::Number => {
+            let min = spec.min.unwrap_or(1.0);
+            let max = spec.max.unwrap_or(min + 100.0);
+            let (lo, hi) = if min <= max { (min, max) } else { (max, min) };
+            let factor = match row_idx {
+                0 => 0.25,
+                1 => 0.50,
+                _ => 0.75,
+            };
+            let val = ((lo + (hi - lo) * factor) * 100.0).round() / 100.0;
+            HolmValue::Float(val.clamp(lo, hi))
+        }
+        FieldType::Timestamp => {
+            HolmValue::TimestampMs(SYNTHETIC_BASE_TS_MS - (row_idx as i64) * 3_600_000)
+        }
+        FieldType::Enum => {
+            if let Some(values) = &spec.enum_values {
+                if !values.is_empty() {
+                    let picked = &values[row_idx % values.len()];
+                    return HolmValue::Text(picked.clone());
+                }
+            }
+            if let Some(HolmValue::Text(def)) = &spec.default {
+                HolmValue::Text(def.clone())
+            } else {
+                HolmValue::Text("option_1".to_string())
+            }
+        }
+        FieldType::Bool => HolmValue::Bool(row_idx.is_multiple_of(2)),
+    }
+}

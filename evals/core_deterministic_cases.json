@@ -1,0 +1,310 @@
+[
+  {
+    "id": "eval_01_caffeine_l1_update_card",
+    "description": "L1 局部修改：咖啡因雷达修改体内残留卡片标题与色调（含 Markdown 代码块包裹容错与 L1 上下文裁剪验证）",
+    "seed": "caffeine_tracker",
+    "mode": {
+      "type": "patch_island",
+      "island_id": "caffeine_tracker",
+      "selected_ir_node_id": "card_active_mg"
+    },
+    "instruction": "把「当前体内残留」卡片标题改为「实时体内残留」，色调改为 warning",
+    "seed_records": [
+      {
+        "entity": "entry",
+        "payload": {
+          "drink": "PII_ESPRESSO_SECRET_01",
+          "mg": 145.0,
+          "size_ml": 60.0,
+          "taken_at": 1765947600000,
+          "note": "PII_CAFE_NOTE_ALPHA"
+        }
+      }
+    ],
+    "forbidden_prompt_tokens": ["PII_ESPRESSO_SECRET_01", "PII_CAFE_NOTE_ALPHA", "145"],
+    "expected_l1_omitted_tokens": ["chart_last_7_days", "list_today_entries", "create_entry_page"],
+    "mock_llm_responses": [
+      "```json\n{\"kind\":\"patch\",\"summary\":\"更新实时体内残留卡片标题与色调\",\"ops\":[{\"op\":\"ui.update_node\",\"view_id\":\"home\",\"node_id\":\"card_active_mg\",\"props_patch\":{\"label\":\"实时体内残留\",\"tone\":\"warning\"}}]}\n```"
+    ],
+    "expected_final_status": "ready_and_committed",
+    "expected_schema_rev": 1,
+    "expected_diff_node_ids": ["card_active_mg"]
+  },
+  {
+    "id": "eval_02_caffeine_l1_add_chip",
+    "description": "L1 局部修改：在快捷标签组中锚点插入「抹茶拿铁 +70mg」，保留既有快捷按钮不被覆盖",
+    "seed": "caffeine_tracker",
+    "mode": {
+      "type": "patch_island",
+      "island_id": "caffeine_tracker",
+      "selected_ir_node_id": "quick_chips"
+    },
+    "instruction": "在冰美式之后新增一个「抹茶拿铁 +70mg」快捷打卡标签",
+    "seed_records": [
+      {
+        "entity": "entry",
+        "payload": {
+          "drink": "PII_LATTE_SECRET_02",
+          "mg": 95.0,
+          "size_ml": 300.0,
+          "taken_at": 1765947600000,
+          "note": "PII_NOTE_BETA"
+        }
+      }
+    ],
+    "forbidden_prompt_tokens": ["PII_LATTE_SECRET_02", "PII_NOTE_BETA"],
+    "expected_l1_omitted_tokens": ["chart_last_7_days", "form_edit_entry"],
+    "mock_llm_responses": [
+      "{\"kind\":\"patch\",\"summary\":\"新增抹茶拿铁快捷标签\",\"ops\":[{\"op\":\"ui.insert_node\",\"view_id\":\"home\",\"parent_id\":\"quick_chips\",\"slot\":\"children\",\"anchor\":{\"position\":\"after\",\"sibling_id\":\"chip_americano\"},\"node\":{\"id\":\"chip_matcha\",\"type\":\"chip_item\",\"label\":\"抹茶拿铁 +70mg\",\"icon\":\"leaf.fill\",\"action\":{\"action\":\"quick_add\",\"params\":{\"drink\":\"抹茶拿铁\",\"mg\":\"70\",\"size_ml\":\"320\"}}}}]}"
+    ],
+    "expected_final_status": "ready_and_committed",
+    "expected_schema_rev": 1,
+    "expected_diff_node_ids": ["chip_matcha"]
+  },
+  {
+    "id": "eval_03_caffeine_l2_add_field_with_default",
+    "description": "L2 全局演进：新增带 default 的必填字段 is_iced 并更新列表行模板，验证旧记录无损水合与 schema_rev 递增",
+    "seed": "caffeine_tracker",
+    "mode": {
+      "type": "patch_island",
+      "island_id": "caffeine_tracker",
+      "selected_ir_node_id": null
+    },
+    "instruction": "为 entry 实体新增必填布尔字段 is_iced（默认 false），并在今日记录列表副标题中展示饮品容量和备注",
+    "seed_records": [
+      {
+        "entity": "entry",
+        "payload": {
+          "drink": "PII_COLD_BREW_03",
+          "mg": 180.0,
+          "size_ml": 400.0,
+          "taken_at": 1765947600000,
+          "note": "PII_MORNING_MEMO"
+        }
+      }
+    ],
+    "forbidden_prompt_tokens": ["PII_COLD_BREW_03", "PII_MORNING_MEMO"],
+    "expected_l1_omitted_tokens": [],
+    "mock_llm_responses": [
+      "{\"kind\":\"patch\",\"summary\":\"新增冰饮标记字段并优化记录展示\",\"ops\":[{\"op\":\"schema.add_field\",\"entity\":\"entry\",\"field\":\"is_iced\",\"spec\":{\"field_type\":\"bool\",\"required\":true,\"default\":false}},{\"op\":\"ui.update_node\",\"view_id\":\"home\",\"node_id\":\"row_today_entry\",\"props_patch\":{\"badge\":\"已记录\"}}]}"
+    ],
+    "expected_final_status": "ready_and_committed",
+    "expected_schema_rev": 2,
+    "expected_diff_node_ids": ["row_today_entry"]
+  },
+  {
+    "id": "eval_04_ledger_l1_add_category_chart",
+    "description": "L1 局部修改：极简日常记账在支出分类占比区块前插柱状图并渲染真实记录聚合结果",
+    "seed": "daily_ledger",
+    "mode": {
+      "type": "patch_island",
+      "island_id": "daily_ledger",
+      "selected_ir_node_id": "sec_category_breakdown"
+    },
+    "instruction": "在支出分类占比区块顶部添加按分类统计金额的柱状图",
+    "seed_records": [
+      {
+        "entity": "transaction",
+        "payload": {
+          "title": "PII_PRIVATE_DINNER_04",
+          "amount": 268.0,
+          "kind": "expense",
+          "category": "餐饮",
+          "spent_at": 1765947600000,
+          "note": "PII_LEDGER_NOTE"
+        }
+      }
+    ],
+    "forbidden_prompt_tokens": ["PII_PRIVATE_DINNER_04", "PII_LEDGER_NOTE", "268"],
+    "expected_l1_omitted_tokens": ["list_transactions", "row_transaction", "form_create_tx"],
+    "mock_llm_responses": [
+      "{\"kind\":\"patch\",\"summary\":\"在支出分类区块新增分类柱状图\",\"ops\":[{\"op\":\"ui.insert_node\",\"view_id\":\"home\",\"parent_id\":\"sec_category_breakdown\",\"slot\":\"children\",\"anchor\":{\"position\":\"prepend\"},\"node\":{\"id\":\"chart_category_bar\",\"type\":\"chart\",\"chart_type\":\"bar\",\"data\":\"queries.category_breakdown\",\"x\":\"category\",\"y\":\"total\",\"y_label\":\"元\",\"tone\":\"accent\"}}]}"
+    ],
+    "expected_final_status": "ready_and_committed",
+    "expected_schema_rev": 1,
+    "expected_diff_node_ids": ["chart_category_bar"]
+  },
+  {
+    "id": "eval_05_ledger_l2_add_filter_chip",
+    "description": "L2 全局演进：记账岛新增最低金额筛选 state、Action 与筛选芯片并更新明细查询",
+    "seed": "daily_ledger",
+    "mode": {
+      "type": "patch_island",
+      "island_id": "daily_ledger",
+      "selected_ir_node_id": null
+    },
+    "instruction": "新增最低金额筛选状态 min_amount，在快捷筛选栏增加「百元以上」按钮并更新收支明细过滤条件",
+    "seed_records": [
+      {
+        "entity": "transaction",
+        "payload": {
+          "title": "PII_FLIGHT_TICKET_05",
+          "amount": 980.0,
+          "kind": "expense",
+          "category": "交通",
+          "spent_at": 1765947600000,
+          "note": "PII_TRIP_SECRET"
+        }
+      }
+    ],
+    "forbidden_prompt_tokens": ["PII_FLIGHT_TICKET_05", "PII_TRIP_SECRET", "980"],
+    "expected_l1_omitted_tokens": [],
+    "mock_llm_responses": [
+      "{\"kind\":\"patch\",\"summary\":\"新增百元以上大额筛选功能\",\"ops\":[{\"op\":\"state.upsert\",\"key\":\"min_amount\",\"spec\":{\"field_type\":\"number\",\"default\":0}},{\"op\":\"action.upsert\",\"action_id\":\"set_min_amount\",\"def\":{\"steps\":[{\"op\":\"set_state\",\"key\":\"min_amount\",\"value\":\"args.min\"}]}},{\"op\":\"query.upsert\",\"query_id\":\"filtered_transactions\",\"spec\":{\"entity\":\"transaction\",\"filter\":\"in_month(spent_at, state.month_offset) && amount >= state.min_amount && (state.kind_filter == 'all' || kind == state.kind_filter) && (state.search == '' || contains(lower(title), lower(state.search)) || contains(lower(category), lower(state.search)) || contains(lower(note), lower(state.search)))\",\"order_by\":{\"expr\":\"spent_at\",\"direction\":\"desc\"},\"limit\":100}},{\"op\":\"ui.insert_node\",\"view_id\":\"home\",\"parent_id\":\"kind_filter_chips\",\"slot\":\"children\",\"anchor\":{\"position\":\"append\"},\"node\":{\"id\":\"chip_min_100\",\"type\":\"chip_item\",\"label\":\"百元以上\",\"active\":\"state.min_amount >= 100\",\"action\":{\"action\":\"set_min_amount\",\"params\":{\"min\":\"100\"}}}}]}"
+    ],
+    "expected_final_status": "ready_and_committed",
+    "expected_schema_rev": 1,
+    "expected_diff_node_ids": ["chip_min_100"]
+  },
+  {
+    "id": "eval_06_habit_l1_update_metrics",
+    "description": "L1 局部修改：习惯打卡修改累计完成卡片文案与色调",
+    "seed": "habit_pulse",
+    "mode": {
+      "type": "patch_island",
+      "island_id": "habit_pulse",
+      "selected_ir_node_id": "habit_metrics"
+    },
+    "instruction": "把「累计完成」卡片的标签改成「总打卡次数」，色调改为 accent",
+    "seed_records": [
+      {
+        "entity": "checkins",
+        "payload": {
+          "habit": "力量训练",
+          "checked_at": 1765947600000,
+          "duration_min": 73.0,
+          "note": "PII_GYM_NOTE_06"
+        }
+      }
+    ],
+    "forbidden_prompt_tokens": ["PII_GYM_NOTE_06", "73"],
+    "expected_l1_omitted_tokens": ["chart_habit_7d", "form_create_checkin"],
+    "mock_llm_responses": [
+      "{\"kind\":\"patch\",\"summary\":\"调整总打卡次数卡片标签与色调\",\"ops\":[{\"op\":\"ui.update_node\",\"view_id\":\"home\",\"node_id\":\"card_total_checkins\",\"props_patch\":{\"label\":\"总打卡次数\",\"tone\":\"accent\"}}]}"
+    ],
+    "expected_final_status": "ready_and_committed",
+    "expected_schema_rev": 1,
+    "expected_diff_node_ids": ["card_total_checkins"]
+  },
+  {
+    "id": "eval_07_habit_l2_chart_line_and_threshold",
+    "description": "L2 全局演进：将习惯近 7 日柱状图切换为每日投入分钟数折线图并添加 30 分钟参考线",
+    "seed": "habit_pulse",
+    "mode": {
+      "type": "patch_island",
+      "island_id": "habit_pulse",
+      "selected_ir_node_id": null
+    },
+    "instruction": "将近 7 日打卡趋势图改为折线图展示每日训练分钟数，并增加 30 分钟参考目标线",
+    "seed_records": [
+      {
+        "entity": "checkins",
+        "payload": {
+          "habit": "力量训练",
+          "checked_at": 1765947600000,
+          "duration_min": 55.0,
+          "note": "PII_HABIT_LOG_07"
+        }
+      }
+    ],
+    "forbidden_prompt_tokens": ["PII_HABIT_LOG_07", "55"],
+    "expected_l1_omitted_tokens": [],
+    "mock_llm_responses": [
+      "{\"kind\":\"patch\",\"summary\":\"趋势图改为分钟数折线图并加入目标线\",\"ops\":[{\"op\":\"ui.update_node\",\"view_id\":\"home\",\"node_id\":\"chart_habit_7d\",\"props_patch\":{\"chart_type\":\"line\",\"y\":\"minutes\",\"y_label\":\"分钟\",\"threshold_line\":{\"value\":30.0,\"label\":\"每日目标 30 分钟\",\"tone\":\"positive\"}}}]}"
+    ],
+    "expected_final_status": "ready_and_committed",
+    "expected_schema_rev": 1,
+    "expected_diff_node_ids": ["chart_habit_7d"]
+  },
+  {
+    "id": "eval_08_l3_create_reading_island",
+    "description": "L3 从零建岛：创建「阅读书摘」新岛屿并完成四道闸门校验与持久化",
+    "seed": null,
+    "mode": {
+      "type": "create_island"
+    },
+    "instruction": "从零创建一个「阅读书摘」岛屿，支持记录书名、已读页数、评分和阅读笔记，首页展示总页数和最近记录并支持表单新增",
+    "seed_records": [],
+    "forbidden_prompt_tokens": [],
+    "expected_l1_omitted_tokens": [],
+    "mock_llm_responses": [
+      "```json\n{\"kind\":\"create_island\",\"ir_version\":\"0.5\",\"meta\":{\"island_id\":\"reading_log\",\"name\":\"阅读书摘\",\"description\":\"记录每日阅读页数与读书笔记\",\"icon\":\"book.fill\",\"accent\":\"teal\",\"capabilities\":[\"local_storage\"]},\"schema\":{\"entities\":{\"book_note\":{\"label\":\"阅读记录\",\"fields\":{\"book_title\":{\"field_type\":\"text\",\"required\":true,\"index_slot\":\"text_1\"},\"pages\":{\"field_type\":\"number\",\"required\":true,\"min\":1.0,\"max\":2000.0,\"index_slot\":\"num_1\"},\"read_at\":{\"field_type\":\"timestamp\",\"required\":true,\"index_slot\":\"ts_1\"},\"note\":{\"field_type\":\"text\",\"required\":false,\"default\":\"\"}}}}},\"state\":{},\"queries\":{\"reading_summary\":{\"entity\":\"book_note\",\"aggregate\":{\"total_pages\":\"round(sum(pages), 0)\",\"note_count\":\"count()\"}},\"recent_notes\":{\"entity\":\"book_note\",\"order_by\":{\"expr\":\"read_at\",\"direction\":\"desc\"},\"limit\":50}},\"views\":{\"home\":{\"id\":\"reading_home\",\"type\":\"page\",\"title\":\"阅读书摘\",\"subtitle\":\"每日阅读积累\",\"desktop_layout\":\"two_column\",\"toolbar\":[{\"id\":\"tb_add_book\",\"type\":\"icon_button\",\"icon\":\"plus\",\"label\":\"记一笔阅读\",\"action\":{\"action\":\"open_create\"}}],\"children\":[{\"id\":\"reading_metrics\",\"type\":\"metric_grid\",\"columns\":2,\"children\":[{\"id\":\"card_total_pages\",\"type\":\"metric_card\",\"label\":\"累计阅读\",\"value\":\"{{queries.reading_summary.total_pages}} 页\",\"tone\":\"accent\"},{\"id\":\"card_note_count\",\"type\":\"metric_card\",\"label\":\"书摘总数\",\"value\":\"{{queries.reading_summary.note_count}} 条\",\"tone\":\"positive\"}]},{\"id\":\"sec_recent_reading\",\"type\":\"section\",\"title\":\"最近书摘\",\"children\":[{\"id\":\"list_reading_notes\",\"type\":\"list\",\"data\":\"queries.recent_notes\",\"item_template\":{\"id\":\"row_reading_note\",\"type\":\"record_row\",\"title\":\"{{item.book_title}}\",\"subtitle\":\"{{item.note}}\",\"trailing\":\"{{item.pages}} 页\"},\"empty_state\":{\"id\":\"empty_reading_notes\",\"type\":\"empty_state\",\"icon\":\"book\",\"title\":\"暂无阅读记录\",\"subtitle\":\"点击右上角 + 记录第一本正在读的书\",\"action_label\":\"记一笔\",\"action\":{\"action\":\"open_create\"}}}]}]},\"create_note\":{\"id\":\"create_note_page\",\"type\":\"page\",\"title\":\"新增阅读记录\",\"children\":[{\"id\":\"form_create_note\",\"type\":\"form\",\"entity\":\"book_note\",\"mode\":\"create\",\"submit_action\":\"create_note\",\"submit_label\":\"保存\",\"children\":[{\"id\":\"input_book_title\",\"type\":\"field_input\",\"field\":\"book_title\",\"label\":\"书名\"},{\"id\":\"input_pages\",\"type\":\"field_input\",\"field\":\"pages\",\"label\":\"页数\"},{\"id\":\"input_read_at\",\"type\":\"field_input\",\"field\":\"read_at\",\"label\":\"阅读时间\"},{\"id\":\"input_note\",\"type\":\"field_input\",\"field\":\"note\",\"label\":\"摘录笔记\"}]}]}},\"actions\":{\"open_create\":{\"steps\":[{\"op\":\"navigate\",\"view_id\":\"create_note\",\"presentation\":\"sheet\"}]},\"create_note\":{\"steps\":[{\"op\":\"validate\",\"condition\":\"len(form.book_title) > 0\",\"field_id\":\"input_book_title\",\"message\":\"请输入书名\"},{\"op\":\"insert_record\",\"entity\":\"book_note\",\"data\":{\"book_title\":\"form.book_title\",\"pages\":\"form.pages\",\"read_at\":\"coalesce(form.read_at, now())\",\"note\":\"coalesce(form.note, '')\"}},{\"op\":\"toast\",\"message\":\"已保存阅读记录\",\"tone\":\"positive\"},{\"op\":\"dismiss\"}]}}}\n```"
+    ],
+    "expected_final_status": "ready_and_committed",
+    "expected_schema_rev": 1,
+    "expected_diff_node_ids": []
+  },
+  {
+    "id": "eval_09_adversarial_self_heal_missing_query_and_default",
+    "description": "对抗自愈 #1：首次 Patch 故意漏写必填字段 default 并引用不存在的 Query，被 Gate 2/3 拦截并在第 2 次自愈通过，同时验证零隐私泄漏",
+    "seed": "caffeine_tracker",
+    "mode": {
+      "type": "patch_island",
+      "island_id": "caffeine_tracker",
+      "selected_ir_node_id": null
+    },
+    "instruction": "新增必填字段 caffeine_source（来源）并添加来源汇总卡片",
+    "seed_records": [
+      {
+        "entity": "entry",
+        "payload": {
+          "drink": "SECRET_BLUE_MOUNTAIN_LATTE_991",
+          "mg": 188.0,
+          "size_ml": 360.0,
+          "taken_at": 1765947600000,
+          "note": "PRIVATE_BOSS_MEETING_XYZ"
+        }
+      }
+    ],
+    "forbidden_prompt_tokens": ["SECRET_BLUE_MOUNTAIN_LATTE_991", "PRIVATE_BOSS_MEETING_XYZ", "188"],
+    "expected_l1_omitted_tokens": [],
+    "mock_llm_responses": [
+      "{\"kind\":\"patch\",\"summary\":\"错误的首次尝试：缺 default 且引用不存在 query\",\"ops\":[{\"op\":\"schema.add_field\",\"entity\":\"entry\",\"field\":\"caffeine_source\",\"spec\":{\"field_type\":\"text\",\"required\":true}},{\"op\":\"ui.insert_node\",\"view_id\":\"home\",\"parent_id\":\"today_metrics\",\"slot\":\"children\",\"anchor\":{\"position\":\"append\"},\"node\":{\"id\":\"card_source_count\",\"type\":\"metric_card\",\"label\":\"今日来源\",\"value\":\"{{queries.nonexistent_source_query.total}} 条\"}}]}",
+      "{\"kind\":\"patch\",\"summary\":\"补充字段默认值与合法查询并新增统计卡片\",\"ops\":[{\"op\":\"schema.add_field\",\"entity\":\"entry\",\"field\":\"caffeine_source\",\"spec\":{\"field_type\":\"text\",\"required\":true,\"default\":\"咖啡\"}},{\"op\":\"query.upsert\",\"query_id\":\"source_summary\",\"spec\":{\"entity\":\"entry\",\"filter\":\"is_today(taken_at)\",\"aggregate\":{\"total_cups\":\"count()\"}}},{\"op\":\"ui.insert_node\",\"view_id\":\"home\",\"parent_id\":\"today_metrics\",\"slot\":\"children\",\"anchor\":{\"position\":\"append\"},\"node\":{\"id\":\"card_source_count\",\"type\":\"metric_card\",\"label\":\"今日来源统计\",\"value\":\"{{queries.source_summary.total_cups}} 杯\",\"tone\":\"positive\"}}]}"
+    ],
+    "expected_heal_stages": ["正在自动修复校验问题 (1/5)"],
+    "expected_heal_diagnostic_codes": ["unknown_query", "required_field_missing_default"],
+    "expected_final_status": "ready_and_committed",
+    "expected_schema_rev": 2,
+    "expected_diff_node_ids": ["card_source_count"]
+  },
+  {
+    "id": "eval_10_adversarial_self_heal_array_replace_and_nested_list",
+    "description": "对抗自愈 #2：第 1 次尝试整替 children 数组被抗脆弱 Patch 拦截，第 2 次尝试嵌套 List 被 Gate 4 拦截，第 3 次自愈通过且全程零隐私泄漏",
+    "seed": "daily_ledger",
+    "mode": {
+      "type": "patch_island",
+      "island_id": "daily_ledger",
+      "selected_ir_node_id": null
+    },
+    "instruction": "在收支明细分区顶部添加一条记账提示文本",
+    "seed_records": [
+      {
+        "entity": "transaction",
+        "payload": {
+          "title": "TOP_SECRET_DINNER_8842",
+          "amount": 520.5,
+          "kind": "expense",
+          "category": "餐饮",
+          "spent_at": 1765947600000,
+          "note": "CONFIDENTIAL_CARD_4242"
+        }
+      }
+    ],
+    "forbidden_prompt_tokens": ["TOP_SECRET_DINNER_8842", "CONFIDENTIAL_CARD_4242", "520.5"],
+    "expected_l1_omitted_tokens": [],
+    "mock_llm_responses": [
+      "{\"kind\":\"patch\",\"summary\":\"错误尝试1：禁止在 ui.update_node 中整替 children\",\"ops\":[{\"op\":\"ui.update_node\",\"view_id\":\"home\",\"node_id\":\"kind_filter_chips\",\"props_patch\":{\"children\":[]}}]}",
+      "{\"kind\":\"patch\",\"summary\":\"错误尝试2：禁止 List 嵌套 List\",\"ops\":[{\"op\":\"ui.replace_node\",\"view_id\":\"home\",\"node_id\":\"row_transaction\",\"new_node\":{\"id\":\"nested_tx_list\",\"type\":\"list\",\"data\":\"queries.filtered_transactions\",\"item_template\":{\"id\":\"nested_row\",\"type\":\"record_row\",\"title\":\"{{item.title}}\"},\"empty_state\":{\"id\":\"nested_empty\",\"type\":\"empty_state\",\"title\":\"无数据\"}}}]}",
+      "{\"kind\":\"patch\",\"summary\":\"在收支明细顶部添加提示文本\",\"ops\":[{\"op\":\"ui.insert_node\",\"view_id\":\"home\",\"parent_id\":\"sec_transactions\",\"slot\":\"children\",\"anchor\":{\"position\":\"prepend\"},\"node\":{\"id\":\"text_ledger_tip\",\"type\":\"text\",\"content\":\"点击任意账单可进入编辑或删除\",\"style\":\"caption\",\"tone\":\"neutral\"}}]}"
+    ],
+    "expected_heal_stages": [
+      "正在自动修复校验问题 (1/5)",
+      "正在自动修复校验问题 (2/5)"
+    ],
+    "expected_heal_diagnostic_codes": ["patch_forbiddenpatchfield", "nested_list"],
+    "expected_final_status": "ready_and_committed",
+    "expected_schema_rev": 1,
+    "expected_diff_node_ids": ["text_ledger_tip"]
+  }
+]

@@ -1,0 +1,1541 @@
+use std::collections::BTreeMap;
+
+use holm_expr::{
+    analyze_template, eval_row, eval_template, parse_expr, parse_prefixed_expr, EvalClock,
+    EvalLevel, Expr, ExprError, ExprValue, RefreshPolicy, RowEvalContext,
+};
+use holm_ir::{
+    ActionBinding, ButtonStyle, ChartType, ConfirmSpec, DesktopColumn, DesktopLayout, FieldType,
+    FormMode, HolmValue, IrDiff, IslandIr, NodeDiffKind, StackAlignment, TextStyle, ThresholdLine,
+    Tone, ViewNode, ViewNodeKind,
+};
+use holm_storage::HolmStorage;
+use serde::{Deserialize, Serialize};
+
+use crate::error::RuntimeError;
+use crate::query::{evaluate_queries, EvaluatedQueries};
+use crate::value::{
+    entity_field_defaults, expr_to_holm, holm_map_to_expr, hydrate_record, resolve_view_state,
+    validate_clock,
+};
+
+/// Ghost Diff status attached to a resolved arena node.
+pub type DiffStatus = NodeDiffKind;
+
+/// Action binding with parameters resolved into typed [`HolmValue`]s for the native shell.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResolvedActionBinding {
+    pub action: String,
+    pub params: BTreeMap<String, HolmValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<ConfirmSpec>,
+}
+
+/// A single evaluated chart data point.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChartPoint {
+    pub x: HolmValue,
+    pub x_label: String,
+    pub y: f64,
+}
+
+/// A single resolved option of a [`FlatNodeKind::SegmentedControl`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolvedSegmentedOption {
+    pub value: String,
+    pub label: String,
+    pub icon: Option<String>,
+}
+
+/// Resolved, FFI-friendly node kind with zero `serde_json::Value` and zero recursion.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum FlatNodeKind {
+    Page {
+        title: String,
+        subtitle: Option<String>,
+        desktop_layout: Option<DesktopLayout>,
+        toolbar_indices: Vec<u32>,
+    },
+    Section {
+        title: Option<String>,
+        subtitle: Option<String>,
+    },
+    VStack {
+        spacing: Option<u32>,
+        alignment: Option<StackAlignment>,
+    },
+    HStack {
+        spacing: Option<u32>,
+        alignment: Option<StackAlignment>,
+    },
+    MetricGrid {
+        columns: Option<u8>,
+    },
+    MetricCard {
+        label: String,
+        value: String,
+        subtitle: Option<String>,
+        tone: Option<Tone>,
+    },
+    Chart {
+        chart_type: ChartType,
+        title: Option<String>,
+        y_label: Option<String>,
+        threshold_line: Option<ThresholdLine>,
+        tone: Option<Tone>,
+        points: Vec<ChartPoint>,
+    },
+    List {
+        is_empty: bool,
+        on_delete_actions: Vec<Option<ResolvedActionBinding>>,
+    },
+    RecordRow {
+        title: String,
+        subtitle: Option<String>,
+        trailing: Option<String>,
+        badge: Option<String>,
+        tone: Option<Tone>,
+        progress: Option<f64>,
+        on_tap: Option<ResolvedActionBinding>,
+    },
+    EmptyState {
+        icon: Option<String>,
+        title: String,
+        subtitle: Option<String>,
+        action: Option<ResolvedActionBinding>,
+        action_label: Option<String>,
+    },
+    Text {
+        content: String,
+        style: Option<TextStyle>,
+        tone: Option<Tone>,
+    },
+    ActionChips,
+    ChipItem {
+        label: String,
+        icon: Option<String>,
+        active: bool,
+        tone: Option<Tone>,
+        action: ResolvedActionBinding,
+    },
+    Button {
+        label: String,
+        icon: Option<String>,
+        style: Option<ButtonStyle>,
+        shortcut: Option<String>,
+        disabled: bool,
+        action: ResolvedActionBinding,
+    },
+    IconButton {
+        icon: String,
+        label: String,
+        shortcut: Option<String>,
+        disabled: bool,
+        action: ResolvedActionBinding,
+    },
+    SearchBar {
+        state_key: String,
+        placeholder: Option<String>,
+        current_value: String,
+    },
+    ProgressBar {
+        label: Option<String>,
+        current: f64,
+        target: f64,
+        /// `(current / target).clamp(0.0, 1.0)`; always finite.
+        ratio: f64,
+        subtitle: Option<String>,
+        show_percentage: bool,
+        tone: Option<Tone>,
+    },
+    SegmentedControl {
+        state_key: String,
+        label: Option<String>,
+        /// Always one of `options[*].value` (invalid / missing state falls back to the first option).
+        current_value: String,
+        options: Vec<ResolvedSegmentedOption>,
+    },
+    Form {
+        entity: String,
+        mode: FormMode,
+        record_id: Option<String>,
+        submit_action: String,
+        submit_label: Option<String>,
+        initial_values: BTreeMap<String, HolmValue>,
+        field_defaults: BTreeMap<String, HolmValue>,
+    },
+    FieldInput {
+        field: String,
+        field_type: Option<FieldType>,
+        label: String,
+        placeholder: Option<String>,
+        required: bool,
+        min: Option<f64>,
+        max: Option<f64>,
+        enum_values: Option<Vec<String>>,
+    },
+    ErrorPlaceholder {
+        code: String,
+        message: String,
+        suggested_fix_prompt: String,
+    },
+}
+
+/// Single flat node stored inside [`ResolvedArena::nodes`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FlatResolvedNode {
+    pub ir_node_id: String,
+    pub render_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop_column: Option<DesktopColumn>,
+    pub kind: FlatNodeKind,
+    pub children_indices: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff_status: Option<DiffStatus>,
+}
+
+/// Flat arena representation of a resolved view tree ready for UniFFI and SwiftUI/Compose rendering.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResolvedArena {
+    pub snapshot_seq: u64,
+    pub refresh_policy: RefreshPolicy,
+    pub root_index: u32,
+    pub nodes: Vec<FlatResolvedNode>,
+}
+
+impl ResolvedArena {
+    /// Returns the root node of the arena.
+    #[must_use]
+    pub fn root(&self) -> Option<&FlatResolvedNode> {
+        self.nodes.get(self.root_index as usize)
+    }
+
+    /// Collects all [`FlatNodeKind::ErrorPlaceholder`] nodes in arena order with `(render_id, ir_node_id, code, message)`.
+    #[must_use]
+    pub fn error_placeholders(&self) -> Vec<(&str, &str, &str, &str)> {
+        self.nodes
+            .iter()
+            .filter_map(|n| match &n.kind {
+                FlatNodeKind::ErrorPlaceholder { code, message, .. } => Some((
+                    n.render_id.as_str(),
+                    n.ir_node_id.as_str(),
+                    code.as_str(),
+                    message.as_str(),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// Builds a [`ResolvedArena`] for `view_id` using live storage records, view state, route params, and clock.
+#[allow(clippy::too_many_arguments)]
+pub fn build_resolved_arena(
+    ir: &IslandIr,
+    storage: &HolmStorage,
+    island_id: &str,
+    view_id: &str,
+    view_state: &BTreeMap<String, HolmValue>,
+    route_params: &BTreeMap<String, HolmValue>,
+    clock: EvalClock,
+    snapshot_seq: u64,
+    ir_diff: Option<&IrDiff>,
+) -> Result<ResolvedArena, RuntimeError> {
+    validate_clock(clock)?;
+
+    let root_view = ir
+        .views
+        .get(view_id)
+        .ok_or_else(|| RuntimeError::ViewNotFound {
+            view_id: view_id.to_string(),
+        })?;
+
+    let evaluated = evaluate_queries(ir, storage, island_id, view_state, route_params, clock)?;
+    build_resolved_arena_with_queries(
+        ir,
+        storage,
+        island_id,
+        root_view,
+        &evaluated,
+        view_state,
+        route_params,
+        clock,
+        snapshot_seq,
+        ir_diff,
+    )
+}
+
+/// Builds a [`ResolvedArena`] from pre-evaluated queries.
+#[allow(clippy::too_many_arguments)]
+pub fn build_resolved_arena_with_queries(
+    ir: &IslandIr,
+    storage: &HolmStorage,
+    island_id: &str,
+    root_view: &ViewNode,
+    evaluated: &EvaluatedQueries,
+    view_state: &BTreeMap<String, HolmValue>,
+    route_params: &BTreeMap<String, HolmValue>,
+    clock: EvalClock,
+    snapshot_seq: u64,
+    ir_diff: Option<&IrDiff>,
+) -> Result<ResolvedArena, RuntimeError> {
+    let effective_state = resolve_view_state(&ir.state, view_state);
+    let state_expr = holm_map_to_expr(&effective_state)?;
+    let params_expr = holm_map_to_expr(route_params)?;
+
+    let mut base_ctx = RowEvalContext::new(clock);
+    base_ctx.state = state_expr;
+    base_ctx.params = params_expr;
+    base_ctx.queries = evaluated.scalar_by_query.clone();
+
+    let mut builder = ArenaBuilder {
+        ir,
+        storage,
+        island_id,
+        evaluated,
+        effective_state: &effective_state,
+        ir_diff,
+        nodes: Vec::new(),
+        refresh_policy: evaluated.refresh_policy,
+    };
+
+    let root_index = builder.build_node(root_view, &base_ctx, None, None);
+
+    Ok(ResolvedArena {
+        snapshot_seq,
+        refresh_policy: builder.refresh_policy,
+        root_index,
+        nodes: builder.nodes,
+    })
+}
+
+struct ArenaBuilder<'a> {
+    ir: &'a IslandIr,
+    storage: &'a HolmStorage,
+    island_id: &'a str,
+    evaluated: &'a EvaluatedQueries,
+    effective_state: &'a BTreeMap<String, HolmValue>,
+    ir_diff: Option<&'a IrDiff>,
+    nodes: Vec<FlatResolvedNode>,
+    refresh_policy: RefreshPolicy,
+}
+
+impl<'a> ArenaBuilder<'a> {
+    fn diff_for(&self, ir_node_id: &str) -> Option<DiffStatus> {
+        self.ir_diff
+            .and_then(|d| d.node_diffs.get(ir_node_id))
+            .map(|entry| entry.kind)
+    }
+
+    fn make_render_id(ir_node_id: &str, row_key: Option<&str>) -> String {
+        match row_key {
+            Some(key) => format!("{ir_node_id}#{key}"),
+            None => ir_node_id.to_string(),
+        }
+    }
+
+    fn push_placeholder(
+        &mut self,
+        ir_node_id: &str,
+        row_key: Option<&str>,
+        code: &str,
+        message: String,
+        suggested_fix_prompt: String,
+    ) -> u32 {
+        let idx = self.nodes.len() as u32;
+        self.nodes.push(FlatResolvedNode {
+            ir_node_id: ir_node_id.to_string(),
+            render_id: Self::make_render_id(ir_node_id, row_key),
+            desktop_column: None,
+            kind: FlatNodeKind::ErrorPlaceholder {
+                code: code.to_string(),
+                message,
+                suggested_fix_prompt,
+            },
+            children_indices: Vec::new(),
+            diff_status: self.diff_for(ir_node_id),
+        });
+        idx
+    }
+
+    fn eval_tmpl(&mut self, tmpl: &str, ctx: &RowEvalContext) -> Result<String, ExprError> {
+        let analysis = analyze_template(tmpl, EvalLevel::Row)?;
+        self.refresh_policy = self.refresh_policy.merge(analysis.refresh_policy);
+        eval_template(tmpl, ctx)
+    }
+
+    fn eval_opt_tmpl(
+        &mut self,
+        tmpl: Option<&str>,
+        ctx: &RowEvalContext,
+    ) -> Result<Option<String>, ExprError> {
+        tmpl.map(|t| self.eval_tmpl(t, ctx)).transpose()
+    }
+
+    fn eval_bool_expr(&mut self, expr_str: &str, ctx: &RowEvalContext) -> Result<bool, ExprError> {
+        let ast = parse_expr_or_prefixed(expr_str)?;
+        let analysis = holm_expr::analyze_expr(&ast, EvalLevel::Row)?;
+        self.refresh_policy = self.refresh_policy.merge(analysis.refresh_policy);
+        match eval_row(&ast, ctx)? {
+            ExprValue::Bool(b) => Ok(b),
+            other => Err(ExprError::TypeMismatch {
+                context: "boolean expression".to_string(),
+                expected: "bool".to_string(),
+                actual: other.type_name().to_string(),
+            }),
+        }
+    }
+
+    fn resolve_binding(
+        &mut self,
+        binding: &ActionBinding,
+        ctx: &RowEvalContext,
+    ) -> Result<ResolvedActionBinding, RuntimeError> {
+        let mut resolved_params = BTreeMap::new();
+        for (k, raw) in &binding.params {
+            let trimmed = raw.trim();
+            let val = if trimmed.contains("{{") || trimmed.starts_with("expr(") {
+                let s = self.eval_tmpl(raw, ctx).map_err(|e| RuntimeError::Expr {
+                    context: format!("action_binding.{}.params.{k}", binding.action),
+                    source: e,
+                })?;
+                HolmValue::Text(s)
+            } else {
+                match parse_expr(trimmed) {
+                    Ok(ast) => {
+                        let analysis =
+                            holm_expr::analyze_expr(&ast, EvalLevel::Row).map_err(|e| {
+                                RuntimeError::Expr {
+                                    context: format!(
+                                        "action_binding.{}.params.{k}",
+                                        binding.action
+                                    ),
+                                    source: e,
+                                }
+                            })?;
+                        self.refresh_policy = self.refresh_policy.merge(analysis.refresh_policy);
+                        let ev = eval_row(&ast, ctx).map_err(|e| RuntimeError::Expr {
+                            context: format!("action_binding.{}.params.{k}", binding.action),
+                            source: e,
+                        })?;
+                        expr_to_holm(&ev)
+                    }
+                    Err(_) => HolmValue::Text(raw.clone()),
+                }
+            };
+            resolved_params.insert(k.clone(), val);
+        }
+
+        let confirm = self
+            .ir
+            .actions
+            .get(&binding.action)
+            .and_then(|def| def.confirm.clone());
+
+        Ok(ResolvedActionBinding {
+            action: binding.action.clone(),
+            params: resolved_params,
+            confirm,
+        })
+    }
+
+    fn build_node(
+        &mut self,
+        node: &ViewNode,
+        ctx: &RowEvalContext,
+        row_key: Option<&str>,
+        form_entity_ctx: Option<&str>,
+    ) -> u32 {
+        let idx = self.build_node_inner(node, ctx, row_key, form_entity_ctx);
+        if let Some(placed) = self.nodes.get_mut(idx as usize) {
+            if !matches!(placed.kind, FlatNodeKind::ErrorPlaceholder { .. }) {
+                placed.desktop_column = node.column;
+            }
+        }
+        idx
+    }
+
+    fn build_node_inner(
+        &mut self,
+        node: &ViewNode,
+        ctx: &RowEvalContext,
+        row_key: Option<&str>,
+        form_entity_ctx: Option<&str>,
+    ) -> u32 {
+        let ir_node_id = node.id.as_str();
+        match &node.kind {
+            ViewNodeKind::Page {
+                title,
+                subtitle,
+                desktop_layout,
+                toolbar,
+                children,
+            } => {
+                let Ok(res_title) = self.eval_tmpl(title, ctx) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "page_eval_error",
+                        format!("页面「{ir_node_id}」标题表达式求值失败"),
+                        format!("请检查节点 {ir_node_id} 的 title 表达式引用是否有效"),
+                    );
+                };
+                let Ok(res_subtitle) = self.eval_opt_tmpl(subtitle.as_deref(), ctx) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "page_eval_error",
+                        format!("页面「{ir_node_id}」副标题表达式求值失败"),
+                        format!("请检查节点 {ir_node_id} 的 subtitle 表达式引用是否有效"),
+                    );
+                };
+
+                let toolbar_indices = toolbar
+                    .iter()
+                    .map(|c| self.build_node(c, ctx, row_key, form_entity_ctx))
+                    .collect();
+                let children_indices = children
+                    .iter()
+                    .map(|c| self.build_node(c, ctx, row_key, form_entity_ctx))
+                    .collect();
+
+                let idx = self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::Page {
+                        title: res_title,
+                        subtitle: res_subtitle,
+                        desktop_layout: *desktop_layout,
+                        toolbar_indices,
+                    },
+                    children_indices,
+                );
+                self.nodes[idx as usize].desktop_column = node.column;
+                idx
+            }
+            ViewNodeKind::Section {
+                title,
+                subtitle,
+                children,
+            } => {
+                let Ok(res_title) = self.eval_opt_tmpl(title.as_deref(), ctx) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "section_eval_error",
+                        format!("分区「{ir_node_id}」标题求值失败"),
+                        format!("请检查节点 {ir_node_id} 的 title 表达式"),
+                    );
+                };
+                let Ok(res_subtitle) = self.eval_opt_tmpl(subtitle.as_deref(), ctx) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "section_eval_error",
+                        format!("分区「{ir_node_id}」副标题求值失败"),
+                        format!("请检查节点 {ir_node_id} 的 subtitle 表达式"),
+                    );
+                };
+                let children_indices = children
+                    .iter()
+                    .map(|c| self.build_node(c, ctx, row_key, form_entity_ctx))
+                    .collect();
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::Section {
+                        title: res_title,
+                        subtitle: res_subtitle,
+                    },
+                    children_indices,
+                )
+            }
+            ViewNodeKind::VStack {
+                spacing,
+                alignment,
+                children,
+            } => {
+                let children_indices = children
+                    .iter()
+                    .map(|c| self.build_node(c, ctx, row_key, form_entity_ctx))
+                    .collect();
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::VStack {
+                        spacing: *spacing,
+                        alignment: *alignment,
+                    },
+                    children_indices,
+                )
+            }
+            ViewNodeKind::HStack {
+                spacing,
+                alignment,
+                children,
+            } => {
+                let children_indices = children
+                    .iter()
+                    .map(|c| self.build_node(c, ctx, row_key, form_entity_ctx))
+                    .collect();
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::HStack {
+                        spacing: *spacing,
+                        alignment: *alignment,
+                    },
+                    children_indices,
+                )
+            }
+            ViewNodeKind::MetricGrid { columns, children } => {
+                let children_indices = children
+                    .iter()
+                    .map(|c| self.build_node(c, ctx, row_key, form_entity_ctx))
+                    .collect();
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::MetricGrid { columns: *columns },
+                    children_indices,
+                )
+            }
+            ViewNodeKind::MetricCard {
+                label,
+                value,
+                subtitle,
+                tone,
+            } => {
+                let (Ok(res_label), Ok(res_value), Ok(res_subtitle)) = (
+                    self.eval_tmpl(label, ctx),
+                    self.eval_tmpl(value, ctx),
+                    self.eval_opt_tmpl(subtitle.as_deref(), ctx),
+                ) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "metric_card_eval_error",
+                        format!("指标卡片「{ir_node_id}」表达式求值失败"),
+                        format!("请检查指标卡片 {ir_node_id} 的查询引用或模板语法"),
+                    );
+                };
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::MetricCard {
+                        label: res_label,
+                        value: res_value,
+                        subtitle: res_subtitle,
+                        tone: *tone,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::Chart {
+                chart_type,
+                data,
+                x,
+                y,
+                title,
+                y_label,
+                threshold_line,
+                tone,
+            } => {
+                let Some(query_id) = parse_query_data_ref(data) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "chart_invalid_data_ref",
+                        format!("图表「{ir_node_id}」数据源格式无效"),
+                        format!("请将图表 {ir_node_id} 的 data 绑定为 queries.<query_id>"),
+                    );
+                };
+                let Some(rows) = self.evaluated.rows(query_id) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "chart_missing_query",
+                        format!("图表「{ir_node_id}」引用的查询 `{query_id}` 不存在"),
+                        format!("请确认查询 `{query_id}` 已定义在 queries 中"),
+                    );
+                };
+
+                let mut points = Vec::with_capacity(rows.len());
+                for row in rows {
+                    let Some(x_val) = row.get(x) else {
+                        return self.push_placeholder(
+                            ir_node_id,
+                            row_key,
+                            "chart_missing_axis_field",
+                            format!("图表「{ir_node_id}」缺少 x 轴字段 `{x}`"),
+                            format!("请检查查询 `{query_id}` 是否输出字段 `{x}`"),
+                        );
+                    };
+                    let Some(y_val) = row.get(y).and_then(HolmValue::as_number_f64) else {
+                        return self.push_placeholder(
+                            ir_node_id,
+                            row_key,
+                            "chart_missing_axis_field",
+                            format!("图表「{ir_node_id}」y 轴字段 `{y}` 缺失或非数值"),
+                            format!("请检查查询 `{query_id}` 是否输出数值字段 `{y}`"),
+                        );
+                    };
+                    if !y_val.is_finite() {
+                        return self.push_placeholder(
+                            ir_node_id,
+                            row_key,
+                            "chart_non_finite_value",
+                            format!("图表「{ir_node_id}」存在非有限数值"),
+                            format!("请检查图表 {ir_node_id} 的 y 轴聚合公式"),
+                        );
+                    }
+                    points.push(ChartPoint {
+                        x: x_val.clone(),
+                        x_label: x_val.to_string(),
+                        y: y_val,
+                    });
+                }
+
+                let (Ok(res_title), Ok(res_y_label)) = (
+                    self.eval_opt_tmpl(title.as_deref(), ctx),
+                    self.eval_opt_tmpl(y_label.as_deref(), ctx),
+                ) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "chart_eval_error",
+                        format!("图表「{ir_node_id}」标题模板求值失败"),
+                        format!("请检查图表 {ir_node_id} 的 title / y_label 模板"),
+                    );
+                };
+
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::Chart {
+                        chart_type: *chart_type,
+                        title: res_title,
+                        y_label: res_y_label,
+                        threshold_line: threshold_line.clone(),
+                        tone: *tone,
+                        points,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::List {
+                data,
+                item_template,
+                empty_state,
+                on_delete,
+            } => {
+                let Some(query_id) = parse_query_data_ref(data) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "list_invalid_data_ref",
+                        format!("列表「{ir_node_id}」数据源格式无效"),
+                        format!("请将列表 {ir_node_id} 的 data 绑定为 queries.<query_id>"),
+                    );
+                };
+                let Some(rows) = self.evaluated.rows(query_id) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "list_missing_query",
+                        format!("列表「{ir_node_id}」引用的查询 `{query_id}` 不存在"),
+                        format!("请确认查询 `{query_id}` 已定义在 queries 中"),
+                    );
+                };
+
+                if rows.is_empty() {
+                    let empty_idx = self.build_node(empty_state, ctx, None, None);
+                    self.push_node(
+                        ir_node_id,
+                        row_key,
+                        FlatNodeKind::List {
+                            is_empty: true,
+                            on_delete_actions: Vec::new(),
+                        },
+                        vec![empty_idx],
+                    )
+                } else {
+                    let mut children_indices = Vec::with_capacity(rows.len());
+                    let mut on_delete_actions = Vec::with_capacity(rows.len());
+
+                    for (idx, row) in rows.iter().enumerate() {
+                        let key = derive_row_key(row, idx);
+                        let mut item_ctx = ctx.clone();
+                        match holm_map_to_expr(row) {
+                            Ok(fields) => item_ctx.fields = fields,
+                            Err(_) => {
+                                let err_idx = self.push_placeholder(
+                                    &item_template.id,
+                                    Some(&key),
+                                    "list_row_conversion_error",
+                                    "列表行数据转换失败".to_string(),
+                                    format!("请检查列表 {ir_node_id} 的字段类型"),
+                                );
+                                children_indices.push(err_idx);
+                                on_delete_actions.push(None);
+                                continue;
+                            }
+                        }
+
+                        let child_idx = self.build_node(item_template, &item_ctx, Some(&key), None);
+                        children_indices.push(child_idx);
+
+                        let del_binding = match on_delete {
+                            Some(b) => self.resolve_binding(b, &item_ctx).ok(),
+                            None => None,
+                        };
+                        on_delete_actions.push(del_binding);
+                    }
+
+                    self.push_node(
+                        ir_node_id,
+                        row_key,
+                        FlatNodeKind::List {
+                            is_empty: false,
+                            on_delete_actions,
+                        },
+                        children_indices,
+                    )
+                }
+            }
+            ViewNodeKind::RecordRow {
+                title,
+                subtitle,
+                trailing,
+                badge,
+                tone,
+                progress,
+                on_tap,
+            } => {
+                let (Ok(res_title), Ok(res_sub), Ok(res_trail), Ok(res_badge)) = (
+                    self.eval_tmpl(title, ctx),
+                    self.eval_opt_tmpl(subtitle.as_deref(), ctx),
+                    self.eval_opt_tmpl(trailing.as_deref(), ctx),
+                    self.eval_opt_tmpl(badge.as_deref(), ctx),
+                ) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "record_row_eval_error",
+                        format!("记录行「{ir_node_id}」字段模板求值失败"),
+                        format!("请检查记录行 {ir_node_id} 的模板变量引用"),
+                    );
+                };
+
+                let res_progress = match progress.as_deref() {
+                    Some(raw) => match self.eval_opt_progress(raw, ctx) {
+                        Ok(p) => Some(p),
+                        Err(_) => {
+                            return self.push_placeholder(
+                                ir_node_id,
+                                row_key,
+                                "record_row_progress_error",
+                                format!("记录行「{ir_node_id}」进度值无效"),
+                                format!("请检查记录行 {ir_node_id} 的 progress 表达式"),
+                            );
+                        }
+                    },
+                    None => None,
+                };
+
+                let res_on_tap = match on_tap {
+                    Some(b) => match self.resolve_binding(b, ctx) {
+                        Ok(resolved) => Some(resolved),
+                        Err(_) => {
+                            return self.push_placeholder(
+                                ir_node_id,
+                                row_key,
+                                "record_row_action_error",
+                                format!("记录行「{ir_node_id}」点击动作参数求值失败"),
+                                format!("请检查记录行 {ir_node_id} 的 on_tap 参数"),
+                            );
+                        }
+                    },
+                    None => None,
+                };
+
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::RecordRow {
+                        title: res_title,
+                        subtitle: res_sub,
+                        trailing: res_trail,
+                        badge: res_badge,
+                        tone: *tone,
+                        progress: res_progress,
+                        on_tap: res_on_tap,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::EmptyState {
+                icon,
+                title,
+                subtitle,
+                action,
+                action_label,
+            } => {
+                let (Ok(res_title), Ok(res_sub), Ok(res_label)) = (
+                    self.eval_tmpl(title, ctx),
+                    self.eval_opt_tmpl(subtitle.as_deref(), ctx),
+                    self.eval_opt_tmpl(action_label.as_deref(), ctx),
+                ) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "empty_state_eval_error",
+                        format!("空状态「{ir_node_id}」文案模板求值失败"),
+                        format!("请检查空状态 {ir_node_id} 的模板变量引用"),
+                    );
+                };
+
+                let res_action = match action {
+                    Some(b) => match self.resolve_binding(b, ctx) {
+                        Ok(resolved) => Some(resolved),
+                        Err(_) => {
+                            return self.push_placeholder(
+                                ir_node_id,
+                                row_key,
+                                "empty_state_action_error",
+                                format!("空状态「{ir_node_id}」动作参数求值失败"),
+                                format!("请检查空状态 {ir_node_id} 的 action 参数"),
+                            );
+                        }
+                    },
+                    None => None,
+                };
+
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::EmptyState {
+                        icon: icon.clone(),
+                        title: res_title,
+                        subtitle: res_sub,
+                        action: res_action,
+                        action_label: res_label,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::Text {
+                content,
+                style,
+                tone,
+            } => {
+                let Ok(res_content) = self.eval_tmpl(content, ctx) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "text_eval_error",
+                        format!("文本节点「{ir_node_id}」模板求值失败"),
+                        format!("请检查文本节点 {ir_node_id} 的 content 表达式"),
+                    );
+                };
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::Text {
+                        content: res_content,
+                        style: *style,
+                        tone: *tone,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::ActionChips { children } => {
+                let children_indices = children
+                    .iter()
+                    .map(|c| self.build_node(c, ctx, row_key, form_entity_ctx))
+                    .collect();
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::ActionChips,
+                    children_indices,
+                )
+            }
+            ViewNodeKind::ChipItem {
+                label,
+                icon,
+                active,
+                tone,
+                action,
+            } => {
+                let Ok(res_label) = self.eval_tmpl(label, ctx) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "chip_eval_error",
+                        format!("快捷标签「{ir_node_id}」标题求值失败"),
+                        format!("请检查快捷标签 {ir_node_id} 的 label 模板"),
+                    );
+                };
+                let res_active = match active.as_deref() {
+                    Some(expr) => match self.eval_bool_expr(expr, ctx) {
+                        Ok(b) => b,
+                        Err(_) => {
+                            return self.push_placeholder(
+                                ir_node_id,
+                                row_key,
+                                "chip_active_eval_error",
+                                format!("快捷标签「{ir_node_id}」active 表达式求值失败"),
+                                format!("请检查快捷标签 {ir_node_id} 的 active 布尔表达式"),
+                            );
+                        }
+                    },
+                    None => false,
+                };
+                let Ok(res_action) = self.resolve_binding(action, ctx) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "chip_action_error",
+                        format!("快捷标签「{ir_node_id}」动作参数求值失败"),
+                        format!("请检查快捷标签 {ir_node_id} 的 action 参数"),
+                    );
+                };
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::ChipItem {
+                        label: res_label,
+                        icon: icon.clone(),
+                        active: res_active,
+                        tone: *tone,
+                        action: res_action,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::Button {
+                label,
+                icon,
+                style,
+                shortcut,
+                disabled,
+                action,
+            } => {
+                let Ok(res_label) = self.eval_tmpl(label, ctx) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "button_eval_error",
+                        format!("按钮「{ir_node_id}」标题求值失败"),
+                        format!("请检查按钮 {ir_node_id} 的 label 模板"),
+                    );
+                };
+                let res_disabled = match disabled.as_deref() {
+                    Some(expr) => match self.eval_bool_expr(expr, ctx) {
+                        Ok(b) => b,
+                        Err(_) => {
+                            return self.push_placeholder(
+                                ir_node_id,
+                                row_key,
+                                "button_disabled_eval_error",
+                                format!("按钮「{ir_node_id}」disabled 表达式求值失败"),
+                                format!("请检查按钮 {ir_node_id} 的 disabled 布尔表达式"),
+                            );
+                        }
+                    },
+                    None => false,
+                };
+                let Ok(res_action) = self.resolve_binding(action, ctx) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "button_action_error",
+                        format!("按钮「{ir_node_id}」动作参数求值失败"),
+                        format!("请检查按钮 {ir_node_id} 的 action 参数"),
+                    );
+                };
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::Button {
+                        label: res_label,
+                        icon: icon.clone(),
+                        style: *style,
+                        shortcut: shortcut.clone(),
+                        disabled: res_disabled,
+                        action: res_action,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::IconButton {
+                icon,
+                label,
+                shortcut,
+                disabled,
+                action,
+            } => {
+                let Ok(res_label) = self.eval_tmpl(label, ctx) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "icon_button_eval_error",
+                        format!("图标按钮「{ir_node_id}」标题求值失败"),
+                        format!("请检查图标按钮 {ir_node_id} 的 label 模板"),
+                    );
+                };
+                let res_disabled = match disabled.as_deref() {
+                    Some(expr) => match self.eval_bool_expr(expr, ctx) {
+                        Ok(b) => b,
+                        Err(_) => {
+                            return self.push_placeholder(
+                                ir_node_id,
+                                row_key,
+                                "icon_button_disabled_eval_error",
+                                format!("图标按钮「{ir_node_id}」disabled 表达式求值失败"),
+                                format!("请检查图标按钮 {ir_node_id} 的 disabled 布尔表达式"),
+                            );
+                        }
+                    },
+                    None => false,
+                };
+                let Ok(res_action) = self.resolve_binding(action, ctx) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "icon_button_action_error",
+                        format!("图标按钮「{ir_node_id}」动作参数求值失败"),
+                        format!("请检查图标按钮 {ir_node_id} 的 action 参数"),
+                    );
+                };
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::IconButton {
+                        icon: icon.clone(),
+                        label: res_label,
+                        shortcut: shortcut.clone(),
+                        disabled: res_disabled,
+                        action: res_action,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::SearchBar {
+                state_key,
+                placeholder,
+            } => {
+                let current_value = match self.effective_state.get(state_key) {
+                    Some(HolmValue::Null) | None => String::new(),
+                    Some(v) => v.to_string(),
+                };
+                let Ok(res_placeholder) = self.eval_opt_tmpl(placeholder.as_deref(), ctx) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "search_bar_eval_error",
+                        format!("搜索栏「{ir_node_id}」占位文本求值失败"),
+                        format!("请检查搜索栏 {ir_node_id} 的 placeholder 模板"),
+                    );
+                };
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::SearchBar {
+                        state_key: state_key.clone(),
+                        placeholder: res_placeholder,
+                        current_value,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::ProgressBar {
+                label,
+                current,
+                target,
+                subtitle,
+                show_percentage,
+                tone,
+            } => {
+                let (Ok(res_label), Ok(res_subtitle)) = (
+                    self.eval_opt_tmpl(label.as_deref(), ctx),
+                    self.eval_opt_tmpl(subtitle.as_deref(), ctx),
+                ) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "progress_bar_eval_error",
+                        format!("进度条「{ir_node_id}」文案模板求值失败"),
+                        format!("请检查进度条 {ir_node_id} 的 label / subtitle 模板"),
+                    );
+                };
+                let (Ok(res_current), Ok(res_target)) = (
+                    self.eval_numeric_spec(current, ctx, "progress_bar.current"),
+                    self.eval_numeric_spec(target, ctx, "progress_bar.target"),
+                ) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "progress_bar_invalid_value",
+                        format!("进度条「{ir_node_id}」的 current / target 不是有效数值"),
+                        format!("请检查进度条 {ir_node_id} 的 current / target 表达式，并确保 target 大于 0"),
+                    );
+                };
+                if res_target <= 0.0 {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "progress_bar_invalid_value",
+                        format!("进度条「{ir_node_id}」的目标值必须大于 0"),
+                        format!("请将进度条 {ir_node_id} 的 target 设为大于 0 的数值"),
+                    );
+                }
+                let raw_ratio = res_current / res_target;
+                let ratio = if raw_ratio.is_finite() {
+                    raw_ratio.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::ProgressBar {
+                        label: res_label,
+                        current: res_current,
+                        target: res_target,
+                        ratio,
+                        subtitle: res_subtitle,
+                        show_percentage: show_percentage.unwrap_or(true),
+                        tone: *tone,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::SegmentedControl {
+                state_key,
+                label,
+                options,
+            } => {
+                if options.is_empty() {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "segmented_control_no_options",
+                        format!("分段切换器「{ir_node_id}」没有任何选项"),
+                        format!("请为分段切换器 {ir_node_id} 提供 2 到 6 个选项"),
+                    );
+                }
+                let Ok(res_label) = self.eval_opt_tmpl(label.as_deref(), ctx) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "segmented_control_eval_error",
+                        format!("分段切换器「{ir_node_id}」标题模板求值失败"),
+                        format!("请检查分段切换器 {ir_node_id} 的 label 模板"),
+                    );
+                };
+                let mut resolved_options = Vec::with_capacity(options.len());
+                for opt in options {
+                    let Ok(opt_label) = self.eval_tmpl(&opt.label, ctx) else {
+                        return self.push_placeholder(
+                            ir_node_id,
+                            row_key,
+                            "segmented_control_eval_error",
+                            format!("分段切换器「{ir_node_id}」选项标签模板求值失败"),
+                            format!("请检查分段切换器 {ir_node_id} 的选项 label 模板"),
+                        );
+                    };
+                    resolved_options.push(ResolvedSegmentedOption {
+                        value: opt.value.clone(),
+                        label: opt_label,
+                        icon: opt.icon.clone(),
+                    });
+                }
+                let state_value = match self.effective_state.get(state_key) {
+                    Some(HolmValue::Text(s)) => Some(s.as_str()),
+                    _ => None,
+                };
+                let current_value = match state_value {
+                    Some(v) if resolved_options.iter().any(|o| o.value == v) => v.to_string(),
+                    _ => resolved_options[0].value.clone(),
+                };
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::SegmentedControl {
+                        state_key: state_key.clone(),
+                        label: res_label,
+                        current_value,
+                        options: resolved_options,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::Form {
+                entity,
+                mode,
+                record_id,
+                submit_action,
+                submit_label,
+                children,
+            } => {
+                let Some(entity_spec) = self.ir.schema.entities.get(entity) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "form_unknown_entity",
+                        format!("表单「{ir_node_id}」绑定了不存在的实体 `{entity}`"),
+                        format!("请确认实体 `{entity}` 已在 schema.entities 中定义"),
+                    );
+                };
+
+                let field_defaults = entity_field_defaults(entity_spec);
+                let resolved_record_id = match record_id.as_deref() {
+                    Some(tmpl) => match self.eval_tmpl(tmpl, ctx) {
+                        Ok(id) => {
+                            let trimmed = id.trim().to_string();
+                            if trimmed.is_empty() {
+                                None
+                            } else {
+                                Some(trimmed)
+                            }
+                        }
+                        Err(_) => {
+                            return self.push_placeholder(
+                                ir_node_id,
+                                row_key,
+                                "form_record_id_eval_error",
+                                format!("表单「{ir_node_id}」record_id 表达式求值失败"),
+                                format!("请检查表单 {ir_node_id} 的 record_id 表达式"),
+                            );
+                        }
+                    },
+                    None => None,
+                };
+
+                let initial_values = match (*mode, resolved_record_id.as_deref()) {
+                    (FormMode::Create, _) => field_defaults.clone(),
+                    (FormMode::Edit, Some(rid)) => {
+                        match self.storage.get_record(self.island_id, entity, rid) {
+                            Ok(Some(stored)) => {
+                                match hydrate_record(&stored, entity, entity_spec) {
+                                    Ok(mut hydrated) => {
+                                        // Keep schema fields in initial_values; strip internal _* metadata keys.
+                                        hydrated.retain(|k, _| !k.starts_with('_'));
+                                        hydrated
+                                    }
+                                    Err(_) => {
+                                        return self.push_placeholder(
+                                            ir_node_id,
+                                            row_key,
+                                            "form_record_hydrate_error",
+                                            format!(
+                                                "表单「{ir_node_id}」记录字段与当前 Schema 不兼容"
+                                            ),
+                                            format!("请检查实体 `{entity}` 的字段类型定义"),
+                                        );
+                                    }
+                                }
+                            }
+                            Ok(None) => {
+                                return self.push_placeholder(
+                                    ir_node_id,
+                                    row_key,
+                                    "form_record_not_found",
+                                    format!("表单「{ir_node_id}」未找到待编辑记录"),
+                                    "请返回列表刷新后再试".to_string(),
+                                );
+                            }
+                            Err(_) => {
+                                return self.push_placeholder(
+                                    ir_node_id,
+                                    row_key,
+                                    "form_storage_error",
+                                    format!("表单「{ir_node_id}」读取存储记录失败"),
+                                    "请重试或检查本地存储状态".to_string(),
+                                );
+                            }
+                        }
+                    }
+                    (FormMode::Edit, None) => field_defaults.clone(),
+                };
+
+                let Ok(res_submit_label) = self.eval_opt_tmpl(submit_label.as_deref(), ctx) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "form_label_eval_error",
+                        format!("表单「{ir_node_id}」提交按钮文案求值失败"),
+                        format!("请检查表单 {ir_node_id} 的 submit_label 模板"),
+                    );
+                };
+
+                let children_indices = children
+                    .iter()
+                    .map(|c| self.build_node(c, ctx, row_key, Some(entity.as_str())))
+                    .collect();
+
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::Form {
+                        entity: entity.clone(),
+                        mode: *mode,
+                        record_id: resolved_record_id,
+                        submit_action: submit_action.clone(),
+                        submit_label: res_submit_label,
+                        initial_values,
+                        field_defaults,
+                    },
+                    children_indices,
+                )
+            }
+            ViewNodeKind::FieldInput {
+                field,
+                label,
+                placeholder,
+            } => {
+                let (Ok(res_label), Ok(res_placeholder)) = (
+                    self.eval_tmpl(label, ctx),
+                    self.eval_opt_tmpl(placeholder.as_deref(), ctx),
+                ) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "field_input_eval_error",
+                        format!("表单项「{ir_node_id}」标签模板求值失败"),
+                        format!("请检查表单项 {ir_node_id} 的 label / placeholder 模板"),
+                    );
+                };
+
+                let field_spec = form_entity_ctx
+                    .and_then(|e| self.ir.schema.entities.get(e))
+                    .and_then(|es| es.fields.get(field));
+
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::FieldInput {
+                        field: field.clone(),
+                        field_type: field_spec.map(|f| f.field_type),
+                        label: res_label,
+                        placeholder: res_placeholder,
+                        required: field_spec.is_some_and(|f| f.required),
+                        min: field_spec.and_then(|f| f.min),
+                        max: field_spec.and_then(|f| f.max),
+                        enum_values: field_spec.and_then(|f| f.enum_values.clone()),
+                    },
+                    Vec::new(),
+                )
+            }
+        }
+    }
+
+    fn eval_opt_progress(&mut self, raw: &str, ctx: &RowEvalContext) -> Result<f64, RuntimeError> {
+        self.eval_numeric_spec(raw, ctx, "record_row.progress")
+    }
+
+    /// Evaluates a numeric spec written either as a `{{...}}` / `expr(...)` template or as a bare
+    /// expression (`queries.today.total_ml`, `2000`). Always returns a finite number or an error.
+    fn eval_numeric_spec(
+        &mut self,
+        raw: &str,
+        ctx: &RowEvalContext,
+        context: &str,
+    ) -> Result<f64, RuntimeError> {
+        let trimmed = raw.trim();
+        let type_err = |actual: &str| RuntimeError::Expr {
+            context: context.to_string(),
+            source: ExprError::TypeMismatch {
+                context: "numeric spec".to_string(),
+                expected: "number".to_string(),
+                actual: actual.to_string(),
+            },
+        };
+        let val = if trimmed.contains("{{") || trimmed.starts_with("expr(") {
+            let s = self
+                .eval_tmpl(trimmed, ctx)
+                .map_err(|e| RuntimeError::Expr {
+                    context: context.to_string(),
+                    source: e,
+                })?;
+            s.trim().parse::<f64>().map_err(|_| type_err("text"))?
+        } else {
+            let ast = parse_expr_or_prefixed(trimmed).map_err(|e| RuntimeError::Expr {
+                context: context.to_string(),
+                source: e,
+            })?;
+            let analysis =
+                holm_expr::analyze_expr(&ast, EvalLevel::Row).map_err(|e| RuntimeError::Expr {
+                    context: context.to_string(),
+                    source: e,
+                })?;
+            self.refresh_policy = self.refresh_policy.merge(analysis.refresh_policy);
+            let ev = eval_row(&ast, ctx).map_err(|e| RuntimeError::Expr {
+                context: context.to_string(),
+                source: e,
+            })?;
+            ev.as_f64().ok_or_else(|| type_err(ev.type_name()))?
+        };
+        if !val.is_finite() {
+            return Err(RuntimeError::Expr {
+                context: context.to_string(),
+                source: ExprError::MathDomain {
+                    message: "numeric spec must be finite".to_string(),
+                },
+            });
+        }
+        Ok(val)
+    }
+
+    fn push_node(
+        &mut self,
+        ir_node_id: &str,
+        row_key: Option<&str>,
+        kind: FlatNodeKind,
+        children_indices: Vec<u32>,
+    ) -> u32 {
+        let idx = self.nodes.len() as u32;
+        self.nodes.push(FlatResolvedNode {
+            ir_node_id: ir_node_id.to_string(),
+            render_id: Self::make_render_id(ir_node_id, row_key),
+            desktop_column: None,
+            kind,
+            children_indices,
+            diff_status: self.diff_for(ir_node_id),
+        });
+        idx
+    }
+}
+
+fn parse_query_data_ref(data: &str) -> Option<&str> {
+    let trimmed = data.trim();
+    let rest = trimmed.strip_prefix("queries.")?;
+    if rest.is_empty() || rest.contains('.') {
+        return None;
+    }
+    Some(rest)
+}
+
+fn derive_row_key(row: &BTreeMap<String, HolmValue>, idx: usize) -> String {
+    if let Some(id) = row.get("_id").and_then(HolmValue::as_str) {
+        if !id.is_empty() {
+            return id.to_string();
+        }
+    }
+    if let Some(group_key) = row.get("_group_key") {
+        let s = group_key.to_string();
+        if !s.is_empty() {
+            return s;
+        }
+    }
+    format!("row_{idx}")
+}
+
+fn parse_expr_or_prefixed(input: &str) -> Result<Expr, ExprError> {
+    match parse_prefixed_expr(input)? {
+        Some(expr) => Ok(expr),
+        None => parse_expr(input),
+    }
+}

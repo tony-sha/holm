@@ -1,0 +1,198 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" fill="none">
+  <defs>
+    <linearGradient id="canvasBg" x1="0" y1="0" x2="1280" y2="640" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#07111A" />
+      <stop offset="52%" stop-color="#0B1E2B" />
+      <stop offset="100%" stop-color="#0E2C36" />
+    </linearGradient>
+    <radialGradient id="leftGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(260 220) rotate(90) scale(340 420)">
+      <stop offset="0%" stop-color="#14B8A6" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#14B8A6" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="rightGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(970 320) rotate(90) scale(320 360)">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.20" />
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="titleGradient" x1="72" y1="245" x2="520" y2="295" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6EE7B7" />
+      <stop offset="55%" stop-color="#2DD4BF" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+    <linearGradient id="iconBg" x1="8" y1="4" x2="68" y2="68" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0C1C2A" />
+      <stop offset="100%" stop-color="#134B57" />
+    </linearGradient>
+    <linearGradient id="iconIsland1" x1="20" y1="20" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A7F3D0" />
+      <stop offset="100%" stop-color="#0D9488" />
+    </linearGradient>
+    <linearGradient id="iconIsland2" x1="34" y1="28" x2="58" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67E8F9" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#0284C7" stop-opacity="0.9" />
+    </linearGradient>
+    <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#34D399" />
+      <stop offset="100%" stop-color="#0EA5E9" stop-opacity="0.72" />
+    </linearGradient>
+    <linearGradient id="barGradActive" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FBBF24" />
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0.82" />
+    </linearGradient>
+    <linearGradient id="ghostStroke" x1="726" y1="464" x2="1192" y2="554" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#818CF8" stop-opacity="0.7" />
+      <stop offset="100%" stop-color="#2DD4BF" stop-opacity="0.65" />
+    </linearGradient>
+  </defs>
+
+  <!-- Full-bleed Canvas -->
+  <rect width="1280" height="640" fill="url(#canvasBg)" />
+  <rect width="1280" height="640" fill="url(#leftGlow)" />
+  <rect width="1280" height="640" fill="url(#rightGlow)" />
+
+  <!-- Subtle Architectural Grid Lines -->
+  <g stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1">
+    <line x1="0" y1="128" x2="1280" y2="128" />
+    <line x1="0" y1="256" x2="1280" y2="256" />
+    <line x1="0" y1="384" x2="1280" y2="384" />
+    <line x1="0" y1="512" x2="1280" y2="512" />
+    <line x1="656" y1="0" x2="656" y2="640" />
+  </g>
+
+  <!-- LEFT COLUMN: Brand + Headline + Tech Pills + Quick Start -->
+  <g>
+    <!-- Holm Icon (72x72) -->
+    <g transform="translate(72, 84)">
+      <rect width="72" height="72" rx="18" fill="url(#iconBg)" stroke="#5EEAD4" stroke-opacity="0.35" stroke-width="1.5" />
+      <path d="M32.5 13L33.7 15.8L36.5 17L33.7 18.2L32.5 21L31.3 18.2L28.5 17L31.3 15.8L32.5 13Z" fill="#E0F2FE" />
+      <path d="M14 47C19 36.5 26 24.5 32.5 24.5C39 24.5 45.5 36.5 50 47H14Z" fill="url(#iconIsland1)" />
+      <path d="M30 47C34.5 39 39.5 31 45.5 31C51 31 55 39 58 47H30Z" fill="url(#iconIsland2)" />
+      <line x1="11" y1="47" x2="61" y2="47" stroke="#BAE6FD" stroke-opacity="0.85" stroke-width="1.8" stroke-linecap="round" />
+      <path d="M18 53C24 51.8 30 54.2 36 53C42 51.8 48 54.2 54 53" stroke="#67E8F9" stroke-opacity="0.5" stroke-width="1.6" stroke-linecap="round" />
+    </g>
+
+    <!-- Brand Wordmark + Status Pill -->
+    <text x="164" y="130" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, sans-serif" font-size="42" font-weight="750" letter-spacing="-0.8">Holm</text>
+    <rect x="284" y="101" width="124" height="30" rx="15" fill="#134E4A" fill-opacity="0.7" stroke="#2DD4BF" stroke-opacity="0.45" stroke-width="1" />
+    <circle cx="301" cy="116" r="4" fill="#34D399" />
+    <text x="313" y="121" fill="#A7F3D0" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="13.5" font-weight="600">Phase 1 MVP</text>
+
+    <!-- Big Headline -->
+    <text x="72" y="226" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, sans-serif" font-size="50" font-weight="750" letter-spacing="-1.2">Malleable Native Apps,</text>
+    <text x="72" y="286" fill="url(#titleGradient)" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, sans-serif" font-size="50" font-weight="750" letter-spacing="-1.2">Evolved Around You.</text>
+
+    <!-- Subtitle -->
+    <text x="72" y="336" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="20" font-weight="450">Personal tools built from declarative JSON IR, compiled into</text>
+    <text x="72" y="366" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="20" font-weight="450">true SwiftUI &amp; Compose — zero WebViews, zero lock-in.</text>
+
+    <!-- 3 Hardcore Tech Pills -->
+    <g transform="translate(72, 408)">
+      <rect x="0" y="0" width="156" height="38" rx="19" fill="#0F2937" stroke="#38BDF8" stroke-opacity="0.4" stroke-width="1.2" />
+      <circle cx="20" cy="19" r="4.5" fill="#38BDF8" />
+      <text x="33" y="24" fill="#E0F2FE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="14" font-weight="600">Single Rust Core</text>
+
+      <rect x="170" y="0" width="204" height="38" rx="19" fill="#0F2B2A" stroke="#34D399" stroke-opacity="0.4" stroke-width="1.2" />
+      <circle cx="190" cy="19" r="4.5" fill="#34D399" />
+      <text x="203" y="24" fill="#D1FAE5" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="14" font-weight="600">True SwiftUI &amp; Compose</text>
+
+      <rect x="388" y="0" width="168" height="38" rx="19" fill="#1E1B3A" stroke="#818CF8" stroke-opacity="0.45" stroke-width="1.2" />
+      <circle cx="408" cy="19" r="4.5" fill="#A5B4FC" />
+      <text x="421" y="24" fill="#E0E7FF" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="14" font-weight="600">Local-First &amp; BYOK</text>
+    </g>
+
+    <!-- Terminal Launch Command Pill -->
+    <g transform="translate(72, 482)">
+      <rect width="540" height="62" rx="14" fill="#050D14" stroke="#334155" stroke-opacity="0.8" stroke-width="1.2" />
+      <text x="22" y="37" fill="#64748B" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="18" font-weight="600">$</text>
+      <text x="44" y="37" fill="#5EEAD4" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="18" font-weight="600">./scripts/run-macos.sh</text>
+      <rect x="348" y="16" width="172" height="30" rx="8" fill="#0F2D33" />
+      <text x="364" y="36" fill="#99F6E4" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="13" font-weight="600">3 Seeds · No Key Needed</text>
+    </g>
+  </g>
+
+  <!-- RIGHT COLUMN: Native Island Card UI Vector Preview -->
+  <g transform="translate(696, 68)">
+    <!-- Card Shadow / Frame -->
+    <rect x="0" y="0" width="512" height="504" rx="24" fill="#0B1722" fill-opacity="0.94" stroke="#475569" stroke-opacity="0.45" stroke-width="1.5" />
+
+    <!-- macOS / Native Header Bar -->
+    <rect x="1" y="1" width="510" height="54" rx="23" fill="#0F2130" />
+    <rect x="1" y="32" width="510" height="23" fill="#0F2130" />
+    <line x1="1" y1="55" x2="511" y2="55" stroke="#334155" stroke-opacity="0.55" stroke-width="1" />
+
+    <!-- Traffic Lights -->
+    <circle cx="26" cy="28" r="6" fill="#FF5F57" />
+    <circle cx="46" cy="28" r="6" fill="#FEBC2E" />
+    <circle cx="66" cy="28" r="6" fill="#28C840" />
+
+    <!-- Window Title -->
+    <text x="92" y="33" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="15" font-weight="650">Caffeine Tracker</text>
+    <rect x="220" y="17" width="38" height="22" rx="6" fill="#1E293B" />
+    <text x="230" y="32" fill="#94A3B8" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="12" font-weight="600">v3</text>
+
+    <!-- Shaper Pill Button -->
+    <rect x="372" y="14" width="120" height="28" rx="14" fill="#1E1B4B" stroke="#818CF8" stroke-opacity="0.6" stroke-width="1" />
+    <text x="391" y="33" fill="#C7D2FE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="12.5" font-weight="600">Shaper  ⌘J</text>
+
+    <!-- Metric Grid (2 Cards) -->
+    <g transform="translate(24, 74)">
+      <!-- Left Metric Card -->
+      <rect x="0" y="0" width="224" height="104" rx="16" fill="#122636" stroke="#F59E0B" stroke-opacity="0.32" stroke-width="1.2" />
+      <text x="18" y="28" fill="#FCD34D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="12" font-weight="650" letter-spacing="0.4">ACTIVE IN BODY</text>
+      <text x="18" y="64" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, sans-serif" font-size="30" font-weight="750">142 mg</text>
+      <text x="18" y="88" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="12.5">5h half-life · live decay</text>
+
+      <!-- Right Metric Card -->
+      <rect x="240" y="0" width="224" height="104" rx="16" fill="#122636" stroke="#2DD4BF" stroke-opacity="0.30" stroke-width="1.2" />
+      <text x="258" y="28" fill="#5EEAD4" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="12" font-weight="650" letter-spacing="0.4">TODAY INTAKE</text>
+      <text x="258" y="64" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, sans-serif" font-size="30" font-weight="750">280 mg</text>
+      <text x="258" y="88" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="12.5">2 cups · limit 400 mg</text>
+    </g>
+
+    <!-- Native 7-Day Bar Chart Panel -->
+    <g transform="translate(24, 196)">
+      <rect x="0" y="0" width="464" height="172" rx="16" fill="#0F212F" stroke="#334155" stroke-opacity="0.55" stroke-width="1" />
+      <text x="18" y="28" fill="#E2E8F0" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="13.5" font-weight="650">7-Day Caffeine Trend</text>
+      <text x="358" y="28" fill="#64748B" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="11.5">fill_empty_buckets</text>
+
+      <!-- Threshold Dashed Line -->
+      <line x1="18" y1="62" x2="446" y2="62" stroke="#F59E0B" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="5 5" />
+      <text x="394" y="56" fill="#FBBF24" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="10.5">400 mg</text>
+
+      <!-- 7 Bars -->
+      <g transform="translate(28, 48)">
+        <rect x="10" y="42" width="32" height="58" rx="6" fill="url(#barGrad)" />
+        <rect x="68" y="24" width="32" height="76" rx="6" fill="url(#barGrad)" />
+        <rect x="126" y="54" width="32" height="46" rx="6" fill="url(#barGrad)" />
+        <rect x="184" y="8" width="32" height="92" rx="6" fill="url(#barGradActive)" />
+        <rect x="242" y="34" width="32" height="66" rx="6" fill="url(#barGrad)" />
+        <rect x="300" y="50" width="32" height="50" rx="6" fill="url(#barGrad)" />
+        <rect x="358" y="32" width="32" height="68" rx="6" fill="url(#barGrad)" />
+
+        <text x="15" y="116" fill="#64748B" font-family="-apple-system, sans-serif" font-size="11">Mon</text>
+        <text x="74" y="116" fill="#64748B" font-family="-apple-system, sans-serif" font-size="11">Tue</text>
+        <text x="131" y="116" fill="#64748B" font-family="-apple-system, sans-serif" font-size="11">Wed</text>
+        <text x="190" y="116" fill="#FBBF24" font-family="-apple-system, sans-serif" font-size="11" font-weight="600">Thu</text>
+        <text x="250" y="116" fill="#64748B" font-family="-apple-system, sans-serif" font-size="11">Fri</text>
+        <text x="307" y="116" fill="#64748B" font-family="-apple-system, sans-serif" font-size="11">Sat</text>
+        <text x="364" y="116" fill="#CBD5E1" font-family="-apple-system, sans-serif" font-size="11" font-weight="600">Sun</text>
+      </g>
+    </g>
+
+    <!-- Ghost Sandbox Preview Banner -->
+    <g transform="translate(24, 386)">
+      <rect x="0" y="0" width="464" height="94" rx="16" fill="#171D3B" fill-opacity="0.72" stroke="url(#ghostStroke)" stroke-width="1.4" />
+      <rect x="16" y="14" width="194" height="22" rx="11" fill="#312E81" />
+      <circle cx="29" cy="25" r="3.5" fill="#34D399" />
+      <text x="39" y="29" fill="#E0E7FF" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="11.5" font-weight="650">Ghost Preview · 4/4 Gates Passed</text>
+
+      <text x="16" y="57" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="13.5" font-weight="550">"Add evening cutoff warning banner"</text>
+      <text x="16" y="77" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, sans-serif" font-size="12">Live SQLite shadow dry-run · 0 records lost</text>
+
+      <!-- Action Buttons -->
+      <rect x="316" y="52" width="60" height="28" rx="8" fill="#1E293B" stroke="#475569" stroke-width="1" />
+      <text x="326" y="70" fill="#CBD5E1" font-family="-apple-system, sans-serif" font-size="12" font-weight="600">Discard</text>
+      <rect x="384" y="52" width="64" height="28" rx="8" fill="#4F46E5" />
+      <text x="393" y="70" fill="#FFFFFF" font-family="-apple-system, sans-serif" font-size="12" font-weight="650">Apply v4</text>
+    </g>
+  </g>
+</svg>

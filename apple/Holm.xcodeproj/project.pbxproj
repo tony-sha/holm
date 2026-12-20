@@ -1,0 +1,396 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		8CA9B3941F1CDC1777087319 /* HolmKit in Frameworks */ = {isa = PBXBuildFile; productRef = 714CA5EB417AF2FD6E6A74C7 /* HolmKit */; };
+		F6613C6E5FA7CF5F03532E76 /* HolmKit in Frameworks */ = {isa = PBXBuildFile; productRef = AB08A8C66B91BB400D02B852 /* HolmKit */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		F89ACB1753BB748E3ACC22DD /* Holm.app (ios) */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Holm.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2D5001CB035D29EC237FC784 /* Holm.app (mac) */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Holm.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F76F248EF6DFED245F0568B9 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		61DDCF882A585639762D7101 /* LocalSigning.xcconfig.example */ = {isa = PBXFileReference; lastKnownFileType = text; path = LocalSigning.xcconfig.example; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		1F86A95CF586AB99B4FA21B4 /* Exceptions for "HolmApp" folder in "Holm" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				macOS/HolmMacRootView.swift,
+				Resources/AppIcon.icns,
+				"Resources/Info-iOS.plist",
+				"Resources/Info-macOS.plist",
+			);
+			target = 875F91636DBD4A500C0C325B /* Holm */;
+		};
+		DF0779DA33A42281B5B765D4 /* Exceptions for "HolmApp" folder in "HolmMac" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				iOS/HolmIOSRootView.swift,
+				Resources/Assets.xcassets,
+				"Resources/Info-iOS.plist",
+				"Resources/Info-macOS.plist",
+			);
+			target = 7107A9BD56B545420280FCE7 /* HolmMac */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		E5C46BE8DC1B66FE3A794CA3 /* HolmApp */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				1F86A95CF586AB99B4FA21B4 /* Exceptions for "HolmApp" folder in "Holm" target */,
+				DF0779DA33A42281B5B765D4 /* Exceptions for "HolmApp" folder in "HolmMac" target */,
+			);
+			path = HolmApp;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		2A08C0257A7349FD80A65F5B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8CA9B3941F1CDC1777087319 /* HolmKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B3132F5B6344F75EEEA162C6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F6613C6E5FA7CF5F03532E76 /* HolmKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A22BEBF0BFC56A5A4E6490B6 = {
+			isa = PBXGroup;
+			children = (
+				E5C46BE8DC1B66FE3A794CA3 /* HolmApp */,
+				9254F1BEEE676BB62D2011EA /* Config */,
+				4C97F6FB9E67BEBD00D137C3 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		9254F1BEEE676BB62D2011EA /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				F76F248EF6DFED245F0568B9 /* Base.xcconfig */,
+				61DDCF882A585639762D7101 /* LocalSigning.xcconfig.example */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		4C97F6FB9E67BEBD00D137C3 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F89ACB1753BB748E3ACC22DD /* Holm.app (ios) */,
+				2D5001CB035D29EC237FC784 /* Holm.app (mac) */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		875F91636DBD4A500C0C325B /* Holm */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8C07C97AEDE63F3FBDF2CEBF /* Build configuration list for PBXNativeTarget "Holm" */;
+			buildPhases = (
+				75CA536112E30B359C7641BF /* Sources */,
+				2A08C0257A7349FD80A65F5B /* Frameworks */,
+				EA5C29B4B52DD753B6955DBC /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E5C46BE8DC1B66FE3A794CA3 /* HolmApp */,
+			);
+			name = Holm;
+			packageProductDependencies = (
+				714CA5EB417AF2FD6E6A74C7 /* HolmKit */,
+			);
+			productName = Holm;
+			productReference = F89ACB1753BB748E3ACC22DD /* Holm.app (ios) */;
+			productType = "com.apple.product-type.application";
+		};
+		7107A9BD56B545420280FCE7 /* HolmMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F8C4B5A60DE7E203D3198FE5 /* Build configuration list for PBXNativeTarget "HolmMac" */;
+			buildPhases = (
+				6D9394A4A60BDA2C0826DD66 /* Sources */,
+				B3132F5B6344F75EEEA162C6 /* Frameworks */,
+				491042FBD858D0E20C1C47EC /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E5C46BE8DC1B66FE3A794CA3 /* HolmApp */,
+			);
+			name = HolmMac;
+			packageProductDependencies = (
+				AB08A8C66B91BB400D02B852 /* HolmKit */,
+			);
+			productName = Holm;
+			productReference = 2D5001CB035D29EC237FC784 /* Holm.app (mac) */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		6AE1ABA3355A58CAAD1F5C62 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2600;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					875F91636DBD4A500C0C325B = {
+						CreatedOnToolsVersion = 26.0;
+					};
+					7107A9BD56B545420280FCE7 = {
+						CreatedOnToolsVersion = 26.0;
+					};
+				};
+			};
+			buildConfigurationList = 5FB1083323AAA6467DC6DC9E /* Build configuration list for PBXProject "Holm" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = A22BEBF0BFC56A5A4E6490B6;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				E5E2F27F4D5770CAA3EB7CD7 /* XCLocalSwiftPackageReference "." */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 4C97F6FB9E67BEBD00D137C3 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				875F91636DBD4A500C0C325B /* Holm */,
+				7107A9BD56B545420280FCE7 /* HolmMac */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		EA5C29B4B52DD753B6955DBC /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		491042FBD858D0E20C1C47EC /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		75CA536112E30B359C7641BF /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6D9394A4A60BDA2C0826DD66 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		BE11361EEC5C078E8DE42EE0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = F76F248EF6DFED245F0568B9 /* Base.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_ENABLE_EXPLICIT_MODULES = NO;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		D5D4452879130E40626E8B4C /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = F76F248EF6DFED245F0568B9 /* Base.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_ENABLE_EXPLICIT_MODULES = NO;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		F2B8A54DF1781BB16414A8E2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_FILE = "HolmApp/Resources/Info-iOS.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		5363050312F48C1284243661 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_FILE = "HolmApp/Resources/Info-iOS.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		5ACEB6032EA653595CD5D14A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = NO;
+				INFOPLIST_FILE = "HolmApp/Resources/Info-macOS.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Debug;
+		};
+		1B6591B60F42719CAC2BDA07 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = NO;
+				INFOPLIST_FILE = "HolmApp/Resources/Info-macOS.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		5FB1083323AAA6467DC6DC9E /* Build configuration list for PBXProject "Holm" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BE11361EEC5C078E8DE42EE0 /* Debug */,
+				D5D4452879130E40626E8B4C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		8C07C97AEDE63F3FBDF2CEBF /* Build configuration list for PBXNativeTarget "Holm" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F2B8A54DF1781BB16414A8E2 /* Debug */,
+				5363050312F48C1284243661 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F8C4B5A60DE7E203D3198FE5 /* Build configuration list for PBXNativeTarget "HolmMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5ACEB6032EA653595CD5D14A /* Debug */,
+				1B6591B60F42719CAC2BDA07 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		E5E2F27F4D5770CAA3EB7CD7 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		714CA5EB417AF2FD6E6A74C7 /* HolmKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = HolmKit;
+		};
+		AB08A8C66B91BB400D02B852 /* HolmKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = HolmKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 6AE1ABA3355A58CAAD1F5C62 /* Project object */;
+}

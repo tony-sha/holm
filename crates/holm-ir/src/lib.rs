@@ -1,0 +1,20 @@
+//! Declarative IR v0.5, closed [`HolmValue`], anti-fragile typed patches, and view-tree diff for Holm.
+
+pub mod diff;
+pub mod ir;
+pub mod patch;
+pub mod value;
+
+pub use diff::{diff_ir, ChangeScope, ChangeSummaryItem, IrDiff, NodeDiffEntry, NodeDiffKind};
+pub use ir::{
+    ActionBinding, ActionDef, ActionStep, BucketFillSpec, ButtonStyle, ChartType, ConfirmSpec,
+    ContainerSlot, DesktopColumn, DesktopLayout, EntitySpec, FieldSpec, FieldType, FormMode,
+    HapticStyle, IndexSlot, IslandIr, IslandMeta, OrderSpec, PresentationMode, QuerySpec,
+    SchemaSpec, SortDirection, StackAlignment, StateFieldSpec, TextStyle, ThresholdLine, Tone,
+    ViewNode, ViewNodeKind, IR_VERSION_V0_5,
+};
+pub use patch::{
+    apply_patch_bundle, PatchBundle, PatchDiagnostic, PatchErrorCode, PatchOp, PositionAnchor,
+    ShapeOutput,
+};
+pub use value::HolmValue;

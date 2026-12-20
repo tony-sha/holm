@@ -1,0 +1,12 @@
+[package]
+name = "holm-model-hub"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+repository.workspace = true
+description = "Purely synchronous model hub registry, key sniffing, multi-protocol codec, model name cleaner, and diagnostic mapper for Holm"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"

@@ -1,0 +1,8 @@
+{
+  "status": "published",
+  "tag": "v0.1.0",
+  "dmg_url": "https://github.com/tony-sha/holm/releases/download/v0.1.0/Holm-0.1.0-macos-arm64.dmg",
+  "checksums_url": "https://github.com/tony-sha/holm/releases/download/v0.1.0/SHA256SUMS.txt",
+  "developer_id_signed": false,
+  "notarized": false
+}

@@ -1,0 +1,521 @@
+use crate::ir::{ContainerSlot, IslandIr, ViewNode};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+/// Change classification for a view tree node keyed by `ir_node_id`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeDiffKind {
+    Added,
+    Modified,
+    Moved,
+    Removed,
+}
+
+/// Diff entry for a single view node, keyed by `ir_node_id`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeDiffEntry {
+    pub view_id: String,
+    pub ir_node_id: String,
+    pub kind: NodeDiffKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_parent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_parent_id: Option<String>,
+}
+
+/// High-level IR section for a human-readable [`ChangeSummaryItem`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeScope {
+    Meta,
+    Schema,
+    State,
+    Query,
+    Action,
+    View,
+}
+
+/// Human-readable Chinese change summary item shown in the Ghost preview bar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeSummaryItem {
+    pub scope: ChangeScope,
+    pub target_id: String,
+    pub kind: NodeDiffKind,
+    pub description: String,
+}
+
+/// Structural diff between two [`IslandIr`] revisions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IrDiff {
+    pub node_diffs: BTreeMap<String, NodeDiffEntry>,
+    pub summary_items: Vec<ChangeSummaryItem>,
+}
+
+struct IndexedNode {
+    view_id: String,
+    parent_id: Option<String>,
+    slot: Option<ContainerSlot>,
+    index_in_parent: usize,
+    props_signature: Value,
+    kind_zh: &'static str,
+    label: Option<String>,
+}
+
+/// Computes a deterministic [`IrDiff`] between `before` and `after`.
+#[must_use]
+pub fn diff_ir(before: &IslandIr, after: &IslandIr) -> IrDiff {
+    let mut node_diffs = BTreeMap::new();
+    let mut summary_items = Vec::new();
+
+    diff_meta(before, after, &mut summary_items);
+    diff_schema(before, after, &mut summary_items);
+    diff_state(before, after, &mut summary_items);
+    diff_queries(before, after, &mut summary_items);
+    diff_actions(before, after, &mut summary_items);
+    diff_views(before, after, &mut node_diffs, &mut summary_items);
+
+    IrDiff {
+        node_diffs,
+        summary_items,
+    }
+}
+
+fn diff_meta(before: &IslandIr, after: &IslandIr, summary: &mut Vec<ChangeSummaryItem>) {
+    if before.meta != after.meta {
+        summary.push(ChangeSummaryItem {
+            scope: ChangeScope::Meta,
+            target_id: after.meta.island_id.clone(),
+            kind: NodeDiffKind::Modified,
+            description: format!("更新岛屿「{}」基础配置", after.meta.name),
+        });
+    }
+}
+
+fn diff_schema(before: &IslandIr, after: &IslandIr, summary: &mut Vec<ChangeSummaryItem>) {
+    for (entity_id, after_entity) in &after.schema.entities {
+        match before.schema.entities.get(entity_id) {
+            None => {
+                summary.push(ChangeSummaryItem {
+                    scope: ChangeScope::Schema,
+                    target_id: entity_id.clone(),
+                    kind: NodeDiffKind::Added,
+                    description: format!("新增数据实体「{entity_id}」"),
+                });
+            }
+            Some(before_entity) => {
+                for (field_name, after_field) in &after_entity.fields {
+                    match before_entity.fields.get(field_name) {
+                        None => {
+                            summary.push(ChangeSummaryItem {
+                                scope: ChangeScope::Schema,
+                                target_id: format!("{entity_id}.{field_name}"),
+                                kind: NodeDiffKind::Added,
+                                description: format!(
+                                    "在实体「{entity_id}」中新增字段「{field_name}」"
+                                ),
+                            });
+                        }
+                        Some(before_field) if before_field != after_field => {
+                            let desc = if before_field.deprecated_at.is_none()
+                                && after_field.deprecated_at.is_some()
+                            {
+                                format!("废弃实体「{entity_id}」中的字段「{field_name}」")
+                            } else {
+                                format!("修改实体「{entity_id}」中的字段「{field_name}」")
+                            };
+                            summary.push(ChangeSummaryItem {
+                                scope: ChangeScope::Schema,
+                                target_id: format!("{entity_id}.{field_name}"),
+                                kind: NodeDiffKind::Modified,
+                                description: desc,
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+                for field_name in before_entity.fields.keys() {
+                    if !after_entity.fields.contains_key(field_name) {
+                        summary.push(ChangeSummaryItem {
+                            scope: ChangeScope::Schema,
+                            target_id: format!("{entity_id}.{field_name}"),
+                            kind: NodeDiffKind::Removed,
+                            description: format!("移除实体「{entity_id}」中的字段「{field_name}」"),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    for entity_id in before.schema.entities.keys() {
+        if !after.schema.entities.contains_key(entity_id) {
+            summary.push(ChangeSummaryItem {
+                scope: ChangeScope::Schema,
+                target_id: entity_id.clone(),
+                kind: NodeDiffKind::Removed,
+                description: format!("移除数据实体「{entity_id}」"),
+            });
+        }
+    }
+}
+
+fn diff_state(before: &IslandIr, after: &IslandIr, summary: &mut Vec<ChangeSummaryItem>) {
+    for (key, after_spec) in &after.state {
+        match before.state.get(key) {
+            None => summary.push(ChangeSummaryItem {
+                scope: ChangeScope::State,
+                target_id: key.clone(),
+                kind: NodeDiffKind::Added,
+                description: format!("新增页面状态字段「{key}」"),
+            }),
+            Some(before_spec) if before_spec != after_spec => summary.push(ChangeSummaryItem {
+                scope: ChangeScope::State,
+                target_id: key.clone(),
+                kind: NodeDiffKind::Modified,
+                description: format!("更新页面状态字段「{key}」"),
+            }),
+            _ => {}
+        }
+    }
+    for key in before.state.keys() {
+        if !after.state.contains_key(key) {
+            summary.push(ChangeSummaryItem {
+                scope: ChangeScope::State,
+                target_id: key.clone(),
+                kind: NodeDiffKind::Removed,
+                description: format!("移除页面状态字段「{key}」"),
+            });
+        }
+    }
+}
+
+fn diff_queries(before: &IslandIr, after: &IslandIr, summary: &mut Vec<ChangeSummaryItem>) {
+    for (qid, after_q) in &after.queries {
+        match before.queries.get(qid) {
+            None => summary.push(ChangeSummaryItem {
+                scope: ChangeScope::Query,
+                target_id: qid.clone(),
+                kind: NodeDiffKind::Added,
+                description: format!("新增数据查询「{qid}」"),
+            }),
+            Some(before_q) if before_q != after_q => summary.push(ChangeSummaryItem {
+                scope: ChangeScope::Query,
+                target_id: qid.clone(),
+                kind: NodeDiffKind::Modified,
+                description: format!("更新数据查询「{qid}」"),
+            }),
+            _ => {}
+        }
+    }
+    for qid in before.queries.keys() {
+        if !after.queries.contains_key(qid) {
+            summary.push(ChangeSummaryItem {
+                scope: ChangeScope::Query,
+                target_id: qid.clone(),
+                kind: NodeDiffKind::Removed,
+                description: format!("移除数据查询「{qid}」"),
+            });
+        }
+    }
+}
+
+fn diff_actions(before: &IslandIr, after: &IslandIr, summary: &mut Vec<ChangeSummaryItem>) {
+    for (aid, after_a) in &after.actions {
+        match before.actions.get(aid) {
+            None => summary.push(ChangeSummaryItem {
+                scope: ChangeScope::Action,
+                target_id: aid.clone(),
+                kind: NodeDiffKind::Added,
+                description: format!("新增交互动作「{aid}」"),
+            }),
+            Some(before_a) if before_a != after_a => summary.push(ChangeSummaryItem {
+                scope: ChangeScope::Action,
+                target_id: aid.clone(),
+                kind: NodeDiffKind::Modified,
+                description: format!("更新交互动作「{aid}」"),
+            }),
+            _ => {}
+        }
+    }
+    for aid in before.actions.keys() {
+        if !after.actions.contains_key(aid) {
+            summary.push(ChangeSummaryItem {
+                scope: ChangeScope::Action,
+                target_id: aid.clone(),
+                kind: NodeDiffKind::Removed,
+                description: format!("移除交互动作「{aid}」"),
+            });
+        }
+    }
+}
+
+fn diff_views(
+    before: &IslandIr,
+    after: &IslandIr,
+    node_diffs: &mut BTreeMap<String, NodeDiffEntry>,
+    summary: &mut Vec<ChangeSummaryItem>,
+) {
+    let before_idx = index_views(&before.views);
+    let after_idx = index_views(&after.views);
+
+    // Identify nodes whose relative sibling order changed within the exact same container.
+    let reordered_ids = detect_reordered_siblings(&before_idx, &after_idx);
+
+    for (id, after_node) in &after_idx {
+        match before_idx.get(id) {
+            None => {
+                let entry = NodeDiffEntry {
+                    view_id: after_node.view_id.clone(),
+                    ir_node_id: id.clone(),
+                    kind: NodeDiffKind::Added,
+                    old_parent_id: None,
+                    new_parent_id: after_node.parent_id.clone(),
+                };
+                summary.push(ChangeSummaryItem {
+                    scope: ChangeScope::View,
+                    target_id: id.clone(),
+                    kind: NodeDiffKind::Added,
+                    description: format_node_summary(
+                        "新增",
+                        &after_node.view_id,
+                        after_node.kind_zh,
+                        after_node.label.as_deref(),
+                        id,
+                    ),
+                });
+                node_diffs.insert(id.clone(), entry);
+            }
+            Some(before_node) => {
+                let props_changed = before_node.props_signature != after_node.props_signature;
+                let container_changed = before_node.view_id != after_node.view_id
+                    || before_node.parent_id != after_node.parent_id
+                    || before_node.slot != after_node.slot;
+                let moved = container_changed || reordered_ids.contains(id);
+
+                if props_changed {
+                    let entry = NodeDiffEntry {
+                        view_id: after_node.view_id.clone(),
+                        ir_node_id: id.clone(),
+                        kind: NodeDiffKind::Modified,
+                        old_parent_id: before_node.parent_id.clone(),
+                        new_parent_id: after_node.parent_id.clone(),
+                    };
+                    summary.push(ChangeSummaryItem {
+                        scope: ChangeScope::View,
+                        target_id: id.clone(),
+                        kind: NodeDiffKind::Modified,
+                        description: format_node_summary(
+                            "修改",
+                            &after_node.view_id,
+                            after_node.kind_zh,
+                            after_node.label.as_deref(),
+                            id,
+                        ),
+                    });
+                    node_diffs.insert(id.clone(), entry);
+                } else if moved {
+                    let entry = NodeDiffEntry {
+                        view_id: after_node.view_id.clone(),
+                        ir_node_id: id.clone(),
+                        kind: NodeDiffKind::Moved,
+                        old_parent_id: before_node.parent_id.clone(),
+                        new_parent_id: after_node.parent_id.clone(),
+                    };
+                    summary.push(ChangeSummaryItem {
+                        scope: ChangeScope::View,
+                        target_id: id.clone(),
+                        kind: NodeDiffKind::Moved,
+                        description: format_node_summary(
+                            "移动",
+                            &after_node.view_id,
+                            after_node.kind_zh,
+                            after_node.label.as_deref(),
+                            id,
+                        ),
+                    });
+                    node_diffs.insert(id.clone(), entry);
+                }
+            }
+        }
+    }
+
+    for (id, before_node) in &before_idx {
+        if !after_idx.contains_key(id) {
+            let entry = NodeDiffEntry {
+                view_id: before_node.view_id.clone(),
+                ir_node_id: id.clone(),
+                kind: NodeDiffKind::Removed,
+                old_parent_id: before_node.parent_id.clone(),
+                new_parent_id: None,
+            };
+            summary.push(ChangeSummaryItem {
+                scope: ChangeScope::View,
+                target_id: id.clone(),
+                kind: NodeDiffKind::Removed,
+                description: format_node_summary(
+                    "移除",
+                    &before_node.view_id,
+                    before_node.kind_zh,
+                    before_node.label.as_deref(),
+                    id,
+                ),
+            });
+            node_diffs.insert(id.clone(), entry);
+        }
+    }
+}
+
+fn format_node_summary(
+    verb: &str,
+    view_id: &str,
+    kind_zh: &str,
+    label: Option<&str>,
+    id: &str,
+) -> String {
+    match label.filter(|l| !l.is_empty()) {
+        Some(l) => format!("在页面「{view_id}」中{verb}{kind_zh}「{l}」"),
+        None => format!("在页面「{view_id}」中{verb}{kind_zh}（{id}）"),
+    }
+}
+
+fn index_views(views: &BTreeMap<String, ViewNode>) -> BTreeMap<String, IndexedNode> {
+    let mut index = BTreeMap::new();
+    for (view_id, root) in views {
+        index_node(view_id, None, None, 0, root, &mut index);
+    }
+    index
+}
+
+fn index_node(
+    view_id: &str,
+    parent_id: Option<String>,
+    slot: Option<ContainerSlot>,
+    index_in_parent: usize,
+    node: &ViewNode,
+    out: &mut BTreeMap<String, IndexedNode>,
+) {
+    out.insert(
+        node.id.clone(),
+        IndexedNode {
+            view_id: view_id.to_owned(),
+            parent_id,
+            slot,
+            index_in_parent,
+            props_signature: strip_structural_children(node),
+            kind_zh: node.kind.display_name_zh(),
+            label: node.display_label().map(str::to_owned),
+        },
+    );
+
+    let mut slot_counters: HashMap<ContainerSlot, usize> = HashMap::new();
+    for (child_slot, child) in node.all_child_nodes() {
+        let counter = slot_counters.entry(child_slot).or_insert(0);
+        let idx = *counter;
+        *counter += 1;
+        index_node(
+            view_id,
+            Some(node.id.clone()),
+            Some(child_slot),
+            idx,
+            child,
+            out,
+        );
+    }
+}
+
+fn strip_structural_children(node: &ViewNode) -> Value {
+    let mut val = serde_json::to_value(node).unwrap_or(Value::Null);
+    if let Value::Object(ref mut map) = val {
+        map.remove("children");
+        map.remove("toolbar");
+        map.remove("item_template");
+        map.remove("empty_state");
+    }
+    val
+}
+
+/// Finds surviving siblings whose relative ordering changed inside the same `(view_id, parent_id, slot)`.
+fn detect_reordered_siblings(
+    before: &BTreeMap<String, IndexedNode>,
+    after: &BTreeMap<String, IndexedNode>,
+) -> HashSet<String> {
+    type ContainerKey = (String, Option<String>, Option<ContainerSlot>);
+
+    let mut groups: HashMap<ContainerKey, Vec<(usize, usize, String)>> = HashMap::new();
+
+    for (id, after_node) in after {
+        let Some(before_node) = before.get(id) else {
+            continue;
+        };
+        if before_node.view_id == after_node.view_id
+            && before_node.parent_id == after_node.parent_id
+            && before_node.slot == after_node.slot
+        {
+            groups
+                .entry((
+                    after_node.view_id.clone(),
+                    after_node.parent_id.clone(),
+                    after_node.slot,
+                ))
+                .or_default()
+                .push((
+                    after_node.index_in_parent,
+                    before_node.index_in_parent,
+                    id.clone(),
+                ));
+        }
+    }
+
+    let mut moved = HashSet::new();
+    for mut items in groups.into_values() {
+        if items.len() <= 1 {
+            continue;
+        }
+        items.sort_by_key(|(after_idx, _, _)| *after_idx);
+        let before_positions: Vec<usize> = items.iter().map(|(_, b, _)| *b).collect();
+        let lis_indices = longest_increasing_subsequence_indices(&before_positions);
+        let lis_set: HashSet<usize> = lis_indices.into_iter().collect();
+
+        for (pos, (_, _, id)) in items.into_iter().enumerate() {
+            if !lis_set.contains(&pos) {
+                moved.insert(id);
+            }
+        }
+    }
+    moved
+}
+
+fn longest_increasing_subsequence_indices(seq: &[usize]) -> Vec<usize> {
+    let n = seq.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let mut dp = vec![1usize; n];
+    let mut prev = vec![None::<usize>; n];
+    let mut best_len = 1usize;
+    let mut best_end = 0usize;
+
+    for i in 0..n {
+        for j in 0..i {
+            if seq[j] < seq[i] && dp[j] + 1 > dp[i] {
+                dp[i] = dp[j] + 1;
+                prev[i] = Some(j);
+            }
+        }
+        if dp[i] > best_len {
+            best_len = dp[i];
+            best_end = i;
+        }
+    }
+
+    let mut result = Vec::with_capacity(best_len);
+    let mut cur = Some(best_end);
+    while let Some(i) = cur {
+        result.push(i);
+        cur = prev[i];
+    }
+    result.reverse();
+    result
+}

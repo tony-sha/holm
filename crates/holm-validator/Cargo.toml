@@ -1,0 +1,18 @@
+[package]
+name = "holm-validator"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+repository.workspace = true
+description = "Deterministic 4-gate validator, Backup-based SQLite Shadow Dry-Run, and sanitized DiagnosticError for Holm"
+
+[dependencies]
+holm-expr = { path = "../holm-expr" }
+holm-ir = { path = "../holm-ir" }
+holm-runtime = { path = "../holm-runtime" }
+holm-storage = { path = "../holm-storage" }
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2.0"
+
+[dev-dependencies]
+serde_json = "1.0"

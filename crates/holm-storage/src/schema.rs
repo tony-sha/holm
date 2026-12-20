@@ -1,0 +1,254 @@
+use rusqlite::{params, Connection};
+
+use crate::error::Result;
+use crate::hlc::HlcClock;
+
+/// Current `PRAGMA user_version` of the Holm SQLite schema.
+pub const SCHEMA_VERSION: i64 = 2;
+
+/// Phase-1 base DDL (schema v1). Always executed idempotently; schema v2 is layered on top by
+/// [`migrate_to_v2`] so that legacy databases created before the E2EE sync work open unchanged.
+pub const SCHEMA_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS islands (
+    island_id    TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    head_rev_id  TEXT NOT NULL,
+    created_at   INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    archived_at  INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS revisions (
+    rev_id        TEXT PRIMARY KEY,
+    island_id     TEXT NOT NULL REFERENCES islands(island_id),
+    parent_rev_id TEXT,
+    schema_rev    INTEGER NOT NULL,
+    ir_json       TEXT NOT NULL,
+    patch_json    TEXT,
+    summary       TEXT NOT NULL,
+    created_at    INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_revisions_island_created
+    ON revisions (island_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS records (
+    island_id       TEXT NOT NULL,
+    entity          TEXT NOT NULL,
+    record_id       TEXT NOT NULL,
+    schema_rev      INTEGER NOT NULL,
+    payload_json    TEXT NOT NULL,
+    field_hlcs_json TEXT NOT NULL DEFAULT '{}',
+    idx_text_1      TEXT,
+    idx_num_1       REAL,
+    idx_ts_1        INTEGER,
+    hlc_ts          TEXT NOT NULL,
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    deleted_at      INTEGER,
+    PRIMARY KEY (island_id, entity, record_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_records_ts_1
+    ON records (island_id, entity, deleted_at, idx_ts_1 DESC);
+
+CREATE INDEX IF NOT EXISTS idx_records_num_1
+    ON records (island_id, entity, deleted_at, idx_num_1);
+
+CREATE INDEX IF NOT EXISTS idx_records_text_1
+    ON records (island_id, entity, deleted_at, idx_text_1);
+
+CREATE TABLE IF NOT EXISTS oplog (
+    op_id        TEXT PRIMARY KEY,
+    island_id    TEXT NOT NULL,
+    hlc_ts       TEXT NOT NULL,
+    op_kind      TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    synced_at    INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_oplog_island_sync_hlc
+    ON oplog (island_id, synced_at, hlc_ts);
+"#;
+
+/// Schema v2 additions (cross-device E2EE sync): new tables. New columns on v1 tables
+/// (`records.deleted_hlc`, `revisions.hlc_ts|device_id|rollback_target_rev_id`) are added
+/// conditionally by [`migrate_to_v2`] because SQLite has no `ADD COLUMN IF NOT EXISTS`.
+pub const SCHEMA_V2_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS sync_applied_ops (
+    op_id      TEXT PRIMARY KEY,
+    island_id  TEXT NOT NULL,
+    device_id  TEXT NOT NULL,
+    hlc_ts     TEXT NOT NULL,
+    applied_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sync_pending_ops (
+    op_id        TEXT PRIMARY KEY,
+    island_id    TEXT NOT NULL,
+    device_id    TEXT NOT NULL,
+    hlc_ts       TEXT NOT NULL,
+    op_kind      TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    reason       TEXT NOT NULL,
+    received_at  INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sync_pending_island_hlc
+    ON sync_pending_ops (island_id, hlc_ts ASC, op_id ASC);
+
+CREATE TABLE IF NOT EXISTS revision_branches (
+    branch_rev_id   TEXT PRIMARY KEY REFERENCES revisions(rev_id),
+    island_id       TEXT NOT NULL REFERENCES islands(island_id),
+    base_rev_id     TEXT,
+    hlc_ts          TEXT NOT NULL,
+    device_id       TEXT NOT NULL,
+    summary         TEXT NOT NULL,
+    status          TEXT NOT NULL,
+    diagnostic_json TEXT,
+    detected_at     INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_revision_branches_island_status
+    ON revision_branches (island_id, status);
+
+CREATE TABLE IF NOT EXISTS sync_downloaded_blobs (
+    blob_name   TEXT PRIMARY KEY,
+    etag        TEXT,
+    size_bytes  INTEGER,
+    status      TEXT NOT NULL DEFAULT 'ingested',
+    ingested_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sync_device_state (
+    device_id     TEXT PRIMARY KEY,
+    last_push_seq INTEGER NOT NULL DEFAULT 0,
+    updated_at    INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sync_meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"#;
+
+/// Configure required SQLite pragmas (WAL, Foreign Keys, busy timeout), run base DDL, then migrate.
+pub(crate) fn initialize_connection(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA foreign_keys = ON;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA busy_timeout = 5000;",
+    )?;
+    conn.execute_batch(SCHEMA_DDL)?;
+    migrate_to_v2(conn)?;
+    Ok(())
+}
+
+fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let names = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(names.iter().any(|n| n == column))
+}
+
+fn add_column_if_missing(conn: &Connection, table: &str, column: &str, decl: &str) -> Result<()> {
+    if !column_exists(conn, table, column)? {
+        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl};"))?;
+    }
+    Ok(())
+}
+
+/// Idempotent, backward-compatible migration `v1 -> v2` gated by `PRAGMA user_version`.
+pub(crate) fn migrate_to_v2(conn: &Connection) -> Result<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
+    if version >= SCHEMA_VERSION {
+        return Ok(());
+    }
+
+    conn.execute_batch("BEGIN IMMEDIATE;")?;
+    let result = (|| -> Result<()> {
+        add_column_if_missing(conn, "records", "deleted_hlc", "TEXT")?;
+        conn.execute_batch(
+            "UPDATE records SET deleted_hlc = hlc_ts WHERE deleted_at IS NOT NULL AND deleted_hlc IS NULL;",
+        )?;
+
+        add_column_if_missing(conn, "revisions", "hlc_ts", "TEXT")?;
+        add_column_if_missing(conn, "revisions", "device_id", "TEXT")?;
+        add_column_if_missing(conn, "revisions", "rollback_target_rev_id", "TEXT")?;
+        conn.execute_batch(SCHEMA_V2_DDL)?;
+
+        // Backfill revision metadata from the legacy `oplog` (`revision_commit` carries `rev_id`).
+        conn.execute_batch(
+            "UPDATE revisions
+                SET hlc_ts = (
+                    SELECT o.hlc_ts FROM oplog o
+                    WHERE o.op_kind = 'revision_commit'
+                      AND json_extract(o.payload_json, '$.rev_id') = revisions.rev_id
+                    LIMIT 1)
+              WHERE hlc_ts IS NULL;
+             UPDATE revisions
+                SET rollback_target_rev_id = (
+                    SELECT json_extract(o.payload_json, '$.rollback_target_rev_id') FROM oplog o
+                    WHERE o.op_kind = 'revision_commit'
+                      AND json_extract(o.payload_json, '$.rev_id') = revisions.rev_id
+                    LIMIT 1)
+              WHERE rollback_target_rev_id IS NULL;",
+        )?;
+        // Residual rows (no oplog coverage) get a synthetic, strictly ordered legacy HLC.
+        let orphans: Vec<(String, i64)> = {
+            let mut stmt =
+                conn.prepare("SELECT rev_id, created_at FROM revisions WHERE hlc_ts IS NULL")?;
+            let rows = stmt
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            rows
+        };
+        for (rev_id, created_at) in orphans {
+            conn.execute(
+                "UPDATE revisions SET hlc_ts = ?1 WHERE rev_id = ?2",
+                params![format!("{:016}-0000-legacy", created_at.max(0)), rev_id],
+            )?;
+        }
+        let with_hlc: Vec<(String, String)> = {
+            let mut stmt =
+                conn.prepare("SELECT rev_id, hlc_ts FROM revisions WHERE device_id IS NULL")?;
+            let rows = stmt
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            rows
+        };
+        for (rev_id, hlc_ts) in with_hlc {
+            let node = HlcClock::parse(&hlc_ts)
+                .map(|(_, _, node)| node.to_string())
+                .unwrap_or_else(|| "legacy".to_string());
+            conn.execute(
+                "UPDATE revisions SET device_id = ?1 WHERE rev_id = ?2",
+                params![node, rev_id],
+            )?;
+        }
+
+        conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            conn.execute_batch("COMMIT;")?;
+            Ok(())
+        }
+        Err(err) => {
+            let _ = conn.execute_batch("ROLLBACK;");
+            Err(err)
+        }
+    }
+}
+
+/// Configure foreign keys on a freshly cloned in-memory database (schema already cloned by Backup).
+pub(crate) fn configure_cloned_memory_connection(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "PRAGMA foreign_keys = ON;
+         PRAGMA busy_timeout = 5000;",
+    )?;
+    Ok(())
+}

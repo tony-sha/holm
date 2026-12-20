@@ -1,0 +1,15 @@
+[package]
+name = "holm-storage"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+repository.workspace = true
+description = "Holm SQLite WAL hybrid storage, field-level HLC, oplog, shadow backup clone, Time Machine, and JSON export"
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+ulid = { version = "1", features = ["serde"] }

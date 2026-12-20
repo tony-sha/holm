@@ -1,0 +1,38 @@
+name: Feature Request / Island Template
+description: Propose a new capability, native improvement, or share a custom Island IR template
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - Core Runtime / Expressions / Storage
+        - Shaper / 4-Gate Validator / BYOK
+        - Native UI / Apple Shell (macOS & iOS)
+        - Android Shell (Jetpack Compose)
+        - Share a Custom Island / Seed Template
+        - Documentation / Developer Experience
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What workflow or personal software need does this unlock?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution or Island Design
+      description: Describe the desired behavior, schema, expressions, or native UI primitives.
+    validations:
+      required: true
+  - type: textarea
+    id: seed_json
+    attributes:
+      label: Optional Island IR / Seed JSON
+      description: 'If sharing a custom Island template, paste its declarative IR JSON (`ir_version: "0.5"`).'
+      render: json

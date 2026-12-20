@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/holm-ir",
+    "crates/holm-expr",
+    "crates/holm-storage",
+    "crates/holm-sync",
+    "crates/holm-runtime",
+    "crates/holm-validator",
+    "crates/holm-agent-bridge",
+    "crates/holm-model-hub",
+    "crates/holm-ffi",
+    "crates/holm-eval",
+]
+
+[workspace.package]
+license = "MIT"
+repository = "https://github.com/tony-sha/holm"

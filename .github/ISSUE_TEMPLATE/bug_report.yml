@@ -1,0 +1,55 @@
+name: Bug Report
+description: Report a bug in Holm's Rust core, Apple native app, or build scripts
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please make sure not to paste any BYOK API keys or sensitive personal records.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform / Component
+      options:
+        - macOS App (HolmMacApp)
+        - iOS App (HolmApp)
+        - Rust Core (holm-core)
+        - Build / Verification Scripts
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS version, Xcode / Swift version, Rust version, and commit SHA
+      placeholder: |
+        - macOS: 15.x
+        - Xcode / Swift: 16.x / Swift 6
+        - Rust: 1.82+
+        - Commit:
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Launch via `./scripts/run-macos.sh`
+        2. Open ...
+        3. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: Describe what you expected to happen and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs or Command Output
+      description: Output from `./scripts/check.sh`, `cargo test --workspace`, or console logs (redacted).
+      render: shell

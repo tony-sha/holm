@@ -1,0 +1,40 @@
+# Rust
+/target
+Cargo.lock
+**/*.rs.bk
+
+# Apple / Xcode / Swift
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserdata
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+apple/Frameworks/*.xcframework
+apple/Config/LocalSigning.xcconfig
+apple/Holm.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
+
+# Android (Phase 2)
+.gradle/
+**/build/
+local.properties
+
+# Local env & secrets
+.env
+.env.*
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+
+# macOS
+.DS_Store
+build/
+__pycache__/
+*.pyc

@@ -1,0 +1,534 @@
+use std::collections::BTreeMap;
+
+use holm_ir::{
+    ActionBinding, FieldSpec, FieldType, FormMode, HolmValue, IndexSlot, IslandIr, QuerySpec,
+    ViewNode, ViewNodeKind,
+};
+use holm_storage::{HolmStorage, IndexSlotBinding};
+use holm_validator::{validate_candidate, validate_rollback, DiagnosticError};
+
+const CAFFEINE_SEED: &str = include_str!("../../../seeds/caffeine_tracker.json");
+const LEDGER_SEED: &str = include_str!("../../../seeds/daily_ledger.json");
+const HABIT_SEED: &str = include_str!("../../../seeds/habit_pulse.json");
+
+const NOW_MS: i64 = 1_797_480_000_000;
+const TZ_OFFSET_SECS: i32 = 8 * 3600;
+
+fn parse_seed(raw: &str) -> IslandIr {
+    serde_json::from_str(raw).expect("valid seed JSON")
+}
+
+#[test]
+fn all_three_seeds_pass_gates_1_to_4_with_shadow_dry_run() {
+    for (name, raw) in [
+        ("caffeine_tracker", CAFFEINE_SEED),
+        ("daily_ledger", LEDGER_SEED),
+        ("habit_pulse", HABIT_SEED),
+    ] {
+        let ir = parse_seed(raw);
+
+        // Static validation without storage
+        let report_static = validate_candidate(None, &ir, None, NOW_MS, TZ_OFFSET_SECS);
+        assert!(
+            report_static.is_valid(),
+            "seed `{name}` failed static validation: {:?}",
+            report_static.errors
+        );
+
+        // Full validation with live storage & Backup Shadow Dry-Run
+        let storage = HolmStorage::open_in_memory().expect("open storage");
+        storage
+            .create_island(&ir.meta.island_id, &ir.meta.name, raw, "init", NOW_MS)
+            .expect("create island");
+        let report_shadow = validate_candidate(None, &ir, Some(&storage), NOW_MS, TZ_OFFSET_SECS);
+        assert!(
+            report_shadow.is_valid(),
+            "seed `{name}` failed shadow validation: {:?}",
+            report_shadow.errors
+        );
+    }
+
+    // Version "1.0" is also accepted
+    let mut v1_ir = parse_seed(CAFFEINE_SEED);
+    v1_ir.ir_version = "1.0".to_string();
+    assert!(validate_candidate(None, &v1_ir, None, NOW_MS, TZ_OFFSET_SECS).is_valid());
+}
+
+#[test]
+fn gate1_rejects_syntax_whitelist_bounds_enum_and_index_slot_violations() {
+    let mut ir = parse_seed(CAFFEINE_SEED);
+    ir.ir_version = "0.2".to_string();
+    ir.meta.icon = "not_a_real_icon!".to_string();
+    ir.meta.accent = "neon_pink".to_string();
+    ir.views.remove("home");
+
+    // Duplicate index_slot in same entity + min > max + empty enum_values
+    let entity = ir.schema.entities.get_mut("entry").unwrap();
+    entity.fields.get_mut("mg").unwrap().min = Some(500.0);
+    entity.fields.get_mut("mg").unwrap().max = Some(100.0);
+    entity.fields.insert(
+        "extra_ts".to_string(),
+        FieldSpec {
+            field_type: FieldType::Timestamp,
+            required: false,
+            default: None,
+            min: None,
+            max: None,
+            enum_values: None,
+            index_slot: Some(IndexSlot::Ts1), // conflicts with taken_at!
+            deprecated_at: None,
+        },
+    );
+    entity.fields.insert(
+        "bad_enum".to_string(),
+        FieldSpec {
+            field_type: FieldType::Enum,
+            required: false,
+            default: None,
+            min: None,
+            max: None,
+            enum_values: Some(vec![]),
+            index_slot: None,
+            deprecated_at: None,
+        },
+    );
+
+    let report = validate_candidate(None, &ir, None, NOW_MS, TZ_OFFSET_SECS);
+    assert!(!report.is_valid());
+    let codes: Vec<&str> = report.errors.iter().map(|e| e.code.as_str()).collect();
+    assert!(codes.contains(&"unsupported_ir_version"));
+    assert!(codes.contains(&"unknown_icon"));
+    assert!(codes.contains(&"unknown_accent"));
+    assert!(codes.contains(&"missing_home_view"));
+    assert!(codes.contains(&"invalid_numeric_range"));
+    assert!(codes.contains(&"duplicate_index_slot"));
+    assert!(codes.contains(&"empty_enum_values"));
+
+    // Also test duplicate node_id and invalid node_id regex
+    let mut dup_ir = parse_seed(CAFFEINE_SEED);
+    if let ViewNodeKind::Page { children, .. } = &mut dup_ir.views.get_mut("home").unwrap().kind {
+        children.push(ViewNode {
+            id: "BadNodeId!".to_string(),
+            column: None,
+            kind: ViewNodeKind::Text {
+                content: "hi".to_string(),
+                style: None,
+                tone: None,
+            },
+        });
+        children.push(ViewNode {
+            id: "card_active_mg".to_string(), // duplicates card inside MetricGrid!
+            column: None,
+            kind: ViewNodeKind::Text {
+                content: "dup".to_string(),
+                style: None,
+                tone: None,
+            },
+        });
+    }
+    let dup_report = validate_candidate(None, &dup_ir, None, NOW_MS, TZ_OFFSET_SECS);
+    assert!(!dup_report.is_valid());
+    let dup_codes: Vec<&str> = dup_report.errors.iter().map(|e| e.code.as_str()).collect();
+    assert!(dup_codes.contains(&"invalid_node_id"));
+    assert!(dup_codes.contains(&"duplicate_node_id"));
+}
+
+#[test]
+fn gate2_rejects_cyclic_query_dag_and_bad_args_and_missing_default_on_required_add() {
+    let base_ir = parse_seed(CAFFEINE_SEED);
+
+    // 1. Cyclic Query DAG
+    let mut cycle_ir = base_ir.clone();
+    cycle_ir.queries.insert(
+        "q_a".to_string(),
+        QuerySpec {
+            entity: "entry".to_string(),
+            filter: None,
+            group_by: None,
+            group_alias: None,
+            fill_empty_buckets: None,
+            aggregate: BTreeMap::from([("v".to_string(), "count()".to_string())]),
+            compute: BTreeMap::from([("a".to_string(), "queries.q_b.b + 1".to_string())]),
+            order_by: None,
+            limit: None,
+        },
+    );
+    cycle_ir.queries.insert(
+        "q_b".to_string(),
+        QuerySpec {
+            entity: "entry".to_string(),
+            filter: None,
+            group_by: None,
+            group_alias: None,
+            fill_empty_buckets: None,
+            aggregate: BTreeMap::from([("v".to_string(), "count()".to_string())]),
+            compute: BTreeMap::from([("b".to_string(), "queries.q_a.a + 1".to_string())]),
+            order_by: None,
+            limit: None,
+        },
+    );
+    let r_cycle = validate_candidate(Some(&base_ir), &cycle_ir, None, NOW_MS, TZ_OFFSET_SECS);
+    assert!(!r_cycle.is_valid());
+    assert!(r_cycle
+        .errors
+        .iter()
+        .any(|e| e.gate == 2 && e.code == "query_cycle"));
+
+    // 2. Adding required field without `default` to existing entity
+    let mut add_req_ir = base_ir.clone();
+    add_req_ir
+        .schema
+        .entities
+        .get_mut("entry")
+        .unwrap()
+        .fields
+        .insert(
+            "source".to_string(),
+            FieldSpec {
+                field_type: FieldType::Text,
+                required: true,
+                default: None,
+                min: None,
+                max: None,
+                enum_values: None,
+                index_slot: None,
+                deprecated_at: None,
+            },
+        );
+    let r_req = validate_candidate(Some(&base_ir), &add_req_ir, None, NOW_MS, TZ_OFFSET_SECS);
+    assert!(!r_req.is_valid());
+    assert!(r_req
+        .errors
+        .iter()
+        .any(|e| e.gate == 2 && e.code == "required_field_missing_default"));
+
+    // Providing `default` passes Gate 2
+    add_req_ir
+        .schema
+        .entities
+        .get_mut("entry")
+        .unwrap()
+        .fields
+        .get_mut("source")
+        .unwrap()
+        .default = Some(HolmValue::Text("manual".to_string()));
+    let r_req_ok = validate_candidate(Some(&base_ir), &add_req_ir, None, NOW_MS, TZ_OFFSET_SECS);
+    assert!(r_req_ok
+        .errors
+        .iter()
+        .all(|e| e.code != "required_field_missing_default"));
+
+    // 3. Action binding missing required `args.*`
+    let mut missing_arg_ir = base_ir.clone();
+    if let ViewNodeKind::Page { children, .. } =
+        &mut missing_arg_ir.views.get_mut("home").unwrap().kind
+    {
+        if let ViewNodeKind::Section { children: sec, .. } = &mut children[1].kind {
+            if let ViewNodeKind::ActionChips {
+                children: chips, ..
+            } = &mut sec[0].kind
+            {
+                if let ViewNodeKind::ChipItem {
+                    action: ActionBinding { params, .. },
+                    ..
+                } = &mut chips[0].kind
+                {
+                    params.remove("mg");
+                }
+            }
+        }
+    }
+    let r_arg = validate_candidate(
+        Some(&base_ir),
+        &missing_arg_ir,
+        None,
+        NOW_MS,
+        TZ_OFFSET_SECS,
+    );
+    assert!(!r_arg.is_valid());
+    assert!(r_arg
+        .errors
+        .iter()
+        .any(|e| e.gate == 2 && e.code == "missing_action_arg"));
+
+    // 4. Two-level context errors: row field outside aggregate, nested aggregate, aggregate in view
+    let mut ctx_ir = base_ir.clone();
+    ctx_ir
+        .queries
+        .get_mut("today_summary")
+        .unwrap()
+        .aggregate
+        .insert("bad_row".to_string(), "sum(mg) + mg".to_string());
+    ctx_ir
+        .queries
+        .get_mut("today_summary")
+        .unwrap()
+        .aggregate
+        .insert("bad_nest".to_string(), "sum(max(mg))".to_string());
+    if let ViewNodeKind::Page { children, .. } = &mut ctx_ir.views.get_mut("home").unwrap().kind {
+        if let ViewNodeKind::MetricGrid {
+            children: cards, ..
+        } = &mut children[0].kind
+        {
+            if let ViewNodeKind::MetricCard { value, .. } = &mut cards[0].kind {
+                *value = "{{sum(mg)}}".to_string();
+            }
+        }
+    }
+    let r_ctx = validate_candidate(Some(&base_ir), &ctx_ir, None, NOW_MS, TZ_OFFSET_SECS);
+    assert!(!r_ctx.is_valid());
+    let ctx_codes: Vec<&str> = r_ctx.errors.iter().map(|e| e.code.as_str()).collect();
+    assert!(ctx_codes.contains(&"expr_row_field_outside_aggregate"));
+    assert!(ctx_codes.contains(&"expr_nested_aggregate"));
+    assert!(ctx_codes.contains(&"expr_aggregate_in_row_context"));
+}
+
+#[test]
+fn gate3_shadow_dry_run_and_rollback_intercept_type_conflicts_with_zero_privacy_leak() {
+    let ir = parse_seed(CAFFEINE_SEED);
+    let storage = HolmStorage::open_in_memory().expect("open storage");
+    storage
+        .create_island(
+            &ir.meta.island_id,
+            &ir.meta.name,
+            CAFFEINE_SEED,
+            "v1",
+            NOW_MS,
+        )
+        .expect("create island");
+
+    let secret_drink = "SUPER_SECRET_USER_DRINK_VALUE_987654";
+    let secret_note = "PRIVATE_DIARY_NOTE_CONFIDENTIAL_XYZ";
+    let mut payload = BTreeMap::new();
+    payload.insert("drink".to_string(), serde_json::json!(secret_drink));
+    payload.insert("mg".to_string(), serde_json::json!(120));
+    payload.insert("taken_at".to_string(), serde_json::json!(NOW_MS));
+    payload.insert("note".to_string(), serde_json::json!(secret_note));
+    storage
+        .insert_record(
+            &ir.meta.island_id,
+            "entry",
+            1,
+            payload,
+            &IndexSlotBinding {
+                ts_1: Some("taken_at".to_string()),
+                num_1: Some("mg".to_string()),
+                text_1: Some("drink".to_string()),
+            },
+            NOW_MS,
+        )
+        .expect("insert sensitive record");
+
+    // 1. Candidate IR changes `drink` from `text` -> `number`, incompatible with stored records
+    let mut conflict_ir = ir.clone();
+    conflict_ir
+        .schema
+        .entities
+        .get_mut("entry")
+        .unwrap()
+        .fields
+        .get_mut("drink")
+        .unwrap()
+        .field_type = FieldType::Number;
+    conflict_ir
+        .schema
+        .entities
+        .get_mut("entry")
+        .unwrap()
+        .fields
+        .get_mut("drink")
+        .unwrap()
+        .index_slot = None;
+
+    let report = validate_candidate(
+        Some(&ir),
+        &conflict_ir,
+        Some(&storage),
+        NOW_MS,
+        TZ_OFFSET_SECS,
+    );
+    assert!(!report.is_valid());
+    assert!(report
+        .errors
+        .iter()
+        .any(|e| e.gate == 3 && e.code == "record_field_type_conflict"));
+
+    // Assert zero leakage of raw record values or raw SQL text in ALL diagnostics
+    for err in &report.errors {
+        let serialized = serde_json::to_string(err).unwrap();
+        assert!(!serialized.contains(secret_drink), "leaked secret_drink!");
+        assert!(!serialized.contains(secret_note), "leaked secret_note!");
+        assert!(!serialized.contains("SQLITE_"));
+        assert!(!serialized.contains("payload_json"));
+    }
+
+    // 2. Time Machine rollback check: `validate_rollback` rejects incompatible target IR
+    let rollback_fail = validate_rollback(&conflict_ir, &storage, NOW_MS, TZ_OFFSET_SECS);
+    assert!(!rollback_fail.is_valid());
+    assert!(rollback_fail
+        .errors
+        .iter()
+        .any(|e| e.gate == 3 && e.code == "record_field_type_conflict"));
+    for err in &rollback_fail.errors {
+        let serialized = serde_json::to_string(err).unwrap();
+        assert!(!serialized.contains(secret_drink));
+        assert!(!serialized.contains(secret_note));
+    }
+
+    // Compatible rollback succeeds (e.g. target v1 didn't know about an extra field on record)
+    let rollback_ok = validate_rollback(&ir, &storage, NOW_MS, TZ_OFFSET_SECS);
+    assert!(rollback_ok.is_valid(), "{:?}", rollback_ok.errors);
+
+    // Also verify DiagnosticError::sanitized actively redacts SQL fragments
+    let redacted = DiagnosticError::sanitized(
+        3,
+        "test",
+        "ERR",
+        "expected",
+        "SQLITE_ERROR: near \"SELECT * FROM records\": syntax error",
+        "hint",
+    );
+    assert_eq!(redacted.actual, "[redacted_internal_detail]");
+}
+
+#[test]
+fn gate4_rejects_nested_list_missing_empty_state_deep_tree_incomplete_form_and_empty_ux() {
+    let base_ir = parse_seed(CAFFEINE_SEED);
+
+    // 1. Nested List + blank empty_state title
+    let mut nested_ir = base_ir.clone();
+    if let ViewNodeKind::Page { children, .. } = &mut nested_ir.views.get_mut("home").unwrap().kind
+    {
+        if let ViewNodeKind::Section { children: sec, .. } = &mut children[3].kind {
+            if let ViewNodeKind::List {
+                item_template,
+                empty_state,
+                ..
+            } = &mut sec[0].kind
+            {
+                if let ViewNodeKind::EmptyState { title, .. } = &mut empty_state.kind {
+                    *title = "   ".to_string();
+                }
+                **item_template = ViewNode {
+                    id: "inner_nested_list".to_string(),
+                    column: None,
+                    kind: ViewNodeKind::List {
+                        data: "queries.today_entries".to_string(),
+                        item_template: Box::new(ViewNode {
+                            id: "inner_row".to_string(),
+                            column: None,
+                            kind: ViewNodeKind::RecordRow {
+                                title: "{{item.drink}}".to_string(),
+                                subtitle: None,
+                                trailing: None,
+                                badge: None,
+                                tone: None,
+                                progress: None,
+                                on_tap: None,
+                            },
+                        }),
+                        empty_state: Box::new(ViewNode {
+                            id: "inner_empty".to_string(),
+                            column: None,
+                            kind: ViewNodeKind::EmptyState {
+                                icon: None,
+                                title: "无记录".to_string(),
+                                subtitle: None,
+                                action: None,
+                                action_label: None,
+                            },
+                        }),
+                        on_delete: None,
+                    },
+                };
+            }
+        }
+    }
+    let r_nested = validate_candidate(Some(&base_ir), &nested_ir, None, NOW_MS, TZ_OFFSET_SECS);
+    assert!(!r_nested.is_valid());
+    let codes: Vec<&str> = r_nested.errors.iter().map(|e| e.code.as_str()).collect();
+    assert!(codes.contains(&"nested_list"));
+    assert!(codes.contains(&"missing_list_empty_state"));
+
+    // 2. Create Form missing a required field without default (`taken_at`)
+    let mut bad_form_ir = base_ir.clone();
+    if let ViewNodeKind::Page { children, .. } =
+        &mut bad_form_ir.views.get_mut("create_entry").unwrap().kind
+    {
+        if let ViewNodeKind::Form {
+            mode,
+            children: fields,
+            ..
+        } = &mut children[0].kind
+        {
+            assert_eq!(*mode, FormMode::Create);
+            fields.retain(|f| {
+                !matches!(&f.kind, ViewNodeKind::FieldInput { field, .. } if field == "taken_at")
+            });
+        }
+    }
+    let r_form = validate_candidate(Some(&base_ir), &bad_form_ir, None, NOW_MS, TZ_OFFSET_SECS);
+    assert!(!r_form.is_valid());
+    assert!(r_form
+        .errors
+        .iter()
+        .any(|e| e.gate == 4 && e.code == "create_form_missing_required_field"));
+
+    // 3. UI tree depth > 12
+    let mut deep_ir = base_ir.clone();
+    let mut inner = ViewNode {
+        id: "deep_leaf_text".to_string(),
+        column: None,
+        kind: ViewNodeKind::Text {
+            content: "leaf".to_string(),
+            style: None,
+            tone: None,
+        },
+    };
+    for i in (0..13).rev() {
+        inner = ViewNode {
+            id: format!("deep_wrap_{i}"),
+            column: None,
+            kind: ViewNodeKind::VStack {
+                spacing: None,
+                alignment: None,
+                children: vec![inner],
+            },
+        };
+    }
+    if let ViewNodeKind::Page { children, .. } = &mut deep_ir.views.get_mut("home").unwrap().kind {
+        children.push(inner);
+    }
+    let r_deep = validate_candidate(Some(&base_ir), &deep_ir, None, NOW_MS, TZ_OFFSET_SECS);
+    assert!(!r_deep.is_valid());
+    assert!(r_deep
+        .errors
+        .iter()
+        .any(|e| e.gate == 4 && e.code == "ui_tree_too_deep"));
+
+    // 4. Non-L3 stripping all data display & entry points
+    let mut empty_ux_ir = base_ir.clone();
+    empty_ux_ir.views.retain(|k, _| k == "home");
+    if let ViewNodeKind::Page {
+        toolbar, children, ..
+    } = &mut empty_ux_ir.views.get_mut("home").unwrap().kind
+    {
+        toolbar.clear();
+        children.clear();
+        children.push(ViewNode {
+            id: "only_text".to_string(),
+            column: None,
+            kind: ViewNodeKind::Text {
+                content: "blank".to_string(),
+                style: None,
+                tone: None,
+            },
+        });
+    }
+    let r_empty_ux = validate_candidate(Some(&base_ir), &empty_ux_ir, None, NOW_MS, TZ_OFFSET_SECS);
+    assert!(!r_empty_ux.is_valid());
+    assert!(r_empty_ux
+        .errors
+        .iter()
+        .any(|e| e.gate == 4 && e.code == "empty_island_ux"));
+}

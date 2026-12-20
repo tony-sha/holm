@@ -1,0 +1,218 @@
+<div align="center">
+
+<img src="./docs/assets/holm-icon.svg" alt="Holm 图标" width="116" height="116" />
+
+# Holm
+
+**随你的工作流原生生长的个人应用引擎 —— 单一 Rust 内核驱动，真原生渲染。**
+
+`单一 Rust 内核 · 声明式 JSON IR · UniFFI 扁平 Arena · 四道确定性闸门 · 本地优先 SQLite WAL`
+
+[![English](https://img.shields.io/badge/Docs-English-10B981?style=flat-square)](./README.md)
+![Platforms](https://img.shields.io/badge/Preview-macOS%20arm64%20%C2%B7%20iOS%20developer-0EA5E9?style=flat-square)
+![Core](https://img.shields.io/badge/Core-Rust%20%2B%20UniFFI-F97316?style=flat-square)
+![Storage](https://img.shields.io/badge/Storage-SQLite%20WAL-6366F1?style=flat-square)
+![Status](https://img.shields.io/badge/Status-Early%20Preview-14B8A6?style=flat-square)
+![License](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)
+
+[为什么选择真原生](#为什么选择真原生) · [快速上手](#快速上手) · [内置小岛与实时塑形](#内置小岛与实时塑形) · [官网本地预览](./site/README.md) · [本地优先隐私承诺](#本地优先隐私承诺) · [路线图](#路线图)
+
+</div>
+
+---
+
+**Holm**（古诺斯语：*水中小岛*）是一款本地优先、面向 AI Agent 时代的全平台可塑原生应用引擎。它既不强迫用户去迁就僵化的 SaaS 模板，也不依靠脆弱的 WebView 拼装，而是通过**声明式 JSON IR（`ir_version: "0.5"`）+ 单一同步 Rust 内核（`holm-core`）+ 真原生薄壳（今日 SwiftUI，二期 Jetpack Compose）**，让属于你的个人小工具（「小岛」）随着需求自然生长。
+
+---
+
+## 为什么选择真原生
+
+| 核心维度 | Holm（`Rust 内核 + 真 SwiftUI / Compose`） | Electron / WebView | React Native / Flutter | 封闭低代码 / No-Code |
+| --- | --- | --- | --- | --- |
+| **原生手感与系统集成** | 直接映射平台原生原语（`ViewNodeKind`），原生 HIG 交互、Apple Keychain 与系统快捷键（`⌘J` / `⌘⇧N` / `⌘⇧T`） | 浏览器内核内用 DOM/CSS 模拟原生外观 | JS 桥接或自绘 Skia/Impeller 引擎 | 受限的 Web 容器或专有播放器 |
+| **Agent 实时可塑性** | 声明式 IR 在线微调与建岛，经四道确定性闸门校验与自愈，支持真实数据 Ghost 预览与 Time Machine 无损回滚 | 运行时直接改写 HTML/JS 易破坏状态一致性 | 结构级原生能力变更常需重新打包或热更受限 | 强绑定厂商预设组件与云端 Schema |
+| **离线本地隐私与 BYOK** | 本地 SQLite WAL；模型请求含用户指令、相关结构和合成样本；稳定 Team 签名构建用 Keychain，ad hoc 构建用权限受限的本地文件 | 常依赖云端后端或内嵌 Chromium 存储 | 需自行搭建本地数据库与隐私隔离边界 | 数据与业务逻辑托管在厂商云端 |
+| **跨平台内核复用率** | **核心逻辑 100% 沉淀在 10 个 Rust crates**（IR、公式、存储、E2EE 同步、Query、校验、Shaper 状态机、评测引擎），通过 UniFFI 跨端复用 | 复用 Web 产物，但 OS 胶水层分散 | 复用 UI 层，底层存储与同步仍常各自维护 | 依赖厂商黑盒运行时 |
+
+---
+
+## 快速上手
+
+**早期源码预览（MIT 协议）：** 当前打包目标为 Apple 芯片、macOS 15+，仓库已包含 macOS / iOS 18+ 多平台 Xcode 工程（`apple/Holm.xcodeproj`）。目前尚未发布公开二进制 Release、App Store 或 TestFlight 版本。请先阅读[安装说明](./docs/launch/INSTALL.md)或[本地预览双语官网](./site/README.md)。
+
+### 从源码启动 macOS 客户端（日常记录免 API Key）
+
+> **开箱即用，无需先填 API Key：** 首次启动时，Holm 会自动将 **3 座内置种子岛屿**（`咖啡因雷达`、`极简日常记账`、`习惯与健身打卡`）装载到本地 SQLite WAL 中。**无需填写任何 API Key**，即可直接体验真原生 SwiftUI 交互、实时公式计算、搜索筛选与表单录入；仅在使用 AI Shaper 修改或创建新小岛时，才需要配置 BYOK 接口或本地 Ollama。
+
+```bash
+git clone https://github.com/tony-sha/holm.git
+cd holm
+# 检查完整 Xcode、Swift 6、Rust stable，并安装缺失的 Apple targets
+./scripts/bootstrap-env.sh
+./scripts/build-xcframework.sh
+# 自动打包 build/Holm.app（若尚未构建）并直接启动
+./scripts/run-macos.sh
+```
+
+`build/Holm.app` 目前为 **ad hoc 本地签名，未经 Developer ID 签名或公证**。本机构建成功不代表下载后二进制通过 Gatekeeper。首次构建需下载依赖并编译 Apple targets，不承诺固定安装耗时；私库期间克隆仍需访问权限。
+
+常用打包与启动参数：
+
+```bash
+# 强制重新打包并启动（支持 --debug 或 --release；默认为 release）
+./scripts/run-macos.sh --rebuild --debug
+
+# 仅打包生成 build/Holm.app 不启动
+./scripts/package-macos-app.sh --release
+```
+
+启动客户端后，可在 macOS 双栏外壳（含对齐的侧边栏操作与菜单栏微视图）中体验 3 个内置小岛，按 `⌘K` 打开命令面板、按 `⌘J` 开关右侧 Shaper 检查器、按 `⌘⇧N` 用 AI 创建新小岛、按 `⌘⇧T` 打开 Time Machine 版本历史，并在「模型与渠道中心」显式选择提供方与模型（无内置默认模型；支持 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter 或本机 Magpie / Ollama / LM Studio）。
+
+### 源码构建与全量校验
+
+**环境前置条件：**
+- **Rust stable**：含 `rustfmt`、`clippy` 与 Apple 交叉编译目标（`aarch64-apple-darwin`、`aarch64-apple-ios`、`aarch64-apple-ios-sim`）；`rust-toolchain.toml` 跟随 stable，并未锁定数字版本
+- **Xcode `16+` / Swift `6`**：支持 macOS `15.0+` 与 iOS `18.0+` SDK
+
+```bash
+# 1. 检查环境并一键补全缺失的 Rust Apple 编译目标
+./scripts/bootstrap-env.sh
+
+# 2. 编译 HolmCore.xcframework 与 UniFFI Swift 绑定
+./scripts/build-xcframework.sh
+
+# 3. 运行全量校验（加 --with-xcframework 可强制重编 XCFramework）
+./scripts/check.sh
+./scripts/check.sh --with-xcframework
+```
+
+`./scripts/check.sh` 会验证全部可复现指标：
+- **种子一致性**：逐字节 `diff -u` 校验 `./seeds/` 与 `./apple/HolmKit/Sources/HolmKit/Resources/Seeds/`（**3 个内置种子岛**）
+- **Rust 格式、静态检查与测试**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 与 `cargo test --workspace` —— 覆盖 **10 个 crates**（含 `holm-sync` 与 `holm-eval`），包含 **10 条核心确定性 Eval**（[`./evals/core_deterministic_cases.json`](./evals/core_deterministic_cases.json)）与 **20 条 Golden Eval v2**（[`./evals/golden_cases_v2.json`](./evals/golden_cases_v2.json)）；当前测试数量以命令输出为准
+- **Swift 6 严格并发测试**：`swift test --package-path apple -Xswiftc -warnings-as-errors`，包含 Swift ↔ Rust ↔ SQLite 真实端到端集成测试；当前数量以命令输出为准
+- **Apple 双端与 Xcode 工程校验**：`HolmMacApp`（macOS 15）、`HolmKit`（iOS 18 Simulator）、`HolmApp`（iOS 18 Simulator）Swift 6 编译/类型检查、`scripts/gen_xcodeproj.py --check` 及 `xcodebuild` 构建 `HolmMac` 与 `Holm`（iOS Simulator）
+
+---
+
+## 内置小岛与实时塑形
+
+仓库在 [`./seeds/`](./seeds/) 内置了 3 个完整的标杆种子小岛，端到端演示两级公式沙箱、跨 Query 聚合、空桶补全与声明式动作：
+
+| 种子小岛 | 定义文件 | 核心能力展示 |
+| --- | --- | --- |
+| **咖啡因雷达 (Caffeine Tracker)** | [`seeds/caffeine_tracker.json`](./seeds/caffeine_tracker.json) | 实时半衰期体内残留计算（`hours_since`）、每日摄入统计、近 7 日柱状图（`fill_empty_buckets`）、快捷录入 Chips 与带 `confirm` 二次确认的编辑/删除表单。 |
+| **极简日常记账 (Daily Ledger)** | [`seeds/daily_ledger.json`](./seeds/daily_ledger.json) | 相对月份翻页（`state.month_offset`、`format_month`、`in_month`）、120ms 防抖 `SearchBar` 检索、跨 Query 分类占比条（`RecordRow.progress`）与行点击编辑。 |
+| **习惯与健身打卡 (Habit Pulse)** | [`seeds/habit_pulse.json`](./seeds/habit_pulse.json) | 本地日历感知的连续天数 `streak(checked_at)` 统计、声明式 `branch` 一键打卡/撤销切换，以及近 7 日打卡趋势图。 |
+
+### 实时塑形闭环
+
+无论是从零生成新岛（`⌘⇧N`）还是点选现有卡片/节点定向微调（`⌘J`），都走同一套确定性安全闭环：
+
+1. **真 Point-to-Edit 与控制反转 Step Loop**：全树命中测试与面包屑上溯支持直接点选任意卡片或嵌套节点后再打开 Shaper（`⌘J`）。Swift 原生 `async/await`（`URLSession`）驱动同步 Rust `begin_shape` / `step_shape` / `refine_shape` 状态机（`NeedLlm` / `ReadyForPreview`），跨 FFI 零异步回调。
+2. **确定性修复、四道校验闸门与自动自愈**：先执行安全的确定性归一化/修复规则，再将每个候选方案送入四道静态与实库闸门。**Gate 3** 使用 `rusqlite::backup::Backup` 在 `:memory:` 影子库上试跑真实数据，并对报错强脱敏。每轮塑形最多 **6 次尝试**：初次尝试加最多 **5 次自愈重试**。
+3. **真实数据 Ghost 沙箱预览**：通过 `GhostPreviewBanner` 直接用你的本地真实 SQLite 数据渲染候选版本与变更摘要，确认无误再点击「应用新版本」或随时「放弃」。
+4. **Time Machine 无损回滚（`⌘⇧T`）**：每次演进写入不可变 `revisions` 记录；回滚时同样经 **Gate 2 + Gate 3** 实库校验后再推进 `head_rev_id`，绝不删除任何 `records` 数据行，并提供 Day-1 全量 JSON 逃生舱导出。
+
+[官网演示](./site/README.md#reproduce-the-native-media)使用真实 HolmKit 视图截图、合成 SQLite 记录和脚本模型输出。应用内置无需密钥的脚本塑形演示；自由描述修改需要配置模型。当前原生应用含中文标签。
+
+---
+
+## 架构设计
+
+```mermaid
+flowchart LR
+    Shell["真原生薄壳\nSwiftUI (iOS 18+ / macOS 15+) · Compose (二期)"]
+    FFI["UniFFI 扁平 Arena\nHolmEngine · FlatResolvedNode · snapshot_seq"]
+    Core["holm-core（10 个同步 Rust Crates）\nholm-ir · holm-expr · holm-runtime · holm-validator · holm-sync · holm-eval"]
+    Store["本地存储与 Shaper 状态机\nSQLite WAL (Backup) · Step-Loop BYOK Shaper"]
+
+    Shell -- "Action 动作与 120ms 防抖状态" --> FFI
+    FFI -- "扁平 Arena 快照" --> Shell
+    FFI <--> Core
+    Core <--> Store
+    Shell <-- "控制反转 BYOK (Keychain + URLSession)" --> Store
+```
+
+<details>
+<summary>仓库目录结构（10 个 Rust Crates + Apple 多平台工程）</summary>
+
+```text
+holm/
+├── LICENSE                           # MIT 许可证（Copyright (c) 2026 tony-sha）
+├── rust-toolchain.toml               # 跟随 stable 的 Rust 工具链与 Apple targets
+├── Cargo.toml                        # Rust workspace 根配置（10 个 crates，MIT 许可）
+├── crates/
+│   ├── holm-ir/                      # IR v0.5、20 个 ViewNodeKind 原语、HolmValue、Patch 与 Diff
+│   ├── holm-expr/                    # 两级公式沙箱、streak/月份函数、RefreshPolicy 分析
+│   ├── holm-storage/                 # SQLite WAL、Hybrid JSONB、field_hlcs_json、oplog、Backup 与 JSON 导出
+│   ├── holm-sync/                    # 纯同步零知识 E2EE 增量同步引擎（XChaCha20-Poly1305、BIP-39）
+│   ├── holm-runtime/                 # 五阶段 Query DAG 管线、扁平 ResolvedArena 与 Action 执行器
+│   ├── holm-validator/               # 四道确定性校验闸门 + 强脱敏 DiagnosticError
+│   ├── holm-agent-bridge/            # IR 裁剪、确定性修复、合成 Mock、Step Loop 自愈状态机与 Eval 运行器
+│   ├── holm-model-hub/               # 显式选模、提供方预设、多协议编解码与诊断
+│   ├── holm-ffi/                     # Mozilla UniFFI 扁平导出层（HolmEngine）与内置 uniffi-bindgen
+│   └── holm-eval/                    # 离线优先 Golden Eval v2 评测框架与多模型运行器（零 tokio）
+├── apple/
+│   ├── Package.swift                 # Swift 6 Package（HolmCoreBinary、HolmCoreFFI、HolmKit、HolmMacApp、HolmSiteCapture）
+│   ├── Holm.xcodeproj/               # 已入库的 macOS/iOS 多平台 Xcode 工程（由 scripts/gen_xcodeproj.py 生成）
+│   ├── Config/                       # 共享 Base.xcconfig 与本地签名示例（LocalSigning.xcconfig 已 gitignore）
+│   ├── HolmKit/
+│   │   ├── Sources/HolmCoreFFI/      # build-xcframework.sh 生成的 UniFFI Swift 绑定
+│   │   ├── Sources/HolmKit/          # Bridge、State、Primitives、DesignSystem、Shaper、ModelHub、Sync、Resources/Seeds
+│   │   └── Tests/HolmKitTests/       # Swift 6 严格并发与 SQLite 真实端到端测试
+│   ├── HolmApp/                      # Multiplatform SwiftUI 薄壳（Shared / iOS / macOS / Resources）
+│   ├── HolmMacAppTests/              # macOS 侧边栏与桌面壳层测试
+│   └── Frameworks/                   # gitignored：HolmCore.xcframework
+├── seeds/                            # 3 个内置标杆种子小岛
+├── evals/                            # 10 条确定性用例 + 20 条 Golden Eval v2 + 脱敏报告
+├── site/                             # 双语静态官网源码（英文 `/` + 中文 `/zh/`）
+├── scripts/                          # bootstrap、build-xcframework、gen_xcodeproj、package-macos-app/dmg、check
+├── docs/                             # 架构设计、发布文档与校验快照
+├── .github/                          # Issue 模板与 CI 工作流（网站 + Rust/种子）
+├── CONTRIBUTING.md                   # 本地环境、开发规范与 PR 清单
+└── SECURITY.md                       # 隐私边界、Keychain 隔离与漏洞反馈渠道
+```
+
+</details>
+
+---
+
+## 本地优先隐私承诺
+
+Holm 将本地隐私视为不可妥协的架构不变量（详见 [`SECURITY.md`](./SECURITY.md)）：
+
+- **零遥测、零埋点**：没有任何统计分析 SDK、崩溃上报器或后台联网信标。
+- **记录行保留在本地**：外部 BYOK 请求包含用户指令及历史、裁剪后的局部 IR、`SchemaSpec` 和最多 **3 条端侧合成 Mock 样本**（`MAX_SYNTHETIC_SAMPLES = 3`）；Gate 3 会对 SQLite 与公式报错脱敏。你自己粘贴到指令中的内容也会随请求发送。
+- **密钥存储随签名方式变化**：`PlatformSecretStore` 在稳定 Team 签名构建中使用 Apple Keychain；ad hoc／未签名 macOS 构建使用明文 `~/Library/Application Support/Holm/secrets.json`，文件权限 `0600`、目录 `0700`。密钥不放入 SQLite 或 `UserDefaults`，但文件后端不等同于加密 Keychain。内置本地 Ollama（`http://localhost:11434/v1`）可避免远程模型调用。
+- **本地存储与零知识 E2EE 同步**：数据持久化于本地 SQLite WAL（macOS 位于 `~/Library/Application Support/Holm/holm.sqlite`）。`holm-sync` 提供基于 XChaCha20-Poly1305、BIP-39 恢复词、字段级 HLC 与只写 `oplog` 的零知识端到端加密增量同步，支持用户自选文件夹（iCloud Drive / 本地目录）、WebDAV 与 S3 兼容存储；同步默认关闭，无任何 Holm 云端后端。
+- **声明式执行**：静态编译原生代码 + 声明式 JSON IR 原语驱动，无 `eval()`、无 WebView、无动态代码下发或执行；不代表已通过应用商店审核。
+
+---
+
+## 路线图
+
+- **Phase 0：Rust 核心底座与 Apple 同源双端** *（已落地）*
+  - 同步 `holm-core` 引擎 + UniFFI `HolmCore.xcframework`
+  - Swift 6 `HolmKit` 与 `HolmApp`（iOS 18+ / macOS 15+）：20 个原生原语渲染、BYOK Shaper（四道闸门 + 自愈）、Ghost 沙箱预览、Time Machine 无损回滚、全量 JSON 导出、3 个内置种子岛与 10 条确定性 Eval
+- **Phase 1：E2EE 同步、桌面打磨、显式选模与 Golden Eval v2** *（已落地）*
+  - `holm-sync` 零知识 E2EE 增量同步，支持文件夹（iCloud Drive / 本地）、WebDAV 与 S3 传输
+  - 已入库的 `apple/Holm.xcodeproj` 多平台工程（macOS + iOS 18+，零 `xcodegen` 依赖）
+  - 显式选模且无内置默认模型（`holm-model-hub`）、macOS 双栏外壳、对齐侧边栏操作、菜单栏微视图与 `⌘K` 命令面板
+  - 真 Point-to-Edit 与面包屑上溯、确定性 IR 归一化/修复、`holm-eval` 评测引擎与 20 题 Golden Eval v2 套件
+- **Phase 2：Android 原生薄壳与跨岛 Data Fabric** *（规划中）*
+  - 基于 UniFFI 复用同一套 `holm-core` 的 Kotlin + Jetpack Compose 真原生薄壳
+  - 跨小岛只读 Data Fabric 投影与 CSV / 结构化导出
+- **Phase 3：系统生态集成与社区种子库** *（规划中）*
+  - 更多系统级原生能力扩展（WidgetKit、HealthKit / App Intents）、公证版公开二进制、App Store / TestFlight 分发、社区 Seed Gallery 与端侧本地模型运行时
+
+---
+
+## 参与贡献与文档
+
+欢迎提交 PR、Issue 或分享你的自建 Island 模板！开始前请先阅读 [`CONTRIBUTING.md`](./CONTRIBUTING.md)：
+
+- [一期工程详细设计方案（v3）](./docs/phase-1-design.md)
+- [安全与隐私策略](./SECURITY.md)
+- [提交 Bug 报告](./.github/ISSUE_TEMPLATE/bug_report.yml) 与 [功能建议 / Island 模板分享](./.github/ISSUE_TEMPLATE/feature_request.yml)
+- [内置种子小岛](./seeds/)、[确定性 Eval 用例集](./evals/core_deterministic_cases.json)与 [Golden Eval v2](./evals/golden_cases_v2.json)
+- **开源协议**：[MIT License](./LICENSE) — Copyright (c) 2026 tony-sha

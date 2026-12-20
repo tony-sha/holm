@@ -1,0 +1,717 @@
+import SwiftUI
+
+public struct HolmActionChipsView: View {
+    public let node: FlatResolvedNode
+    public let props: ActionChipsProps
+    public let context: RenderContext
+
+    public init(node: FlatResolvedNode, props: ActionChipsProps, context: RenderContext) {
+        self.node = node
+        self.props = props
+        self.context = context
+    }
+
+    public var body: some View {
+        let childContext = context.entering(node)
+        let content = HStack(spacing: DesignTokens.Spacing.sm) {
+            ForEach(context.children(of: node), id: \.renderId) { child in
+                ArenaNodeView(node: child, context: childContext)
+            }
+        }
+        if props.scrollable {
+            ScrollView(.horizontal, showsIndicators: false) {
+                content
+                    .padding(.vertical, 2)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+public struct HolmChipItemView: View {
+    public let props: ChipItemProps
+    public let context: RenderContext
+
+    public init(props: ChipItemProps, context: RenderContext) {
+        self.props = props
+        self.context = context
+    }
+
+    public var body: some View {
+        let tone = DesignTokens.toneColor(props.tone, accent: context.accentColor)
+        Button {
+            guard !context.blocksBusinessInteraction else { return }
+            Task {
+                await context.triggerAction(props.action)
+            }
+        } label: {
+            HStack(spacing: 5) {
+                if let icon = props.icon {
+                    Image(systemName: IconRegistry.symbolName(for: icon))
+                        .font(.caption)
+                }
+                Text(props.label)
+                    .font(.caption.weight(.medium))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(
+                props.selected ? tone : tone.opacity(0.12),
+                in: Capsule()
+            )
+            .foregroundStyle(props.selected ? Color.white : tone)
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(!context.isSelectionMode)
+    }
+}
+
+public struct HolmButtonView: View {
+    public let props: ButtonProps
+    public let context: RenderContext
+
+    public init(props: ButtonProps, context: RenderContext) {
+        self.props = props
+        self.context = context
+    }
+
+    private var parsedShortcut: ParsedKeyboardShortcut? {
+        HolmShortcutParser.parse(props.shortcut)
+    }
+
+    private var isShortcutActive: Bool {
+        !context.blocksBusinessInteraction && !context.isShortcutSuppressed
+            && context.store.focusedInputCount == 0 && !props.disabled
+    }
+
+    public var body: some View {
+        let base = Button(role: props.variant == .destructive ? .destructive : nil) {
+            guard !context.blocksBusinessInteraction else { return }
+            Task {
+                await context.triggerAction(props.action)
+            }
+        } label: {
+            HStack(spacing: 6) {
+                if let icon = props.icon {
+                    Image(systemName: IconRegistry.symbolName(for: icon))
+                }
+                Text(props.label)
+            }
+            .frame(maxWidth: props.variant == .primary ? .infinity : nil)
+        }
+        .disabled(props.disabled)
+        .help(parsedShortcut.map { "\(props.label) (\($0.displayBadge))" } ?? props.label)
+        .holmKeyboardShortcut(parsedShortcut, isEnabled: isShortcutActive)
+
+        Group {
+            switch props.variant {
+            case .primary:
+                base.buttonStyle(.borderedProminent).tint(context.accentColor)
+            case .secondary:
+                base.buttonStyle(.bordered)
+            case .destructive:
+                base.buttonStyle(.bordered).tint(.red)
+            case .ghost:
+                base.buttonStyle(.borderless)
+            }
+        }
+        .allowsHitTesting(!context.isSelectionMode)
+    }
+}
+
+public struct HolmIconButtonView: View {
+    public let props: IconButtonProps
+    public let context: RenderContext
+
+    public init(props: IconButtonProps, context: RenderContext) {
+        self.props = props
+        self.context = context
+    }
+
+    private var parsedShortcut: ParsedKeyboardShortcut? {
+        HolmShortcutParser.parse(props.shortcut)
+    }
+
+    private var isShortcutActive: Bool {
+        !context.blocksBusinessInteraction && !context.isShortcutSuppressed
+            && context.store.focusedInputCount == 0 && !props.disabled
+    }
+
+    public var body: some View {
+        Button {
+            guard !context.blocksBusinessInteraction else { return }
+            Task {
+                await context.triggerAction(props.action)
+            }
+        } label: {
+            Image(systemName: IconRegistry.symbolName(for: props.icon))
+                .foregroundStyle(props.disabled ? .secondary : DesignTokens.toneColor(props.tone, accent: context.accentColor))
+        }
+        .disabled(props.disabled)
+        .allowsHitTesting(!context.isSelectionMode)
+        .accessibilityLabel(props.accessibilityLabel)
+        .help(parsedShortcut.map { "\(props.accessibilityLabel) (\($0.displayBadge))" } ?? props.accessibilityLabel)
+        .holmKeyboardShortcut(parsedShortcut, isEnabled: isShortcutActive)
+    }
+}
+
+/// IME-safe search bar: owns `@State localQuery` and `@FocusState isFocused`,
+/// dispatches changes via 120ms debounce, and never overwrites text while focused.
+public struct HolmSearchBarView: View {
+    public let renderId: String
+    public let props: SearchBarProps
+    public let context: RenderContext
+
+    @State private var localQuery: String
+    @FocusState private var isFocused: Bool
+
+    public init(renderId: String? = nil, props: SearchBarProps, context: RenderContext) {
+        self.renderId = renderId ?? "search:\(props.stateKey)"
+        self.props = props
+        self.context = context
+        _localQuery = State(initialValue: props.currentValue)
+    }
+
+    public var body: some View {
+        HStack(spacing: DesignTokens.Spacing.sm) {
+            Image(systemName: IconRegistry.symbolName(for: "search"))
+                .foregroundStyle(.secondary)
+
+            TextField(props.placeholder, text: $localQuery)
+                .textFieldStyle(.plain)
+                .focused($isFocused)
+                .onChange(of: isFocused) { _, focused in
+                    context.store.setInputFocused(focused, renderId: renderId)
+                }
+                .onChange(of: localQuery) { _, newValue in
+                    guard !context.blocksBusinessInteraction else { return }
+                    context.store.scheduleSearchUpdate(stateKey: props.stateKey, query: newValue, viewId: context.viewId)
+                }
+                .onChange(of: props.currentValue) { _, externalValue in
+                    // Never clobber an active IME composition session while the field is focused.
+                    if !isFocused && localQuery != externalValue {
+                        localQuery = externalValue
+                    }
+                }
+
+            if !localQuery.isEmpty {
+                Button {
+                    guard !context.isSelectionMode else { return }
+                    localQuery = ""
+                    if !context.isPreviewMode {
+                        context.store.scheduleSearchUpdate(stateKey: props.stateKey, query: "", viewId: context.viewId)
+                    }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, DesignTokens.Spacing.md)
+        .padding(.vertical, DesignTokens.Spacing.sm)
+        .background(DesignTokens.surfaceBackground, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
+        )
+        // Constant modifier chain: only the flag changes, so `localQuery` and IME state survive the toggle.
+        .allowsHitTesting(!context.isSelectionMode)
+        .onDisappear {
+            context.store.setInputFocused(false, renderId: renderId)
+        }
+    }
+}
+
+public struct HolmFormView: View {
+    public let node: FlatResolvedNode
+    public let props: FormProps
+    public let context: RenderContext
+
+    public init(node: FlatResolvedNode, props: FormProps, context: RenderContext) {
+        self.node = node
+        self.props = props
+        self.context = context
+    }
+
+    private var formKey: FormDraftKey {
+        FormDraftKey(
+            viewId: context.viewId,
+            formNodeId: node.irNodeId,
+            recordId: props.recordId
+        )
+    }
+
+    public var body: some View {
+        // `HolmFormView` renders `HolmFieldInputView` directly (bypassing `ArenaNodeView`), so it must
+        // attach the anchor modifier itself with the child-level context.
+        let childContext = context.entering(node)
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
+            ForEach(context.children(of: node), id: \.renderId) { child in
+                if case let .fieldInput(fieldProps) = child.kind {
+                    HolmFieldInputView(
+                        nodeId: child.irNodeId,
+                        renderId: child.renderId,
+                        props: fieldProps,
+                        formKey: formKey,
+                        context: childContext
+                    )
+                    .holmSelectionAnchor(node: child, context: childContext)
+                    .id(child.renderId)
+                } else {
+                    ArenaNodeView(node: child, context: childContext)
+                }
+            }
+
+            Button {
+                guard !context.blocksBusinessInteraction else { return }
+                Task {
+                    await context.store.submitForm(
+                        form: props,
+                        viewId: context.viewId,
+                        formNodeId: node.irNodeId
+                    )
+                }
+            } label: {
+                Text(props.submitLabel)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(context.accentColor)
+            .padding(.top, DesignTokens.Spacing.xs)
+            .allowsHitTesting(!context.isSelectionMode)
+        }
+        .onAppear {
+            context.store.formDraftStore.hydrateIfNeeded(
+                key: formKey,
+                initialValues: props.initialValues,
+                fieldDefaults: props.fieldDefaults
+            )
+        }
+        .onChange(of: props.fieldDefaults) { _, newDefaults in
+            context.store.formDraftStore.hydrateIfNeeded(
+                key: formKey,
+                initialValues: props.initialValues,
+                fieldDefaults: newDefaults
+            )
+        }
+    }
+}
+
+public struct HolmFieldInputView: View {
+    public let nodeId: String
+    public let renderId: String
+    public let props: FieldInputProps
+    public let formKey: FormDraftKey
+    public let context: RenderContext
+
+    @FocusState private var isFocused: Bool
+
+    public init(
+        nodeId: String? = nil,
+        renderId: String? = nil,
+        props: FieldInputProps,
+        formKey: FormDraftKey,
+        context: RenderContext
+    ) {
+        let resolvedNodeId = nodeId ?? props.field
+        self.nodeId = resolvedNodeId
+        self.renderId = renderId ?? "\(formKey.viewId)#\(formKey.formNodeId)#\(resolvedNodeId)"
+        self.props = props
+        self.formKey = formKey
+        self.context = context
+    }
+
+    private var draftStore: FormDraftStore {
+        context.store.formDraftStore
+    }
+
+    private var errorText: String? {
+        draftStore.errorMessage(for: formKey, field: props.field)
+            ?? draftStore.errorMessage(for: formKey, field: nodeId)
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                Text(props.label)
+                    .font(.subheadline.weight(.medium))
+                if props.required {
+                    Text("*")
+                        .foregroundStyle(.red)
+                }
+            }
+
+            inputControl
+
+            if let errorText {
+                Text(errorText)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        }
+        .padding(DesignTokens.Spacing.sm)
+        .background(DesignTokens.surfaceBackground.opacity(0.6), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                .strokeBorder(errorText != nil ? Color.red.opacity(0.75) : DesignTokens.subtleBorder, lineWidth: 1)
+        )
+        .onChange(of: isFocused) { _, focused in
+            context.store.setInputFocused(focused, renderId: renderId)
+        }
+        .onDisappear {
+            context.store.setInputFocused(false, renderId: renderId)
+        }
+        // Selection mode never opens the keyboard / pickers; taps fall through to the host's gesture.
+        .allowsHitTesting(!context.isSelectionMode)
+    }
+
+    @ViewBuilder
+    private var inputControl: some View {
+        switch props.fieldType {
+        case .text:
+            TextField(
+                props.placeholder ?? props.label,
+                text: Binding(
+                    get: { draftStore.value(for: formKey, field: props.field)?.stringValue ?? "" },
+                    set: { draftStore.setValue(.text($0), for: formKey, field: props.field, nodeId: nodeId) }
+                )
+            )
+            .textFieldStyle(.roundedBorder)
+            .focused($isFocused)
+
+        case .integer:
+            HolmNumericFieldControl(
+                placeholder: props.placeholder ?? "0",
+                isInteger: true,
+                field: props.field,
+                nodeId: nodeId,
+                formKey: formKey,
+                draftStore: draftStore,
+                isFocused: $isFocused
+            )
+
+        case .number:
+            HolmNumericFieldControl(
+                placeholder: props.placeholder ?? "0",
+                isInteger: false,
+                field: props.field,
+                nodeId: nodeId,
+                formKey: formKey,
+                draftStore: draftStore,
+                isFocused: $isFocused
+            )
+
+        case let .enumOptions(options):
+            Picker(
+                props.label,
+                selection: Binding(
+                    get: {
+                        draftStore.value(for: formKey, field: props.field)?.stringValue
+                            ?? options.first?.value
+                            ?? ""
+                    },
+                    set: { draftStore.setValue(.text($0), for: formKey, field: props.field, nodeId: nodeId) }
+                )
+            ) {
+                ForEach(options, id: \.value) { option in
+                    Text(option.label).tag(option.value)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+
+        case .date, .datetime:
+            DatePicker(
+                props.label,
+                selection: Binding(
+                    get: {
+                        draftStore.value(for: formKey, field: props.field)?.timestampDate ?? Date()
+                    },
+                    set: { date in
+                        let ms = Int64(date.timeIntervalSince1970 * 1000)
+                        draftStore.setValue(.timestampMs(ms), for: formKey, field: props.field, nodeId: nodeId)
+                    }
+                ),
+                displayedComponents: props.fieldType == .date ? [.date] : [.date, .hourAndMinute]
+            )
+            .labelsHidden()
+
+        case .toggle:
+            Toggle(
+                props.label,
+                isOn: Binding(
+                    get: { draftStore.value(for: formKey, field: props.field)?.boolValue ?? false },
+                    set: { draftStore.setValue(.bool($0), for: formKey, field: props.field, nodeId: nodeId) }
+                )
+            )
+        }
+    }
+}
+
+public struct HolmErrorPlaceholderView: View {
+    public let node: FlatResolvedNode
+    public let props: ErrorPlaceholderProps
+    public let context: RenderContext
+
+    public init(node: FlatResolvedNode, props: ErrorPlaceholderProps, context: RenderContext) {
+        self.node = node
+        self.props = props
+        self.context = context
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                Image(systemName: IconRegistry.symbolName(for: "alert"))
+                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("组件渲染降级 (\(props.code))")
+                        .font(.subheadline.weight(.semibold))
+                    Text(props.message)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if !context.isPreviewMode, let handler = context.onRequestAiModify {
+                Button {
+                    guard !context.blocksBusinessInteraction else { return }
+                    handler(node.irNodeId, props.suggestedFixPrompt)
+                } label: {
+                    Label("一键让 Shaper 修复", systemImage: "sparkles")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .tint(.orange)
+                .allowsHitTesting(!context.isSelectionMode)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(DesignTokens.Spacing.md)
+        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.md))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                .strokeBorder(Color.orange.opacity(0.35), lineWidth: 1)
+        )
+    }
+}
+
+/// Native segmented switcher bound to `IslandStore.viewState[stateKey]`.
+///
+/// Anti-bounce: the control owns `localSelection` so the thumb moves instantly. Incoming snapshot values
+/// (`props.currentValue`) are only adopted when they agree with the store's newest local value; a late
+/// snapshot produced by an older selection is ignored (the store's monotonic `snapshotSeq` gate already
+/// drops out-of-order arenas, this closes the remaining window where an older-but-still-newest arena lands).
+public struct HolmSegmentedControlView: View {
+    public let node: FlatResolvedNode
+    public let props: SegmentedControlProps
+    public let context: RenderContext
+
+    @State private var localSelection: String
+
+    public init(node: FlatResolvedNode, props: SegmentedControlProps, context: RenderContext) {
+        self.node = node
+        self.props = props
+        self.context = context
+        _localSelection = State(initialValue: Self.normalizedValue(props.currentValue, options: props.options))
+    }
+
+    // MARK: Pure logic (unit-tested)
+
+    /// Returns `value` if it is one of the options, otherwise the first option's value (or `""`).
+    static func normalizedValue(_ value: String, options: [SegmentedOption]) -> String {
+        if options.contains(where: { $0.value == value }) { return value }
+        return options.first?.value ?? ""
+    }
+
+    /// Whether a user tap may write state. Ghost preview and selection mode never write.
+    static func canCommit(context: RenderContext) -> Bool {
+        !context.isPreviewMode && !context.isSelectionMode
+    }
+
+    /// Decides how to react to a newly delivered `currentValue`.
+    /// - Returns: the new local selection, or `nil` to ignore the snapshot (identical or stale).
+    static func reconciledSelection(
+        local: String,
+        incoming: String,
+        storeValue: HolmValue?,
+        options: [SegmentedOption]
+    ) -> String? {
+        let incomingValue = normalizedValue(incoming, options: options)
+        if let storeText = storeValue?.stringValue,
+           options.contains(where: { $0.value == storeText }),
+           storeText != incomingValue {
+            // The store already holds a newer user intent; this snapshot is stale.
+            return nil
+        }
+        return incomingValue == local ? nil : incomingValue
+    }
+
+    /// Writes the new value through `IslandStore.updateState` (which sets `viewState` immediately and then
+    /// reloads under the monotonic `snapshotSeq` gate). Returns `false` when blocked.
+    @MainActor
+    @discardableResult
+    static func commitSelection(
+        _ value: String,
+        props: SegmentedControlProps,
+        context: RenderContext
+    ) async -> Bool {
+        guard canCommit(context: context) else { return false }
+        guard props.options.contains(where: { $0.value == value }) else { return false }
+        await context.store.updateState(key: props.stateKey, value: .text(value), viewId: context.viewId)
+        return true
+    }
+
+    // MARK: View
+
+    private var effectiveSelection: String {
+        Self.normalizedValue(localSelection, options: props.options)
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
+            if let label = props.label, !label.isEmpty {
+                Text(label)
+                    .font(.subheadline.weight(.medium))
+            }
+
+            Picker(
+                props.label ?? props.stateKey,
+                selection: Binding(
+                    get: { effectiveSelection },
+                    set: { newValue in
+                        guard Self.canCommit(context: context), newValue != localSelection else { return }
+                        localSelection = newValue
+                        Task {
+                            await Self.commitSelection(newValue, props: props, context: context)
+                        }
+                    }
+                )
+            ) {
+                ForEach(props.options, id: \.value) { option in
+                    optionLabel(option).tag(option.value)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .allowsHitTesting(!context.isSelectionMode)
+        }
+        .onChange(of: props.currentValue) { _, incoming in
+            if let next = Self.reconciledSelection(
+                local: localSelection,
+                incoming: incoming,
+                storeValue: context.store.viewState[props.stateKey],
+                options: props.options
+            ) {
+                localSelection = next
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func optionLabel(_ option: SegmentedOption) -> some View {
+        #if os(iOS)
+        // `icon` is iOS-only: macOS `NSSegmentedControl` renders `Label` inconsistently.
+        if let icon = option.icon {
+            Label(option.label, systemImage: IconRegistry.symbolName(for: icon))
+        } else {
+            Text(option.label)
+        }
+        #else
+        Text(option.label)
+        #endif
+    }
+}
+
+public enum NumericDraftFormatter {
+    public static func format(_ value: HolmValue?, isInteger: Bool) -> String {
+        guard let value else { return "" }
+        switch value {
+        case .null:
+            return ""
+        case let .int(v):
+            return String(v)
+        case let .float(d):
+            guard d.isFinite else { return "" }
+            if isInteger || (d.truncatingRemainder(dividingBy: 1) == 0 && abs(d) <= Double(Int64.max)) {
+                return String(Int64(d))
+            }
+            return String(d)
+        case let .text(s):
+            return s
+        case let .bool(b):
+            return b ? "1" : "0"
+        case let .timestampMs(ms):
+            return String(ms)
+        }
+    }
+
+    public static func parse(_ raw: String, isInteger: Bool) -> HolmValue {
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty {
+            return .null
+        }
+        if isInteger {
+            if let parsed = Int64(trimmed) {
+                return .int(parsed)
+            }
+            return .text(raw)
+        }
+        if let parsed = Double(trimmed), parsed.isFinite {
+            return .float(parsed)
+        }
+        return .text(raw)
+    }
+}
+
+private extension View {
+    func holmKeyboardShortcut(_ parsed: ParsedKeyboardShortcut?, isEnabled: Bool) -> some View {
+        keyboardShortcut(isEnabled ? parsed.map { KeyboardShortcut($0.key, modifiers: $0.modifiers) } : nil)
+    }
+}
+
+private struct HolmNumericFieldControl: View {
+    let placeholder: String
+    let isInteger: Bool
+    let field: String
+    let nodeId: String
+    let formKey: FormDraftKey
+    let draftStore: FormDraftStore
+    @FocusState.Binding var isFocused: Bool
+
+    @State private var rawText: String = ""
+
+    var body: some View {
+        TextField(placeholder, text: $rawText)
+            .textFieldStyle(.roundedBorder)
+            .focused($isFocused)
+            #if os(iOS)
+            .keyboardType(isInteger ? .numberPad : .decimalPad)
+            #endif
+            .onAppear {
+                rawText = NumericDraftFormatter.format(
+                    draftStore.value(for: formKey, field: field),
+                    isInteger: isInteger
+                )
+            }
+            .onChange(of: draftStore.value(for: formKey, field: field)) { _, newValue in
+                guard !isFocused else { return }
+                let formatted = NumericDraftFormatter.format(newValue, isInteger: isInteger)
+                if rawText != formatted {
+                    rawText = formatted
+                }
+            }
+            .onChange(of: rawText) { _, newText in
+                guard isFocused else { return }
+                draftStore.setValue(
+                    NumericDraftFormatter.parse(newText, isInteger: isInteger),
+                    for: formKey,
+                    field: field,
+                    nodeId: nodeId
+                )
+            }
+    }
+}

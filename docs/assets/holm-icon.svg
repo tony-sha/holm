@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="16" y1="8" x2="112" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1926" />
+      <stop offset="55%" stop-color="#0E3042" />
+      <stop offset="100%" stop-color="#114854" />
+    </linearGradient>
+    <radialGradient id="ambientGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(64 56) rotate(90) scale(48 52)">
+      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.34" />
+      <stop offset="65%" stop-color="#0EA5E9" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#0EA5E9" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="islandMain" x1="40" y1="36" x2="84" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A7F3D0" />
+      <stop offset="48%" stop-color="#34D399" />
+      <stop offset="100%" stop-color="#0D9488" />
+    </linearGradient>
+    <linearGradient id="islandFront" x1="60" y1="48" x2="98" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67E8F9" stop-opacity="0.92" />
+      <stop offset="100%" stop-color="#0284C7" stop-opacity="0.88" />
+    </linearGradient>
+    <linearGradient id="waterLine" x1="22" y1="84" x2="106" y2="84" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.15" />
+      <stop offset="50%" stop-color="#BAE6FD" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.15" />
+    </linearGradient>
+    <linearGradient id="borderGlow" x1="16" y1="4" x2="112" y2="124" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67E8F9" stop-opacity="0.45" />
+      <stop offset="50%" stop-color="#2DD4BF" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.35" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded Squircle Backdrop (legible on both light & dark GitHub themes) -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bgGrad)" />
+  <rect x="4.75" y="4.75" width="118.5" height="118.5" rx="27.25" stroke="url(#borderGlow)" stroke-width="1.5" />
+
+  <!-- Ambient Halo -->
+  <circle cx="64" cy="58" r="46" fill="url(#ambientGlow)" />
+
+  <!-- Malleable Spark Crest -->
+  <path d="M58 23.5L59.9 28.1L64.5 30L59.9 31.9L58 36.5L56.1 31.9L51.5 30L56.1 28.1L58 23.5Z" fill="#E0F2FE" fill-opacity="0.95" />
+
+  <!-- Primary Island Silhouette -->
+  <path d="M26 83C34.5 64.5 46.5 43 58 43C69.5 43 81 64.5 89 83H26Z" fill="url(#islandMain)" />
+
+  <!-- Secondary Overlapping Translucent Ridge -->
+  <path d="M54 83C62 69 71 54.5 81 54.5C90.5 54.5 97.5 69 103 83H54Z" fill="url(#islandFront)" />
+
+  <!-- Subtle Specular Ridge Highlight -->
+  <path d="M40.5 72C46.5 60 52.5 50 58 50" stroke="#ECFDF5" stroke-opacity="0.55" stroke-width="2" stroke-linecap="round" />
+
+  <!-- Calm Water Horizon & Ripples -->
+  <path d="M20 83H108" stroke="url(#waterLine)" stroke-width="2.5" stroke-linecap="round" />
+  <path d="M31 92.5C42 90.5 53 94.5 64 92.5C75 90.5 86 94.5 97 92.5" stroke="#67E8F9" stroke-opacity="0.55" stroke-width="2.2" stroke-linecap="round" />
+  <path d="M43 101.5C50 100.2 57 102.8 64 101.5C71 100.2 78 102.8 85 101.5" stroke="#5EEAD4" stroke-opacity="0.35" stroke-width="2" stroke-linecap="round" />
+</svg>

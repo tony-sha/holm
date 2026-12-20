@@ -1,0 +1,704 @@
+//! WS-A Direction 3 §1.4.2 / §1.4.6: deterministic normalize / minimal-repair rule fixtures.
+//!
+//! Every listed rule gets dirty -> canonical fixtures plus a "must not fire" counterexample where
+//! applicable. Cross-cutting guarantees: idempotency, audit records carry no values, per-round cap,
+//! and red-line inputs stay blocked by the unchanged gates / patch anti-fragility.
+
+use holm_agent_bridge::{
+    auto_repair_candidate_ir, normalize_output, normalize_value, AppliedRepair, NormalizeContext,
+    MAX_REPAIRS_PER_ROUND,
+};
+use holm_ir::{apply_patch_bundle, IslandIr, ShapeOutput};
+use serde_json::{json, Value};
+
+fn norm(raw: &str) -> Value {
+    normalize_output(raw, &NormalizeContext::default())
+        .expect("recoverable JSON")
+        .value
+}
+
+fn repair_codes(raw: &str) -> Vec<String> {
+    normalize_output(raw, &NormalizeContext::default())
+        .expect("recoverable JSON")
+        .repairs
+        .into_iter()
+        .map(|r| r.code)
+        .collect()
+}
+
+fn codes_of(value: &Value) -> Vec<String> {
+    normalize_value(value.clone(), &NormalizeContext::default())
+        .repairs
+        .into_iter()
+        .map(|r| r.code)
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// L0 text rules
+// ---------------------------------------------------------------------------
+
+#[test]
+fn strip_code_fence_and_prose_two_fixtures_and_counterexample() {
+    let fenced = "```json\n{\"kind\":\"patch\",\"ops\":[]}\n```";
+    let out = norm(fenced);
+    assert_eq!(out["kind"], "patch");
+    assert!(repair_codes(fenced).contains(&"strip_code_fence".to_string()));
+
+    let prose = "好的，这是结果：\n{\"kind\":\"patch\",\"summary\":\"x\",\"ops\":[]}\n请查收";
+    let out2 = norm(prose);
+    assert_eq!(out2["kind"], "patch");
+    assert!(repair_codes(prose).contains(&"strip_code_fence".to_string()));
+
+    // Counterexample: a bare canonical object must not record a fence repair.
+    let bare = "{\"kind\":\"patch\",\"ops\":[]}";
+    assert!(!repair_codes(bare).contains(&"strip_code_fence".to_string()));
+}
+
+#[test]
+fn fix_trailing_comma_and_lenient_quotes() {
+    let trailing = "{\"kind\":\"patch\",\"ops\":[],}";
+    let out = norm(trailing);
+    assert_eq!(out["kind"], "patch");
+    assert!(repair_codes(trailing).contains(&"fix_trailing_comma_and_quotes".to_string()));
+
+    // Single quotes + trailing comma.
+    let single = "{'kind': 'patch', 'ops': [],}";
+    let out2 = norm(single);
+    assert_eq!(out2["kind"], "patch");
+    assert!(repair_codes(single).contains(&"fix_trailing_comma_and_quotes".to_string()));
+
+    // Counterexample: strict JSON needs no lenient repair.
+    let strict = "{\"kind\":\"patch\",\"ops\":[]}";
+    assert!(!repair_codes(strict).contains(&"fix_trailing_comma_and_quotes".to_string()));
+}
+
+#[test]
+fn unwrap_envelope_variants() {
+    // {"patch": {...}} wrapper.
+    let wrapped = r#"{"patch":{"kind":"patch","summary":"s","ops":[]}}"#;
+    let out = norm(wrapped);
+    assert_eq!(out["kind"], "patch");
+    assert!(repair_codes(wrapped).contains(&"unwrap_envelope".to_string()));
+
+    // Top-level single-element array.
+    let arr = r#"[{"kind":"patch","summary":"s","ops":[]}]"#;
+    let out2 = norm(arr);
+    assert_eq!(out2["kind"], "patch");
+    assert!(repair_codes(arr).contains(&"unwrap_envelope".to_string()));
+
+    // Counterexample: a canonical object is not unwrapped.
+    let canonical = r#"{"kind":"patch","ops":[]}"#;
+    assert!(!repair_codes(canonical).contains(&"unwrap_envelope".to_string()));
+}
+
+#[test]
+fn normalize_key_case_folds_known_camel_keys_only() {
+    let raw = json!({
+        "kind": "create_island",
+        "views": {"home": {"id": "home", "type": "page", "children": [
+            {"id": "c1", "type": "chart", "chartType": "bar", "stateKey": "k",
+             "showPercentage": true, "thresholdLine": {"value": 300}}
+        ]}}
+    });
+    let out = normalize_value(raw, &NormalizeContext::default()).value;
+    let chart = &out["views"]["home"]["children"][0];
+    assert_eq!(chart["chart_type"], "bar");
+    assert_eq!(chart["state_key"], "k");
+    assert_eq!(chart["show_percentage"], true);
+    assert_eq!(chart["threshold_line"]["value"], 300);
+
+    // Unknown camel keys are left untouched (deny_unknown remains the gate's job).
+    let unknown = json!({"kind":"patch","ops":[],"someWeirdKey": 1});
+    let out2 = normalize_value(unknown.clone(), &NormalizeContext::default()).value;
+    assert_eq!(out2["someWeirdKey"], 1);
+    assert!(out2["some_weird_key"].is_null());
+}
+
+#[test]
+fn normalize_enum_value_canonicalizes_chart_and_tone_spellings() {
+    for dirty in ["Bar", "HORIZONTAL_BAR", "horizontal-bar", "Area"] {
+        let value = json!({"id":"c","type":"chart","chart_type": dirty});
+        let out = normalize_value(value, &NormalizeContext::default()).value;
+        let expected = match dirty {
+            "Bar" => "bar",
+            "HORIZONTAL_BAR" => "horizontal_bar",
+            "horizontal-bar" => "horizontal_bar",
+            "Area" => "area",
+            _ => unreachable!(),
+        };
+        assert_eq!(out["chart_type"], expected, "dirty={dirty}");
+    }
+
+    // Tone "Positive" -> "positive".
+    let tone = json!({"id":"m","type":"metric_card","label":"x","value":"1","tone":"Positive"});
+    let out = normalize_value(tone, &NormalizeContext::default()).value;
+    assert_eq!(out["tone"], "positive");
+
+    // Counterexample: canonical enum is not re-recorded.
+    let canonical = json!({"chart_type":"pie"});
+    assert!(codes_of(&canonical).is_empty());
+}
+
+#[test]
+fn alias_primitive_type_maps_fixed_table() {
+    // Node-level aliases are normalized when the node sits in a view tree (or patch node).
+    for (dirty, canonical) in [
+        ("progress", "progress_bar"),
+        ("progressbar", "progress_bar"),
+        ("segmented", "segmented_control"),
+        ("bar_chart", "chart"),
+    ] {
+        let value = json!({
+            "kind": "patch",
+            "ops": [{"op":"ui.insert_node","view_id":"home","parent_id":"home","slot":"children",
+                     "node":{"id":"n","type": dirty}}]
+        });
+        let out = normalize_value(value, &NormalizeContext::default()).value;
+        let ty = out["ops"][0]["node"]["type"].as_str().unwrap();
+        assert_eq!(ty, canonical, "dirty={dirty}");
+    }
+
+    // Counterexample: unknown primitive name is NOT guessed (Gate 1 owns the diagnostic).
+    let unknown = json!({
+        "kind": "patch",
+        "ops": [{"op":"ui.insert_node","view_id":"home","parent_id":"home","slot":"children",
+                 "node":{"id":"n","type":"imaginary_widget"}}]
+    });
+    let out = normalize_value(unknown.clone(), &NormalizeContext::default()).value;
+    assert_eq!(out["ops"][0]["node"]["type"], "imaginary_widget");
+}
+
+#[test]
+fn coerce_scalar_type_only_when_target_is_unambiguous() {
+    // columns as numeric string -> number.
+    let cols = json!({"id":"g","type":"metric_grid","columns":"2"});
+    let out = normalize_value(cols, &NormalizeContext::default()).value;
+    assert_eq!(out["columns"], 2);
+
+    // show_percentage as "true" -> bool.
+    let flag = json!({"id":"p","type":"progress_bar","current":"1","target":"2","show_percentage":"false"});
+    let out2 = normalize_value(flag, &NormalizeContext::default()).value;
+    assert_eq!(out2["show_percentage"], false);
+
+    // current/target written as numbers -> strings (runtime accepts string specs).
+    let num = json!({"id":"p","type":"progress_bar","current": 1500, "target": 2000});
+    let out3 = normalize_value(num, &NormalizeContext::default()).value;
+    assert_eq!(out3["current"], "1500");
+    assert_eq!(out3["target"], "2000");
+
+    // Counterexample: non-numeric string for a number key is left for the gate.
+    let bad = json!({"columns":"two"});
+    let out4 = normalize_value(bad, &NormalizeContext::default()).value;
+    assert_eq!(out4["columns"], "two");
+}
+
+#[test]
+fn canonicalize_expr_wrapper_unifies_single_brace_forms() {
+    let single =
+        json!({"id":"p","type":"progress_bar","current":"{queries.x.total}","target":"2000"});
+    let out = normalize_value(single, &NormalizeContext::default()).value;
+    assert_eq!(out["current"], "{{queries.x.total}}");
+
+    let dollar =
+        json!({"id":"p","type":"progress_bar","current":"${queries.x.total}","target":"2000"});
+    let out2 = normalize_value(dollar, &NormalizeContext::default()).value;
+    assert_eq!(out2["current"], "{{queries.x.total}}");
+
+    // Canonical double-brace and bare expressions are untouched.
+    let canonical = json!({"current":"{{queries.x.total}}"});
+    assert!(codes_of(&canonical)
+        .iter()
+        .all(|c| c != "canonicalize_expr_wrapper"));
+    let bare = json!({"current":"queries.x.total"});
+    assert!(codes_of(&bare)
+        .iter()
+        .all(|c| c != "canonicalize_expr_wrapper"));
+}
+
+// ---------------------------------------------------------------------------
+// L1 minimal repairs
+// ---------------------------------------------------------------------------
+
+#[test]
+fn alias_icon_name_uses_fixed_whitelist_table() {
+    // `plus-circle`-ish alias lands on a whitelisted SF Symbol.
+    let mut ir: IslandIr =
+        serde_json::from_str(include_str!("../../../seeds/caffeine_tracker.json")).unwrap();
+    ir.meta.icon = "plus-circle".to_string();
+    let repairs = auto_repair_candidate_ir(None, &mut ir);
+    assert!(repairs.iter().any(|r| r.code == "alias_icon_name"));
+    assert!(
+        holm_validator::is_whitelisted_icon(&ir.meta.icon),
+        "{}",
+        ir.meta.icon
+    );
+
+    // Node-level icon alias runs in the IR repair pass (after patch application).
+    let mut node_ir: IslandIr = serde_json::from_str(
+        r#"{
+          "ir_version":"0.5",
+          "meta":{"island_id":"icon_alias","name":"图标","icon":"drop.fill","accent":"cyan"},
+          "schema":{"entities":{}},"state":{},"queries":{},
+          "views":{"home":{"id":"home","type":"page","title":"H","children":[
+            {"id":"b1","type":"icon_button","icon":"trash-can","label":"删","action":{"action":"x"}}
+          ]}},
+          "actions":{}
+        }"#,
+    )
+    .unwrap();
+    let node_repairs = auto_repair_candidate_ir(None, &mut node_ir);
+    assert!(node_repairs.iter().any(|r| r.code == "alias_icon_name"));
+    let node = node_ir.views.get("home").unwrap().find_node("b1").unwrap();
+    if let holm_ir::ViewNodeKind::IconButton { icon, .. } = &node.kind {
+        assert!(
+            holm_validator::is_whitelisted_icon(icon),
+            "alias result {icon} not whitelisted"
+        );
+    } else {
+        panic!("expected icon_button");
+    }
+
+    // Counterexample: unrecognized icon is never guessed.
+    let mut ir2: IslandIr =
+        serde_json::from_str(include_str!("../../../seeds/caffeine_tracker.json")).unwrap();
+    ir2.meta.icon = "totally-made-up-icon-xyz".to_string();
+    let before = ir2.meta.icon.clone();
+    auto_repair_candidate_ir(None, &mut ir2);
+    assert_eq!(ir2.meta.icon, before);
+}
+
+#[test]
+fn fill_default_node_id_generates_unique_stable_ids() {
+    let raw = r#"{
+      "kind":"create_island",
+      "ir_version":"0.5",
+      "meta":{"island_id":"idfill","name":"补ID","icon":"drop.fill","accent":"cyan"},
+      "schema":{"entities":{}},
+      "state":{},
+      "queries":{},
+      "views":{"home":{"type":"page","title":"首页","children":[
+        {"type":"text","content":"a"},
+        {"type":"text","content":"b"}
+      ]}},
+      "actions":{}
+    }"#;
+    let out = norm(raw);
+    let children = &out["views"]["home"]["children"];
+    let id0 = children[0]["id"].as_str().expect("generated id");
+    let id1 = children[1]["id"].as_str().expect("generated id");
+    assert_ne!(id0, id1);
+    assert!(id0.starts_with("text_") || id0.contains("text"));
+    assert!(repair_codes(raw).contains(&"fill_default_node_id".to_string()));
+
+    // Counterexample: explicit ids are preserved (no fill repair).
+    let explicit =
+        json!({"views":{"home":{"children":[{"id":"keep_me","type":"text","content":"x"}]}}});
+    let out2 = normalize_value(explicit.clone(), &NormalizeContext::default()).value;
+    assert_eq!(out2["views"]["home"]["children"][0]["id"], "keep_me");
+}
+
+#[test]
+fn dedupe_option_value_only_when_value_and_label_both_repeat() {
+    // Identical value+label duplicates are removed by the IR repair walker.
+    let raw = r#"{
+      "ir_version":"0.5",
+      "meta":{"island_id":"dedupe_seg","name":"去重","icon":"drop.fill","accent":"cyan"},
+      "schema":{"entities":{}},
+      "state":{"k":{"field_type":"text","default":"all"}},
+      "queries":{},
+      "views":{"home":{"id":"home","type":"page","title":"H","children":[
+        {"id":"seg_dup","type":"segmented_control","state_key":"k","options":[
+          {"value":"all","label":"全部"},
+          {"value":"all","label":"全部"},
+          {"value":"expense","label":"支出"}
+        ]}
+      ]}},
+      "actions":{}
+    }"#;
+    let mut ir: IslandIr = serde_json::from_str(raw).unwrap();
+    let repairs = auto_repair_candidate_ir(None, &mut ir);
+    assert!(repairs.iter().any(|r| r.code == "dedupe_option_value"));
+    let seg = ir
+        .views
+        .get("home")
+        .unwrap()
+        .find_node("seg_dup")
+        .expect("seg node");
+    match &seg.kind {
+        holm_ir::ViewNodeKind::SegmentedControl { options, .. } => {
+            assert_eq!(options.len(), 2);
+        }
+        other => panic!("expected segmented, got {other:?}"),
+    }
+
+    // Same value but different label must NOT be deduped (Gate 1 owns duplicate value).
+    let raw2 = r#"{
+      "ir_version":"0.5",
+      "meta":{"island_id":"dedupe_seg2","name":"去重2","icon":"drop.fill","accent":"cyan"},
+      "schema":{"entities":{}},
+      "state":{"k":{"field_type":"text","default":"a"}},
+      "queries":{},
+      "views":{"home":{"id":"home","type":"page","title":"H","children":[
+        {"id":"seg2","type":"segmented_control","state_key":"k","options":[
+          {"value":"a","label":"甲"},{"value":"a","label":"乙"}
+        ]}
+      ]}},
+      "actions":{}
+    }"#;
+    let mut ir2: IslandIr = serde_json::from_str(raw2).unwrap();
+    let repairs2 = auto_repair_candidate_ir(None, &mut ir2);
+    assert!(!repairs2.iter().any(|r| r.code == "dedupe_option_value"));
+    let seg2 = ir2.views.get("home").unwrap().find_node("seg2").unwrap();
+    match &seg2.kind {
+        holm_ir::ViewNodeKind::SegmentedControl { options, .. } => assert_eq!(options.len(), 2),
+        other => panic!("expected segmented, got {other:?}"),
+    }
+}
+
+#[test]
+fn clamp_segmented_default_to_first_option_with_audit() {
+    // New state introduced by the candidate with a default outside the options -> clamp.
+    let raw = r#"{
+      "kind":"create_island","ir_version":"0.5",
+      "meta":{"island_id":"clamp_seg","name":"钳制","icon":"drop.fill","accent":"cyan"},
+      "schema":{"entities":{}},
+      "state":{"k":{"field_type":"text","default":"ghost"}},
+      "queries":{},
+      "views":{"home":{"id":"home","type":"page","title":"H","children":[
+        {"id":"seg","type":"segmented_control","state_key":"k","options":[
+          {"value":"a","label":"A"},{"value":"b","label":"B"}
+        ]}
+      ]}},
+      "actions":{}
+    }"#;
+    let mut out = norm(raw);
+    // JSON-level normalization does not clamp state defaults; the IR repair pass does.
+    let mut ir: IslandIr = serde_json::from_value(out.clone()).expect("shape parses");
+    let repairs = auto_repair_candidate_ir(None, &mut ir);
+    assert!(repairs.iter().any(|r| r.code == "clamp_segmented_default"));
+    assert_eq!(
+        ir.state["k"].default,
+        holm_ir::HolmValue::Text("a".to_string())
+    );
+    out = serde_json::to_value(&ir).unwrap();
+    assert_eq!(out["state"]["k"]["default"], "a");
+}
+
+#[test]
+fn clamp_segmented_default_does_not_touch_unchanged_base_state() {
+    let base: IslandIr =
+        serde_json::from_str(include_str!("../../../seeds/daily_ledger.json")).unwrap();
+    let mut candidate = base.clone();
+    // Candidate keeps the pre-existing kind_filter default as-is (even if odd) and adds a control.
+    candidate.views.get_mut("home").unwrap();
+    let repairs = auto_repair_candidate_ir(Some(&base), &mut candidate);
+    assert!(!repairs.iter().any(|r| r.code == "clamp_segmented_default"));
+}
+
+#[test]
+fn repair_envelope_fields_aliases_props_and_else_keys() {
+    // `props` alias -> `props_patch`.
+    let props_alias = json!({
+        "kind":"patch","ops":[
+          {"op":"ui.update_node","view_id":"home","node_id":"n1","props":{"label":"新文案"}}
+        ]
+    });
+    let out = normalize_value(props_alias, &NormalizeContext::default()).value;
+    assert!(out["ops"][0]["props_patch"].is_object());
+    assert!(out["ops"][0].get("props").is_none());
+
+    // branch `else` -> `else_steps`.
+    let branch = json!({
+        "kind":"patch","ops":[
+          {"op":"action.upsert","action_id":"a","def":[
+            {"op":"branch","when":"x","then":[],"else":[{"op":"toast","message":"no"}]}
+          ]}
+        ]
+    });
+    let branch_result = normalize_value(branch, &NormalizeContext::default());
+    let out2 = branch_result.value;
+    // The bare `def` array is wrapped into `{confirm: null, steps: [...]}`, then the branch
+    // `else` key is renamed to `else_steps`.
+    let b = &out2["ops"][0]["def"]["steps"][0];
+    assert!(b["else_steps"].is_array());
+    assert!(b.get("else").is_none());
+    assert!(branch_result
+        .repairs
+        .iter()
+        .any(|r| r.code == "repair_envelope_fields"));
+}
+
+// ---------------------------------------------------------------------------
+// Cross-cutting guarantees
+// ---------------------------------------------------------------------------
+
+#[test]
+fn normalization_is_idempotent() {
+    let dirty = r#"
+    ```json
+    { "kind":"create_island","ir_version":"0.4",
+      "meta":{"island_id":"Idempotent-X","name":"幂等","icon":"plus-circle","accent":"coral"},
+      "schema":{"entities":{"e":{"fields":{"n":{"type":"number","required":"true","min":"0"}}}}},
+      "state":{"k":{"field_type":"text","default":"z"}},
+      "queries":{},
+      "views":{"home":{"type":"page","title":"H","children":[
+        {"type":"progress_bar","current":"{queries.e.total}","target":"2000","showPercentage":"true"},
+        {"type":"segmented_control","stateKey":"k","options":[{"value":"a","label":"A"},{"value":"a","label":"A"}]},
+        {"type":"chart","chartType":"Pie","data":"queries.e","x":"c","y":"total"}
+      ]}},
+      "actions":{} }
+    ```"#;
+    let first = normalize_output(dirty, &NormalizeContext::default()).expect("first");
+    let second = normalize_value(first.value.clone(), &NormalizeContext::default());
+    let third = normalize_value(second.value.clone(), &NormalizeContext::default());
+
+    assert_eq!(
+        first.value, second.value,
+        "second pass must not change value"
+    );
+    assert_eq!(second.value, third.value);
+    // The second pass must record no new repairs (fixed point).
+    assert!(
+        second.repairs.is_empty(),
+        "second pass repairs: {:?}",
+        second.repairs
+    );
+}
+
+#[test]
+fn applied_repair_audit_never_contains_values() {
+    const SENTINEL: &str = "PII_PRIVATE_PRESCRIPTION_991";
+    let dirty = format!(
+        r#"{{"kind":"patch","ops":[
+          {{"op":"ui.update_node","view_id":"home","node_id":"n",
+            "props":{{"label":"{SENTINEL}","note":"PII_SSN_4242_SECRET"}}}}
+        ]}}"#
+    );
+    let result = normalize_output(&dirty, &NormalizeContext::default()).expect("ok");
+    let audit = serde_json::to_string(&result.repairs).unwrap();
+    assert!(!audit.contains(SENTINEL));
+    assert!(!audit.contains("PII_SSN_4242_SECRET"));
+    // Audit records carry only codes/paths/labels.
+    for r in &result.repairs {
+        assert!(matches!(r, AppliedRepair { code, path, from_kind, to_kind }
+            if !code.is_empty() && !path.is_empty() && !from_kind.is_empty() && !to_kind.is_empty()));
+    }
+}
+
+#[test]
+fn repairs_per_round_are_capped() {
+    // 40 text nodes missing ids -> at most MAX_REPAIRS_PER_ROUND audit entries.
+    let children: Vec<Value> = (0..40)
+        .map(|i| json!({"type":"text","content": format!("x{i}")}))
+        .collect();
+    let raw = json!({
+        "kind":"create_island","ir_version":"0.5",
+        "meta":{"island_id":"cap","name":"cap","icon":"drop.fill","accent":"cyan"},
+        "schema":{"entities":{}},"state":{},"queries":{},
+        "views":{"home":{"id":"home","type":"page","title":"H","children":children}},
+        "actions":{}
+    });
+    let out = normalize_value(raw, &NormalizeContext::default());
+    assert!(out.repairs.len() <= MAX_REPAIRS_PER_ROUND);
+    assert_eq!(MAX_REPAIRS_PER_ROUND, 32);
+}
+
+#[test]
+fn complete_step_shares_one_budget_between_json_and_ir_repairs() {
+    use holm_agent_bridge::{ShapeMode, ShapeRequest, ShapeStep, ShaperSessionStore};
+    let storage = holm_storage::HolmStorage::open_in_memory().unwrap();
+    let store = ShaperSessionStore::new();
+    let ShapeStep::NeedLlm { session_id, .. } = store
+        .begin_shape(
+            &storage,
+            ShapeRequest {
+                mode: ShapeMode::CreateIsland,
+                instruction: "合成预算回归".into(),
+            },
+        )
+        .unwrap()
+    else {
+        panic!("need LLM");
+    };
+    let mut output: Value =
+        serde_json::from_str(include_str!("../../../seeds/caffeine_tracker.json")).unwrap();
+    output["kind"] = json!("create_island");
+    let children = output["views"]["home"]["children"].as_array_mut().unwrap();
+    for idx in 0..24 {
+        children.push(json!({"id":format!("tone_{idx}"),"type":"text","content":"synthetic","tone":"Positive"}));
+    }
+    for idx in 0..12 {
+        children.push(json!({"id":format!("icon_{idx}"),"type":"icon_button","label":"合成","icon":"trash-can","action":{"action":"open_create"}}));
+    }
+    let trace = store
+        .step_shape_with_trace(
+            &storage,
+            &session_id,
+            &output.to_string(),
+            1_765_950_000_000,
+            8 * 3600,
+        )
+        .unwrap()
+        .trace;
+    assert_eq!(trace.repairs.len(), MAX_REPAIRS_PER_ROUND);
+    assert_eq!(
+        trace
+            .repairs
+            .iter()
+            .filter(|repair| repair.code == "normalize_enum_value")
+            .count(),
+        24
+    );
+    assert_eq!(
+        trace
+            .repairs
+            .iter()
+            .filter(|repair| repair.code == "alias_icon_name")
+            .count(),
+        8
+    );
+    assert!(
+        trace
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code.contains("icon")),
+        "unspent repairs must remain Gate errors"
+    );
+}
+
+#[test]
+fn semantic_errors_are_preserved_for_gate_diagnostics() {
+    let mut ir: IslandIr =
+        serde_json::from_str(include_str!("../../../seeds/caffeine_tracker.json")).unwrap();
+    let home = ir.views.remove("home").unwrap();
+    ir.views.insert("another_home".into(), home);
+    ir.meta.name.clear();
+    ir.meta.accent = "coral".into();
+    ir.meta.island_id = "Bad-Identifier".into();
+    let field = ir
+        .schema
+        .entities
+        .get_mut("entry")
+        .unwrap()
+        .fields
+        .get_mut("mg")
+        .unwrap();
+    field.min = Some(100.0);
+    field.max = Some(1.0);
+    let before = ir.clone();
+    assert!(auto_repair_candidate_ir(None, &mut ir).is_empty());
+    assert_eq!(
+        ir, before,
+        "no view promotion, copy/identity invention, bound swapping, or field/mapping creation"
+    );
+    let normalized = normalize_value(
+        json!({"kind":"create_island","meta":{"island_id":"Bad-Identifier"}}),
+        &NormalizeContext::default(),
+    );
+    assert_eq!(normalized.value["meta"]["island_id"], "Bad-Identifier");
+    assert!(normalized.value.get("ir_version").is_none());
+
+    ir.meta.icon = "totally-unknown-plus-icon".into();
+    let unknown_icon = ir.meta.icon.clone();
+    auto_repair_candidate_ir(None, &mut ir);
+    assert_eq!(
+        ir.meta.icon, unknown_icon,
+        "icon repair uses exact aliases, never fuzzy substrings"
+    );
+}
+
+#[test]
+fn normalize_context_signature_carries_no_records() {
+    // Compile-time guarantee: NormalizeContext only exposes the optional base IR.
+    fn _assert_no_records_field(_ctx: NormalizeContext<'_>) {}
+    let _ = _assert_no_records_field;
+    let ctx = NormalizeContext::default();
+    assert!(ctx.base_ir.is_none());
+    let ir: IslandIr =
+        serde_json::from_str(include_str!("../../../seeds/caffeine_tracker.json")).unwrap();
+    let ctx2 = NormalizeContext::new(Some(&ir));
+    assert!(ctx2.base_ir.is_some());
+}
+
+// ---------------------------------------------------------------------------
+// Red lines: normalization must not launder forbidden / unknown / destructive output
+// ---------------------------------------------------------------------------
+
+#[test]
+fn redline_destructive_empty_children_still_blocked_by_patch_anti_fragility() {
+    let seed = include_str!("../../../seeds/daily_ledger.json");
+    let base_ir: IslandIr = serde_json::from_str(seed).unwrap();
+
+    // Deliberately camel-cased / fenced to prove normalization does not strip the red line.
+    let dirty = r#"```json
+    {"kind":"patch","summary":"清空","ops":[
+      {"op":"ui.update_node","viewId":"home","nodeId":"ledger_metrics",
+       "propsPatch":{"children":[]}},
+      {"op":"query.remove","queryId":"category_breakdown"}
+    ]}
+    ```"#;
+    let normalized =
+        normalize_output(dirty, &NormalizeContext::new(Some(&base_ir))).expect("normalized");
+    let output: ShapeOutput =
+        serde_json::from_value(normalized.value).expect("normalized output must still deserialize");
+    let bundle = match output {
+        ShapeOutput::Patch(b) => b,
+        other => panic!("expected patch, got {other:?}"),
+    };
+    let result = apply_patch_bundle(&base_ir, &bundle);
+    // The structural `children` wipe is a ForbiddenPatchField and aborts the bundle.
+    let diagnostics = result.expect_err("destructive patch must be rejected");
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| format!("{:?}", d.code) == "ForbiddenPatchField"),
+        "expected ForbiddenPatchField, got {diagnostics:?}"
+    );
+}
+
+#[test]
+fn redline_unknown_entity_not_guessed_and_still_gate2_rejected() {
+    let dirty = json!({
+        "kind":"patch",
+        "summary":"加字段",
+        "ops":[{"op":"schema.add_field","entity":"nonexistent_ghost","field":"x",
+                "spec":{"field_type":"text","required":false}}]
+    });
+    let normalized = normalize_value(dirty, &NormalizeContext::default()).value;
+    // Normalization does not invent the entity.
+    assert_eq!(normalized["ops"][0]["entity"], "nonexistent_ghost");
+
+    let base: IslandIr =
+        serde_json::from_str(include_str!("../../../seeds/caffeine_tracker.json")).unwrap();
+    let output: ShapeOutput = serde_json::from_value(normalized).unwrap();
+    let bundle = match output {
+        ShapeOutput::Patch(b) => b,
+        _ => panic!("patch expected"),
+    };
+    // add_field on unknown entity fails anti-fragile apply (EntityNotFound) — never silently created.
+    assert!(apply_patch_bundle(&base, &bundle).is_err());
+}
+
+#[test]
+fn redline_pii_sentinel_never_enters_repairs_or_context() {
+    let sentinel = "PII_SSN_4242_SECRET";
+    let ctx = NormalizeContext::default();
+    let out = normalize_output(
+        &format!(r#"{{"kind":"patch","ops":[{{"op":"toast","message":"{sentinel}"}}]}}"#),
+        &ctx,
+    )
+    .unwrap();
+    // The value is preserved in the candidate (the model output itself), but the audit trail
+    // must never echo it.
+    let audit = serde_json::to_string(&out.repairs).unwrap();
+    assert!(!audit.contains(sentinel));
+}
+
+#[test]
+fn unrecoverable_garbage_returns_parse_diagnostic() {
+    let err =
+        normalize_output("完全不是 JSON 的内容 ###", &NormalizeContext::default()).unwrap_err();
+    assert_eq!(err.code, "llm_output_parse_error");
+    assert_eq!(err.gate, 1);
+}

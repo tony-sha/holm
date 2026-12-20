@@ -1,0 +1,566 @@
+import Charts
+import SwiftUI
+
+public struct HolmMetricGridView: View {
+    public let node: FlatResolvedNode
+    public let props: MetricGridProps
+    public let context: RenderContext
+
+    public init(node: FlatResolvedNode, props: MetricGridProps, context: RenderContext) {
+        self.node = node
+        self.props = props
+        self.context = context
+    }
+
+    public var body: some View {
+        let childContext = context.entering(node)
+        let count = max(1, min(props.columns, 4))
+        #if os(iOS)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: DesignTokens.Spacing.sm), count: min(count, 2))
+        #else
+        let columns = Array(repeating: GridItem(.flexible(), spacing: DesignTokens.Spacing.sm), count: count)
+        #endif
+
+        LazyVGrid(columns: columns, spacing: DesignTokens.Spacing.sm) {
+            ForEach(context.children(of: node), id: \.renderId) { child in
+                ArenaNodeView(node: child, context: childContext)
+            }
+        }
+    }
+}
+
+public struct HolmMetricCardView: View {
+    public let node: FlatResolvedNode
+    public let props: MetricCardProps
+    public let context: RenderContext
+
+    public init(node: FlatResolvedNode, props: MetricCardProps, context: RenderContext) {
+        self.node = node
+        self.props = props
+        self.context = context
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
+            HStack(spacing: DesignTokens.Spacing.xs) {
+                if let icon = props.icon {
+                    Image(systemName: IconRegistry.symbolName(for: icon))
+                        .font(.caption)
+                        .foregroundStyle(DesignTokens.toneColor(props.tone, accent: context.accentColor))
+                }
+                Text(props.label)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Text(props.value)
+                .font(.title3.weight(.bold).monospacedDigit())
+                .foregroundStyle(DesignTokens.toneColor(props.tone, accent: context.accentColor))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+
+            if let subtitle = props.subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(DesignTokens.Spacing.md)
+        .background(DesignTokens.surfaceBackground.opacity(0.65), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
+        )
+        .holmAiModifiable(irNodeId: node.irNodeId, context: context)
+    }
+}
+
+public struct HolmChartView: View {
+    public let node: FlatResolvedNode
+    public let props: ChartProps
+    public let context: RenderContext
+
+    public init(node: FlatResolvedNode, props: ChartProps, context: RenderContext) {
+        self.node = node
+        self.props = props
+        self.context = context
+    }
+
+    // MARK: Layout helpers (pure, unit-tested)
+
+    /// Fixed height per chart shape. `pie` is taller to fit its legend; `horizontal_bar` grows with the
+    /// number of categories (capped) so many rows never get cramped.
+    static func chartHeight(for type: ChartType, pointCount: Int) -> CGFloat {
+        switch type {
+        case .bar, .line, .area:
+            return 180
+        case .pie:
+            return 220
+        case .horizontalBar:
+            return min(320, max(160, CGFloat(pointCount) * 34))
+        }
+    }
+
+    /// Strictly positive, finite sectors with their original index (indices keep identity stable even
+    /// when several points share the same `x` label).
+    static func pieSlices(_ points: [ChartPoint]) -> [(index: Int, point: ChartPoint)] {
+        points.enumerated().compactMap { index, point in
+            point.y.isFinite && point.y > 0 ? (index, point) : nil
+        }
+    }
+
+    /// Empty-state message for the given data, or `nil` when the chart has something to draw.
+    static func emptyMessage(for props: ChartProps) -> String? {
+        if props.points.isEmpty { return "暂无数据" }
+        if props.chartType == .pie, pieSlices(props.points).isEmpty { return "暂无可占比的数据" }
+        return nil
+    }
+
+    private var indexedPoints: [(offset: Int, element: ChartPoint)] {
+        Array(props.points.enumerated())
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            if let title = props.title, !title.isEmpty {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+
+            if let message = Self.emptyMessage(for: props) {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 96, alignment: .center)
+            } else {
+                chartBody
+                    .frame(height: Self.chartHeight(for: props.chartType, pointCount: props.points.count))
+            }
+        }
+        .holmAiModifiable(irNodeId: node.irNodeId, context: context)
+    }
+
+    @ViewBuilder
+    private var chartBody: some View {
+        switch props.chartType {
+        case .bar, .line, .area:
+            cartesianChart
+        case .pie:
+            pieChart
+        case .horizontalBar:
+            horizontalBarChart
+        }
+    }
+
+    private var toneColor: Color {
+        DesignTokens.toneColor(props.tone, accent: context.accentColor)
+    }
+
+    private var cartesianChart: some View {
+        Chart {
+            ForEach(indexedPoints, id: \.offset) { _, point in
+                switch props.chartType {
+                case .bar:
+                    BarMark(
+                        x: .value(props.xLabel ?? "日期", point.x),
+                        y: .value(props.yLabel ?? "数值", point.y)
+                    )
+                    .foregroundStyle(toneColor.gradient)
+                    .cornerRadius(4)
+                case .area:
+                    AreaMark(
+                        x: .value(props.xLabel ?? "日期", point.x),
+                        y: .value(props.yLabel ?? "数值", point.y)
+                    )
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [toneColor.opacity(0.35), toneColor.opacity(0.02)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .interpolationMethod(.catmullRom)
+
+                    LineMark(
+                        x: .value(props.xLabel ?? "日期", point.x),
+                        y: .value(props.yLabel ?? "数值", point.y)
+                    )
+                    .foregroundStyle(toneColor)
+                    .interpolationMethod(.catmullRom)
+                default:
+                    LineMark(
+                        x: .value(props.xLabel ?? "日期", point.x),
+                        y: .value(props.yLabel ?? "数值", point.y)
+                    )
+                    .foregroundStyle(toneColor)
+                    .interpolationMethod(.catmullRom)
+
+                    PointMark(
+                        x: .value(props.xLabel ?? "日期", point.x),
+                        y: .value(props.yLabel ?? "数值", point.y)
+                    )
+                    .foregroundStyle(toneColor)
+                }
+            }
+
+            if let threshold = props.thresholdLine {
+                RuleMark(y: .value("Threshold", threshold.value))
+                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    .foregroundStyle(DesignTokens.toneColor(threshold.tone, accent: context.accentColor))
+                    .annotation(position: .top, alignment: .trailing) {
+                        thresholdAnnotation(threshold)
+                    }
+            }
+        }
+    }
+
+    private var pieChart: some View {
+        // `thresholdLine` is meaningless for a pie and is intentionally ignored.
+        Chart {
+            ForEach(Self.pieSlices(props.points), id: \.index) { _, point in
+                SectorMark(
+                    angle: .value(props.yLabel ?? "数值", point.y),
+                    innerRadius: .ratio(0.55),
+                    angularInset: 1.5
+                )
+                .foregroundStyle(by: .value(props.xLabel ?? "分类", point.x))
+                .cornerRadius(4)
+            }
+        }
+    }
+
+    private var horizontalBarChart: some View {
+        // IR keeps `x` = category and `y` = value; only the rendering axes are swapped.
+        Chart {
+            ForEach(indexedPoints, id: \.offset) { _, point in
+                BarMark(
+                    x: .value(props.yLabel ?? "数值", point.y),
+                    y: .value(props.xLabel ?? "分类", point.x)
+                )
+                .foregroundStyle(toneColor.gradient)
+                .cornerRadius(4)
+            }
+
+            if let threshold = props.thresholdLine {
+                RuleMark(x: .value("Threshold", threshold.value))
+                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    .foregroundStyle(DesignTokens.toneColor(threshold.tone, accent: context.accentColor))
+                    .annotation(position: .top, alignment: .trailing) {
+                        thresholdAnnotation(threshold)
+                    }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func thresholdAnnotation(_ threshold: ChartThreshold) -> some View {
+        if let label = threshold.label {
+            Text(label)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(DesignTokens.toneColor(threshold.tone, accent: context.accentColor))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.thinMaterial, in: Capsule())
+        }
+    }
+}
+
+public struct HolmProgressBarView: View {
+    public let node: FlatResolvedNode
+    public let props: ProgressBarProps
+    public let context: RenderContext
+
+    public init(node: FlatResolvedNode, props: ProgressBarProps, context: RenderContext) {
+        self.node = node
+        self.props = props
+        self.context = context
+    }
+
+    /// `ratio.isFinite ? clamp(ratio, 0...1) : 0` (defence in depth; the runtime never sends `NaN`).
+    static func safeRatio(_ ratio: Double) -> Double {
+        ratio.isFinite ? min(max(ratio, 0), 1) : 0
+    }
+
+    static func percentText(ratio: Double) -> String {
+        "\(Int((safeRatio(ratio) * 100).rounded()))%"
+    }
+
+    /// Track height. Explicitly fixed: a bare `GeometryReader` is greedy and would inflate the card.
+    static let trackHeight: CGFloat = 8
+
+    public var body: some View {
+        let ratio = Self.safeRatio(props.ratio)
+        let tone = DesignTokens.toneColor(props.tone, accent: context.accentColor)
+        let hasHeader = (props.label?.isEmpty == false) || props.showPercentage
+
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            if hasHeader {
+                HStack(alignment: .firstTextBaseline) {
+                    if let label = props.label, !label.isEmpty {
+                        Text(label)
+                            .font(.subheadline.weight(.medium))
+                    }
+                    Spacer(minLength: DesignTokens.Spacing.sm)
+                    if props.showPercentage {
+                        Text(Self.percentText(ratio: ratio))
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(tone)
+                    }
+                }
+            }
+
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(tone.opacity(0.14))
+                    Capsule()
+                        .fill(tone.gradient)
+                        .frame(width: max(0, proxy.size.width * ratio))
+                }
+            }
+            .frame(height: Self.trackHeight)
+            .animation(.snappy(duration: 0.3), value: ratio)
+
+            if let subtitle = props.subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(DesignTokens.Spacing.md)
+        .background(DesignTokens.surfaceBackground.opacity(0.65), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(props.label ?? "进度")
+        .accessibilityValue(Self.percentText(ratio: ratio))
+        .holmAiModifiable(irNodeId: node.irNodeId, context: context)
+    }
+}
+
+public struct HolmListView: View {
+    public let node: FlatResolvedNode
+    public let props: ListProps
+    public let context: RenderContext
+
+    public init(node: FlatResolvedNode, props: ListProps, context: RenderContext) {
+        self.node = node
+        self.props = props
+        self.context = context
+    }
+
+    public var body: some View {
+        let rows = context.children(of: node)
+        let childContext = context.entering(node)
+        if rows.isEmpty {
+            if let emptyIdx = props.emptyStateIndex,
+               let emptyNode = context.node(at: emptyIdx) {
+                ArenaNodeView(node: emptyNode, context: childContext)
+            } else {
+                Text("暂无数据")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, DesignTokens.Spacing.lg)
+            }
+        } else {
+            LazyVStack(spacing: DesignTokens.Spacing.xs) {
+                ForEach(rows, id: \.renderId) { child in
+                    ArenaNodeView(node: child, context: childContext)
+                }
+            }
+        }
+    }
+}
+
+public struct HolmRecordRowView: View {
+    public let node: FlatResolvedNode
+    public let props: RecordRowProps
+    public let context: RenderContext
+
+    public init(node: FlatResolvedNode, props: RecordRowProps, context: RenderContext) {
+        self.node = node
+        self.props = props
+        self.context = context
+    }
+
+    public var body: some View {
+        let rowContent = VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                if let icon = props.icon {
+                    Image(systemName: IconRegistry.symbolName(for: icon))
+                        .font(.body)
+                        .foregroundStyle(context.accentColor)
+                        .frame(width: 24)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(props.title)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+
+                        if let badge = props.badge, !badge.isEmpty {
+                            Text(badge)
+                                .font(.caption2.weight(.medium))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(
+                                    DesignTokens.toneColor(props.badgeTone ?? .accent, accent: context.accentColor).opacity(0.14),
+                                    in: Capsule()
+                                )
+                                .foregroundStyle(DesignTokens.toneColor(props.badgeTone ?? .accent, accent: context.accentColor))
+                        }
+                    }
+
+                    if let subtitle = props.subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Spacer()
+
+                if let trailing = props.trailing, !trailing.isEmpty {
+                    Text(trailing)
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.primary)
+                }
+
+                if props.onTapAction != nil {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+
+                if !context.isPreviewMode, let del = props.onDeleteAction {
+                    Button(role: .destructive) {
+                        guard !context.blocksBusinessInteraction else { return }
+                        Task {
+                            await context.triggerAction(del)
+                        }
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.caption)
+                            .foregroundStyle(.red.opacity(0.8))
+                            .padding(6)
+                    }
+                    .buttonStyle(.borderless)
+                    .allowsHitTesting(!context.isSelectionMode)
+                    .accessibilityLabel("删除")
+                    .help("删除此记录")
+                }
+            }
+
+            if let progress = props.progress {
+                ProgressView(value: min(max(progress, 0), 1))
+                    .tint(context.accentColor)
+                    .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, DesignTokens.Spacing.md)
+        .padding(.vertical, DesignTokens.Spacing.sm)
+        .background(DesignTokens.surfaceBackground.opacity(0.55), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+
+        rowContent
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard !context.blocksBusinessInteraction, let action = props.onTapAction else { return }
+                Task {
+                    await context.triggerAction(action)
+                }
+            }
+            .allowsHitTesting(!context.isSelectionMode)
+            .contextMenu {
+                if !context.blocksBusinessInteraction {
+                    if let tap = props.onTapAction {
+                        Button {
+                            Task { await context.triggerAction(tap) }
+                        } label: {
+                            Label("编辑", systemImage: "pencil")
+                        }
+                    }
+                    if let del = props.onDeleteAction {
+                        Button(role: .destructive) {
+                            Task { await context.triggerAction(del) }
+                        } label: {
+                            Label("删除", systemImage: "trash")
+                        }
+                    }
+                    if let handler = context.onRequestAiModify {
+                        Divider()
+                        Button {
+                            handler(node.irNodeId, nil)
+                        } label: {
+                            Label("AI 修改此列表样式", systemImage: "sparkles")
+                        }
+                    }
+                }
+            }
+    }
+}
+
+public struct HolmEmptyStateView: View {
+    public let props: EmptyStateProps
+    public let context: RenderContext
+
+    public init(props: EmptyStateProps, context: RenderContext) {
+        self.props = props
+        self.context = context
+    }
+
+    public var body: some View {
+        VStack(spacing: DesignTokens.Spacing.sm) {
+            Image(systemName: IconRegistry.symbolName(for: props.icon))
+                .font(.title2)
+                .foregroundStyle(.secondary)
+            Text(props.title)
+                .font(.subheadline.weight(.semibold))
+            Text(props.message)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            if let label = props.actionLabel, let action = props.action {
+                Button(label) {
+                    guard !context.blocksBusinessInteraction else { return }
+                    Task {
+                        await context.triggerAction(action)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .tint(context.accentColor)
+                .allowsHitTesting(!context.isSelectionMode)
+                .padding(.top, DesignTokens.Spacing.xs)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, DesignTokens.Spacing.xl)
+        .padding(.horizontal, DesignTokens.Spacing.md)
+    }
+}
+
+public struct HolmTextView: View {
+    public let props: TextProps
+    public let context: RenderContext
+
+    public init(props: TextProps, context: RenderContext) {
+        self.props = props
+        self.context = context
+    }
+
+    public var body: some View {
+        Text(props.content)
+            .font(DesignTokens.font(for: props.style))
+            .foregroundStyle(DesignTokens.toneColor(props.tone, accent: context.accentColor))
+    }
+}

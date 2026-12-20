@@ -1,0 +1,1912 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use holm_expr::{
+    analyze_expr, analyze_template, parse_expr, parse_prefixed_expr, EvalLevel, Expr, ExprAnalysis,
+    ExprError,
+};
+use holm_ir::{
+    ActionBinding, ActionDef, ActionStep, BucketFillSpec, FieldType, IslandIr, QuerySpec, ViewNode,
+    ViewNodeKind,
+};
+use holm_runtime::{query_output_columns, topological_query_order, RuntimeError};
+
+use crate::diagnostic::DiagnosticError;
+
+/// Runs Gate 2: static expression analysis, two-level context rules, reference integrity,
+/// cross-query DAG cycle detection, caller-vs-action arg matching, and schema backward compatibility.
+pub fn run_gate2(
+    base_ir: Option<&IslandIr>,
+    candidate_ir: &IslandIr,
+    errors: &mut Vec<DiagnosticError>,
+) {
+    // 1. Precompute query output columns for cross-query, view, and action checks.
+    let mut query_cols: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (qid, qspec) in &candidate_ir.queries {
+        let entity_spec = candidate_ir.schema.entities.get(&qspec.entity);
+        query_cols.insert(qid.clone(), query_output_columns(qspec, entity_spec));
+    }
+
+    // 2. Validate every query's expressions, field/state/query refs, and compute DAG.
+    for (qid, qspec) in &candidate_ir.queries {
+        validate_query_gate2(qid, qspec, candidate_ir, &query_cols, errors);
+    }
+
+    // 3. Cross-query DAG cycle check.
+    if let Err(err) = topological_query_order(&candidate_ir.queries) {
+        if matches!(err, RuntimeError::QueryCycle { .. }) {
+            errors.push(DiagnosticError::from_runtime_error(
+                2, "queries", None, &err,
+            ));
+        }
+    }
+
+    // 4. Collect all FieldInput IDs & Form entity mappings, and collect Navigate route params per target view.
+    let mut field_input_ids = BTreeSet::new();
+    for root in candidate_ir.views.values() {
+        collect_field_input_ids(root, &mut field_input_ids);
+    }
+
+    let mut action_required_args: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut action_form_keys: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut view_provided_params: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+
+    for (aid, adef) in &candidate_ir.actions {
+        let mut req_args = BTreeSet::new();
+        let mut form_keys = BTreeSet::new();
+        validate_action_gate2(
+            aid,
+            adef,
+            candidate_ir,
+            &query_cols,
+            &field_input_ids,
+            &mut req_args,
+            &mut form_keys,
+            &mut view_provided_params,
+            errors,
+        );
+        action_required_args.insert(aid.clone(), req_args);
+        action_form_keys.insert(aid.clone(), form_keys);
+    }
+
+    // 5. Validate all views, bindings, args matching, and route params.
+    for (view_id, root) in &candidate_ir.views {
+        let mut view_used_params = BTreeSet::new();
+        validate_view_node_gate2(
+            view_id,
+            root,
+            candidate_ir,
+            &query_cols,
+            &action_required_args,
+            &action_form_keys,
+            None,
+            None,
+            &mut view_used_params,
+            errors,
+        );
+
+        if view_id != "home" && !view_used_params.is_empty() {
+            let provided = view_provided_params.get(view_id);
+            for param_key in view_used_params {
+                let is_provided = provided.is_some_and(|set| set.contains(&param_key));
+                if !is_provided {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("views.{view_id}"),
+                        "missing_route_param",
+                        format!("Navigate providing params.{param_key}"),
+                        format!("unprovided params.{param_key}"),
+                        "Ensure an ActionStep::Navigate targeting this view passes all required params",
+                    ));
+                }
+            }
+        }
+    }
+
+    // 6. Schema backward compatibility: schema.add_field(required: true) on existing entity requires `default`.
+    if let Some(base) = base_ir {
+        for (entity_id, cand_entity) in &candidate_ir.schema.entities {
+            let Some(base_entity) = base.schema.entities.get(entity_id) else {
+                continue;
+            };
+            for (field_name, cand_field) in &cand_entity.fields {
+                let is_new_field = !base_entity.fields.contains_key(field_name);
+                let became_required = base_entity
+                    .fields
+                    .get(field_name)
+                    .is_some_and(|f| !f.required && cand_field.required);
+                if (is_new_field || became_required)
+                    && cand_field.required
+                    && cand_field.default.is_none()
+                {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("schema.entities.{entity_id}.fields.{field_name}"),
+                        "required_field_missing_default",
+                        "default value for new required field on existing entity",
+                        "required: true without default",
+                        "Provide a `default` when adding a required field to an existing entity",
+                    ));
+                }
+            }
+        }
+    }
+}
+
+fn validate_query_gate2(
+    qid: &str,
+    spec: &QuerySpec,
+    ir: &IslandIr,
+    query_cols: &BTreeMap<String, BTreeSet<String>>,
+    errors: &mut Vec<DiagnosticError>,
+) {
+    let base_path = format!("queries.{qid}");
+    let Some(entity_spec) = ir.schema.entities.get(&spec.entity) else {
+        errors.push(DiagnosticError::sanitized(
+            2,
+            format!("{base_path}.entity"),
+            "unknown_entity",
+            "defined schema entity",
+            spec.entity.clone(),
+            "Bind the query to an entity declared in `schema.entities`",
+        ));
+        return;
+    };
+
+    let mut entity_cols: BTreeSet<String> = entity_spec.fields.keys().cloned().collect();
+    entity_cols.insert("_id".to_string());
+    entity_cols.insert("_created_at".to_string());
+    entity_cols.insert("_updated_at".to_string());
+
+    if let Some(ref filter) = spec.filter {
+        let path = format!("{base_path}.filter");
+        if let Some(analysis) = check_expr_str(&path, filter, EvalLevel::Row, errors) {
+            check_analysis_refs(
+                &path,
+                &analysis,
+                ir,
+                query_cols,
+                Some(&entity_cols),
+                false,
+                false,
+                errors,
+            );
+        }
+    }
+
+    if let Some(ref group_by) = spec.group_by {
+        let path = format!("{base_path}.group_by");
+        if let Some(analysis) = check_expr_str(&path, group_by, EvalLevel::Row, errors) {
+            check_analysis_refs(
+                &path,
+                &analysis,
+                ir,
+                query_cols,
+                Some(&entity_cols),
+                false,
+                false,
+                errors,
+            );
+        }
+    }
+
+    if let Some(ref fill_spec) = spec.fill_empty_buckets {
+        match fill_spec {
+            BucketFillSpec::LastNDays { days, field } => {
+                if *days == 0 {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{base_path}.fill_empty_buckets.days"),
+                        "invalid_bucket_days",
+                        "days > 0",
+                        "0",
+                        "Set `fill_empty_buckets.days` to a positive integer",
+                    ));
+                }
+                if spec.group_by.is_none() {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{base_path}.fill_empty_buckets"),
+                        "fill_buckets_requires_group_by",
+                        "group_by clause",
+                        "missing group_by",
+                        "`fill_empty_buckets` requires a `group_by` expression",
+                    ));
+                }
+                if let Some(f) = field {
+                    match entity_spec.fields.get(f) {
+                        None => errors.push(DiagnosticError::sanitized(
+                            2,
+                            format!("{base_path}.fill_empty_buckets.field"),
+                            "unknown_field",
+                            format!("field in `{}`", spec.entity),
+                            f.clone(),
+                            "Reference an existing timestamp field in `fill_empty_buckets.field`",
+                        )),
+                        Some(fs) if fs.field_type != FieldType::Timestamp => {
+                            errors.push(DiagnosticError::sanitized(
+                                2,
+                                format!("{base_path}.fill_empty_buckets.field"),
+                                "invalid_bucket_field_type",
+                                "timestamp",
+                                crate::diagnostic::field_type_label(fs.field_type),
+                                "`fill_empty_buckets.field` must be a `timestamp` field",
+                            ));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    for (col, agg_raw) in &spec.aggregate {
+        let path = format!("{base_path}.aggregate.{col}");
+        if let Some(analysis) = check_expr_str(&path, agg_raw, EvalLevel::Group, errors) {
+            check_analysis_refs(
+                &path,
+                &analysis,
+                ir,
+                query_cols,
+                Some(&entity_cols),
+                false,
+                false,
+                errors,
+            );
+        }
+    }
+
+    let output_cols = &query_cols[qid];
+    for (col, comp_raw) in &spec.compute {
+        let path = format!("{base_path}.compute.{col}");
+        let Ok(ast) = parse_expr_or_prefixed(comp_raw) else {
+            if let Err(e) = parse_expr_or_prefixed(comp_raw) {
+                errors.push(DiagnosticError::from_expr_error(2, &path, &e));
+            }
+            continue;
+        };
+        match analyze_expr(&ast, EvalLevel::Group) {
+            Ok(analysis) if analysis.uses_aggregates => {
+                check_analysis_refs(
+                    &path,
+                    &analysis,
+                    ir,
+                    query_cols,
+                    Some(&entity_cols),
+                    false,
+                    false,
+                    errors,
+                );
+            }
+            Ok(analysis) => {
+                check_analysis_refs(
+                    &path,
+                    &analysis,
+                    ir,
+                    query_cols,
+                    Some(output_cols),
+                    false,
+                    false,
+                    errors,
+                );
+            }
+            Err(ExprError::RowFieldOutsideAggregate { .. }) => {
+                if let Some(analysis) = check_expr_str(&path, comp_raw, EvalLevel::Row, errors) {
+                    check_analysis_refs(
+                        &path,
+                        &analysis,
+                        ir,
+                        query_cols,
+                        Some(output_cols),
+                        false,
+                        false,
+                        errors,
+                    );
+                }
+            }
+            Err(e) => {
+                errors.push(DiagnosticError::from_expr_error(2, &path, &e));
+            }
+        }
+    }
+
+    if let Some(ref order) = spec.order_by {
+        let path = format!("{base_path}.order_by");
+        if let Some(analysis) = check_expr_str(&path, &order.expr, EvalLevel::Row, errors) {
+            check_analysis_refs(
+                &path,
+                &analysis,
+                ir,
+                query_cols,
+                Some(output_cols),
+                false,
+                false,
+                errors,
+            );
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn validate_action_gate2(
+    aid: &str,
+    adef: &ActionDef,
+    ir: &IslandIr,
+    query_cols: &BTreeMap<String, BTreeSet<String>>,
+    field_input_ids: &BTreeSet<String>,
+    req_args: &mut BTreeSet<String>,
+    form_keys: &mut BTreeSet<String>,
+    view_provided_params: &mut BTreeMap<String, BTreeSet<String>>,
+    errors: &mut Vec<DiagnosticError>,
+) {
+    validate_action_steps_gate2(
+        &format!("actions.{aid}.steps"),
+        &adef.steps,
+        ir,
+        query_cols,
+        field_input_ids,
+        req_args,
+        form_keys,
+        view_provided_params,
+        errors,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn validate_action_steps_gate2(
+    base_path: &str,
+    steps: &[ActionStep],
+    ir: &IslandIr,
+    query_cols: &BTreeMap<String, BTreeSet<String>>,
+    field_input_ids: &BTreeSet<String>,
+    req_args: &mut BTreeSet<String>,
+    form_keys: &mut BTreeSet<String>,
+    view_provided_params: &mut BTreeMap<String, BTreeSet<String>>,
+    errors: &mut Vec<DiagnosticError>,
+) {
+    for (idx, step) in steps.iter().enumerate() {
+        let step_path = format!("{base_path}[{idx}]");
+        match step {
+            ActionStep::Validate {
+                condition,
+                field_id,
+                ..
+            } => {
+                if let Some(fid) = field_id {
+                    if !field_input_ids.contains(fid) {
+                        errors.push(DiagnosticError::sanitized(
+                            2,
+                            format!("{step_path}.field_id"),
+                            "unknown_field_input_id",
+                            "existing FieldInput node_id",
+                            fid.clone(),
+                            "Set `validate.field_id` to an existing `field_input` node id",
+                        ));
+                    }
+                }
+                if let Some(analysis) = check_expr_str(
+                    &format!("{step_path}.condition"),
+                    condition,
+                    EvalLevel::Row,
+                    errors,
+                ) {
+                    req_args.extend(analysis.arg_keys.iter().cloned());
+                    form_keys.extend(analysis.form_keys.iter().cloned());
+                    check_analysis_refs(
+                        &format!("{step_path}.condition"),
+                        &analysis,
+                        ir,
+                        query_cols,
+                        None,
+                        true,
+                        true,
+                        errors,
+                    );
+                }
+            }
+            ActionStep::SetState { key, value } => {
+                if !ir.state.contains_key(key) {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{step_path}.key"),
+                        "unknown_state_key",
+                        "declared key in `state`",
+                        key.clone(),
+                        "Declare the target key in `state` before calling `set_state`",
+                    ));
+                }
+                if let Some(analysis) =
+                    check_expr_str(&format!("{step_path}.value"), value, EvalLevel::Row, errors)
+                {
+                    req_args.extend(analysis.arg_keys.iter().cloned());
+                    form_keys.extend(analysis.form_keys.iter().cloned());
+                    check_analysis_refs(
+                        &format!("{step_path}.value"),
+                        &analysis,
+                        ir,
+                        query_cols,
+                        None,
+                        true,
+                        true,
+                        errors,
+                    );
+                }
+            }
+            ActionStep::Branch {
+                when,
+                then,
+                else_steps,
+            } => {
+                if let Some(analysis) =
+                    check_expr_str(&format!("{step_path}.when"), when, EvalLevel::Row, errors)
+                {
+                    req_args.extend(analysis.arg_keys.iter().cloned());
+                    form_keys.extend(analysis.form_keys.iter().cloned());
+                    check_analysis_refs(
+                        &format!("{step_path}.when"),
+                        &analysis,
+                        ir,
+                        query_cols,
+                        None,
+                        true,
+                        true,
+                        errors,
+                    );
+                }
+                validate_action_steps_gate2(
+                    &format!("{step_path}.then"),
+                    then,
+                    ir,
+                    query_cols,
+                    field_input_ids,
+                    req_args,
+                    form_keys,
+                    view_provided_params,
+                    errors,
+                );
+                validate_action_steps_gate2(
+                    &format!("{step_path}.else_steps"),
+                    else_steps,
+                    ir,
+                    query_cols,
+                    field_input_ids,
+                    req_args,
+                    form_keys,
+                    view_provided_params,
+                    errors,
+                );
+            }
+            ActionStep::InsertRecord { entity, data } => {
+                let Some(entity_spec) = ir.schema.entities.get(entity) else {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{step_path}.entity"),
+                        "unknown_entity",
+                        "defined schema entity",
+                        entity.clone(),
+                        "Reference an entity defined in `schema.entities`",
+                    ));
+                    continue;
+                };
+                for (field_name, expr_str) in data {
+                    if !entity_spec.fields.contains_key(field_name) {
+                        errors.push(DiagnosticError::sanitized(
+                            2,
+                            format!("{step_path}.data.{field_name}"),
+                            "unknown_field",
+                            format!("field of entity `{entity}`"),
+                            field_name.clone(),
+                            "Only assign fields defined in the entity schema",
+                        ));
+                    }
+                    if let Some(analysis) = check_expr_str(
+                        &format!("{step_path}.data.{field_name}"),
+                        expr_str,
+                        EvalLevel::Row,
+                        errors,
+                    ) {
+                        req_args.extend(analysis.arg_keys.iter().cloned());
+                        form_keys.extend(analysis.form_keys.iter().cloned());
+                        check_analysis_refs(
+                            &format!("{step_path}.data.{field_name}"),
+                            &analysis,
+                            ir,
+                            query_cols,
+                            None,
+                            true,
+                            true,
+                            errors,
+                        );
+                    }
+                }
+                for (field_name, field_spec) in &entity_spec.fields {
+                    if field_spec.required
+                        && field_spec.default.is_none()
+                        && !data.contains_key(field_name)
+                    {
+                        errors.push(DiagnosticError::sanitized(
+                            2,
+                            format!("{step_path}.data"),
+                            "insert_missing_required_field",
+                            format!("required field `{field_name}`"),
+                            "missing",
+                            "Provide all required fields without defaults in `insert_record.data`",
+                        ));
+                    }
+                }
+            }
+            ActionStep::UpdateRecord {
+                entity,
+                record_id,
+                data,
+            } => {
+                let Some(entity_spec) = ir.schema.entities.get(entity) else {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{step_path}.entity"),
+                        "unknown_entity",
+                        "defined schema entity",
+                        entity.clone(),
+                        "Reference an entity defined in `schema.entities`",
+                    ));
+                    continue;
+                };
+                if let Some(analysis) = check_expr_str(
+                    &format!("{step_path}.record_id"),
+                    record_id,
+                    EvalLevel::Row,
+                    errors,
+                ) {
+                    req_args.extend(analysis.arg_keys.iter().cloned());
+                    form_keys.extend(analysis.form_keys.iter().cloned());
+                    check_analysis_refs(
+                        &format!("{step_path}.record_id"),
+                        &analysis,
+                        ir,
+                        query_cols,
+                        None,
+                        true,
+                        true,
+                        errors,
+                    );
+                }
+                for (field_name, expr_str) in data {
+                    if !entity_spec.fields.contains_key(field_name) {
+                        errors.push(DiagnosticError::sanitized(
+                            2,
+                            format!("{step_path}.data.{field_name}"),
+                            "unknown_field",
+                            format!("field of entity `{entity}`"),
+                            field_name.clone(),
+                            "Only update fields defined in the entity schema",
+                        ));
+                    }
+                    if let Some(analysis) = check_expr_str(
+                        &format!("{step_path}.data.{field_name}"),
+                        expr_str,
+                        EvalLevel::Row,
+                        errors,
+                    ) {
+                        req_args.extend(analysis.arg_keys.iter().cloned());
+                        form_keys.extend(analysis.form_keys.iter().cloned());
+                        check_analysis_refs(
+                            &format!("{step_path}.data.{field_name}"),
+                            &analysis,
+                            ir,
+                            query_cols,
+                            None,
+                            true,
+                            true,
+                            errors,
+                        );
+                    }
+                }
+            }
+            ActionStep::DeleteRecord { entity, record_id } => {
+                if !ir.schema.entities.contains_key(entity) {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{step_path}.entity"),
+                        "unknown_entity",
+                        "defined schema entity",
+                        entity.clone(),
+                        "Reference an entity defined in `schema.entities`",
+                    ));
+                }
+                if let Some(analysis) = check_expr_str(
+                    &format!("{step_path}.record_id"),
+                    record_id,
+                    EvalLevel::Row,
+                    errors,
+                ) {
+                    req_args.extend(analysis.arg_keys.iter().cloned());
+                    form_keys.extend(analysis.form_keys.iter().cloned());
+                    check_analysis_refs(
+                        &format!("{step_path}.record_id"),
+                        &analysis,
+                        ir,
+                        query_cols,
+                        None,
+                        true,
+                        true,
+                        errors,
+                    );
+                }
+            }
+            ActionStep::Navigate {
+                view_id, params, ..
+            } => {
+                if !ir.views.contains_key(view_id) {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{step_path}.view_id"),
+                        "unknown_view",
+                        "defined view id",
+                        view_id.clone(),
+                        "Navigate to a view defined in `views`",
+                    ));
+                }
+                let entry = view_provided_params.entry(view_id.clone()).or_default();
+                for (k, expr_str) in params {
+                    entry.insert(k.clone());
+                    if let Some(analysis) = check_expr_str(
+                        &format!("{step_path}.params.{k}"),
+                        expr_str,
+                        EvalLevel::Row,
+                        errors,
+                    ) {
+                        req_args.extend(analysis.arg_keys.iter().cloned());
+                        form_keys.extend(analysis.form_keys.iter().cloned());
+                        check_analysis_refs(
+                            &format!("{step_path}.params.{k}"),
+                            &analysis,
+                            ir,
+                            query_cols,
+                            None,
+                            true,
+                            true,
+                            errors,
+                        );
+                    }
+                }
+            }
+            ActionStep::Toast { message, .. } => {
+                if let Some(analysis) = check_template_str(
+                    &format!("{step_path}.message"),
+                    message,
+                    EvalLevel::Row,
+                    errors,
+                ) {
+                    req_args.extend(analysis.arg_keys.iter().cloned());
+                    form_keys.extend(analysis.form_keys.iter().cloned());
+                    check_analysis_refs(
+                        &format!("{step_path}.message"),
+                        &analysis,
+                        ir,
+                        query_cols,
+                        None,
+                        true,
+                        true,
+                        errors,
+                    );
+                }
+            }
+            ActionStep::Dismiss | ActionStep::Haptic { .. } => {}
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn validate_view_node_gate2(
+    view_id: &str,
+    node: &ViewNode,
+    ir: &IslandIr,
+    query_cols: &BTreeMap<String, BTreeSet<String>>,
+    action_required_args: &BTreeMap<String, BTreeSet<String>>,
+    action_form_keys: &BTreeMap<String, BTreeSet<String>>,
+    list_item_cols: Option<&BTreeSet<String>>,
+    form_entity: Option<&str>,
+    view_used_params: &mut BTreeSet<String>,
+    errors: &mut Vec<DiagnosticError>,
+) {
+    let path = format!("views.{view_id}.{}", node.id);
+
+    match &node.kind {
+        ViewNodeKind::Page {
+            title,
+            subtitle,
+            toolbar,
+            children,
+            ..
+        } => {
+            check_view_template(
+                &format!("{path}.title"),
+                title,
+                ir,
+                query_cols,
+                list_item_cols,
+                view_used_params,
+                errors,
+            );
+            if let Some(sub) = subtitle {
+                check_view_template(
+                    &format!("{path}.subtitle"),
+                    sub,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            for child in toolbar.iter().chain(children.iter()) {
+                validate_view_node_gate2(
+                    view_id,
+                    child,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    action_form_keys,
+                    list_item_cols,
+                    form_entity,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::Section {
+            title,
+            subtitle,
+            children,
+        } => {
+            if let Some(t) = title {
+                check_view_template(
+                    &format!("{path}.title"),
+                    t,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(sub) = subtitle {
+                check_view_template(
+                    &format!("{path}.subtitle"),
+                    sub,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            for child in children {
+                validate_view_node_gate2(
+                    view_id,
+                    child,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    action_form_keys,
+                    list_item_cols,
+                    form_entity,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::VStack { children, .. }
+        | ViewNodeKind::HStack { children, .. }
+        | ViewNodeKind::MetricGrid { children, .. }
+        | ViewNodeKind::ActionChips { children } => {
+            for child in children {
+                validate_view_node_gate2(
+                    view_id,
+                    child,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    action_form_keys,
+                    list_item_cols,
+                    form_entity,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::MetricCard {
+            label,
+            value,
+            subtitle,
+            ..
+        } => {
+            check_view_template(
+                &format!("{path}.label"),
+                label,
+                ir,
+                query_cols,
+                list_item_cols,
+                view_used_params,
+                errors,
+            );
+            check_view_template(
+                &format!("{path}.value"),
+                value,
+                ir,
+                query_cols,
+                list_item_cols,
+                view_used_params,
+                errors,
+            );
+            if let Some(sub) = subtitle {
+                check_view_template(
+                    &format!("{path}.subtitle"),
+                    sub,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::Chart {
+            data,
+            x,
+            y,
+            title,
+            y_label,
+            ..
+        } => {
+            if let Some(t) = title {
+                check_view_template(
+                    &format!("{path}.title"),
+                    t,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(yl) = y_label {
+                check_view_template(
+                    &format!("{path}.y_label"),
+                    yl,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            match parse_query_data_ref(data) {
+                None => errors.push(DiagnosticError::sanitized(
+                    2,
+                    format!("{path}.data"),
+                    "invalid_query_data_ref",
+                    "queries.<query_id>",
+                    data.clone(),
+                    "Bind chart data to `queries.<query_id>`",
+                )),
+                Some(qid) => match query_cols.get(qid) {
+                    None => errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{path}.data"),
+                        "unknown_query",
+                        "defined query id",
+                        qid.to_string(),
+                        "Reference a query defined in `queries`",
+                    )),
+                    Some(cols) => {
+                        if !cols.contains(x) {
+                            errors.push(DiagnosticError::sanitized(
+                                2,
+                                format!("{path}.x"),
+                                "unknown_query_column",
+                                format!("column of queries.{qid}"),
+                                x.clone(),
+                                "Ensure chart `x` matches `group_alias` or an output column of the query",
+                            ));
+                        }
+                        if !cols.contains(y) {
+                            errors.push(DiagnosticError::sanitized(
+                                2,
+                                format!("{path}.y"),
+                                "unknown_query_column",
+                                format!("numeric column of queries.{qid}"),
+                                y.clone(),
+                                "Ensure chart `y` matches an output column of the query",
+                            ));
+                        }
+                    }
+                },
+            }
+        }
+        ViewNodeKind::List {
+            data,
+            item_template,
+            empty_state,
+            on_delete,
+        } => {
+            let item_cols = match parse_query_data_ref(data) {
+                None => {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{path}.data"),
+                        "invalid_query_data_ref",
+                        "queries.<query_id>",
+                        data.clone(),
+                        "Bind list data to `queries.<query_id>`",
+                    ));
+                    None
+                }
+                Some(qid) => match query_cols.get(qid) {
+                    None => {
+                        errors.push(DiagnosticError::sanitized(
+                            2,
+                            format!("{path}.data"),
+                            "unknown_query",
+                            "defined query id",
+                            qid.to_string(),
+                            "Reference a query defined in `queries`",
+                        ));
+                        None
+                    }
+                    Some(cols) => Some(cols),
+                },
+            };
+
+            validate_view_node_gate2(
+                view_id,
+                item_template,
+                ir,
+                query_cols,
+                action_required_args,
+                action_form_keys,
+                item_cols,
+                form_entity,
+                view_used_params,
+                errors,
+            );
+            validate_view_node_gate2(
+                view_id,
+                empty_state,
+                ir,
+                query_cols,
+                action_required_args,
+                action_form_keys,
+                list_item_cols,
+                form_entity,
+                view_used_params,
+                errors,
+            );
+            if let Some(binding) = on_delete {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_delete"),
+                    binding,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::RecordRow {
+            title,
+            subtitle,
+            trailing,
+            badge,
+            progress,
+            on_tap,
+            ..
+        } => {
+            check_view_template(
+                &format!("{path}.title"),
+                title,
+                ir,
+                query_cols,
+                list_item_cols,
+                view_used_params,
+                errors,
+            );
+            if let Some(sub) = subtitle {
+                check_view_template(
+                    &format!("{path}.subtitle"),
+                    sub,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(tr) = trailing {
+                check_view_template(
+                    &format!("{path}.trailing"),
+                    tr,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(b) = badge {
+                check_view_template(
+                    &format!("{path}.badge"),
+                    b,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(p) = progress {
+                check_view_template(
+                    &format!("{path}.progress"),
+                    p,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(binding) = on_tap {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_tap"),
+                    binding,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::EmptyState {
+            title,
+            subtitle,
+            action,
+            action_label,
+            ..
+        } => {
+            check_view_template(
+                &format!("{path}.title"),
+                title,
+                ir,
+                query_cols,
+                list_item_cols,
+                view_used_params,
+                errors,
+            );
+            if let Some(sub) = subtitle {
+                check_view_template(
+                    &format!("{path}.subtitle"),
+                    sub,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(lbl) = action_label {
+                check_view_template(
+                    &format!("{path}.action_label"),
+                    lbl,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(binding) = action {
+                validate_action_binding_gate2(
+                    &format!("{path}.action"),
+                    binding,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::Text { content, .. } => {
+            check_view_template(
+                &format!("{path}.content"),
+                content,
+                ir,
+                query_cols,
+                list_item_cols,
+                view_used_params,
+                errors,
+            );
+        }
+        ViewNodeKind::ChipItem {
+            label,
+            active,
+            action,
+            ..
+        } => {
+            check_view_template(
+                &format!("{path}.label"),
+                label,
+                ir,
+                query_cols,
+                list_item_cols,
+                view_used_params,
+                errors,
+            );
+            if let Some(act_expr) = active {
+                if let Some(analysis) =
+                    check_expr_str(&format!("{path}.active"), act_expr, EvalLevel::Row, errors)
+                {
+                    view_used_params.extend(analysis.param_keys.iter().cloned());
+                    check_analysis_refs(
+                        &format!("{path}.active"),
+                        &analysis,
+                        ir,
+                        query_cols,
+                        list_item_cols,
+                        false,
+                        false,
+                        errors,
+                    );
+                }
+            }
+            validate_action_binding_gate2(
+                &format!("{path}.action"),
+                action,
+                ir,
+                query_cols,
+                action_required_args,
+                list_item_cols,
+                view_used_params,
+                errors,
+            );
+        }
+        ViewNodeKind::Button {
+            label,
+            disabled,
+            action,
+            ..
+        } => {
+            check_view_template(
+                &format!("{path}.label"),
+                label,
+                ir,
+                query_cols,
+                list_item_cols,
+                view_used_params,
+                errors,
+            );
+            if let Some(dis_expr) = disabled {
+                if let Some(analysis) = check_expr_str(
+                    &format!("{path}.disabled"),
+                    dis_expr,
+                    EvalLevel::Row,
+                    errors,
+                ) {
+                    view_used_params.extend(analysis.param_keys.iter().cloned());
+                    check_analysis_refs(
+                        &format!("{path}.disabled"),
+                        &analysis,
+                        ir,
+                        query_cols,
+                        list_item_cols,
+                        false,
+                        false,
+                        errors,
+                    );
+                }
+            }
+            validate_action_binding_gate2(
+                &format!("{path}.action"),
+                action,
+                ir,
+                query_cols,
+                action_required_args,
+                list_item_cols,
+                view_used_params,
+                errors,
+            );
+        }
+        ViewNodeKind::IconButton {
+            label,
+            disabled,
+            action,
+            ..
+        } => {
+            check_view_template(
+                &format!("{path}.label"),
+                label,
+                ir,
+                query_cols,
+                list_item_cols,
+                view_used_params,
+                errors,
+            );
+            if let Some(dis_expr) = disabled {
+                if let Some(analysis) = check_expr_str(
+                    &format!("{path}.disabled"),
+                    dis_expr,
+                    EvalLevel::Row,
+                    errors,
+                ) {
+                    view_used_params.extend(analysis.param_keys.iter().cloned());
+                    check_analysis_refs(
+                        &format!("{path}.disabled"),
+                        &analysis,
+                        ir,
+                        query_cols,
+                        list_item_cols,
+                        false,
+                        false,
+                        errors,
+                    );
+                }
+            }
+            validate_action_binding_gate2(
+                &format!("{path}.action"),
+                action,
+                ir,
+                query_cols,
+                action_required_args,
+                list_item_cols,
+                view_used_params,
+                errors,
+            );
+        }
+        ViewNodeKind::SearchBar {
+            state_key,
+            placeholder,
+        } => {
+            match ir.state.get(state_key) {
+                None => errors.push(DiagnosticError::sanitized(
+                    2,
+                    format!("{path}.state_key"),
+                    "unknown_state_key",
+                    "declared text key in `state`",
+                    state_key.clone(),
+                    "Declare the SearchBar `state_key` in `state`",
+                )),
+                Some(spec) if spec.field_type != FieldType::Text => {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{path}.state_key"),
+                        "invalid_search_state_type",
+                        "text",
+                        crate::diagnostic::field_type_label(spec.field_type),
+                        "SearchBar must bind to a `text` state field",
+                    ));
+                }
+                _ => {}
+            }
+            if let Some(ph) = placeholder {
+                check_view_template(
+                    &format!("{path}.placeholder"),
+                    ph,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::ProgressBar {
+            label,
+            current,
+            target,
+            subtitle,
+            ..
+        } => {
+            if let Some(l) = label {
+                check_view_template(
+                    &format!("{path}.label"),
+                    l,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(sub) = subtitle {
+                check_view_template(
+                    &format!("{path}.subtitle"),
+                    sub,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            check_progress_numeric_spec(
+                &format!("{path}.current"),
+                current,
+                false,
+                ir,
+                query_cols,
+                list_item_cols,
+                view_used_params,
+                errors,
+            );
+            check_progress_numeric_spec(
+                &format!("{path}.target"),
+                target,
+                true,
+                ir,
+                query_cols,
+                list_item_cols,
+                view_used_params,
+                errors,
+            );
+        }
+        ViewNodeKind::SegmentedControl {
+            state_key,
+            label,
+            options,
+        } => {
+            match ir.state.get(state_key) {
+                None => errors.push(DiagnosticError::sanitized(
+                    2,
+                    format!("{path}.state_key"),
+                    "unknown_state_key",
+                    "declared text/enum key in `state`",
+                    state_key.clone(),
+                    "Declare the SegmentedControl `state_key` in `state`",
+                )),
+                Some(spec) if !matches!(spec.field_type, FieldType::Text | FieldType::Enum) => {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{path}.state_key"),
+                        "invalid_segmented_state_type",
+                        "text or enum",
+                        crate::diagnostic::field_type_label(spec.field_type),
+                        "SegmentedControl must bind to a `text` or `enum` state field",
+                    ));
+                }
+                Some(spec) => {
+                    if let Some(default) = spec.default.as_str() {
+                        if !options.iter().any(|o| o.value == default) {
+                            errors.push(DiagnosticError::sanitized(
+                                2,
+                                format!("{path}.state_key"),
+                                "segmented_default_not_in_options",
+                                "state default equal to one option `value`",
+                                "default not listed in options",
+                                "Set the state `default` to one of the SegmentedControl option values",
+                            ));
+                        }
+                    }
+                }
+            }
+            if let Some(l) = label {
+                check_view_template(
+                    &format!("{path}.label"),
+                    l,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            for (idx, opt) in options.iter().enumerate() {
+                check_view_template(
+                    &format!("{path}.options[{idx}].label"),
+                    &opt.label,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::Form {
+            entity,
+            record_id,
+            submit_action,
+            submit_label,
+            children,
+            ..
+        } => {
+            let entity_spec = ir.schema.entities.get(entity);
+            if entity_spec.is_none() {
+                errors.push(DiagnosticError::sanitized(
+                    2,
+                    format!("{path}.entity"),
+                    "unknown_entity",
+                    "defined schema entity",
+                    entity.clone(),
+                    "Bind Form to an entity defined in `schema.entities`",
+                ));
+            }
+            if let Some(rid) = record_id {
+                check_view_template(
+                    &format!("{path}.record_id"),
+                    rid,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(lbl) = submit_label {
+                check_view_template(
+                    &format!("{path}.submit_label"),
+                    lbl,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+
+            if !ir.actions.contains_key(submit_action) {
+                errors.push(DiagnosticError::sanitized(
+                    2,
+                    format!("{path}.submit_action"),
+                    "unknown_action",
+                    "defined action id",
+                    submit_action.clone(),
+                    "Reference an action defined in `actions`",
+                ));
+            } else {
+                if let Some(req) = action_required_args.get(submit_action) {
+                    if !req.is_empty() {
+                        errors.push(DiagnosticError::sanitized(
+                            2,
+                            format!("{path}.submit_action"),
+                            "action_args_mismatch",
+                            "submit_action with no unbound args.*",
+                            format!("requires {} args", req.len()),
+                            "Form submit actions read `form.*`, not `args.*`",
+                        ));
+                    }
+                }
+                if let (Some(es), Some(fkeys)) = (entity_spec, action_form_keys.get(submit_action))
+                {
+                    for fk in fkeys {
+                        if !es.fields.contains_key(fk) {
+                            errors.push(DiagnosticError::sanitized(
+                                2,
+                                format!("{path}.submit_action"),
+                                "unknown_form_field_in_action",
+                                format!("field of entity `{entity}`"),
+                                format!("form.{fk}"),
+                                "Ensure `form.*` references in `submit_action` match entity fields",
+                            ));
+                        }
+                    }
+                }
+            }
+
+            for child in children {
+                validate_view_node_gate2(
+                    view_id,
+                    child,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    action_form_keys,
+                    list_item_cols,
+                    Some(entity.as_str()),
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::FieldInput {
+            field,
+            label,
+            placeholder,
+        } => {
+            check_view_template(
+                &format!("{path}.label"),
+                label,
+                ir,
+                query_cols,
+                list_item_cols,
+                view_used_params,
+                errors,
+            );
+            if let Some(ph) = placeholder {
+                check_view_template(
+                    &format!("{path}.placeholder"),
+                    ph,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            match form_entity {
+                None => errors.push(DiagnosticError::sanitized(
+                    2,
+                    &path,
+                    "field_input_outside_form",
+                    "FieldInput inside Form",
+                    "outside Form",
+                    "Place `field_input` inside a `form` container",
+                )),
+                Some(entity) => {
+                    if let Some(es) = ir.schema.entities.get(entity) {
+                        if !es.fields.contains_key(field) {
+                            errors.push(DiagnosticError::sanitized(
+                                2,
+                                format!("{path}.field"),
+                                "unknown_field",
+                                format!("field of entity `{entity}`"),
+                                field.clone(),
+                                "Bind `field_input.field` to a field defined in the parent Form's entity",
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn validate_action_binding_gate2(
+    path: &str,
+    binding: &ActionBinding,
+    ir: &IslandIr,
+    query_cols: &BTreeMap<String, BTreeSet<String>>,
+    action_required_args: &BTreeMap<String, BTreeSet<String>>,
+    list_item_cols: Option<&BTreeSet<String>>,
+    view_used_params: &mut BTreeSet<String>,
+    errors: &mut Vec<DiagnosticError>,
+) {
+    if !ir.actions.contains_key(&binding.action) {
+        errors.push(DiagnosticError::sanitized(
+            2,
+            format!("{path}.action"),
+            "unknown_action",
+            "defined action id",
+            binding.action.clone(),
+            "Bind to an action defined in `actions`",
+        ));
+        return;
+    }
+
+    for (param_name, raw_expr) in &binding.params {
+        let param_path = format!("{path}.params.{param_name}");
+        let trimmed = raw_expr.trim();
+        if trimmed.contains("{{") || trimmed.starts_with("expr(") {
+            if let Some(analysis) =
+                check_template_str(&param_path, raw_expr, EvalLevel::Row, errors)
+            {
+                view_used_params.extend(analysis.param_keys.iter().cloned());
+                check_analysis_refs(
+                    &param_path,
+                    &analysis,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    false,
+                    false,
+                    errors,
+                );
+            }
+        } else if let Ok(ast) = parse_expr(trimmed) {
+            match analyze_expr(&ast, EvalLevel::Row) {
+                Ok(analysis) => {
+                    view_used_params.extend(analysis.param_keys.iter().cloned());
+                    check_analysis_refs(
+                        &param_path,
+                        &analysis,
+                        ir,
+                        query_cols,
+                        list_item_cols,
+                        false,
+                        false,
+                        errors,
+                    );
+                }
+                Err(e) => {
+                    errors.push(DiagnosticError::from_expr_error(2, &param_path, &e));
+                }
+            }
+        }
+    }
+
+    if let Some(required) = action_required_args.get(&binding.action) {
+        for req_arg in required {
+            if !binding.params.contains_key(req_arg) {
+                errors.push(DiagnosticError::sanitized(
+                    2,
+                    format!("{path}.params"),
+                    "missing_action_arg",
+                    format!("param `{req_arg}` required by action `{}`", binding.action),
+                    "missing",
+                    "Pass every `args.<key>` required by the target ActionDef in `binding.params`",
+                ));
+            }
+        }
+    }
+}
+
+fn check_view_template(
+    path: &str,
+    tmpl: &str,
+    ir: &IslandIr,
+    query_cols: &BTreeMap<String, BTreeSet<String>>,
+    list_item_cols: Option<&BTreeSet<String>>,
+    view_used_params: &mut BTreeSet<String>,
+    errors: &mut Vec<DiagnosticError>,
+) {
+    if let Some(analysis) = check_template_str(path, tmpl, EvalLevel::Row, errors) {
+        view_used_params.extend(analysis.param_keys.iter().cloned());
+        check_analysis_refs(
+            path,
+            &analysis,
+            ir,
+            query_cols,
+            list_item_cols,
+            false,
+            false,
+            errors,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_analysis_refs(
+    path: &str,
+    analysis: &ExprAnalysis,
+    ir: &IslandIr,
+    query_cols: &BTreeMap<String, BTreeSet<String>>,
+    allowed_fields: Option<&BTreeSet<String>>,
+    allow_args: bool,
+    allow_form: bool,
+    errors: &mut Vec<DiagnosticError>,
+) {
+    for (qid, col) in &analysis.queries {
+        match query_cols.get(qid) {
+            None => errors.push(DiagnosticError::sanitized(
+                2,
+                path,
+                "unknown_query_ref",
+                "defined query id",
+                format!("queries.{qid}.{col}"),
+                "Reference a query defined in `queries`",
+            )),
+            Some(cols) if !cols.contains(col) => errors.push(DiagnosticError::sanitized(
+                2,
+                path,
+                "unknown_query_column",
+                format!("output column of `queries.{qid}`"),
+                format!("queries.{qid}.{col}"),
+                "Reference a column produced by the target query",
+            )),
+            _ => {}
+        }
+    }
+
+    for skey in &analysis.state_keys {
+        if !ir.state.contains_key(skey) {
+            errors.push(DiagnosticError::sanitized(
+                2,
+                path,
+                "unknown_state_key",
+                "declared key in `state`",
+                format!("state.{skey}"),
+                "Declare the state field in `state`",
+            ));
+        }
+    }
+
+    if let Some(fields) = allowed_fields {
+        for fname in &analysis.field_names {
+            if !fields.contains(fname) {
+                errors.push(DiagnosticError::sanitized(
+                    2,
+                    path,
+                    "unknown_field_ref",
+                    "valid field/column in current context",
+                    fname.clone(),
+                    "Reference an existing field or query output column",
+                ));
+            }
+        }
+    } else if !analysis.field_names.is_empty() && !allow_args && !allow_form {
+        for fname in &analysis.field_names {
+            errors.push(DiagnosticError::sanitized(
+                2,
+                path,
+                "unbound_field_ref",
+                "namespaced path (`state.*` / `queries.*` / `params.*`)",
+                fname.clone(),
+                "Row fields can only be referenced inside queries or `List.item_template`",
+            ));
+        }
+    }
+
+    if !allow_args {
+        for arg in &analysis.arg_keys {
+            errors.push(DiagnosticError::sanitized(
+                2,
+                path,
+                "args_outside_action",
+                "action context",
+                format!("args.{arg}"),
+                "`args.*` may only be referenced inside `actions`",
+            ));
+        }
+    }
+
+    if !allow_form {
+        for fkey in &analysis.form_keys {
+            errors.push(DiagnosticError::sanitized(
+                2,
+                path,
+                "form_outside_action",
+                "action context",
+                format!("form.{fkey}"),
+                "`form.*` may only be referenced inside `actions`",
+            ));
+        }
+    }
+}
+
+/// Validates a `ProgressBar.current` / `ProgressBar.target` numeric spec.
+///
+/// Dual-branch like `ActionBinding.params`: specs containing `{{` / starting with `expr(` are
+/// validated as templates; everything else is parsed as a bare expression (so a typo such as
+/// `queries.today.total_ml` pointing at an unknown query is still caught). A statically
+/// resolvable `target <= 0` is rejected as `invalid_progress_target`.
+#[allow(clippy::too_many_arguments)]
+fn check_progress_numeric_spec(
+    path: &str,
+    raw: &str,
+    is_target: bool,
+    ir: &IslandIr,
+    query_cols: &BTreeMap<String, BTreeSet<String>>,
+    list_item_cols: Option<&BTreeSet<String>>,
+    view_used_params: &mut BTreeSet<String>,
+    errors: &mut Vec<DiagnosticError>,
+) {
+    let trimmed = raw.trim();
+    let analysis = if trimmed.contains("{{") || trimmed.starts_with("expr(") {
+        check_template_str(path, raw, EvalLevel::Row, errors)
+    } else {
+        check_expr_str(path, trimmed, EvalLevel::Row, errors)
+    };
+    if let Some(analysis) = analysis {
+        view_used_params.extend(analysis.param_keys.iter().cloned());
+        check_analysis_refs(
+            path,
+            &analysis,
+            ir,
+            query_cols,
+            list_item_cols,
+            false,
+            false,
+            errors,
+        );
+    }
+    if is_target {
+        if let Some(value) = static_numeric_value(trimmed) {
+            if value <= 0.0 {
+                errors.push(DiagnosticError::sanitized(
+                    2,
+                    path,
+                    "invalid_progress_target",
+                    "target > 0",
+                    format!("{value}"),
+                    "Set ProgressBar `target` to a number greater than 0",
+                ));
+            }
+        }
+    }
+}
+
+/// Resolves a spec that is a plain numeric literal (optionally negated, optionally wrapped in a
+/// single `{{ }}`) to its value; returns `None` for anything dynamic.
+fn static_numeric_value(trimmed: &str) -> Option<f64> {
+    let inner = match trimmed
+        .strip_prefix("{{")
+        .and_then(|r| r.strip_suffix("}}"))
+    {
+        Some(inner) if !inner.contains("{{") && !inner.contains("}}") => inner.trim(),
+        Some(_) => return None,
+        None => trimmed,
+    };
+    let ast = parse_expr_or_prefixed(inner).ok()?;
+    literal_number(&ast)
+}
+
+fn literal_number(expr: &Expr) -> Option<f64> {
+    match expr {
+        Expr::Literal(v) => v.as_f64(),
+        Expr::Unary {
+            op: holm_expr::UnaryOp::Neg,
+            expr,
+        } => literal_number(expr).map(|n| -n),
+        Expr::Unary {
+            op: holm_expr::UnaryOp::Pos,
+            expr,
+        } => literal_number(expr),
+        _ => None,
+    }
+}
+
+fn check_expr_str(
+    path: &str,
+    raw: &str,
+    level: EvalLevel,
+    errors: &mut Vec<DiagnosticError>,
+) -> Option<ExprAnalysis> {
+    let ast = match parse_expr_or_prefixed(raw) {
+        Ok(ast) => ast,
+        Err(e) => {
+            errors.push(DiagnosticError::from_expr_error(2, path, &e));
+            return None;
+        }
+    };
+    match analyze_expr(&ast, level) {
+        Ok(analysis) => Some(analysis),
+        Err(e) => {
+            errors.push(DiagnosticError::from_expr_error(2, path, &e));
+            None
+        }
+    }
+}
+
+fn check_template_str(
+    path: &str,
+    tmpl: &str,
+    level: EvalLevel,
+    errors: &mut Vec<DiagnosticError>,
+) -> Option<ExprAnalysis> {
+    match analyze_template(tmpl, level) {
+        Ok(analysis) => Some(analysis),
+        Err(e) => {
+            errors.push(DiagnosticError::from_expr_error(2, path, &e));
+            None
+        }
+    }
+}
+
+fn collect_field_input_ids(node: &ViewNode, out: &mut BTreeSet<String>) {
+    if matches!(node.kind, ViewNodeKind::FieldInput { .. }) {
+        out.insert(node.id.clone());
+    }
+    for (_, child) in node.all_child_nodes() {
+        collect_field_input_ids(child, out);
+    }
+}
+
+fn parse_query_data_ref(data: &str) -> Option<&str> {
+    let trimmed = data.trim();
+    let rest = trimmed.strip_prefix("queries.")?;
+    if rest.is_empty() || rest.contains('.') {
+        return None;
+    }
+    Some(rest)
+}
+
+fn parse_expr_or_prefixed(input: &str) -> Result<Expr, ExprError> {
+    match parse_prefixed_expr(input)? {
+        Some(expr) => Ok(expr),
+        None => parse_expr(input),
+    }
+}

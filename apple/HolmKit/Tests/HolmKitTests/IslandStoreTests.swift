@@ -1,0 +1,309 @@
+import Foundation
+import Testing
+@testable import HolmKit
+
+/// Recording spy engine used to test `snapshotSeq` ordering, 120ms search debounce,
+/// and `ConfirmSpec` gating deterministically.
+actor SpyEngineClient: HolmEngineClient {
+    private(set) var executedActions: [(actionId: String, args: [String: HolmValue], formDraft: [String: HolmValue])] = []
+    private(set) var searchQueriesReceived: [String] = []
+    private(set) var snapshotRequests: [(viewId: String, params: [String: HolmValue], state: [String: HolmValue])] = []
+    private var nextSeq: UInt64 = 1
+    private var delayedQueries: [String: Duration] = [:]
+
+    func setDelay(_ duration: Duration, forQuery query: String) {
+        delayedQueries[query] = duration
+    }
+
+    func listIslands() async throws -> [IslandSummary] {
+        [
+            IslandSummary(
+                islandId: "test_island",
+                name: "测试小岛",
+                icon: "sparkles",
+                accent: "amber",
+                headRevId: "rev_1",
+                schemaRev: 1,
+                recordCount: 1,
+                updatedAtMs: 1_700_000_000_000
+            ),
+        ]
+    }
+
+    func loadIslandSnapshot(
+        islandId: String,
+        viewId: String,
+        params: [String: HolmValue],
+        viewState: [String: HolmValue],
+        snapshotSeq: UInt64,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> ResolvedArena {
+        snapshotRequests.append((viewId, params, viewState))
+        let query = viewState["search"]?.stringValue
+        if let q = query {
+            searchQueriesReceived.append(q)
+            if let delay = delayedQueries[q] {
+                try await Task.sleep(for: delay)
+            }
+        }
+        let seq: UInt64
+        if snapshotSeq > 0 {
+            seq = snapshotSeq
+        } else {
+            seq = nextSeq
+            nextSeq += 1
+        }
+        return Self.makeArena(seq: seq, title: "\(viewId):\(query ?? "home")")
+    }
+
+    func executeAction(
+        islandId: String,
+        actionId: String,
+        args: [String: HolmValue],
+        formDraft: [String: HolmValue],
+        viewId: String,
+        params: [String: HolmValue],
+        viewState: [String: HolmValue],
+        snapshotSeq: UInt64,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> ActionOutcome {
+        executedActions.append((actionId, args, formDraft))
+        let seq: UInt64
+        if snapshotSeq > 0 {
+            seq = snapshotSeq
+        } else {
+            seq = nextSeq
+            nextSeq += 1
+        }
+        let nav: NavigationEffect? = switch actionId {
+        case "push_detail":
+            .push(viewId: "detail_view", params: ["record_id": .text("rec_99")])
+        case "pop_detail":
+            .dismiss
+        default:
+            nil
+        }
+        return ActionOutcome(
+            arena: Self.makeArena(seq: seq, title: "after_\(actionId)"),
+            navigation: nav,
+            toast: ToastMessage(message: "done", tone: .positive)
+        )
+    }
+
+    func getActionConfirm(islandId: String, actionId: String) async throws -> ConfirmSpec? {
+        if actionId == "confirmed_submit" {
+            return ConfirmSpec(title: "确认提交？", message: "提交后将保存", confirmLabel: "提交", cancelLabel: "取消", isDestructive: false)
+        }
+        return nil
+    }
+
+    func beginShape(islandId: String?, targetIrNodeId: String?, userInstruction: String) async throws -> ShapeStep {
+        .failed(message: "unused", diagnostics: [])
+    }
+
+    func stepShape(sessionId: String, rawLlmOutput: String) async throws -> ShapeStep {
+        .failed(message: "unused", diagnostics: [])
+    }
+
+    func commitShape(sessionId: String) async throws -> RevisionInfo {
+        RevisionInfo(revId: "rev_2", schemaRev: 2, summary: "ok", createdAtMs: 0, isHead: true)
+    }
+
+    func discardShape(sessionId: String) async throws {}
+
+    func listRevisions(islandId: String) async throws -> [RevisionInfo] { [] }
+
+    func rollbackToRevision(islandId: String, revId: String) async throws -> RevisionInfo {
+        RevisionInfo(revId: "rev_2", schemaRev: 2, summary: "rb", createdAtMs: 0, isHead: true)
+    }
+
+    func exportIslandJson(islandId: String) async throws -> String { "{}" }
+
+    static func makeArena(seq: UInt64, title: String, policy: RefreshPolicy = .onMutationOnly) -> ResolvedArena {
+        ResolvedArena(
+            snapshotSeq: seq,
+            refreshPolicy: policy,
+            rootIndex: 0,
+            nodes: [
+                FlatResolvedNode(
+                    irNodeId: "page_home",
+                    renderId: "page_home",
+                    kind: .page(PageProps(title: title))
+                ),
+            ]
+        )
+    }
+}
+
+@Suite("IslandStore Race, Debounce & Confirm Gate Tests")
+struct IslandStoreTests {
+    @Test("Monotonic snapshotSeq gate drops stale and duplicate out-of-order snapshots")
+    @MainActor
+    func testSnapshotSeqGateDropsOutOfOrder() {
+        let service = HolmEngineService(client: SpyEngineClient())
+        let store = IslandStore(engine: service)
+
+        let seq10 = SpyEngineClient.makeArena(seq: 10, title: "第十版")
+        let seq8 = SpyEngineClient.makeArena(seq: 8, title: "过期第八版")
+        let seq10Dup = SpyEngineClient.makeArena(seq: 10, title: "重复第十版")
+        let seq11 = SpyEngineClient.makeArena(seq: 11, title: "第十一版")
+
+        #expect(store.applySnapshotIfNewer(seq10) == true)
+        #expect(store.latestSnapshotSeq == 10)
+
+        #expect(store.applySnapshotIfNewer(seq8) == false)
+        #expect(store.latestSnapshotSeq == 10)
+        if case let .page(props)? = store.arena?.rootNode?.kind {
+            #expect(props.title == "第十版")
+        } else {
+            Issue.record("Expected root page node")
+        }
+
+        #expect(store.applySnapshotIfNewer(seq10Dup) == false)
+        #expect(store.applySnapshotIfNewer(seq11) == true)
+        #expect(store.latestSnapshotSeq == 11)
+    }
+
+    @Test("SearchBar 120ms debounce coalesces rapid typing and only dispatches final query")
+    @MainActor
+    func testSearchDebounceCoalescing() async throws {
+        let spy = SpyEngineClient()
+        let service = HolmEngineService(client: spy)
+        let store = IslandStore(engine: service, searchDebounceDuration: .milliseconds(120))
+        await store.loadIslands()
+
+        // Simulate rapid Chinese Pinyin / text typing within 120ms
+        store.scheduleSearchUpdate(stateKey: "search", query: "k")
+        try await Task.sleep(for: .milliseconds(25))
+        store.scheduleSearchUpdate(stateKey: "search", query: "ka")
+        try await Task.sleep(for: .milliseconds(25))
+        let finalTask = store.scheduleSearchUpdate(stateKey: "search", query: "咖啡")
+
+        // Before 120ms settles, nothing should have been dispatched yet
+        let beforeCount = await spy.searchQueriesReceived.count
+        #expect(beforeCount == 0)
+
+        await finalTask.value
+
+        let queries = await spy.searchQueriesReceived
+        #expect(queries == ["咖啡"])
+        #expect(store.viewState["search"] == .text("咖啡"))
+    }
+
+    @Test("Declarative ConfirmSpec blocks executeAction until confirmed and aborts on cancel")
+    @MainActor
+    func testConfirmGate() async {
+        let spy = SpyEngineClient()
+        let service = HolmEngineService(client: spy)
+        let store = IslandStore(engine: service)
+        await store.loadIslands()
+
+        let deleteInvocation = ActionInvocation(
+            actionId: "delete_record",
+            args: ["record_id": .text("rec_42")],
+            confirm: ConfirmSpec(
+                title: "确认删除？",
+                message: "删除后不可直接撤销",
+                confirmLabel: "删除",
+                cancelLabel: "取消",
+                isDestructive: true
+            )
+        )
+
+        // Triggering must stage confirmation without calling executeAction
+        await store.triggerAction(deleteInvocation)
+        #expect(store.pendingConfirmation != nil)
+        #expect(await spy.executedActions.isEmpty)
+
+        // Cancelling clears confirmation and never executes
+        store.cancelPendingAction()
+        #expect(store.pendingConfirmation == nil)
+        #expect(await spy.executedActions.isEmpty)
+
+        // Confirming executes the action once
+        await store.triggerAction(deleteInvocation)
+        #expect(store.pendingConfirmation != nil)
+        await store.confirmPendingAction()
+        #expect(store.pendingConfirmation == nil)
+
+        let executed = await spy.executedActions
+        #expect(executed.count == 1)
+        #expect(executed.first?.actionId == "delete_record")
+        #expect(executed.first?.args["record_id"] == .text("rec_42"))
+    }
+
+    @Test("Pre-allocated requestSeq prevents slow earlier response from overwriting faster newer snapshot (P0-4)")
+    @MainActor
+    func testAsyncOutOfOrderSnapshotViaEngineService() async throws {
+        let spy = SpyEngineClient()
+        await spy.setDelay(.milliseconds(90), forQuery: "慢请求")
+        let service = HolmEngineService(client: spy)
+        let store = IslandStore(engine: service)
+        await store.loadIslands()
+
+        // Launch slow request 1 first, then fast request 2 before request 1 finishes.
+        let slowTask = Task { @MainActor in
+            await store.updateState(key: "search", value: .text("慢请求"))
+        }
+        try await Task.sleep(for: .milliseconds(15))
+        await store.updateState(key: "search", value: .text("快请求"))
+        await slowTask.value
+
+        if case let .page(props)? = store.arena?.rootNode?.kind {
+            #expect(props.title == "home:快请求")
+        } else {
+            Issue.record("Expected fast newer snapshot to win")
+        }
+    }
+
+    @Test("Push navigation loads destination arena and dismiss pops stack; submitForm enforces confirm gate")
+    @MainActor
+    func testPushNavigationAndSubmitFormConfirm() async {
+        let spy = SpyEngineClient()
+        let service = HolmEngineService(client: spy)
+        let store = IslandStore(engine: service)
+        await store.loadIslands()
+
+        // Push navigation (P1-4)
+        await store.triggerAction(ActionInvocation(actionId: "push_detail"))
+        #expect(store.navigationPath.count == 1)
+        let pushed = store.navigationPath.first
+        #expect(pushed?.viewId == "detail_view")
+        if let pushed, case let .page(props)? = store.arena(for: pushed)?.rootNode?.kind {
+            #expect(props.title.hasPrefix("detail_view:"))
+        } else {
+            Issue.record("Expected pushed destination arena to be loaded")
+        }
+
+        // Dismiss pops pushed destination
+        await store.triggerAction(ActionInvocation(actionId: "pop_detail"), overrideViewId: "detail_view")
+        #expect(store.navigationPath.isEmpty)
+
+        // submitForm checks declarative confirm gate (P2-4)
+        let formProps = FormProps(entity: "entry", mode: .create, submitActionId: "confirmed_submit")
+        await store.submitForm(form: formProps, viewId: "create_sheet", formNodeId: "form_1")
+        #expect(store.pendingConfirmation?.sourceViewId == "create_sheet")
+        #expect(await spy.executedActions.contains { $0.actionId == "confirmed_submit" } == false)
+
+        await store.confirmPendingAction()
+        #expect(store.pendingConfirmation == nil)
+        #expect(await spy.executedActions.contains { $0.actionId == "confirmed_submit" } == true)
+    }
+
+    @Test("NumericDraftFormatter preserves zero and avoids rewriting user input to x.0 (P0-3)")
+    func testNumericDraftFormatter() {
+        #expect(NumericDraftFormatter.format(.float(0.0), isInteger: false) == "0")
+        #expect(NumericDraftFormatter.format(.float(1.0), isInteger: false) == "1")
+        #expect(NumericDraftFormatter.format(.float(1.5), isInteger: false) == "1.5")
+        #expect(NumericDraftFormatter.format(.int(42), isInteger: true) == "42")
+        #expect(NumericDraftFormatter.format(.null, isInteger: false) == "")
+
+        #expect(NumericDraftFormatter.parse("0", isInteger: false) == .float(0.0))
+        #expect(NumericDraftFormatter.parse("1", isInteger: false) == .float(1.0))
+        #expect(NumericDraftFormatter.parse("0.", isInteger: false) == .float(0.0))
+        #expect(NumericDraftFormatter.parse("", isInteger: false) == .null)
+        #expect(NumericDraftFormatter.parse("12", isInteger: true) == .int(12))
+    }
+}

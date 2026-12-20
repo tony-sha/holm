@@ -1,0 +1,1965 @@
+//! Deterministic normalize / minimal-repair layer for raw LLM output (design §1.4).
+//!
+//! The layer is pure, synchronous and idempotent. It never reads user `records` (its inputs are the
+//! raw model text plus an optional base [`IslandIr`], which by construction carries no records) and
+//! its audit trail ([`AppliedRepair`]) only contains rule codes, structural paths and type labels,
+//! never any value.
+//!
+//! Pipeline (all steps are followed by the unchanged Gates 1..=4, which remain the sole judge):
+//!
+//! 1. **L0 normalize (lossless)**: fence / prose stripping, lenient JSON (comments, trailing commas,
+//!    smart / single quotes), envelope unwrapping, `camelCase` key folding, enum canonicalization,
+//!    primitive aliasing, scalar type coercion, expression wrapper canonicalization.
+//! 2. **L1 minimal safe repair**: only where the intent is unique and the change minimal and
+//!    reversible (icon aliases, default node ids, duplicate option removal, segmented default clamp, ...).
+//!
+//! Red lines (§1.4.3) that are never repaired here: privacy, destructive intents (forbidden patch
+//! fields, emptied containers, removed entities), unknown entities / state keys / queries / fields,
+//! Gate 3 data failures and business-meaning edits (thresholds, copy, expression logic).
+
+use std::collections::BTreeSet;
+
+use holm_ir::ir::SegmentedOption;
+use holm_ir::{FieldType, HolmValue, IslandIr, ViewNode, ViewNodeKind};
+use holm_validator::{is_whitelisted_icon, DiagnosticError};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+/// Hard cap on the number of repairs recorded (and applied) in one normalize round.
+pub const MAX_REPAIRS_PER_ROUND: usize = 32;
+
+/// Auditable record of one deterministic repair. Contains **no values**, only codes, structural
+/// paths and type labels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppliedRepair {
+    /// Stable rule code such as `strip_code_fence` or `normalize_key_case`.
+    pub code: String,
+    /// Structural path such as `ops[0].node.chart_type` (indices, never record values).
+    pub path: String,
+    /// Label of the shape before the repair (e.g. `string`, `camel_case_key`).
+    pub from_kind: String,
+    /// Label of the shape after the repair (e.g. `number`, `snake_case_key`).
+    pub to_kind: String,
+}
+
+/// Structural metadata available to the normalizer. Carries the base IR only (never records).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NormalizeContext<'a> {
+    pub base_ir: Option<&'a IslandIr>,
+}
+
+impl<'a> NormalizeContext<'a> {
+    #[must_use]
+    pub const fn new(base_ir: Option<&'a IslandIr>) -> Self {
+        Self { base_ir }
+    }
+}
+
+/// Result of [`normalize_output`] / [`normalize_value`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct NormalizedOutput {
+    pub value: Value,
+    pub repairs: Vec<AppliedRepair>,
+}
+
+/// Collects [`AppliedRepair`] records and enforces the per-round cap.
+#[derive(Debug)]
+pub(crate) struct RepairLog {
+    repairs: Vec<AppliedRepair>,
+    limit: usize,
+}
+
+impl Default for RepairLog {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RepairLog {
+    pub(crate) fn new() -> Self {
+        Self::with_limit(MAX_REPAIRS_PER_ROUND)
+    }
+
+    pub(crate) fn with_limit(limit: usize) -> Self {
+        Self {
+            repairs: Vec::new(),
+            limit,
+        }
+    }
+
+    /// Records a repair if the cap allows it. Callers must only mutate when this returns `true`.
+    pub(crate) fn apply(&mut self, code: &str, path: &str, from: &str, to: &str) -> bool {
+        if self.repairs.len() >= self.limit {
+            return false;
+        }
+        self.repairs.push(AppliedRepair {
+            code: code.to_string(),
+            path: path.to_string(),
+            from_kind: from.to_string(),
+            to_kind: to.to_string(),
+        });
+        true
+    }
+
+    pub(crate) fn into_repairs(self) -> Vec<AppliedRepair> {
+        self.repairs
+    }
+}
+
+fn join_key(path: &str, key: &str) -> String {
+    if path.is_empty() {
+        key.to_string()
+    } else {
+        format!("{path}.{key}")
+    }
+}
+
+fn join_idx(path: &str, idx: usize) -> String {
+    format!("{path}[{idx}]")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Text level (L0): fences, prose, lenient JSON
+// ---------------------------------------------------------------------------------------------
+
+/// Parses raw model text into a JSON [`Value`] and applies every L0 / L1 JSON-level rule.
+///
+/// Returns a sanitized [`DiagnosticError`] (`llm_output_parse_error`) when no JSON value can be
+/// recovered even with the lenient parser.
+pub fn normalize_output(
+    raw: &str,
+    ctx: &NormalizeContext<'_>,
+) -> Result<NormalizedOutput, Box<DiagnosticError>> {
+    let mut log = RepairLog::new();
+    let mut value = extract_json_value(raw, &mut log)?;
+    normalize_json_inner(&mut value, ctx, &mut log);
+    Ok(NormalizedOutput {
+        value,
+        repairs: log.into_repairs(),
+    })
+}
+
+/// Applies the JSON-level rules to an already parsed [`Value`]. Idempotent.
+#[must_use]
+pub fn normalize_value(mut value: Value, ctx: &NormalizeContext<'_>) -> NormalizedOutput {
+    let mut log = RepairLog::new();
+    normalize_json_inner(&mut value, ctx, &mut log);
+    NormalizedOutput {
+        value,
+        repairs: log.into_repairs(),
+    }
+}
+
+/// Deterministically repairs harmless structural variants in LLM-produced JSON into the exact
+/// `ShapeOutput` serde schema. Backwards compatible wrapper around [`normalize_value`].
+#[must_use]
+pub fn auto_repair_shape_json(value: Value) -> Value {
+    normalize_value(value, &NormalizeContext::default()).value
+}
+
+/// Builds the controlled `llm_output_parse_error` diagnostic for unrecoverable syntax.
+pub(crate) fn json_syntax_diagnostic(err_msg: &str) -> Box<DiagnosticError> {
+    Box::new(DiagnosticError::sanitized(
+        1,
+        "shape_output",
+        "llm_output_parse_error",
+        "valid ShapeOutput JSON (`kind`: \"patch\" or \"create_island\")",
+        "invalid_json_syntax",
+        build_json_syntax_hint(err_msg),
+    ))
+}
+
+fn build_json_syntax_hint(err_msg: &str) -> String {
+    format!(
+        "Return a single valid JSON object (no trailing commas or unescaped quotes); wrap in ```json if needed. Syntax: {err_msg}"
+    )
+}
+
+fn extract_json_value(raw: &str, log: &mut RepairLog) -> Result<Value, Box<DiagnosticError>> {
+    let trimmed = raw.trim_start_matches('\u{feff}').trim();
+    let fenced = strip_markdown_json_fence(trimmed);
+    let fence_changed = fenced != trimmed;
+
+    let first_err = match serde_json::from_str::<Value>(&fenced) {
+        Ok(val) => {
+            if fence_changed {
+                log.apply("strip_code_fence", "$", "fenced_text", "bare_json");
+            }
+            return Ok(val);
+        }
+        Err(err) => err,
+    };
+
+    let Some(lenient) = lenient_extract(&fenced) else {
+        return Err(json_syntax_diagnostic(&first_err.to_string()));
+    };
+    match serde_json::from_str::<Value>(&lenient.text) {
+        Ok(val) => {
+            if fence_changed || lenient.trimmed_wrapper {
+                log.apply("strip_code_fence", "$", "wrapped_text", "bare_json");
+            }
+            if lenient.modified {
+                log.apply(
+                    "fix_trailing_comma_and_quotes",
+                    "$",
+                    "lenient_json",
+                    "strict_json",
+                );
+            }
+            Ok(val)
+        }
+        Err(err) => Err(json_syntax_diagnostic(&err.to_string())),
+    }
+}
+
+struct LenientExtract {
+    text: String,
+    /// Comments / trailing commas / non-ASCII-double quotes were rewritten.
+    modified: bool,
+    /// Text before the first bracket or after the matching close was dropped.
+    trimmed_wrapper: bool,
+}
+
+/// Extracts the first bracket-balanced JSON object / array out of `text` while tolerating
+/// comments, trailing commas, single-quoted strings and smart quotes. Returns `None` when no
+/// bracket-balanced value exists.
+fn lenient_extract(text: &str) -> Option<LenientExtract> {
+    let start = text.find(['{', '['])?;
+    let chars: Vec<char> = text[start..].chars().collect();
+    let mut out = String::with_capacity(chars.len());
+    let mut modified = false;
+    let mut depth = 0usize;
+    let mut i = 0usize;
+    let mut end_char_idx: Option<usize> = None;
+
+    while i < chars.len() {
+        let c = chars[i];
+        match c {
+            '"' | '\u{201c}' | '\u{201d}' | '\'' | '\u{2018}' | '\u{2019}' => {
+                let open = c;
+                let ascii_double = open == '"';
+                if !ascii_double {
+                    modified = true;
+                }
+                out.push('"');
+                i += 1;
+                let mut closed = false;
+                while i < chars.len() {
+                    let d = chars[i];
+                    if d == '\\' && i + 1 < chars.len() {
+                        let next = chars[i + 1];
+                        // Single-quote escapes (`\'`) are not valid JSON; unescape them.
+                        if next == '\'' && !ascii_double {
+                            out.push('\'');
+                        } else {
+                            out.push(d);
+                            out.push(next);
+                        }
+                        i += 2;
+                        continue;
+                    }
+                    let is_close = if ascii_double {
+                        d == '"'
+                    } else if matches!(open, '\'' | '\u{2018}' | '\u{2019}') {
+                        matches!(d, '\'' | '\u{2018}' | '\u{2019}')
+                    } else {
+                        matches!(d, '"' | '\u{201c}' | '\u{201d}')
+                    };
+                    if is_close {
+                        out.push('"');
+                        i += 1;
+                        closed = true;
+                        break;
+                    }
+                    if d == '"' {
+                        // Inner ASCII quote inside a re-quoted string must be escaped.
+                        out.push('\\');
+                        out.push('"');
+                    } else if d == '\n' && !ascii_double {
+                        out.push_str("\\n");
+                    } else {
+                        out.push(d);
+                    }
+                    i += 1;
+                }
+                if !closed {
+                    return None;
+                }
+            }
+            '/' if chars.get(i + 1) == Some(&'/') => {
+                modified = true;
+                while i < chars.len() && chars[i] != '\n' {
+                    i += 1;
+                }
+            }
+            '/' if chars.get(i + 1) == Some(&'*') => {
+                modified = true;
+                i += 2;
+                while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
+                    i += 1;
+                }
+                i = (i + 2).min(chars.len());
+            }
+            ',' => {
+                // Drop trailing commas (`,` followed only by whitespace/comments then `}` / `]`).
+                let mut j = i + 1;
+                loop {
+                    while j < chars.len() && chars[j].is_whitespace() {
+                        j += 1;
+                    }
+                    if chars.get(j) == Some(&'/') && chars.get(j + 1) == Some(&'/') {
+                        while j < chars.len() && chars[j] != '\n' {
+                            j += 1;
+                        }
+                        continue;
+                    }
+                    if chars.get(j) == Some(&'/') && chars.get(j + 1) == Some(&'*') {
+                        j += 2;
+                        while j + 1 < chars.len() && !(chars[j] == '*' && chars[j + 1] == '/') {
+                            j += 1;
+                        }
+                        j = (j + 2).min(chars.len());
+                        continue;
+                    }
+                    break;
+                }
+                if matches!(chars.get(j), Some('}' | ']')) {
+                    modified = true;
+                } else {
+                    out.push(',');
+                }
+                i += 1;
+            }
+            '{' | '[' => {
+                depth += 1;
+                out.push(c);
+                i += 1;
+            }
+            '}' | ']' => {
+                out.push(c);
+                i += 1;
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    end_char_idx = Some(i);
+                    break;
+                }
+            }
+            _ => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+
+    let end = end_char_idx?;
+    let trailing_dropped = chars[end..].iter().any(|ch| !ch.is_whitespace());
+    let leading_dropped = !text[..start].trim().is_empty();
+    Some(LenientExtract {
+        text: out,
+        modified,
+        trimmed_wrapper: trailing_dropped || leading_dropped,
+    })
+}
+
+/// Strips optional Markdown code fences (e.g. ```` ```json ... ``` ````) around an LLM JSON payload.
+#[must_use]
+pub fn strip_markdown_json_fence(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("```") {
+        // Drop optional language tag on the opening fence line (e.g. `json` or `JSON`).
+        let after_lang = match rest.find('\n') {
+            Some(nl) => &rest[nl + 1..],
+            None => rest,
+        };
+        let without_closing = after_lang
+            .trim_end()
+            .strip_suffix("```")
+            .unwrap_or(after_lang);
+        return without_closing.trim().to_string();
+    }
+
+    // Also tolerate a fenced block embedded inside brief conversational prose.
+    if let Some(start) = trimmed.find("```json") {
+        let after_open = &trimmed[start + "```json".len()..];
+        if let Some(end) = after_open.find("```") {
+            return after_open[..end].trim().to_string();
+        }
+    } else if let Some(start) = trimmed.find("```") {
+        let after_open = &trimmed[start + 3..];
+        let after_lang = match after_open.find('\n') {
+            Some(nl) => &after_open[nl + 1..],
+            None => after_open,
+        };
+        if let Some(end) = after_lang.find("```") {
+            return after_lang[..end].trim().to_string();
+        }
+    }
+
+    trimmed.to_string()
+}
+
+// ---------------------------------------------------------------------------------------------
+// JSON level (L0 / L1)
+// ---------------------------------------------------------------------------------------------
+
+/// IR property names for which `camelCase` / `kebab-case` spellings are folded to `snake_case`.
+const KNOWN_KEYS: &[&str] = &[
+    "accent",
+    "action",
+    "action_id",
+    "action_label",
+    "actions",
+    "active",
+    "aggregate",
+    "alignment",
+    "anchor",
+    "capabilities",
+    "chart_type",
+    "children",
+    "columns",
+    "compute",
+    "condition",
+    "confirm",
+    "confirm_label",
+    "cancel_label",
+    "content",
+    "current",
+    "data",
+    "days",
+    "def",
+    "default",
+    "deprecated_at",
+    "description",
+    "desktop_layout",
+    "destructive",
+    "direction",
+    "disabled",
+    "else_steps",
+    "empty_state",
+    "entity",
+    "entities",
+    "enum_values",
+    "expr",
+    "field",
+    "field_id",
+    "field_type",
+    "fields",
+    "fill_empty_buckets",
+    "filter",
+    "group_alias",
+    "group_by",
+    "icon",
+    "id",
+    "index_slot",
+    "integrations",
+    "ir_version",
+    "island_id",
+    "item_template",
+    "key",
+    "kind",
+    "label",
+    "limit",
+    "max",
+    "message",
+    "meta",
+    "min",
+    "mode",
+    "name",
+    "new_node",
+    "node",
+    "node_id",
+    "on_delete",
+    "on_tap",
+    "op",
+    "ops",
+    "options",
+    "order_by",
+    "params",
+    "parent_id",
+    "patch",
+    "placeholder",
+    "position",
+    "presentation",
+    "progress",
+    "props_patch",
+    "queries",
+    "query_id",
+    "record_id",
+    "required",
+    "schema",
+    "shortcut",
+    "show_percentage",
+    "sibling_id",
+    "slot",
+    "spacing",
+    "spec",
+    "state",
+    "state_key",
+    "steps",
+    "style",
+    "submit_action",
+    "submit_label",
+    "subtitle",
+    "summary",
+    "target",
+    "target_parent_id",
+    "then",
+    "threshold_line",
+    "title",
+    "toolbar",
+    "tone",
+    "trailing",
+    "type",
+    "value",
+    "view_id",
+    "views",
+    "when",
+    "x",
+    "y",
+    "y_label",
+    "badge",
+];
+
+/// Object keys whose object value is a user-named identifier map (keys are never rewritten).
+const IDENT_MAP_KEYS: &[&str] = &[
+    "entities",
+    "fields",
+    "state",
+    "queries",
+    "views",
+    "actions",
+    "aggregate",
+    "compute",
+    "params",
+    "data",
+];
+
+const TONE_VALUES: &[&str] = &["neutral", "accent", "positive", "warning", "danger"];
+const STYLE_VALUES: &[&str] = &[
+    "headline",
+    "subheadline",
+    "body",
+    "caption",
+    "monospace",
+    "primary",
+    "secondary",
+    "destructive",
+    "plain",
+    "light",
+    "medium",
+    "heavy",
+    "success",
+    "warning",
+    "error",
+];
+const CHART_TYPE_VALUES: &[&str] = &["bar", "line", "area", "pie", "horizontal_bar"];
+const ALIGNMENT_VALUES: &[&str] = &["leading", "center", "trailing", "top", "bottom"];
+const DESKTOP_LAYOUT_VALUES: &[&str] = &["single_column", "two_column", "split"];
+const PRESENTATION_VALUES: &[&str] = &["push", "sheet"];
+const MODE_VALUES: &[&str] = &["create", "edit"];
+const DIRECTION_VALUES: &[&str] = &["asc", "desc"];
+const SLOT_VALUES: &[&str] = &["children", "toolbar"];
+const POSITION_VALUES: &[&str] = &["prepend", "append", "before", "after"];
+const FIELD_TYPE_VALUES: &[&str] = &["text", "number", "timestamp", "enum", "bool"];
+
+fn enum_candidates(key: &str) -> Option<&'static [&'static str]> {
+    Some(match key {
+        "tone" => TONE_VALUES,
+        "style" => STYLE_VALUES,
+        "chart_type" => CHART_TYPE_VALUES,
+        "alignment" => ALIGNMENT_VALUES,
+        "desktop_layout" => DESKTOP_LAYOUT_VALUES,
+        "presentation" => PRESENTATION_VALUES,
+        "mode" => MODE_VALUES,
+        "direction" => DIRECTION_VALUES,
+        "slot" => SLOT_VALUES,
+        "position" => POSITION_VALUES,
+        "field_type" => FIELD_TYPE_VALUES,
+        _ => return None,
+    })
+}
+
+/// Every canonical `ViewNode.type` tag.
+const PRIMITIVE_TYPES: &[&str] = &[
+    "page",
+    "section",
+    "v_stack",
+    "h_stack",
+    "metric_grid",
+    "metric_card",
+    "chart",
+    "list",
+    "record_row",
+    "empty_state",
+    "text",
+    "action_chips",
+    "chip_item",
+    "button",
+    "icon_button",
+    "search_bar",
+    "progress_bar",
+    "segmented_control",
+    "form",
+    "field_input",
+];
+
+/// Fixed alias table `(collapsed spelling, canonical type, implied chart_type)`.
+const PRIMITIVE_ALIASES: &[(&str, &str, Option<&str>)] = &[
+    ("progress", "progress_bar", None),
+    ("progressindicator", "progress_bar", None),
+    ("progressview", "progress_bar", None),
+    ("segmented", "segmented_control", None),
+    ("segmentedpicker", "segmented_control", None),
+    ("segmentedtabs", "segmented_control", None),
+    ("segment", "segmented_control", None),
+    ("barchart", "chart", Some("bar")),
+    ("linechart", "chart", Some("line")),
+    ("areachart", "chart", Some("area")),
+    ("piechart", "chart", Some("pie")),
+    ("horizontalbarchart", "chart", Some("horizontal_bar")),
+    ("stack", "v_stack", None),
+    ("row", "h_stack", None),
+    ("column", "v_stack", None),
+    ("card", "metric_card", None),
+];
+
+fn collapse(s: &str) -> String {
+    s.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+fn to_snake_case(key: &str) -> String {
+    let mut out = String::with_capacity(key.len() + 4);
+    let mut prev_lower_or_digit = false;
+    for ch in key.chars() {
+        if ch == '-' || ch == ' ' {
+            out.push('_');
+            prev_lower_or_digit = false;
+        } else if ch.is_ascii_uppercase() {
+            if prev_lower_or_digit {
+                out.push('_');
+            }
+            out.push(ch.to_ascii_lowercase());
+            prev_lower_or_digit = false;
+        } else {
+            out.push(ch);
+            prev_lower_or_digit = ch.is_ascii_lowercase() || ch.is_ascii_digit();
+        }
+    }
+    out
+}
+
+fn canonical_enum_value(raw: &str, candidates: &[&'static str]) -> Option<&'static str> {
+    let collapsed = collapse(raw);
+    if collapsed.is_empty() {
+        return None;
+    }
+    candidates
+        .iter()
+        .find(|cand| collapse(cand) == collapsed)
+        .copied()
+}
+
+fn normalize_json_inner(value: &mut Value, ctx: &NormalizeContext<'_>, log: &mut RepairLog) {
+    unwrap_top_level_array(value, log);
+
+    // Fold key spellings and enum values across the whole tree first, so that the structural
+    // rules below can rely on canonical `snake_case` keys and values.
+    walk_keys_and_scalars(value, "", false, log);
+
+    let Some(root) = value.as_object_mut() else {
+        return;
+    };
+
+    normalize_top_level_shape_output(root, log);
+
+    normalize_schema_and_state_in_ir(root, log);
+    if let Some(actions_val) = root.get_mut("actions") {
+        normalize_actions_map(actions_val, "actions", log);
+    }
+
+    let mut used_ids = collect_existing_json_ids(root);
+    if let Some(base) = ctx.base_ir {
+        for view in base.views.values() {
+            for id in view.collect_subtree_ids() {
+                used_ids.insert(id);
+            }
+        }
+    }
+    let mut auto_counter = 1usize;
+
+    if let Some(Value::Object(views)) = root.get_mut("views") {
+        for (view_id, root_node) in views.iter_mut() {
+            normalize_root_view_node(
+                view_id,
+                root_node,
+                &join_key("views", view_id),
+                &mut used_ids,
+                &mut auto_counter,
+                log,
+            );
+        }
+    }
+
+    if let Some(Value::Array(ops)) = root.get_mut("ops") {
+        for (idx, op) in ops.iter_mut().enumerate() {
+            normalize_patch_op(
+                op,
+                &join_idx("ops", idx),
+                &mut used_ids,
+                &mut auto_counter,
+                log,
+            );
+        }
+    }
+}
+
+/// `[ {..patch..} ]` -> the object; `[ {op:..}, ... ]` -> `{kind: patch, ops: [...]}`.
+fn unwrap_top_level_array(value: &mut Value, log: &mut RepairLog) {
+    let Value::Array(items) = value else {
+        return;
+    };
+    if items.len() == 1 && items[0].is_object() {
+        if log.apply("unwrap_envelope", "$", "array", "object") {
+            let inner = items.remove(0);
+            *value = inner;
+        }
+        return;
+    }
+    let all_ops = !items.is_empty()
+        && items
+            .iter()
+            .all(|it| it.as_object().is_some_and(|o| o.contains_key("op")));
+    if all_ops && log.apply("unwrap_envelope", "$", "array", "object") {
+        let ops = std::mem::take(items);
+        *value = json!({
+            "kind": "patch",
+            "summary": "自动应用结构修改",
+            "ops": ops,
+        });
+    }
+}
+
+fn is_ident_container(key: &str, val: &Value) -> bool {
+    val.is_object() && IDENT_MAP_KEYS.contains(&key)
+}
+
+/// Folds `camelCase` keys, canonicalizes enum values and coerces unambiguous scalar types.
+fn walk_keys_and_scalars(value: &mut Value, path: &str, in_ident_map: bool, log: &mut RepairLog) {
+    match value {
+        Value::Object(map) => {
+            // 1. Key case folding (only for known IR keys, never inside identifier maps).
+            if !in_ident_map {
+                let renames: Vec<(String, String)> = map
+                    .keys()
+                    .filter_map(|k| {
+                        let snake = to_snake_case(k);
+                        (snake != *k
+                            && KNOWN_KEYS.contains(&snake.as_str())
+                            && !map.contains_key(&snake))
+                        .then(|| (k.clone(), snake))
+                    })
+                    .collect();
+                for (old, new) in renames {
+                    let key_path = join_key(path, &new);
+                    if map.contains_key(&new) {
+                        continue;
+                    }
+                    if log.apply(
+                        "normalize_key_case",
+                        &key_path,
+                        "camel_case_key",
+                        "snake_case_key",
+                    ) {
+                        if let Some(v) = map.remove(&old) {
+                            map.insert(new, v);
+                        }
+                    }
+                }
+            }
+
+            // 2. Per-key scalar rules, then recursion.
+            let keys: Vec<String> = map.keys().cloned().collect();
+            let is_threshold_line = path.ends_with(".threshold_line") || path == "threshold_line";
+            for key in keys {
+                let key_path = join_key(path, &key);
+                if !in_ident_map {
+                    apply_scalar_rules(map, &key, &key_path, is_threshold_line, log);
+                } else if matches!(path_last_segment(path), "params" | "data") {
+                    coerce_to_string_scalar(map, &key, &key_path, log);
+                }
+                let child_ident = if in_ident_map {
+                    false
+                } else {
+                    map.get(&key).is_some_and(|v| is_ident_container(&key, v))
+                };
+                if let Some(child) = map.get_mut(&key) {
+                    walk_keys_and_scalars(child, &key_path, child_ident, log);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for (idx, item) in items.iter_mut().enumerate() {
+                walk_keys_and_scalars(item, &join_idx(path, idx), false, log);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn path_last_segment(path: &str) -> &str {
+    let last = path.rsplit('.').next().unwrap_or(path);
+    last.split('[').next().unwrap_or(last)
+}
+
+const NUMBER_KEYS: &[&str] = &[
+    "spacing",
+    "columns",
+    "limit",
+    "days",
+    "min",
+    "max",
+    "deprecated_at",
+];
+const BOOL_KEYS: &[&str] = &["required", "destructive", "show_percentage"];
+const STRING_FROM_SCALAR_KEYS: &[&str] = &["current", "target", "progress", "disabled", "active"];
+
+fn apply_scalar_rules(
+    map: &mut Map<String, Value>,
+    key: &str,
+    key_path: &str,
+    in_threshold_line: bool,
+    log: &mut RepairLog,
+) {
+    // Enum canonicalization.
+    if let Some(candidates) = enum_candidates(key) {
+        if let Some(Value::String(s)) = map.get(key) {
+            if let Some(canon) = canonical_enum_value(s, candidates) {
+                if canon != s
+                    && log.apply(
+                        "normalize_enum_value",
+                        key_path,
+                        "enum_variant",
+                        "canonical_enum_variant",
+                    )
+                {
+                    map.insert(key.to_string(), Value::String(canon.to_string()));
+                }
+            }
+        }
+    }
+
+    // Numbers written as strings.
+    let wants_number = NUMBER_KEYS.contains(&key) || (in_threshold_line && key == "value");
+    if wants_number {
+        if let Some(Value::String(s)) = map.get(key) {
+            if let Some(num) = parse_json_number(s) {
+                if log.apply("coerce_scalar_type", key_path, "string", "number") {
+                    map.insert(key.to_string(), num);
+                }
+            }
+        }
+    }
+
+    // Booleans written as strings.
+    if BOOL_KEYS.contains(&key) {
+        if let Some(Value::String(s)) = map.get(key) {
+            let parsed = match s.trim().to_ascii_lowercase().as_str() {
+                "true" => Some(true),
+                "false" => Some(false),
+                _ => None,
+            };
+            if let Some(b) = parsed {
+                if log.apply("coerce_scalar_type", key_path, "string", "bool") {
+                    map.insert(key.to_string(), Value::Bool(b));
+                }
+            }
+        }
+    }
+
+    // Strings written as numbers / booleans.
+    let wants_string =
+        STRING_FROM_SCALAR_KEYS.contains(&key) || (key == "value" && !in_threshold_line);
+    if wants_string {
+        coerce_to_string_scalar(map, key, key_path, log);
+    }
+
+    // `ProgressBar.current/target` wrapper canonicalization.
+    if matches!(key, "current" | "target") {
+        if let Some(Value::String(s)) = map.get(key) {
+            if let Some(canon) = canonical_expr_wrapper(s) {
+                if log.apply(
+                    "canonicalize_expr_wrapper",
+                    key_path,
+                    "single_brace_wrapper",
+                    "template_wrapper",
+                ) {
+                    map.insert(key.to_string(), Value::String(canon));
+                }
+            }
+        }
+    }
+}
+
+fn coerce_to_string_scalar(
+    map: &mut Map<String, Value>,
+    key: &str,
+    key_path: &str,
+    log: &mut RepairLog,
+) {
+    let replacement = match map.get(key) {
+        Some(Value::Number(n)) => Some((n.to_string(), "number")),
+        Some(Value::Bool(b)) => Some((b.to_string(), "bool")),
+        _ => None,
+    };
+    if let Some((text, from)) = replacement {
+        if log.apply("coerce_scalar_type", key_path, from, "string") {
+            map.insert(key.to_string(), Value::String(text));
+        }
+    }
+}
+
+fn parse_json_number(s: &str) -> Option<Value> {
+    let t = s.trim();
+    if t.is_empty() {
+        return None;
+    }
+    if let Ok(i) = t.parse::<i64>() {
+        return Some(Value::from(i));
+    }
+    let f = t.parse::<f64>().ok()?;
+    if !f.is_finite() {
+        return None;
+    }
+    serde_json::Number::from_f64(f).map(Value::Number)
+}
+
+/// `{queries.x.y}` / `${queries.x.y}` -> `{{queries.x.y}}`. Leaves canonical forms untouched.
+fn canonical_expr_wrapper(raw: &str) -> Option<String> {
+    let t = raw.trim();
+    let inner = if let Some(rest) = t.strip_prefix("${") {
+        rest.strip_suffix('}')?
+    } else if t.starts_with('{') && !t.starts_with("{{") {
+        t.strip_prefix('{')?.strip_suffix('}')?
+    } else {
+        return None;
+    };
+    if inner.is_empty() || inner.contains('{') || inner.contains('}') {
+        return None;
+    }
+    Some(format!("{{{{{}}}}}", inner.trim()))
+}
+
+fn normalize_top_level_shape_output(root: &mut Map<String, Value>, log: &mut RepairLog) {
+    if let Some(kind_str) = root.get("kind").and_then(Value::as_str).map(str::to_owned) {
+        let normalized_kind = match collapse(&kind_str).as_str() {
+            "createisland" => Some("create_island"),
+            "patch" | "patchisland" | "patchbundle" => Some("patch"),
+            _ => None,
+        };
+        if let Some(k) = normalized_kind {
+            if k != kind_str
+                && log.apply(
+                    "normalize_enum_value",
+                    "kind",
+                    "enum_variant",
+                    "canonical_enum_variant",
+                )
+            {
+                root.insert("kind".to_string(), Value::String(k.to_string()));
+            }
+        }
+    }
+
+    const CREATE_ALIASES: &[&str] = &[
+        "ir",
+        "island",
+        "island_ir",
+        "create_island",
+        "result",
+        "output",
+        "response",
+        "shape_output",
+    ];
+    const PATCH_ALIASES: &[&str] = &[
+        "bundle",
+        "patch",
+        "patch_bundle",
+        "result",
+        "output",
+        "response",
+        "shape_output",
+    ];
+
+    let kind_opt = root.get("kind").and_then(Value::as_str).map(str::to_owned);
+    match kind_opt.as_deref() {
+        Some("create_island") if !root.contains_key("views") && !root.contains_key("meta") => {
+            unwrap_alias_object(root, CREATE_ALIASES, log);
+        }
+        Some("patch") if !root.contains_key("ops") => {
+            unwrap_alias_object(root, PATCH_ALIASES, log);
+        }
+        None => {
+            let mut unwrapped = false;
+            for alias in CREATE_ALIASES {
+                if let Some(Value::Object(inner)) = root.get(*alias).cloned() {
+                    if (inner.contains_key("meta")
+                        || inner.contains_key("views")
+                        || inner.contains_key("schema"))
+                        && log.apply("unwrap_envelope", alias, "wrapped_object", "flat_object")
+                    {
+                        root.remove(*alias);
+                        for (k, v) in inner {
+                            root.entry(k).or_insert(v);
+                        }
+                        root.insert(
+                            "kind".to_string(),
+                            Value::String("create_island".to_string()),
+                        );
+                        unwrapped = true;
+                        break;
+                    }
+                }
+            }
+            if !unwrapped {
+                for alias in PATCH_ALIASES {
+                    if let Some(Value::Object(inner)) = root.get(*alias).cloned() {
+                        if inner.contains_key("ops")
+                            && log.apply("unwrap_envelope", alias, "wrapped_object", "flat_object")
+                        {
+                            root.remove(*alias);
+                            for (k, v) in inner {
+                                root.entry(k).or_insert(v);
+                            }
+                            root.insert("kind".to_string(), Value::String("patch".to_string()));
+                            unwrapped = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if !unwrapped {
+                if root.contains_key("meta") && root.contains_key("views") {
+                    if log.apply("unwrap_envelope", "kind", "missing", "create_island") {
+                        root.insert(
+                            "kind".to_string(),
+                            Value::String("create_island".to_string()),
+                        );
+                    }
+                } else if root.get("ops").is_some_and(Value::is_array)
+                    && log.apply("unwrap_envelope", "kind", "missing", "patch")
+                {
+                    root.entry("summary".to_string())
+                        .or_insert_with(|| Value::String("自动应用结构修改".to_string()));
+                    root.insert("kind".to_string(), Value::String("patch".to_string()));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn unwrap_alias_object(root: &mut Map<String, Value>, aliases: &[&str], log: &mut RepairLog) {
+    for alias in aliases {
+        if let Some(Value::Object(inner)) = root.get(*alias).cloned() {
+            if log.apply("unwrap_envelope", alias, "wrapped_object", "flat_object") {
+                root.remove(*alias);
+                for (k, v) in inner {
+                    root.entry(k).or_insert(v);
+                }
+            }
+            break;
+        }
+    }
+}
+
+fn normalize_schema_and_state_in_ir(root: &mut Map<String, Value>, log: &mut RepairLog) {
+    if let Some(Value::Object(entities)) =
+        root.get_mut("schema").and_then(|s| s.get_mut("entities"))
+    {
+        for (entity_id, entity_val) in entities.iter_mut() {
+            let entity_path = format!("schema.entities.{entity_id}");
+            if let Some(Value::Object(fields)) = entity_val.get_mut("fields") {
+                for (field_id, field_spec) in fields.iter_mut() {
+                    normalize_field_spec_json(
+                        field_spec,
+                        &format!("{entity_path}.fields.{field_id}"),
+                        log,
+                    );
+                }
+            }
+        }
+    }
+
+    if let Some(Value::Object(state)) = root.get_mut("state") {
+        for (key, state_spec) in state.iter_mut() {
+            normalize_field_spec_json(state_spec, &join_key("state", key), log);
+        }
+    }
+}
+
+fn normalize_field_spec_json(spec: &mut Value, path: &str, log: &mut RepairLog) {
+    let Some(obj) = spec.as_object_mut() else {
+        return;
+    };
+    if !obj.contains_key("field_type") {
+        if let Some(t) = obj.get("type").filter(|v| v.is_string()).cloned() {
+            if log.apply(
+                "repair_envelope_fields",
+                &join_key(path, "type"),
+                "type_key",
+                "field_type_key",
+            ) {
+                obj.remove("type");
+                obj.insert("field_type".to_string(), t);
+            }
+        }
+    }
+    if let Some(ft_str) = obj
+        .get("field_type")
+        .and_then(Value::as_str)
+        .map(str::to_ascii_lowercase)
+    {
+        let mapped = match ft_str.as_str() {
+            "string" | "str" | "varchar" => "text",
+            "int" | "integer" | "float" | "double" | "decimal" | "numeric" => "number",
+            "boolean" => "bool",
+            "date" | "datetime" | "time" | "ts" => "timestamp",
+            other => other,
+        };
+        let current = obj.get("field_type").and_then(Value::as_str).unwrap_or("");
+        if mapped != current
+            && log.apply(
+                "normalize_enum_value",
+                &join_key(path, "field_type"),
+                "type_alias",
+                "canonical_enum_variant",
+            )
+        {
+            obj.insert("field_type".to_string(), Value::String(mapped.to_string()));
+        }
+    }
+}
+
+fn normalize_actions_map(actions_val: &mut Value, path: &str, log: &mut RepairLog) {
+    let Some(actions) = actions_val.as_object_mut() else {
+        return;
+    };
+    for (action_id, def_val) in actions.iter_mut() {
+        normalize_action_def_json(def_val, &join_key(path, action_id), log);
+    }
+}
+
+fn normalize_action_def_json(def_val: &mut Value, path: &str, log: &mut RepairLog) {
+    match def_val {
+        Value::Array(steps) => {
+            if !log.apply(
+                "repair_envelope_fields",
+                path,
+                "bare_steps_array",
+                "action_def",
+            ) {
+                return;
+            }
+            let mut owned_steps = std::mem::take(steps);
+            for (idx, step) in owned_steps.iter_mut().enumerate() {
+                normalize_action_step_json(step, &join_idx(&join_key(path, "steps"), idx), log);
+            }
+            *def_val = json!({
+                "confirm": null,
+                "steps": owned_steps
+            });
+        }
+        Value::Object(obj) => {
+            if !obj.contains_key("steps") && obj.contains_key("op") {
+                if !log.apply("repair_envelope_fields", path, "bare_step", "action_def") {
+                    return;
+                }
+                let mut single = Value::Object(std::mem::take(obj));
+                normalize_action_step_json(
+                    &mut single,
+                    &join_idx(&join_key(path, "steps"), 0),
+                    log,
+                );
+                *def_val = json!({
+                    "confirm": null,
+                    "steps": [single]
+                });
+                return;
+            }
+            if let Some(Value::Array(steps)) = obj.get_mut("steps") {
+                for (idx, step) in steps.iter_mut().enumerate() {
+                    normalize_action_step_json(step, &join_idx(&join_key(path, "steps"), idx), log);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn normalize_action_step_json(step: &mut Value, path: &str, log: &mut RepairLog) {
+    let Some(obj) = step.as_object_mut() else {
+        return;
+    };
+
+    let is_branch = obj.get("op").and_then(Value::as_str) == Some("branch")
+        || (obj.contains_key("when") && obj.contains_key("then"));
+    if is_branch
+        && !obj.contains_key("else_steps")
+        && obj.contains_key("else")
+        && log.apply(
+            "repair_envelope_fields",
+            &join_key(path, "else"),
+            "else_key",
+            "else_steps_key",
+        )
+    {
+        if let Some(else_val) = obj.remove("else") {
+            obj.insert("else_steps".to_string(), else_val);
+        }
+    }
+
+    if let Some(Value::Array(then_steps)) = obj.get_mut("then") {
+        for (idx, s) in then_steps.iter_mut().enumerate() {
+            normalize_action_step_json(s, &join_idx(&join_key(path, "then"), idx), log);
+        }
+    }
+    if let Some(Value::Array(else_steps)) = obj.get_mut("else_steps") {
+        for (idx, s) in else_steps.iter_mut().enumerate() {
+            normalize_action_step_json(s, &join_idx(&join_key(path, "else_steps"), idx), log);
+        }
+    }
+}
+
+const PROPS_PATCH_ALIASES: &[&str] = &["props", "properties", "changes", "updates", "set"];
+
+fn normalize_patch_op(
+    op: &mut Value,
+    path: &str,
+    used_ids: &mut BTreeSet<String>,
+    auto_counter: &mut usize,
+    log: &mut RepairLog,
+) {
+    let Some(obj) = op.as_object_mut() else {
+        return;
+    };
+
+    if let Some(anchor_val) = obj.get_mut("anchor") {
+        let anchor_path = join_key(path, "anchor");
+        match anchor_val {
+            Value::String(pos) => {
+                let norm = collapse(pos);
+                let norm = canonical_enum_value(&norm, POSITION_VALUES)
+                    .map_or_else(|| pos.to_ascii_lowercase(), str::to_string);
+                if log.apply(
+                    "repair_envelope_fields",
+                    &anchor_path,
+                    "string",
+                    "anchor_object",
+                ) {
+                    *anchor_val = json!({ "position": norm });
+                }
+            }
+            Value::Object(anchor_obj) if !anchor_obj.contains_key("position") => {
+                if let Some(k) = anchor_obj
+                    .get("kind")
+                    .or_else(|| anchor_obj.get("type"))
+                    .filter(|v| v.is_string())
+                    .cloned()
+                {
+                    if log.apply(
+                        "repair_envelope_fields",
+                        &anchor_path,
+                        "kind_key",
+                        "position_key",
+                    ) {
+                        anchor_obj.remove("kind");
+                        anchor_obj.remove("type");
+                        let canon = k
+                            .as_str()
+                            .and_then(|s| canonical_enum_value(s, POSITION_VALUES))
+                            .map_or(k, |c| Value::String(c.to_string()));
+                        anchor_obj.insert("position".to_string(), canon);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let op_name = obj.get("op").and_then(Value::as_str).map(str::to_owned);
+    match op_name.as_deref() {
+        Some("ui.update_node") => {
+            if !obj.contains_key("props_patch") {
+                for alias in PROPS_PATCH_ALIASES {
+                    if obj.get(*alias).is_some_and(Value::is_object)
+                        && log.apply(
+                            "repair_envelope_fields",
+                            &join_key(path, alias),
+                            "props_alias_key",
+                            "props_patch_key",
+                        )
+                    {
+                        if let Some(v) = obj.remove(*alias) {
+                            obj.insert("props_patch".to_string(), v);
+                        }
+                        break;
+                    }
+                }
+            }
+            if let Some(Value::Object(patch)) = obj.get_mut("props_patch") {
+                promote_segmented_options(
+                    patch,
+                    &join_key(&join_key(path, "props_patch"), "options"),
+                    log,
+                );
+            }
+        }
+        Some("action.upsert") => {
+            if let Some(def) = obj.get_mut("def") {
+                normalize_action_def_json(def, &join_key(path, "def"), log);
+            }
+        }
+        Some("schema.add_field") | Some("state.upsert") => {
+            if let Some(spec) = obj.get_mut("spec") {
+                normalize_field_spec_json(spec, &join_key(path, "spec"), log);
+            }
+        }
+        Some("schema.add_entity") => {
+            if let Some(Value::Object(fields)) =
+                obj.get_mut("spec").and_then(|s| s.get_mut("fields"))
+            {
+                for (fid, spec) in fields.iter_mut() {
+                    normalize_field_spec_json(spec, &format!("{path}.spec.fields.{fid}"), log);
+                }
+            }
+        }
+        Some("ui.insert_node") => {
+            if let Some(node) = obj.get_mut("node") {
+                normalize_view_node_json(
+                    node,
+                    None,
+                    &join_key(path, "node"),
+                    used_ids,
+                    auto_counter,
+                    log,
+                );
+            }
+        }
+        Some("ui.replace_node") => {
+            if let Some(node) = obj.get_mut("new_node") {
+                normalize_view_node_json(
+                    node,
+                    None,
+                    &join_key(path, "new_node"),
+                    used_ids,
+                    auto_counter,
+                    log,
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_existing_json_ids(root: &Map<String, Value>) -> BTreeSet<String> {
+    let mut ids = BTreeSet::new();
+    if let Some(views) = root.get("views") {
+        collect_ids_recursive(views, &mut ids);
+    }
+    if let Some(ops) = root.get("ops") {
+        collect_ids_recursive(ops, &mut ids);
+    }
+    ids
+}
+
+fn collect_ids_recursive(val: &Value, ids: &mut BTreeSet<String>) {
+    match val {
+        Value::Object(map) => {
+            if let Some(Value::String(id)) = map.get("id") {
+                if !id.is_empty() {
+                    ids.insert(id.clone());
+                }
+            }
+            for (_, v) in map {
+                collect_ids_recursive(v, ids);
+            }
+        }
+        Value::Array(arr) => {
+            for item in arr {
+                collect_ids_recursive(item, ids);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn next_unique_json_id(
+    prefix: &str,
+    used_ids: &mut BTreeSet<String>,
+    counter: &mut usize,
+) -> String {
+    loop {
+        let candidate = format!("auto_{prefix}_{}", *counter);
+        *counter += 1;
+        if used_ids.insert(candidate.clone()) {
+            return candidate;
+        }
+    }
+}
+
+fn normalize_root_view_node(
+    view_id: &str,
+    root_node: &mut Value,
+    path: &str,
+    used_ids: &mut BTreeSet<String>,
+    counter: &mut usize,
+    log: &mut RepairLog,
+) {
+    if let Some(obj) = root_node.as_object_mut() {
+        if obj
+            .get("id")
+            .and_then(Value::as_str)
+            .is_none_or(|s| s.trim().is_empty())
+            && log.apply(
+                "fill_default_node_id",
+                &join_key(path, "id"),
+                "missing",
+                "generated_id",
+            )
+        {
+            let fallback = sanitize_identifier(&format!("{view_id}_page"), "page");
+            let id = if used_ids.insert(fallback.clone()) {
+                fallback
+            } else {
+                next_unique_json_id("page", used_ids, counter)
+            };
+            obj.insert("id".to_string(), Value::String(id));
+        }
+    }
+    normalize_view_node_json(root_node, Some("page"), path, used_ids, counter, log);
+}
+
+fn canonical_primitive_type(raw: &str) -> Option<(&'static str, Option<&'static str>)> {
+    let collapsed = collapse(raw);
+    if collapsed.is_empty() {
+        return None;
+    }
+    if let Some(canon) = PRIMITIVE_TYPES
+        .iter()
+        .find(|cand| collapse(cand) == collapsed)
+    {
+        return Some((canon, None));
+    }
+    PRIMITIVE_ALIASES
+        .iter()
+        .find(|(alias, _, _)| *alias == collapsed)
+        .map(|(_, canon, chart)| (*canon, *chart))
+}
+
+fn promote_segmented_options(map: &mut Map<String, Value>, path: &str, log: &mut RepairLog) {
+    let Some(Value::Array(options)) = map.get_mut("options") else {
+        return;
+    };
+    for (idx, opt) in options.iter_mut().enumerate() {
+        let Some(text) = opt.as_str().map(str::to_owned) else {
+            continue;
+        };
+        if log.apply(
+            "repair_envelope_fields",
+            &join_idx(path, idx),
+            "string_option",
+            "option_object",
+        ) {
+            *opt = json!({ "value": text.clone(), "label": text });
+        }
+    }
+}
+
+fn normalize_view_node_json(
+    node: &mut Value,
+    _expected_type: Option<&str>,
+    path: &str,
+    used_ids: &mut BTreeSet<String>,
+    counter: &mut usize,
+    log: &mut RepairLog,
+) {
+    if let Value::String(text) = node {
+        if log.apply("repair_envelope_fields", path, "string_node", "text_node") {
+            let id = next_unique_json_id("text", used_ids, counter);
+            *node = json!({
+                "id": id,
+                "type": "text",
+                "content": text
+            });
+        }
+        return;
+    }
+
+    let Some(obj) = node.as_object_mut() else {
+        return;
+    };
+
+    if let Some(type_str) = obj.get("type").and_then(Value::as_str).map(str::to_owned) {
+        if let Some((canon, implied_chart)) = canonical_primitive_type(&type_str) {
+            if canon != type_str
+                && log.apply(
+                    "alias_primitive_type",
+                    &join_key(path, "type"),
+                    "primitive_alias",
+                    "canonical_primitive",
+                )
+            {
+                obj.insert("type".to_string(), Value::String(canon.to_string()));
+                if let Some(chart_type) = implied_chart {
+                    if !obj.contains_key("chart_type")
+                        && log.apply(
+                            "alias_primitive_type",
+                            &join_key(path, "chart_type"),
+                            "missing",
+                            "canonical_enum_variant",
+                        )
+                    {
+                        obj.insert(
+                            "chart_type".to_string(),
+                            Value::String(chart_type.to_string()),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    let node_type = obj
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("node")
+        .to_string();
+
+    if obj
+        .get("id")
+        .and_then(Value::as_str)
+        .is_none_or(|s| s.trim().is_empty())
+        && log.apply(
+            "fill_default_node_id",
+            &join_key(path, "id"),
+            "missing",
+            "generated_id",
+        )
+    {
+        let id = next_unique_json_id(&node_type, used_ids, counter);
+        obj.insert("id".to_string(), Value::String(id));
+    }
+
+    // Promote shorthand string action bindings (`"action": "open_create"` -> `{"action": "open_create"}`).
+    for binding_key in ["action", "on_tap", "on_delete"] {
+        if let Some(Value::String(action_id)) = obj.get(binding_key).cloned() {
+            if log.apply(
+                "repair_envelope_fields",
+                &join_key(path, binding_key),
+                "string",
+                "action_binding",
+            ) {
+                obj.insert(binding_key.to_string(), json!({ "action": action_id }));
+            }
+        }
+    }
+
+    match node_type.as_str() {
+        "list" => {
+            if let Some(tmpl) = obj.get_mut("item_template") {
+                normalize_view_node_json(
+                    tmpl,
+                    Some("record_row"),
+                    &join_key(path, "item_template"),
+                    used_ids,
+                    counter,
+                    log,
+                );
+            }
+            let empty_path = join_key(path, "empty_state");
+            if let Some(empty) = obj.get_mut("empty_state") {
+                normalize_view_node_json(
+                    empty,
+                    Some("empty_state"),
+                    &empty_path,
+                    used_ids,
+                    counter,
+                    log,
+                );
+            }
+        }
+        "page" => {
+            promote_child_slot(obj, "toolbar", None, path, used_ids, counter, log);
+            promote_child_slot(obj, "children", None, path, used_ids, counter, log);
+        }
+        "metric_grid" => {
+            promote_child_slot(
+                obj,
+                "children",
+                Some("metric_card"),
+                path,
+                used_ids,
+                counter,
+                log,
+            );
+        }
+        "action_chips" => {
+            promote_child_slot(
+                obj,
+                "children",
+                Some("chip_item"),
+                path,
+                used_ids,
+                counter,
+                log,
+            );
+        }
+        "form" => {
+            promote_child_slot(
+                obj,
+                "children",
+                Some("field_input"),
+                path,
+                used_ids,
+                counter,
+                log,
+            );
+        }
+        "section" | "v_stack" | "h_stack" => {
+            promote_child_slot(obj, "children", None, path, used_ids, counter, log);
+        }
+        "segmented_control" => {
+            promote_segmented_options(obj, &join_key(path, "options"), log);
+        }
+        _ => {}
+    }
+}
+
+fn promote_child_slot(
+    parent: &mut Map<String, Value>,
+    slot_key: &str,
+    expected_child_type: Option<&str>,
+    parent_path: &str,
+    used_ids: &mut BTreeSet<String>,
+    counter: &mut usize,
+    log: &mut RepairLog,
+) {
+    let slot_path = join_key(parent_path, slot_key);
+    if let Some(val) = parent.get_mut(slot_key) {
+        if val.is_object() && log.apply("repair_envelope_fields", &slot_path, "object", "array") {
+            let single = std::mem::replace(val, Value::Null);
+            *val = Value::Array(vec![single]);
+        }
+        if let Value::Array(children) = val {
+            for (idx, child) in children.iter_mut().enumerate() {
+                normalize_view_node_json(
+                    child,
+                    expected_child_type,
+                    &join_idx(&slot_path, idx),
+                    used_ids,
+                    counter,
+                    log,
+                );
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// IR level (L1): minimal safe repair of the deserialized candidate
+// ---------------------------------------------------------------------------------------------
+
+/// Applies only the explicit §1.4.2 minimal repairs (exact icon aliases, duplicate
+/// segmented options, and an out-of-range default for newly introduced segmented state).
+///
+/// Semantic edits that are not in the approved rule table (promoting views, inventing metadata,
+/// adding form inputs/mappings, swapping bounds, filling visible copy, or sanitizing IDs) are
+/// deliberately left to the unchanged Gates 1..=4 and model self-healing.
+pub fn auto_repair_candidate_ir(
+    base_ir: Option<&IslandIr>,
+    ir: &mut IslandIr,
+) -> Vec<AppliedRepair> {
+    auto_repair_candidate_ir_with_budget(base_ir, ir, MAX_REPAIRS_PER_ROUND)
+}
+
+/// Same as [`auto_repair_candidate_ir`], but spends at most `max_repairs` from the enclosing
+/// Step Loop round's shared 32-repair budget.
+pub fn auto_repair_candidate_ir_with_budget(
+    base_ir: Option<&IslandIr>,
+    ir: &mut IslandIr,
+    max_repairs: usize,
+) -> Vec<AppliedRepair> {
+    let mut log = RepairLog::with_limit(max_repairs.min(MAX_REPAIRS_PER_ROUND));
+    repair_candidate_ir(base_ir, ir, &mut log);
+    log.into_repairs()
+}
+
+pub(crate) fn repair_candidate_ir(
+    base_ir: Option<&IslandIr>,
+    ir: &mut IslandIr,
+    log: &mut RepairLog,
+) {
+    if !is_whitelisted_icon(&ir.meta.icon) {
+        if let Some(alias) = alias_icon(&ir.meta.icon) {
+            if log.apply(
+                "alias_icon_name",
+                "meta.icon",
+                "unknown_icon",
+                "whitelisted_icon",
+            ) {
+                ir.meta.icon = alias.to_string();
+            }
+        }
+    }
+
+    let mut segmented_bindings: Vec<SegmentedBinding> = Vec::new();
+    let view_ids: Vec<String> = ir.views.keys().cloned().collect();
+    for view_id in view_ids {
+        if let Some(root) = ir.views.get_mut(&view_id) {
+            let mut walker = IrRepairWalker {
+                segmented_bindings: &mut segmented_bindings,
+                log,
+            };
+            walker.repair_node(root, &join_key("views", &view_id));
+        }
+    }
+    clamp_segmented_defaults(base_ir, ir, &segmented_bindings, log);
+}
+
+struct SegmentedBinding {
+    state_key: String,
+    first_value: Option<String>,
+    values: Vec<String>,
+    path: String,
+}
+
+/// `clamp_segmented_default`: only for state introduced / changed by this very output; never invents
+/// state and never rewrites pre-existing state defaults of the base island.
+fn clamp_segmented_defaults(
+    base_ir: Option<&IslandIr>,
+    ir: &mut IslandIr,
+    bindings: &[SegmentedBinding],
+    log: &mut RepairLog,
+) {
+    for binding in bindings {
+        let Some(first) = binding.first_value.as_ref() else {
+            continue;
+        };
+        let Some(spec) = ir.state.get(&binding.state_key) else {
+            continue;
+        };
+        if !matches!(spec.field_type, FieldType::Text | FieldType::Enum) {
+            continue;
+        }
+        let HolmValue::Text(default) = &spec.default else {
+            continue;
+        };
+        if binding.values.iter().any(|v| v == default) {
+            continue;
+        }
+        let introduced_or_changed =
+            base_ir.is_none_or(|base| base.state.get(&binding.state_key) != Some(spec));
+        if !introduced_or_changed {
+            continue;
+        }
+        if log.apply(
+            "clamp_segmented_default",
+            &format!("state.{}.default", binding.state_key),
+            "default_not_in_options",
+            "first_option_value",
+        ) {
+            if let Some(spec) = ir.state.get_mut(&binding.state_key) {
+                spec.default = HolmValue::Text(first.clone());
+            }
+        }
+        let _ = &binding.path;
+    }
+}
+
+struct IrRepairWalker<'a> {
+    segmented_bindings: &'a mut Vec<SegmentedBinding>,
+    log: &'a mut RepairLog,
+}
+
+impl IrRepairWalker<'_> {
+    fn repair_node(&mut self, node: &mut ViewNode, path: &str) {
+        match &mut node.kind {
+            ViewNodeKind::EmptyState { icon: Some(ic), .. }
+            | ViewNodeKind::ChipItem { icon: Some(ic), .. }
+            | ViewNodeKind::Button { icon: Some(ic), .. } => {
+                self.alias_icon_in_place(ic, &join_key(path, "icon"));
+            }
+            ViewNodeKind::IconButton { icon, .. } => {
+                self.alias_icon_in_place(icon, &join_key(path, "icon"));
+            }
+            ViewNodeKind::SegmentedControl {
+                state_key, options, ..
+            } => {
+                self.repair_segmented(state_key, options, path);
+            }
+            _ => {}
+        }
+
+        for (suffix, child) in child_nodes_mut(node) {
+            self.repair_node(child, &format!("{path}.{suffix}"));
+        }
+    }
+
+    fn alias_icon_in_place(&mut self, icon: &mut String, path: &str) {
+        if is_whitelisted_icon(icon) {
+            return;
+        }
+        if let Some(alias) = alias_icon(icon) {
+            if self
+                .log
+                .apply("alias_icon_name", path, "unknown_icon", "whitelisted_icon")
+            {
+                *icon = alias.to_string();
+            }
+        }
+    }
+
+    fn repair_segmented(
+        &mut self,
+        state_key: &str,
+        options: &mut Vec<SegmentedOption>,
+        path: &str,
+    ) {
+        // dedupe_option_value: drop an option only when both `value` and `label` repeat.
+        let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
+        let mut idx = 0usize;
+        while idx < options.len() {
+            let key = (options[idx].value.clone(), options[idx].label.clone());
+            if seen.insert(key) {
+                idx += 1;
+            } else if self.log.apply(
+                "dedupe_option_value",
+                &join_idx(&join_key(path, "options"), idx),
+                "duplicate_option",
+                "absent",
+            ) {
+                options.remove(idx);
+            } else {
+                idx += 1;
+            }
+        }
+        self.segmented_bindings.push(SegmentedBinding {
+            state_key: state_key.to_string(),
+            first_value: options.first().map(|o| o.value.clone()),
+            values: options.iter().map(|o| o.value.clone()).collect(),
+            path: path.to_string(),
+        });
+    }
+}
+
+fn child_nodes_mut(node: &mut ViewNode) -> Vec<(String, &mut ViewNode)> {
+    match &mut node.kind {
+        ViewNodeKind::Page {
+            toolbar, children, ..
+        } => toolbar
+            .iter_mut()
+            .enumerate()
+            .map(|(i, n)| (format!("toolbar[{i}]"), n))
+            .chain(
+                children
+                    .iter_mut()
+                    .enumerate()
+                    .map(|(i, n)| (format!("children[{i}]"), n)),
+            )
+            .collect(),
+        ViewNodeKind::Section { children, .. }
+        | ViewNodeKind::VStack { children, .. }
+        | ViewNodeKind::HStack { children, .. }
+        | ViewNodeKind::MetricGrid { children, .. }
+        | ViewNodeKind::ActionChips { children }
+        | ViewNodeKind::Form { children, .. } => children
+            .iter_mut()
+            .enumerate()
+            .map(|(i, n)| (format!("children[{i}]"), n))
+            .collect(),
+        ViewNodeKind::List {
+            item_template,
+            empty_state,
+            ..
+        } => vec![
+            ("item_template".to_string(), item_template.as_mut()),
+            ("empty_state".to_string(), empty_state.as_mut()),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+/// Converts arbitrary text into a valid `^[a-z][a-z0-9_]{1,47}$` identifier.
+pub(crate) fn sanitize_identifier(raw: &str, fallback_prefix: &str) -> String {
+    let mut out = String::new();
+    let mut prev_underscore = false;
+    for ch in raw.chars() {
+        let lower = ch.to_ascii_lowercase();
+        if lower.is_ascii_lowercase() || lower.is_ascii_digit() {
+            out.push(lower);
+            prev_underscore = false;
+        } else if !prev_underscore && !out.is_empty() {
+            out.push('_');
+            prev_underscore = true;
+        }
+    }
+    while out.ends_with('_') {
+        out.pop();
+    }
+    if !out.bytes().next().is_some_and(|b| b.is_ascii_lowercase()) {
+        let safe_prefix = if fallback_prefix
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_lowercase())
+        {
+            fallback_prefix
+        } else {
+            "node"
+        };
+        if out.is_empty() {
+            out = format!("{safe_prefix}_item");
+        } else {
+            out = format!("{safe_prefix}_{out}");
+        }
+    }
+    if out.len() < 2 {
+        out.push_str("_1");
+    }
+    if out.len() > 48 {
+        out.truncate(48);
+        while out.ends_with('_') {
+            out.pop();
+        }
+        if out.len() < 2 {
+            out = "node_item".to_string();
+        }
+    }
+    out
+}
+
+/// Exact, auditable icon aliases. A substring of an arbitrary model-chosen name is not a synonym.
+fn alias_icon(raw: &str) -> Option<&'static str> {
+    let lower = raw.trim().to_ascii_lowercase();
+    let mapped = match lower.as_str() {
+        "plus-circle" | "plus_circle" => "plus.circle",
+        "plus.square" | "add" => "plus",
+        "trash-can" | "trash_can" | "delete" => "trash.fill",
+        "repeat" | "refresh" | "arrow-repeat" | "arrow.circlepath" => "arrow.clockwise",
+        "wallet" | "banknote" => "creditcard.fill",
+        "yen" => "yensign.circle.fill",
+        "dollar" => "dollarsign.circle.fill",
+        "timer" => "clock.fill",
+        "alarm" => "bell.fill",
+        "edit" => "pencil",
+        "check" => "checkmark.circle.fill",
+        "bar-chart" | "bar_chart" => "chart.bar.fill",
+        "list" => "list.bullet",
+        "settings" | "setting" => "gearshape.fill",
+        _ => return None,
+    };
+    debug_assert!(is_whitelisted_icon(mapped));
+    Some(mapped)
+}

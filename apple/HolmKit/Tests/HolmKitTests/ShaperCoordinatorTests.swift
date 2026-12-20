@@ -1,0 +1,177 @@
+import Foundation
+import Testing
+@testable import HolmKit
+
+actor StubLlmClient: LlmCompleting {
+    private var responses: [String]
+    private(set) var callCount: Int = 0
+    private let delay: Duration?
+
+    init(responses: [String], delay: Duration? = nil) {
+        self.responses = responses
+        self.delay = delay
+    }
+
+    func complete(system: String, user: String) async throws -> String {
+        callCount += 1
+        if let delay {
+            try await Task.sleep(for: delay)
+        }
+        try Task.checkCancellation()
+        if responses.isEmpty {
+            return "{}"
+        }
+        return responses.removeFirst()
+    }
+}
+
+actor StepLoopTrackingEngine: HolmEngineClient {
+    private let inner = PreviewMockEngineClient()
+    private(set) var discardedSessionIds: [String] = []
+    private(set) var cancelledRefineSessionIds: [String] = []
+    private(set) var refineInstructions: [String] = []
+    private(set) var stepInputs: [String] = []
+
+    func listIslands() async throws -> [IslandSummary] { try await inner.listIslands() }
+
+    func loadIslandSnapshot(islandId: String, viewId: String, params: [String: HolmValue], viewState: [String: HolmValue], snapshotSeq: UInt64, nowMs: Int64, tzOffsetSecs: Int32) async throws -> ResolvedArena {
+        try await inner.loadIslandSnapshot(islandId: islandId, viewId: viewId, params: params, viewState: viewState, snapshotSeq: snapshotSeq, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+    }
+
+    func loadMenuBarSnapshot(islandId: String, viewState: [String: HolmValue], snapshotSeq: UInt64, nowMs: Int64, tzOffsetSecs: Int32) async throws -> MenuBarSnapshot {
+        try await inner.loadMenuBarSnapshot(islandId: islandId, viewState: viewState, snapshotSeq: snapshotSeq, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+    }
+
+    func executeAction(islandId: String, actionId: String, args: [String: HolmValue], formDraft: [String: HolmValue], viewId: String, params: [String: HolmValue], viewState: [String: HolmValue], snapshotSeq: UInt64, nowMs: Int64, tzOffsetSecs: Int32) async throws -> ActionOutcome {
+        try await inner.executeAction(islandId: islandId, actionId: actionId, args: args, formDraft: formDraft, viewId: viewId, params: params, viewState: viewState, snapshotSeq: snapshotSeq, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+    }
+
+    func beginShape(islandId: String?, targetIrNodeId: String?, userInstruction: String) async throws -> ShapeStep {
+        try await inner.beginShape(islandId: islandId, targetIrNodeId: targetIrNodeId, userInstruction: userInstruction)
+    }
+
+    func refineShape(sessionId: String, followUpInstruction: String, targetIrNodeId: String?) async throws -> ShapeStep {
+        refineInstructions.append(followUpInstruction)
+        return try await inner.refineShape(sessionId: sessionId, followUpInstruction: followUpInstruction, targetIrNodeId: targetIrNodeId)
+    }
+
+    func stepShape(sessionId: String, rawLlmOutput: String) async throws -> ShapeStep {
+        stepInputs.append(rawLlmOutput)
+        return try await inner.stepShape(sessionId: sessionId, rawLlmOutput: rawLlmOutput)
+    }
+
+    func commitShape(sessionId: String) async throws -> RevisionInfo {
+        try await inner.commitShape(sessionId: sessionId)
+    }
+
+    func discardShape(sessionId: String) async throws {
+        discardedSessionIds.append(sessionId)
+        try await inner.discardShape(sessionId: sessionId)
+    }
+
+    func cancelRefine(sessionId: String) async throws {
+        cancelledRefineSessionIds.append(sessionId)
+        try await inner.cancelRefine(sessionId: sessionId)
+    }
+
+    func listRevisions(islandId: String) async throws -> [RevisionInfo] {
+        try await inner.listRevisions(islandId: islandId)
+    }
+
+    func rollbackToRevision(islandId: String, revId: String) async throws -> RevisionInfo {
+        try await inner.rollbackToRevision(islandId: islandId, revId: revId)
+    }
+
+    func exportIslandJson(islandId: String) async throws -> String {
+        try await inner.exportIslandJson(islandId: islandId)
+    }
+}
+
+@Suite("ShaperCoordinator Step Loop Tests")
+struct ShaperCoordinatorTests {
+    @Test("Step loop self-heals after initial invalid patch and reaches preview")
+    @MainActor
+    func testStepLoopSelfHealingSuccess() async throws {
+        let tracker = StepLoopTrackingEngine()
+        let service = HolmEngineService(client: tracker)
+        // First response intentionally fails gate check; second succeeds
+        let llm = StubLlmClient(responses: ["INVALID_PATCH", "{\"ops\":[]}"])
+        let coordinator = ShaperCoordinator(engine: service, llmClient: llm)
+
+        let task = coordinator.startShaping(
+            islandId: "caffeine_tracker",
+            targetIrNodeId: "sec_metrics",
+            instruction: "增加晚间睡眠提醒"
+        )
+        await task.value
+
+        #expect(await llm.callCount == 2)
+        let inputs = await tracker.stepInputs
+        #expect(inputs == ["INVALID_PATCH", "{\"ops\":[]}"])
+
+        guard case let .preview(_, summary, changes, _) = coordinator.phase else {
+            Issue.record("Expected preview phase, got \(coordinator.phase)")
+            return
+        }
+        #expect(summary.contains("增加晚间睡眠提醒"))
+        #expect(changes.first?.targetIrNodeId == "sec_metrics")
+
+        let rev = try await coordinator.applyPreview()
+        #expect(rev.schemaRev == 3)
+        if case let .committed(committedRev) = coordinator.phase {
+            #expect(committedRev.revId == rev.revId)
+        } else {
+            Issue.record("Expected committed phase")
+        }
+    }
+
+    @Test("Step loop stops and reports diagnostics after exceeding retry budget")
+    @MainActor
+    func testStepLoopExceedsRetryBudget() async {
+        let tracker = StepLoopTrackingEngine()
+        let service = HolmEngineService(client: tracker)
+        let llm = StubLlmClient(responses: Array(repeating: "INVALID_PATCH", count: 6))
+        let coordinator = ShaperCoordinator(engine: service, llmClient: llm)
+
+        let task = coordinator.startShaping(
+            islandId: "daily_ledger",
+            targetIrNodeId: nil,
+            instruction: "添加非法公式"
+        )
+        await task.value
+
+        #expect(await llm.callCount == 6)
+        guard case let .failed(message, diagnostics) = coordinator.phase else {
+            Issue.record("Expected failed phase, got \(coordinator.phase)")
+            return
+        }
+        #expect(message.contains("5 次"))
+        #expect(diagnostics.first?.gate == "Gate2")
+    }
+
+    @Test("Cancelling in-flight shaping cancels LLM Task and discards Rust session")
+    @MainActor
+    func testStepLoopTaskCancellation() async throws {
+        let tracker = StepLoopTrackingEngine()
+        let service = HolmEngineService(client: tracker)
+        let llm = StubLlmClient(responses: ["{\"ops\":[]}"], delay: .seconds(5))
+        let coordinator = ShaperCoordinator(engine: service, llmClient: llm)
+
+        let task = coordinator.startShaping(
+            islandId: nil,
+            targetIrNodeId: nil,
+            instruction: "新建读书笔记岛"
+        )
+
+        // Wait until LLM call is in-flight
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(coordinator.isRunning)
+
+        await coordinator.discardOrCancel()
+        await task.value
+
+        #expect(coordinator.phase == .idle)
+        let discarded = await tracker.discardedSessionIds
+        #expect(discarded.count == 1)
+    }
+}

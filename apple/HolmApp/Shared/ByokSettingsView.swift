@@ -1,0 +1,79 @@
+import HolmKit
+import SwiftUI
+
+/// Settings container presenting the three-layer `ModelHubSettingsView` alongside
+/// macOS Desktop & Menu Bar configuration in a native `TabView`.
+public struct ByokSettingsView: View {
+    @Bindable public var appModel: HolmAppModel
+
+    public init(appModel: HolmAppModel) {
+        self.appModel = appModel
+    }
+
+    public var body: some View {
+        #if os(macOS)
+        TabView {
+            ModelHubSettingsView(store: appModel.modelHub)
+                .tabItem {
+                    Label("模型与渠道", systemImage: "cpu")
+                }
+
+            DesktopMenuBarSettingsTab(appModel: appModel)
+                .tabItem {
+                    Label("桌面与菜单栏", systemImage: "menubar.rectangle")
+                }
+        }
+        #else
+        ModelHubSettingsView(store: appModel.modelHub)
+        #endif
+    }
+}
+
+#if os(macOS)
+private struct DesktopMenuBarSettingsTab: View {
+    @Bindable var appModel: HolmAppModel
+    @Environment(\.dismiss) private var dismiss
+
+    private var pinnedIslandSelection: Binding<String> {
+        Binding(
+            get: { appModel.pinnedIslandId ?? "" },
+            set: { newValue in
+                appModel.pinnedIslandId = newValue.isEmpty ? nil : newValue
+            }
+        )
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("菜单栏常驻微视图") {
+                    Toggle("在菜单栏显示 Holm 微视图", isOn: $appModel.isMenuBarEnabled)
+
+                    Picker("菜单栏钉选小岛", selection: pinnedIslandSelection) {
+                        Text("跟随当前主窗口小岛").tag("")
+                        ForEach(appModel.store.islands) { island in
+                            Text(island.name).tag(island.islandId)
+                        }
+                    }
+                    .disabled(!appModel.isMenuBarEnabled)
+                }
+
+                Section {
+                    Text("关闭菜单栏图标后，可随时按 ⌘, 打开设置重新开启；关闭主窗口时 Holm 仍可在菜单栏常驻运行，并可一键唤醒主窗口。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("桌面与菜单栏")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+#endif

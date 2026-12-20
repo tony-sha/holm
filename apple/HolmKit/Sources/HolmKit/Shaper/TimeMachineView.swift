@@ -1,0 +1,171 @@
+import SwiftUI
+
+/// Immutable revision timeline enabling lossless Time Machine rollback (via Gate 2 + Gate 3).
+public struct TimeMachineView: View {
+    @Bindable public var store: IslandStore
+    public let onDismiss: (() -> Void)?
+    /// When set, concurrent-fork / quarantined revision branches from E2EE sync are listed above the history.
+    public let syncCoordinator: SyncCoordinator?
+
+    @State private var revisions: [RevisionInfo] = []
+    @State private var isLoading: Bool = true
+    @State private var errorMessage: String?
+    @State private var rollbackCandidate: RevisionInfo?
+
+    public init(
+        store: IslandStore,
+        syncCoordinator: SyncCoordinator? = nil,
+        onDismiss: (() -> Void)? = nil
+    ) {
+        self.store = store
+        self.syncCoordinator = syncCoordinator
+        self.onDismiss = onDismiss
+    }
+
+    private var hasSyncBranches: Bool {
+        guard let syncCoordinator, let islandId = store.currentIslandId else { return false }
+        return !syncCoordinator.forks(for: islandId).isEmpty
+            || !syncCoordinator.quarantined(for: islandId).isEmpty
+    }
+
+    public var body: some View {
+        NavigationStack {
+            Group {
+                if isLoading {
+                    ProgressView("加载版本历史...")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let errorMessage {
+                    ContentUnavailableView(
+                        "加载失败",
+                        systemImage: "exclamationmark.triangle",
+                        description: Text(errorMessage)
+                    )
+                } else if revisions.isEmpty, !hasSyncBranches {
+                    ContentUnavailableView(
+                        "暂无历史版本",
+                        systemImage: "clock.arrow.circlepath",
+                        description: Text("当前小岛尚无版本记录。")
+                    )
+                } else {
+                    List {
+                        if let syncCoordinator {
+                            TimeMachineSyncBranchesSection(
+                                coordinator: syncCoordinator,
+                                islandId: store.currentIslandId,
+                                onSelectBranchToRollback: { branchRevId in
+                                    selectSyncBranch(branchRevId)
+                                }
+                            )
+                        }
+
+                        ForEach(revisions) { rev in
+                            HStack(alignment: .top, spacing: DesignTokens.Spacing.md) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: DesignTokens.Spacing.xs) {
+                                        Text("v\(rev.schemaRev)")
+                                            .font(.headline.monospacedDigit())
+                                        if rev.isHead {
+                                            Text("当前 HEAD")
+                                                .font(.caption2.weight(.semibold))
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(Color.green.opacity(0.16), in: Capsule())
+                                                .foregroundStyle(.green)
+                                        }
+                                    }
+                                    Text(rev.summary)
+                                        .font(.subheadline)
+                                    Text(formatTimestamp(rev.createdAtMs))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                Spacer()
+
+                                if !rev.isHead {
+                                    Button("回滚至此版本") {
+                                        rollbackCandidate = rev
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Time Machine 版本历史")
+            .toolbar {
+                if let onDismiss {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("完成") {
+                            onDismiss()
+                        }
+                    }
+                }
+            }
+            .task {
+                await reloadRevisions()
+            }
+            .confirmationDialog(
+                "确认无损回滚？",
+                isPresented: Binding(
+                    get: { rollbackCandidate != nil },
+                    set: { if !$0 { rollbackCandidate = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: rollbackCandidate
+            ) { target in
+                Button("回滚至 v\(target.schemaRev)") {
+                    Task {
+                        do {
+                            _ = try await store.rollbackToRevision(target.revId)
+                            await reloadRevisions()
+                            onDismiss?()
+                        } catch {
+                            errorMessage = error.localizedDescription
+                        }
+                    }
+                }
+                Button("取消", role: .cancel) {
+                    rollbackCandidate = nil
+                }
+            } message: { target in
+                Text("将通过 Shadow Dry-Run 验证并追加新的 HEAD 版本，现有业务记录一行不删。")
+            }
+        }
+    }
+
+    /// "切换到此分支": HEAD becomes a lossless copy of the chosen fork revision, then the fork is marked resolved.
+    private func selectSyncBranch(_ branchRevId: String) {
+        Task {
+            do {
+                _ = try await store.rollbackToRevision(branchRevId)
+                if let branch = syncCoordinator?.forkBranches.first(where: { $0.branchRevId == branchRevId }) {
+                    try? await syncCoordinator?.resolveFork(branch)
+                }
+                await reloadRevisions()
+                onDismiss?()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func reloadRevisions() async {
+        isLoading = true
+        errorMessage = nil
+        do {
+            revisions = try await store.fetchRevisions()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isLoading = false
+    }
+
+    private func formatTimestamp(_ ms: Int64) -> String {
+        let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
+}

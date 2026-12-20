@@ -1,0 +1,13 @@
+// Copy to apple/Config/LocalSigning.xcconfig (gitignored) and uncomment what you need.
+// `./scripts/setup-ios-project.sh [--team <TEAM_ID>] [--bundle-prefix <prefix>]` does this for you.
+//
+// Free personal Apple ID ("Personal Team") works for on-device runs: Holm does not use
+// iCloud / push / App Groups entitlements, so no paid developer program is required.
+
+// Your 10-character Apple Developer Team ID (Xcode > Settings > Accounts > Team, or
+// the "OU" field of your "Apple Development" certificate in Keychain Access).
+// DEVELOPMENT_TEAM = XXXXXXXXXX
+
+// Bundle ids must be globally unique per Apple account; pick your own reverse-DNS prefix.
+// The final identifier is $(HOLM_BUNDLE_ID_PREFIX).app
+// HOLM_BUNDLE_ID_PREFIX = com.example.yourname.holm

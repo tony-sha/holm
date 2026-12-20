@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="${lang}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="${description}">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f6f7f2">
+  <title>${title}</title>
+  <link rel="icon" href="${prefix}assets/holm-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="${prefix}assets/style.css">
+  <link rel="alternate" hreflang="${other_lang}" href="${language_target}">
+  <script src="${prefix}assets/site.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">${skip}</a>
+  <header class="site-header wrap">
+    <a class="brand" href="./" aria-label="${home}"><img src="${prefix}assets/holm-icon.svg" width="36" height="36" alt="">Holm</a>
+    <nav aria-label="${navigation}">
+      <a href="#how-it-works">${nav_demo}</a>
+      <a href="#platforms">${nav_platforms}</a>
+      <a href="#install">${nav_start}</a>
+      <a class="language" href="${language_target}" lang="${other_lang}" hreflang="${other_lang}" data-language>${language_label}</a>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span>${eyebrow}</p>
+      <h1 id="hero-title">${headline_a}<br><em>${headline_b}</em></h1>
+      <p class="hero-description">${hero_description}</p>
+      <div class="hero-actions">
+        <a class="button primary" href="#install">${primary_cta}<span aria-hidden="true">↗</span></a>
+        <a class="button secondary" href="https://github.com/tony-sha/holm">${github_cta}<span aria-hidden="true">↗</span></a>
+      </div>
+      <p class="hero-note">${hero_note}</p>
+      <div class="product-frame">
+        <div class="window-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Holm / Caffeine Tracker</span><span class="local-label">${local_label}</span></div>
+        <a class="screenshot-link" href="${prefix}assets/local-island.svg" aria-label="${open_screenshot}"><img class="hero-image" src="${prefix}assets/local-island.svg" width="1120" height="520" alt="${local_alt}" fetchpriority="high"></a>
+        <div class="frame-footer"><span class="status-dot" aria-hidden="true"></span>${capture_caption}</div>
+      </div>
+      <div class="principles" role="group" aria-label="${principles_label}"><span>${principle_native}</span><span>${principle_local}</span><span>${principle_key}</span></div>
+    </section>
+    <section id="how-it-works" class="demo-section section-pad" aria-labelledby="demo-title">
+      <div class="wrap">
+        <div class="section-heading"><div><p class="eyebrow">01 / ${demo_eyebrow}</p><h2 id="demo-title">${demo_title}</h2></div><p>${demo_intro}</p></div>
+        <ol class="steps">
+          <li><span class="step-number">01</span><h3>${step_one_title}</h3><p>${step_one_body}</p></li>
+          <li><span class="step-number">02</span><h3>${step_two_title}</h3><p>${step_two_body}</p></li>
+          <li><span class="step-number">03</span><h3>${step_three_title}</h3><p>${step_three_body}</p></li>
+        </ol>
+        <div class="scene-controls" role="group" aria-label="${scene_label}" hidden>
+          <button type="button" data-scene="original" aria-pressed="true" aria-controls="scene-original scene-preview">${scene_original}</button>
+          <button type="button" data-scene="preview" aria-pressed="false" aria-controls="scene-original scene-preview">${scene_preview}</button>
+        </div>
+        <figure id="scene-original" class="demo-figure">
+          <a href="${prefix}assets/local-island.svg" aria-label="${open_screenshot}"><img src="${prefix}assets/local-island.svg" width="1120" height="520" alt="${local_alt}" loading="lazy"></a>
+          <figcaption>${original_caption}</figcaption>
+        </figure>
+        <figure id="scene-preview" class="demo-figure">
+          <a href="${prefix}assets/ghost-preview.svg" aria-label="${open_preview}"><img src="${prefix}assets/ghost-preview.svg" width="1120" height="520" alt="${preview_alt}" loading="lazy"></a>
+          <figcaption>${preview_caption}</figcaption>
+        </figure>
+        <p class="fine-print demo-note">${demo_note}</p>
+      </div>
+    </section>
+    <section class="wrap section-pad" aria-labelledby="data-title">
+      <div class="data-grid">
+        <div><p class="eyebrow">02 / ${data_eyebrow}</p><h2 id="data-title">${data_title}</h2><p class="section-copy">${data_description}</p><a class="text-link" href="https://github.com/tony-sha/holm/blob/main/SECURITY.md">${privacy_link}<span aria-hidden="true"> ↗</span></a></div>
+        <div class="data-details">
+          <article><span class="detail-symbol" aria-hidden="true">↳</span><div><h3>${data_one_title}</h3><p>${data_one_body}</p></div></article>
+          <article><span class="detail-symbol" aria-hidden="true">◇</span><div><h3>${data_two_title}</h3><p>${data_two_body}</p></div></article>
+          <article><span class="detail-symbol" aria-hidden="true">↶</span><div><h3>${data_three_title}</h3><p>${data_three_body}</p></div></article>
+        </div>
+      </div>
+    </section>
+    <section id="platforms" class="wrap section-pad platform-section" aria-labelledby="platform-title">
+      <div class="section-heading"><div><p class="eyebrow">03 / ${platform_eyebrow}</p><h2 id="platform-title">${platform_title}</h2></div><p>${platform_intro}</p></div>
+      <div class="platform-grid">
+        <article class="platform-card"><span class="platform-status">${mac_status}</span><h3>macOS</h3><p class="platform-spec">Apple silicon · macOS 15+</p><p>${mac_body}</p><a class="text-link" href="#install">${mac_link} →</a></article>
+        <article class="platform-card"><span class="platform-status neutral">${ios_status}</span><h3>iPhone</h3><p class="platform-spec">iOS 18+ · Xcode</p><p>${ios_body}</p><a class="text-link" href="https://github.com/tony-sha/holm/blob/main/docs/launch/INSTALL.md#iphone-developer-install">${ios_link} →</a></article>
+        <article class="platform-card"><span class="platform-status neutral">${future_status}</span><h3>${future_title}</h3><p class="platform-spec">${future_spec}</p><p>${future_body}</p><a class="text-link" href="https://github.com/tony-sha/holm#roadmap">${future_link} →</a></article>
+      </div>
+    </section>
+    <section id="install" class="install-section section-pad" aria-labelledby="install-title">
+      <div class="wrap install-grid">
+        <div><p class="eyebrow">04 / ${install_eyebrow}</p><h2 id="install-title">${install_title}</h2><p class="section-copy">${install_description}</p><div class="download-state">${download_block}</div><p class="fine-print">${license_note}</p></div>
+        <div class="quickstart"><p class="code-label">${code_label}</p><pre tabindex="0" role="region" aria-label="${code_aria}"><code>git clone https://github.com/tony-sha/holm.git
+cd holm
+./scripts/bootstrap-env.sh
+./scripts/build-xcframework.sh
+./scripts/package-macos-app.sh --release
+open build/Holm.app</code></pre><p>${quickstart_note}</p><a class="text-link" href="https://github.com/tony-sha/holm/blob/main/docs/launch/INSTALL.md">${install_guide} →</a></div>
+      </div>
+    </section>
+    <section class="wrap closing section-pad"><p class="eyebrow">${closing_eyebrow}</p><h2>${closing_title}</h2><p>${closing_body}</p><a class="button secondary" href="https://github.com/tony-sha/holm/blob/main/CONTRIBUTING.md">${contribute_cta}<span aria-hidden="true">↗</span></a></section>
+  </main>
+  <footer class="site-footer wrap"><a class="brand" href="./"><img src="${prefix}assets/holm-icon.svg" width="28" height="28" alt="">Holm</a><p>${footer_note}</p><nav aria-label="${footer_navigation}"><a href="https://github.com/tony-sha/holm">GitHub</a><a href="https://github.com/tony-sha/holm/blob/main/SECURITY.md">${footer_privacy}</a><a href="${language_target}" lang="${other_lang}" data-language>${language_label}</a></nav></footer>
+</body>
+</html>
