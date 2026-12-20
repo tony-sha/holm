@@ -702,3 +702,221 @@ fn unrecoverable_garbage_returns_parse_diagnostic() {
     assert_eq!(err.code, "llm_output_parse_error");
     assert_eq!(err.gate, 1);
 }
+
+// ---------------------------------------------------------------------------
+// L3 minified JSON bracket repair & string/escape/comma hardening
+// ---------------------------------------------------------------------------
+
+#[test]
+fn valid_json_with_holm_expr_single_quotes_and_cjk_smart_quotes_is_untouched() {
+    let raw = r#"{"kind":"create_island","ir_version":"0.5","meta":{"island_id":"sub_mgr","name":"“订阅”管理","icon":"calendar","accent":"indigo"},"queries":{"q":{"entity":"sub","filter":"status == 'active'"}},"views":{"home":{"id":"home","type":"page","title":"我的“订阅”"}}}"#;
+    let out = normalize_output(raw, &NormalizeContext::default()).expect("valid JSON");
+    assert_eq!(out.value["queries"]["q"]["filter"], "status == 'active'");
+    assert_eq!(out.value["meta"]["name"], "“订阅”管理");
+    assert_eq!(out.value["views"]["home"]["title"], "我的“订阅”");
+    assert!(
+        out.repairs.is_empty(),
+        "valid strict JSON must not record repairs: {:?}",
+        out.repairs
+    );
+}
+
+#[test]
+fn invalid_single_quote_escape_and_literal_control_chars_in_double_quotes_repaired() {
+    let raw = "{\"kind\":\"patch\",\"summary\":\"第一行\n第二行\t备注\",\"ops\":[{\"op\":\"ui.update_node\",\"view_id\":\"home\",\"node_id\":\"n1\",\"props_patch\":{\"value\":\"coalesce(form.note, \\'无\\')\"}}]}";
+    let out = normalize_output(raw, &NormalizeContext::default()).expect("should recover");
+    assert_eq!(out.value["summary"], "第一行\n第二行\t备注");
+    assert_eq!(
+        out.value["ops"][0]["props_patch"]["value"],
+        "coalesce(form.note, '无')"
+    );
+    assert!(out
+        .repairs
+        .iter()
+        .any(|r| r.code == "fix_trailing_comma_and_quotes"));
+}
+
+#[test]
+fn missing_commas_and_unescaped_inner_quotes_are_repaired() {
+    let missing_comma =
+        r#"{"kind":"patch" "summary":"s" "ops":[{"op":"toast" "message":"ok"}{"op":"dismiss"}]}"#;
+    let out = normalize_output(missing_comma, &NormalizeContext::default()).expect("missing comma");
+    assert_eq!(out.value["kind"], "patch");
+    assert_eq!(out.value["summary"], "s");
+    assert_eq!(out.value["ops"].as_array().unwrap().len(), 2);
+
+    let inner_quote = r#"{"kind":"patch","summary":"点击"添加"按钮","ops":[]}"#;
+    let out2 = normalize_output(inner_quote, &NormalizeContext::default()).expect("inner quotes");
+    assert_eq!(out2.value["summary"], "点击\"添加\"按钮");
+}
+
+#[test]
+fn minified_create_island_missing_schema_brace_and_miscounted_closing_runs_recovered() {
+    // Mirrors the real single-line GPT-6.2 Sol failure mode:
+    // 1) 4 `}` instead of 5 `}` after `schema.entities.subscription.fields.notes` before `"state"`
+    // 2) `}}}]}}` (1 extra `}`) before sibling array node `{"id":"home_actions",...}`
+    // 3) `}}]}]}]}` (extra `]}`) before sibling page `"add_sub"` inside `views`
+    // 4) trailing `"actions"` MUST survive intact (not be truncated at bogus depth == 0)
+    let dirty = concat!(
+        r#"{"kind":"create_island","ir_version":"0.5","#,
+        r#""meta":{"island_id":"sub_test","name":"订阅管理","icon":"calendar","accent":"indigo"},"#,
+        r#""schema":{"entities":{"subscription":{"fields":{"name":{"field_type":"text","required":true,"default":""},"notes":{"field_type":"text","required":false,"default":""}}}},"#,
+        r#""state":{"filter":{"field_type":"text","default":"active"}},"#,
+        r#""queries":{"active_subs":{"entity":"subscription","filter":"name != ''"}},"#,
+        r#""views":{"home":{"id":"home_page","type":"page","title":"订阅管理","children":["#,
+        r#"{"id":"sec_list","type":"section","title":"列表","children":["#,
+        r#"{"id":"sub_list","type":"list","data":"queries.active_subs","item_template":{"id":"sub_row","type":"record_row","title":"{{item.name}}"},"empty_state":{"id":"sub_empty","type":"empty_state","title":"暂无订阅"},"on_delete":{"action":"del_sub","params":{"record_id":"{{item._id}}"}}}]}}"#,
+        r#",{"id":"home_actions","type":"action_chips","children":[{"id":"add_chip","type":"chip_item","label":"新增","action":"open_add"}]}]}]}"#,
+        r#","add_sub":{"id":"add_sub_page","type":"page","title":"新增订阅","children":[{"id":"add_form","type":"form","entity":"subscription","mode":"create","submit_action":{"action":"save_sub"},"children":[{"id":"in_name","type":"field_input","field":"name","label":"名称"}]}]}}},"#,
+        r#""actions":{"open_add":{"confirm":null,"steps":[{"op":"navigate","view_id":"add_sub","presentation":"sheet"}]},"save_sub":{"confirm":null,"steps":[{"op":"toast","message":"已保存","tone":"success"}]},"del_sub":{"confirm":null,"steps":[{"op":"delete_record","entity":"subscription","record_id":"args.record_id"}]}}}"#
+    );
+
+    let out = normalize_output(dirty, &NormalizeContext::default())
+        .expect("stack-guided bracket repair must recover minified create_island");
+    let v = &out.value;
+    assert_eq!(v["kind"], "create_island");
+    assert!(v["schema"]["entities"]["subscription"].is_object());
+    assert!(v["schema"].get("state").is_none());
+    assert!(v["schema"].get("views").is_none());
+    assert!(v["state"]["filter"].is_object());
+    assert!(v["queries"]["active_subs"].is_object());
+    assert!(v["views"]["home"].is_object());
+    assert!(v["views"]["add_sub"].is_object());
+    assert!(v["actions"]["open_add"].is_object());
+    assert!(v["actions"]["save_sub"].is_object());
+    assert!(v["actions"]["del_sub"].is_object());
+    // Form.submit_action object wrapper unwrapped to string action id.
+    assert_eq!(
+        v["views"]["add_sub"]["children"][0]["submit_action"],
+        "save_sub"
+    );
+    // Toast tone "success" canonicalized to "positive".
+    assert_eq!(v["actions"]["save_sub"]["steps"][0]["tone"], "positive");
+    // Audit trail records bracket repair and does NOT spuriously record strip_code_fence.
+    let codes: Vec<&str> = out.repairs.iter().map(|r| r.code.as_str()).collect();
+    assert!(codes.contains(&"repair_bracket_nesting"), "codes={codes:?}");
+    assert!(!codes.contains(&"strip_code_fence"), "codes={codes:?}");
+}
+
+#[test]
+fn balanced_but_misnested_schema_lifts_top_level_sections() {
+    // Missing `}` after `schema` balanced by missing `}` at EOF -> valid JSON syntax,
+    // but `state`/`queries`/`views`/`actions` sit inside `schema`.
+    let raw = r#"{"kind":"create_island","ir_version":"0.5","meta":{"island_id":"lift_test","name":"测试","icon":"calendar","accent":"teal"},"schema":{"entities":{"item":{"fields":{"name":{"field_type":"text","required":true,"default":""}}}},"state":{},"queries":{},"views":{"home":{"id":"home","type":"page","title":"首页"}},"actions":{}}}"#;
+    let out = normalize_output(raw, &NormalizeContext::default()).expect("lift succeeds");
+    assert!(out.value["views"]["home"].is_object());
+    assert!(out.value["actions"].is_object());
+    assert!(out.value["schema"].get("views").is_none());
+    assert!(out.value["schema"].get("actions").is_none());
+}
+
+#[test]
+fn tone_unambiguous_aliases_normalized_while_unknown_values_left_for_gate() {
+    let v = json!({
+        "kind": "patch",
+        "ops": [
+            {"op": "toast", "message": "a", "tone": "success"},
+            {"op": "toast", "message": "b", "tone": "error"},
+            {"op": "toast", "message": "c", "tone": "info"},
+            {"op": "toast", "message": "d", "tone": "indigo"},
+            {"op": "toast", "message": "e", "tone": "not_a_tone"}
+        ]
+    });
+    let out = normalize_value(v, &NormalizeContext::default()).value;
+    assert_eq!(out["ops"][0]["tone"], "positive");
+    assert_eq!(out["ops"][1]["tone"], "danger");
+    assert_eq!(out["ops"][2]["tone"], "accent");
+    assert_eq!(out["ops"][3]["tone"], "accent");
+    assert_eq!(out["ops"][4]["tone"], "not_a_tone");
+}
+
+#[test]
+fn syntax_error_caret_aligns_correctly_after_cjk_characters() {
+    let storage = holm_storage::HolmStorage::open_in_memory().unwrap();
+    let store = holm_agent_bridge::ShaperSessionStore::new();
+    let sid = match store
+        .begin_shape(
+            &storage,
+            holm_agent_bridge::ShapeRequest {
+                mode: holm_agent_bridge::ShapeMode::CreateIsland,
+                instruction: "测试中文列偏移对齐".to_string(),
+            },
+        )
+        .unwrap()
+    {
+        holm_agent_bridge::ShapeStep::NeedLlm { session_id, .. } => session_id,
+        other => panic!("expected NeedLlm, got {other:?}"),
+    };
+    let broken = r#"{"a":"中文中文中文","b":bad}"#;
+    let step = store
+        .step_shape(&storage, &sid, broken, 1_765_950_000_000, 8 * 3600)
+        .unwrap();
+    let holm_agent_bridge::ShapeStep::NeedLlm { user_prompt, .. } = step else {
+        panic!("expected NeedLlm");
+    };
+    let block = user_prompt
+        .split("```text\n")
+        .nth(1)
+        .expect("missing text fence")
+        .split("\n```")
+        .next()
+        .unwrap();
+    let mut lines = block.lines();
+    let code_line = lines.next().unwrap();
+    let caret_line = lines.next().unwrap();
+    let caret_pos = caret_line.chars().position(|c| c == '^').unwrap();
+    let pointed_char = code_line.chars().nth(caret_pos).unwrap();
+    assert_eq!(
+        pointed_char, 'b',
+        "caret must point at 'b' in 'bad', got {pointed_char:?} in:\n{code_line}\n{caret_line}"
+    );
+}
+
+#[test]
+fn unrecoverable_syntax_error_includes_caret_context_and_redacts_secrets() {
+    let storage = holm_storage::HolmStorage::open_in_memory().unwrap();
+    let store = holm_agent_bridge::ShaperSessionStore::new();
+    let sid = match store
+        .begin_shape(
+            &storage,
+            holm_agent_bridge::ShapeRequest {
+                mode: holm_agent_bridge::ShapeMode::CreateIsland,
+                instruction: "测试语法错误脱敏定位".to_string(),
+            },
+        )
+        .unwrap()
+    {
+        holm_agent_bridge::ShapeStep::NeedLlm { session_id, .. } => session_id,
+        other => panic!("expected NeedLlm, got {other:?}"),
+    };
+    let broken = r#"{"kind":"patch","summary":"ok","ops":[{"token":"sk-testsecretkey123456","phone":13812345678, bad]}"#;
+    let err = normalize_output(broken, &NormalizeContext::default()).unwrap_err();
+    assert_eq!(err.code, "llm_output_parse_error");
+    assert!(err.hint.contains("at line 1 column "), "hint={}", err.hint);
+
+    let step = store
+        .step_shape(&storage, &sid, broken, 1_765_950_000_000, 8 * 3600)
+        .unwrap();
+    let holm_agent_bridge::ShapeStep::NeedLlm { user_prompt, .. } = step else {
+        panic!("expected NeedLlm");
+    };
+    let context_section = user_prompt
+        .split("### JSON 语法错误位置")
+        .nth(1)
+        .expect("missing syntax caret section")
+        .split("### 上一次输出")
+        .next()
+        .unwrap();
+    assert!(
+        context_section.contains("Context (line 1, col ") && context_section.contains('^'),
+        "expected caret snippet in context section: {context_section}"
+    );
+    assert!(
+        !context_section.contains("sk-testsecretkey123456"),
+        "context section must redact secret-like token: {context_section}"
+    );
+    assert!(
+        !context_section.contains("13812345678"),
+        "context section must redact long digit run: {context_section}"
+    );
+}

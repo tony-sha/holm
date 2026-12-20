@@ -32,7 +32,7 @@ pub const STALL_FINGERPRINT_LIMIT: u8 = 3;
 pub const MAX_HEAL_DIAGNOSTICS: usize = 8;
 
 /// Maximum bytes of the previous raw output embedded in a self-heal prompt.
-pub const MAX_HEAL_PREV_OUTPUT_BYTES: usize = 4_096;
+pub const MAX_HEAL_PREV_OUTPUT_BYTES: usize = 12_288;
 
 /// Self-heal escalation level (design §1.4.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -839,11 +839,26 @@ fn parse_normalized_shape_output(value: &Value) -> Result<ShapeOutput, Box<Diagn
     })
 }
 
-/// Stable FNV-1a fingerprint of the sorted `(gate, code, path)` diagnostic set.
+/// Stable FNV-1a fingerprint of the sorted diagnostic failure set.
+///
+/// For `Gate 1` `llm_output_parse_error` diagnostics, includes the normalized error summary
+/// (e.g. `expected ',' or '}' at line 1 column 2475`, without any context snippet text) so
+/// distinct syntax/schema failures at different positions or categories do not falsely trip the
+/// stall detector, while repeated identical errors still abort cleanly.
 fn failure_fingerprint(diagnostics: &[DiagnosticError]) -> u64 {
     let mut keys: Vec<String> = diagnostics
         .iter()
-        .map(|d| format!("{}|{}|{}", d.gate, d.code, d.path))
+        .map(|d| {
+            if d.code == "llm_output_parse_error" {
+                let first_line = d.hint.lines().next().unwrap_or("");
+                format!(
+                    "{}|{}|{}|{}|{}",
+                    d.gate, d.code, d.path, d.actual, first_line
+                )
+            } else {
+                format!("{}|{}|{}", d.gate, d.code, d.path)
+            }
+        })
         .collect();
     keys.sort();
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -1223,6 +1238,19 @@ fn build_self_heal_prompt(
     let diag_json = serde_json::to_string_pretty(&capped).unwrap_or_else(|_| "[]".to_string());
     let clipped_prev = clip_utf8_bytes(previous_raw_output, MAX_HEAL_PREV_OUTPUT_BYTES);
 
+    let syntax_context_block = capped
+        .iter()
+        .find(|d| d.code == "llm_output_parse_error" && d.actual == "invalid_json_syntax")
+        .and_then(|d| {
+            crate::normalize::extract_syntax_error_context(previous_raw_output, &d.hint)
+        })
+        .map(|(line, col, snippet)| {
+            format!(
+                "\n\n### JSON 语法错误位置 (Context (line {line}, col {col}))\n```text\n{snippet}\n```"
+            )
+        })
+        .unwrap_or_default();
+
     let escalation = match level {
         HealLevel::L1 => String::new(),
         HealLevel::L2 => {
@@ -1246,7 +1274,7 @@ fn build_self_heal_prompt(
     };
 
     format!(
-        "【自动修复校验问题 ({heal_round}/{max_heals}) · {level_tag}】\n你上一次生成的输出未通过 Holm 确定性校验闸门。请严格根据以下结构化诊断信息修复所有错误并重新输出完整合法的 `ShapeOutput` JSON（切勿包含多余解释）：\n\n### 校验诊断（已脱敏，不含任何用户记录值；最多 {MAX_HEAL_DIAGNOSTICS} 条）\n```json\n{diag_json}\n```\n{escalation}\n\n### 上一次输出（受控截断 ≤ {MAX_HEAL_PREV_OUTPUT_BYTES} 字节）\n```json\n{clipped_prev}\n```\n\n### 原始上下文与需求\n{initial_user_prompt}",
+        "【自动修复校验问题 ({heal_round}/{max_heals}) · {level_tag}】\n你上一次生成的输出未通过 Holm 确定性校验闸门。请严格根据以下结构化诊断信息修复所有错误并重新输出完整合法的 `ShapeOutput` JSON（切勿包含多余解释）：\n\n### 校验诊断（已脱敏，不含任何用户记录值；最多 {MAX_HEAL_DIAGNOSTICS} 条）\n```json\n{diag_json}\n```{syntax_context_block}{escalation}\n\n### 上一次输出（受控截断 ≤ {MAX_HEAL_PREV_OUTPUT_BYTES} 字节）\n```json\n{clipped_prev}\n```\n\n### 原始上下文与需求\n{initial_user_prompt}",
         level_tag = level.tag(),
     )
 }

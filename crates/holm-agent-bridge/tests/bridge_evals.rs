@@ -1386,3 +1386,52 @@ fn refine_shape_runs_through_auto_repair_pipeline() {
         );
     }
 }
+
+#[test]
+fn distinct_gate1_syntax_errors_do_not_falsely_trip_stall_detector() {
+    let storage = HolmStorage::open_in_memory().expect("open memory");
+    let store = ShaperSessionStore::new();
+    let sid = match store
+        .begin_shape(
+            &storage,
+            ShapeRequest {
+                mode: ShapeMode::CreateIsland,
+                instruction: "测试不同语法错不误判停滞".to_string(),
+            },
+        )
+        .expect("begin")
+    {
+        ShapeStep::NeedLlm { session_id, .. } => session_id,
+        other => panic!("expected NeedLlm, got {other:?}"),
+    };
+
+    // Three different unrecoverable syntax errors at different columns / causes must keep
+    // healing instead of falsely stalling at attempt 3.
+    let samples = [
+        "alpha broken preamble without any json object",
+        r#"{"kind":"patch","summary":"a","ops":[{bad1}]"#,
+        r#"{"kind":"create_island","summary":"longer prefix text here","ops":[{bad2}]"#,
+    ];
+    for (idx, raw) in samples.iter().enumerate() {
+        let step = store
+            .step_shape(&storage, &sid, raw, NOW_MS + idx as i64, TZ_OFFSET_SECS)
+            .expect("step");
+        match step {
+            ShapeStep::NeedLlm {
+                attempt,
+                user_prompt,
+                ..
+            } => {
+                assert_eq!(attempt, (idx as u8) + 2);
+                if idx >= 1 {
+                    assert!(
+                        user_prompt.contains("Context (line ") && user_prompt.contains('^'),
+                        "heal prompt should include caret context: {user_prompt}"
+                    );
+                }
+            }
+            other => panic!("distinct syntax error #{idx} must not stall: {other:?}"),
+        }
+    }
+    assert_eq!(store.active_session_count(), 1);
+}

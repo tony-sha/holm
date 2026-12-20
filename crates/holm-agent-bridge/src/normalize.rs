@@ -158,21 +158,128 @@ pub fn auto_repair_shape_json(value: Value) -> Value {
 }
 
 /// Builds the controlled `llm_output_parse_error` diagnostic for unrecoverable syntax.
+#[allow(dead_code)]
 pub(crate) fn json_syntax_diagnostic(err_msg: &str) -> Box<DiagnosticError> {
+    json_syntax_diagnostic_with_context(err_msg, None)
+}
+
+/// Builds the controlled `llm_output_parse_error` diagnostic. Keeps `hint` compact and
+/// single-line so it fits inside [`DiagnosticError::sanitized`]'s 240-char limit and UI banners;
+/// the self-heal prompt separately renders a fenced monospace caret snippet via
+/// [`extract_syntax_error_context`].
+pub(crate) fn json_syntax_diagnostic_with_context(
+    err_msg: &str,
+    _source_and_loc: Option<(&str, usize, usize)>,
+) -> Box<DiagnosticError> {
     Box::new(DiagnosticError::sanitized(
         1,
         "shape_output",
         "llm_output_parse_error",
         "valid ShapeOutput JSON (`kind`: \"patch\" or \"create_island\")",
         "invalid_json_syntax",
-        build_json_syntax_hint(err_msg),
+        format!(
+            "Return a single valid JSON object (no trailing commas or unescaped quotes); wrap in ```json if needed. Syntax: {err_msg}"
+        ),
     ))
 }
 
-fn build_json_syntax_hint(err_msg: &str) -> String {
-    format!(
-        "Return a single valid JSON object (no trailing commas or unescaped quotes); wrap in ```json if needed. Syntax: {err_msg}"
-    )
+/// Parses `at line L column C` from a `Gate 1` `invalid_json_syntax` diagnostic hint and builds a
+/// redacted monospace snippet with a `^` pointer beneath the failing character against `raw`.
+pub(crate) fn extract_syntax_error_context(
+    raw: &str,
+    hint: &str,
+) -> Option<(usize, usize, String)> {
+    let (line, col) = parse_line_col_from_hint(hint)?;
+    let trimmed = raw.trim_start_matches('\u{feff}').trim();
+    let fenced = strip_markdown_json_fence(trimmed);
+    let snippet = build_syntax_caret_snippet(&fenced, line, col).or_else(|| {
+        lenient_extract(&fenced).and_then(|l| build_syntax_caret_snippet(&l.text, line, col))
+    })?;
+    Some((line, col, snippet))
+}
+
+fn parse_line_col_from_hint(hint: &str) -> Option<(usize, usize)> {
+    let after_line = hint.split("at line ").nth(1)?;
+    let mut parts = after_line.split_whitespace();
+    let line: usize = parts.next()?.parse().ok()?;
+    if parts.next()? != "column" {
+        return None;
+    }
+    let col_str = parts
+        .next()?
+        .trim_end_matches(|c: char| !c.is_ascii_digit());
+    let col: usize = col_str.parse().ok()?;
+    (line > 0 && col > 0).then_some((line, col))
+}
+
+/// Formats a compact single-line window around `(line, col)` (1-based; `serde_json::Error::column()`
+/// reports a 1-based UTF-8 byte offset within the line) with a `^` pointer beneath the failing
+/// character. Masks long digit runs and obvious secret-like tokens.
+fn build_syntax_caret_snippet(src: &str, line: usize, col: usize) -> Option<String> {
+    if line == 0 || col == 0 {
+        return None;
+    }
+    let target_line = src.lines().nth(line - 1)?;
+    if target_line.is_empty() {
+        return None;
+    }
+    let mut err_byte = col.saturating_sub(1).min(target_line.len());
+    while err_byte > 0 && !target_line.is_char_boundary(err_byte) {
+        err_byte -= 1;
+    }
+    let err_char_idx = target_line[..err_byte].chars().count();
+    let chars: Vec<char> = target_line.chars().collect();
+    const RADIUS: usize = 60;
+    let start = err_char_idx.saturating_sub(RADIUS);
+    let end = (err_char_idx + RADIUS).min(chars.len());
+    let prefix = if start > 0 { "…" } else { "" };
+    let suffix = if end < chars.len() { "…" } else { "" };
+    let raw_window: String = chars[start..end].iter().collect();
+    let redacted = redact_snippet_tokens(&raw_window);
+    let caret_offset = prefix.chars().count() + err_char_idx.saturating_sub(start);
+    let caret_pad: String = " ".repeat(caret_offset.min(redacted.chars().count() + 1));
+    Some(format!("{prefix}{redacted}{suffix}\n{caret_pad}^"))
+}
+
+/// Lightly redacts obvious secret/PII-shaped tokens (emails, `sk-...` keys, 6+ digit runs) inside
+/// a diagnostic window without disturbing JSON punctuation or structural keys.
+fn redact_snippet_tokens(window: &str) -> String {
+    let mut out = String::with_capacity(window.len());
+    let chars: Vec<char> = window.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == 's' && chars.get(i + 1) == Some(&'k') && chars.get(i + 2) == Some(&'-') {
+            let mut j = i + 3;
+            while j < chars.len()
+                && (chars[j].is_ascii_alphanumeric() || chars[j] == '_' || chars[j] == '-')
+            {
+                j += 1;
+            }
+            if j - i >= 8 {
+                out.push_str("<redacted>");
+                i = j;
+                continue;
+            }
+        }
+        if chars[i].is_ascii_digit() {
+            let mut j = i;
+            while j < chars.len() && chars[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j - i >= 8 {
+                out.push_str("<num>");
+            } else {
+                for ch in &chars[i..j] {
+                    out.push(*ch);
+                }
+            }
+            i = j;
+            continue;
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
 }
 
 fn extract_json_value(raw: &str, log: &mut RepairLog) -> Result<Value, Box<DiagnosticError>> {
@@ -180,6 +287,8 @@ fn extract_json_value(raw: &str, log: &mut RepairLog) -> Result<Value, Box<Diagn
     let fenced = strip_markdown_json_fence(trimmed);
     let fence_changed = fenced != trimmed;
 
+    // Fast path: strict JSON parses with zero rewriting (never touches `holm-expr` single quotes
+    // or Chinese punctuation inside valid strings).
     let first_err = match serde_json::from_str::<Value>(&fenced) {
         Ok(val) => {
             if fence_changed {
@@ -190,10 +299,31 @@ fn extract_json_value(raw: &str, log: &mut RepairLog) -> Result<Value, Box<Diagn
         Err(err) => err,
     };
 
+    // Stage 1: lenient lexical extraction (comments, trailing commas, smart/single quotes,
+    // invalid `\'` escapes, raw control chars inside strings, missing commas).
     let Some(lenient) = lenient_extract(&fenced) else {
-        return Err(json_syntax_diagnostic(&first_err.to_string()));
+        // Even if balanced extraction returned None (e.g. truncated EOF or mismatched closing
+        // brackets), attempt stack-guided bracket repair on the fenced text before failing.
+        let repaired_source = normalize_strings_and_commas_preserving_structure(&fenced);
+        if let Some(recovered) =
+            try_bracket_and_string_repair(&repaired_source.text, fence_changed, log)
+        {
+            if repaired_source.modified {
+                log.apply(
+                    "fix_trailing_comma_and_quotes",
+                    "$",
+                    "lenient_json",
+                    "strict_json",
+                );
+            }
+            return Ok(recovered);
+        }
+        return Err(json_syntax_diagnostic_with_context(
+            &first_err.to_string(),
+            Some((&fenced, first_err.line(), first_err.column())),
+        ));
     };
-    match serde_json::from_str::<Value>(&lenient.text) {
+    let stage1_err = match serde_json::from_str::<Value>(&lenient.text) {
         Ok(val) => {
             if fence_changed || lenient.trimmed_wrapper {
                 log.apply("strip_code_fence", "$", "wrapped_text", "bare_json");
@@ -206,23 +336,206 @@ fn extract_json_value(raw: &str, log: &mut RepairLog) -> Result<Value, Box<Diagn
                     "strict_json",
                 );
             }
-            Ok(val)
+            return Ok(val);
         }
-        Err(err) => Err(json_syntax_diagnostic(&err.to_string())),
+        Err(err) => err,
+    };
+
+    // Stage 2: deterministic stack-guided closing-bracket reconciliation + fallback unescaped
+    // inner-quote repair. Always run against the full `&fenced` text (NOT `lenient.text`) so an
+    // early unbalanced `}` inside the model output cannot have caused `lenient_extract` to drop
+    // trailing sections such as `"actions"`.
+    let repaired_source = normalize_strings_and_commas_preserving_structure(&fenced);
+    if let Some(recovered) =
+        try_bracket_and_string_repair(&repaired_source.text, fence_changed, log)
+    {
+        if repaired_source.modified || lenient.modified {
+            log.apply(
+                "fix_trailing_comma_and_quotes",
+                "$",
+                "lenient_json",
+                "strict_json",
+            );
+        }
+        return Ok(recovered);
     }
+
+    Err(json_syntax_diagnostic_with_context(
+        &stage1_err.to_string(),
+        Some((&lenient.text, stage1_err.line(), stage1_err.column())),
+    ))
+}
+
+/// Normalizes comments, trailing/duplicate commas, smart/single-quoted JSON tokens, invalid `\'`
+/// escapes and raw control characters inside strings WITHOUT stopping early on `depth == 0`, so
+/// that subsequent stack-guided bracket repair sees the full payload (including `"actions"`).
+fn normalize_strings_and_commas_preserving_structure(text: &str) -> StringQuoteFix {
+    let start = text.find(['{', '[']).unwrap_or(0);
+    let chars: Vec<char> = text[start..].chars().collect();
+    let mut out = String::with_capacity(chars.len());
+    let mut i = 0;
+    let mut modified = false;
+
+    while i < chars.len() {
+        let c = chars[i];
+        match c {
+            '"' | '\u{201c}' | '\u{201d}' | '\'' | '\u{2018}' | '\u{2019}' => {
+                let open = c;
+                let ascii_double = open == '"';
+                if !ascii_double {
+                    modified = true;
+                }
+                out.push('"');
+                i += 1;
+                while i < chars.len() {
+                    let d = chars[i];
+                    if d == '\\' && i + 1 < chars.len() {
+                        let next = chars[i + 1];
+                        if next == '\'' {
+                            out.push('\'');
+                            modified = true;
+                        } else {
+                            out.push(d);
+                            out.push(next);
+                        }
+                        i += 2;
+                        continue;
+                    }
+                    let is_close = if ascii_double {
+                        d == '"'
+                    } else if matches!(open, '\'' | '\u{2018}' | '\u{2019}') {
+                        matches!(d, '\'' | '\u{2018}' | '\u{2019}')
+                    } else {
+                        matches!(d, '"' | '\u{201c}' | '\u{201d}')
+                    };
+                    if is_close {
+                        out.push('"');
+                        i += 1;
+                        break;
+                    }
+                    if d == '"' {
+                        out.push('\\');
+                        out.push('"');
+                        modified = true;
+                    } else if d == '\n' {
+                        out.push_str("\\n");
+                        modified = true;
+                    } else if d == '\r' {
+                        out.push_str("\\r");
+                        modified = true;
+                    } else if d == '\t' {
+                        out.push_str("\\t");
+                        modified = true;
+                    } else {
+                        out.push(d);
+                    }
+                    i += 1;
+                }
+            }
+            '/' if chars.get(i + 1) == Some(&'/') => {
+                modified = true;
+                while i < chars.len() && chars[i] != '\n' {
+                    i += 1;
+                }
+            }
+            '/' if chars.get(i + 1) == Some(&'*') => {
+                modified = true;
+                i += 2;
+                while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
+                    i += 1;
+                }
+                i = (i + 2).min(chars.len());
+            }
+            _ => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+
+    StringQuoteFix {
+        text: out,
+        modified,
+    }
+}
+
+fn try_bracket_and_string_repair(
+    text: &str,
+    wrapper_trimmed: bool,
+    log: &mut RepairLog,
+) -> Option<Value> {
+    // 2a: direct stack-guided bracket repair (and unclosed-EOF closing).
+    if let Some(repaired) = repair_json_brackets(text) {
+        if let Ok(val) = serde_json::from_str::<Value>(&repaired.text) {
+            if wrapper_trimmed || repaired.trimmed_wrapper {
+                log.apply("strip_code_fence", "$", "wrapped_text", "bare_json");
+            }
+            if repaired.modified {
+                log.apply(
+                    "repair_bracket_nesting",
+                    "$",
+                    "mismatched_brackets",
+                    "balanced_brackets",
+                );
+            }
+            return Some(val);
+        }
+    }
+
+    // 2b: escape stray unescaped inner `"` inside double-quoted strings, then retry bracket repair.
+    let quoted = escape_unescaped_inner_quotes(text);
+    if quoted.modified {
+        if let Ok(val) = serde_json::from_str::<Value>(&quoted.text) {
+            if wrapper_trimmed {
+                log.apply("strip_code_fence", "$", "wrapped_text", "bare_json");
+            }
+            log.apply(
+                "fix_trailing_comma_and_quotes",
+                "$",
+                "unescaped_inner_quotes",
+                "strict_json",
+            );
+            return Some(val);
+        }
+        if let Some(repaired) = repair_json_brackets(&quoted.text) {
+            if let Ok(val) = serde_json::from_str::<Value>(&repaired.text) {
+                if wrapper_trimmed || repaired.trimmed_wrapper {
+                    log.apply("strip_code_fence", "$", "wrapped_text", "bare_json");
+                }
+                log.apply(
+                    "fix_trailing_comma_and_quotes",
+                    "$",
+                    "unescaped_inner_quotes",
+                    "strict_json",
+                );
+                if repaired.modified {
+                    log.apply(
+                        "repair_bracket_nesting",
+                        "$",
+                        "mismatched_brackets",
+                        "balanced_brackets",
+                    );
+                }
+                return Some(val);
+            }
+        }
+    }
+
+    None
 }
 
 struct LenientExtract {
     text: String,
-    /// Comments / trailing commas / non-ASCII-double quotes were rewritten.
+    /// Comments / trailing commas / non-ASCII-double quotes / escapes / missing commas were rewritten.
     modified: bool,
     /// Text before the first bracket or after the matching close was dropped.
     trimmed_wrapper: bool,
 }
 
 /// Extracts the first bracket-balanced JSON object / array out of `text` while tolerating
-/// comments, trailing commas, single-quoted strings and smart quotes. Returns `None` when no
-/// bracket-balanced value exists.
+/// comments, trailing commas, single-quoted strings, smart quotes, invalid `\'` escapes inside
+/// double-quoted strings, literal control characters inside strings, and missing commas between
+/// adjacent tokens. Returns `None` when no bracket-balanced value exists.
 fn lenient_extract(text: &str) -> Option<LenientExtract> {
     let start = text.find(['{', '['])?;
     let chars: Vec<char> = text[start..].chars().collect();
@@ -248,9 +561,10 @@ fn lenient_extract(text: &str) -> Option<LenientExtract> {
                     let d = chars[i];
                     if d == '\\' && i + 1 < chars.len() {
                         let next = chars[i + 1];
-                        // Single-quote escapes (`\'`) are not valid JSON; unescape them.
-                        if next == '\'' && !ascii_double {
+                        // Single-quote escapes (`\'`) are not valid JSON in either quote style.
+                        if next == '\'' {
                             out.push('\'');
+                            modified = true;
                         } else {
                             out.push(d);
                             out.push(next);
@@ -275,8 +589,15 @@ fn lenient_extract(text: &str) -> Option<LenientExtract> {
                         // Inner ASCII quote inside a re-quoted string must be escaped.
                         out.push('\\');
                         out.push('"');
-                    } else if d == '\n' && !ascii_double {
+                    } else if d == '\n' {
                         out.push_str("\\n");
+                        modified = true;
+                    } else if d == '\r' {
+                        out.push_str("\\r");
+                        modified = true;
+                    } else if d == '\t' {
+                        out.push_str("\\t");
+                        modified = true;
                     } else {
                         out.push(d);
                     }
@@ -284,6 +605,14 @@ fn lenient_extract(text: &str) -> Option<LenientExtract> {
                 }
                 if !closed {
                     return None;
+                }
+                // Insert missing comma if a value string is immediately followed by another token
+                // that cannot legally follow a JSON string without `,` or `:`.
+                if let Some(next_ch) = peek_non_ws_non_comment(&chars, i) {
+                    if matches!(next_ch, '"' | '{' | '[') {
+                        out.push(',');
+                        modified = true;
+                    }
                 }
             }
             '/' if chars.get(i + 1) == Some(&'/') => {
@@ -301,29 +630,10 @@ fn lenient_extract(text: &str) -> Option<LenientExtract> {
                 i = (i + 2).min(chars.len());
             }
             ',' => {
-                // Drop trailing commas (`,` followed only by whitespace/comments then `}` / `]`).
-                let mut j = i + 1;
-                loop {
-                    while j < chars.len() && chars[j].is_whitespace() {
-                        j += 1;
-                    }
-                    if chars.get(j) == Some(&'/') && chars.get(j + 1) == Some(&'/') {
-                        while j < chars.len() && chars[j] != '\n' {
-                            j += 1;
-                        }
-                        continue;
-                    }
-                    if chars.get(j) == Some(&'/') && chars.get(j + 1) == Some(&'*') {
-                        j += 2;
-                        while j + 1 < chars.len() && !(chars[j] == '*' && chars[j + 1] == '/') {
-                            j += 1;
-                        }
-                        j = (j + 2).min(chars.len());
-                        continue;
-                    }
-                    break;
-                }
-                if matches!(chars.get(j), Some('}' | ']')) {
+                // Drop trailing commas (`,` followed only by whitespace/comments then `}` / `]`)
+                // and duplicate commas (`, ,`).
+                let next_sig = peek_non_ws_non_comment(&chars, i + 1);
+                if matches!(next_sig, Some('}' | ']' | ',')) {
                     modified = true;
                 } else {
                     out.push(',');
@@ -343,6 +653,13 @@ fn lenient_extract(text: &str) -> Option<LenientExtract> {
                     end_char_idx = Some(i);
                     break;
                 }
+                // Insert missing comma between `}`/`]` and an immediately following value/key.
+                if let Some(next_ch) = peek_non_ws_non_comment(&chars, i) {
+                    if matches!(next_ch, '{' | '[' | '"' | '\'') {
+                        out.push(',');
+                        modified = true;
+                    }
+                }
             }
             _ => {
                 out.push(c);
@@ -359,6 +676,479 @@ fn lenient_extract(text: &str) -> Option<LenientExtract> {
         modified,
         trimmed_wrapper: trailing_dropped || leading_dropped,
     })
+}
+
+fn peek_non_ws_non_comment(chars: &[char], mut j: usize) -> Option<char> {
+    loop {
+        while j < chars.len() && chars[j].is_whitespace() {
+            j += 1;
+        }
+        if chars.get(j) == Some(&'/') && chars.get(j + 1) == Some(&'/') {
+            while j < chars.len() && chars[j] != '\n' {
+                j += 1;
+            }
+            continue;
+        }
+        if chars.get(j) == Some(&'/') && chars.get(j + 1) == Some(&'*') {
+            j += 2;
+            while j + 1 < chars.len() && !(chars[j] == '*' && chars[j + 1] == '/') {
+                j += 1;
+            }
+            j = (j + 2).min(chars.len());
+            continue;
+        }
+        return chars.get(j).copied();
+    }
+}
+
+struct StringQuoteFix {
+    text: String,
+    modified: bool,
+}
+
+/// Fallback lexer that escapes stray unescaped `"` inside double-quoted JSON strings.
+/// A `"` is treated as closing only when followed (after whitespace) by `:`, `,`, `}`, `]`,
+/// `/`, EOF, or the start of a `"key":` pair (missing-comma boundary).
+fn escape_unescaped_inner_quotes(text: &str) -> StringQuoteFix {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    let mut modified = false;
+
+    while i < chars.len() {
+        let c = chars[i];
+        if c != '"' {
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        out.push('"');
+        i += 1;
+        while i < chars.len() {
+            let d = chars[i];
+            if d == '\\' && i + 1 < chars.len() {
+                let next = chars[i + 1];
+                if next == '\'' {
+                    out.push('\'');
+                    modified = true;
+                } else {
+                    out.push(d);
+                    out.push(next);
+                }
+                i += 2;
+                continue;
+            }
+            if d == '\n' {
+                out.push_str("\\n");
+                modified = true;
+                i += 1;
+                continue;
+            }
+            if d == '\r' {
+                out.push_str("\\r");
+                modified = true;
+                i += 1;
+                continue;
+            }
+            if d == '\t' {
+                out.push_str("\\t");
+                modified = true;
+                i += 1;
+                continue;
+            }
+            if d == '"' {
+                let next = peek_non_ws_non_comment(&chars, i + 1);
+                let is_genuine_close = match next {
+                    None => true,
+                    Some(':' | ',' | '}' | ']' | '/') => true,
+                    Some('"') => looks_like_next_key_start(&chars, i + 1),
+                    Some(_) => false,
+                };
+                if is_genuine_close {
+                    out.push('"');
+                    i += 1;
+                    break;
+                }
+                out.push('\\');
+                out.push('"');
+                modified = true;
+                i += 1;
+                continue;
+            }
+            out.push(d);
+            i += 1;
+        }
+    }
+
+    StringQuoteFix {
+        text: out,
+        modified,
+    }
+}
+
+fn looks_like_next_key_start(chars: &[char], mut j: usize) -> bool {
+    while j < chars.len() && chars[j].is_whitespace() {
+        j += 1;
+    }
+    if chars.get(j) != Some(&'"') {
+        return false;
+    }
+    j += 1;
+    while j < chars.len() {
+        let ch = chars[j];
+        if ch == '\\' && j + 1 < chars.len() {
+            j += 2;
+            continue;
+        }
+        if ch == '"' {
+            return peek_non_ws_non_comment(chars, j + 1) == Some(':');
+        }
+        j += 1;
+    }
+    false
+}
+
+struct BracketRepairResult {
+    text: String,
+    modified: bool,
+    trimmed_wrapper: bool,
+}
+
+const CREATE_ISLAND_TOP_SECTIONS: &[&str] = &["state", "queries", "views", "actions"];
+
+/// Deterministic stack-guided closing-bracket reconciliation for malformed LLM JSON (such as
+/// minified single-line `CreateIsland` outputs where the model miscounts `}}}]}}` / `}}]}]}]}`
+/// or forgets one `}` closing `schema` before `state` / `queries` / `views` / `actions`).
+fn repair_json_brackets(text: &str) -> Option<BracketRepairResult> {
+    let start = text.find(['{', '['])?;
+    let chars: Vec<char> = text[start..].chars().collect();
+    let n = chars.len();
+    let leading_dropped = !text[..start].trim().is_empty();
+
+    let header_len = chars.len().min(120);
+    let header: String = chars[..header_len].iter().collect();
+    let is_create_island = header.contains("\"create_island\"");
+
+    let mut stack: Vec<(char, Option<String>)> = Vec::new();
+    let mut seen_top_keys: BTreeSet<String> = BTreeSet::new();
+    let mut last_key: Option<String> = None;
+    let mut out = String::with_capacity(n + 16);
+    let mut i = 0usize;
+    let mut modified = false;
+
+    while i < n {
+        let c = chars[i];
+        if c == '"' {
+            let end = read_double_quoted_end(&chars, i)?;
+            let tok: String = chars[i..end].iter().collect();
+            let raw_key = if end >= i + 2 {
+                Some(chars[i + 1..end - 1].iter().collect::<String>())
+            } else {
+                None
+            };
+            out.push_str(&tok);
+            let k = skip_ws_idx(&chars, end);
+            if chars.get(k) == Some(&':') {
+                if stack.len() == 1 {
+                    if let Some(ref key) = raw_key {
+                        seen_top_keys.insert(key.clone());
+                    }
+                }
+                last_key = raw_key;
+            }
+            i = end;
+            continue;
+        }
+        if c == '/' && chars.get(i + 1) == Some(&'/') {
+            modified = true;
+            while i < n && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if c == '/' && chars.get(i + 1) == Some(&'*') {
+            modified = true;
+            i += 2;
+            while i + 1 < n && !(chars[i] == '*' && chars[i + 1] == '/') {
+                i += 1;
+            }
+            i = (i + 2).min(n);
+            continue;
+        }
+        if c == ',' {
+            let next_sig = peek_non_ws_non_comment(&chars, i + 1);
+            if matches!(next_sig, Some('}' | ']' | ',')) {
+                modified = true;
+            } else {
+                out.push(',');
+            }
+            i += 1;
+            continue;
+        }
+        if c == '{' || c == '[' {
+            stack.push((c, last_key.take()));
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        if c == '}' || c == ']' {
+            let mut j = i;
+            let mut emitted_len = 0usize;
+            let mut emitted = String::new();
+            while j < n && (matches!(chars[j], '}' | ']') || chars[j].is_whitespace()) {
+                if matches!(chars[j], '}' | ']') {
+                    emitted.push(chars[j]);
+                    emitted_len += 1;
+                }
+                j += 1;
+            }
+            // Do not swallow trailing whitespace after the closing bracket run.
+            let mut end_ws = j;
+            while end_ws > i && chars[end_ws - 1].is_whitespace() {
+                end_ws -= 1;
+            }
+
+            let look = peek_after_closing_run(&chars, end_ws);
+            let exact_match = emitted_len <= stack.len()
+                && stack[stack.len() - emitted_len..]
+                    .iter()
+                    .rev()
+                    .map(|(op, _)| if *op == '{' { '}' } else { ']' })
+                    .eq(emitted.chars());
+            let rem_exact = stack.len().saturating_sub(emitted_len);
+            let valid_for_lookahead = match &look {
+                AfterClose::Eof => emitted_len <= stack.len() && rem_exact == 0,
+                AfterClose::Key { .. } => {
+                    emitted_len <= stack.len() && rem_exact > 0 && stack[rem_exact - 1].0 == '{'
+                }
+                AfterClose::Val => {
+                    emitted_len <= stack.len() && rem_exact > 0 && stack[rem_exact - 1].0 == '['
+                }
+                AfterClose::Other => true,
+            };
+            let unclosed_top_section = is_create_island
+                && emitted_len <= stack.len()
+                && rem_exact == 2
+                && stack[0].0 == '{'
+                && matches!(stack[1].1.as_deref(), Some("meta" | "schema"))
+                && matches!(
+                    &look,
+                    AfterClose::Key { key, .. }
+                        if CREATE_ISLAND_TOP_SECTIONS.contains(&key.as_str())
+                            && !seen_top_keys.contains(key)
+                );
+
+            if exact_match && valid_for_lookahead && !unclosed_top_section {
+                let new_len = stack.len() - emitted_len;
+                stack.truncate(new_len);
+                for ch in &chars[i..end_ws] {
+                    out.push(*ch);
+                }
+            } else {
+                let pop_count = choose_closing_pop_count(
+                    &stack,
+                    emitted_len,
+                    &look,
+                    is_create_island,
+                    &seen_top_keys,
+                )?;
+                let fixed: String = stack[stack.len() - pop_count..]
+                    .iter()
+                    .rev()
+                    .map(|(op, _)| if *op == '{' { '}' } else { ']' })
+                    .collect();
+                let new_len = stack.len() - pop_count;
+                stack.truncate(new_len);
+                if fixed != emitted {
+                    modified = true;
+                }
+                out.push_str(&fixed);
+            }
+            i = end_ws;
+            // After closing an object/array at EOF, drop any trailing whitespace/prose.
+            if stack.is_empty() {
+                let trailing_dropped = chars[i..].iter().any(|ch| !ch.is_whitespace());
+                return Some(BracketRepairResult {
+                    text: out,
+                    modified,
+                    trimmed_wrapper: leading_dropped || trailing_dropped,
+                });
+            }
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+
+    // Truncated EOF: close any remaining open containers if we ended cleanly outside a string.
+    if !stack.is_empty() {
+        while let Some((op, _)) = stack.pop() {
+            out.push(if op == '{' { '}' } else { ']' });
+        }
+        modified = true;
+    }
+
+    Some(BracketRepairResult {
+        text: out,
+        modified,
+        trimmed_wrapper: leading_dropped,
+    })
+}
+
+enum AfterClose {
+    Eof,
+    Key {
+        key: String,
+        value_looks_like_page: bool,
+    },
+    Val,
+    Other,
+}
+
+fn read_double_quoted_end(chars: &[char], start: usize) -> Option<usize> {
+    if chars.get(start) != Some(&'"') {
+        return None;
+    }
+    let mut j = start + 1;
+    while j < chars.len() {
+        let ch = chars[j];
+        if ch == '\\' && j + 1 < chars.len() {
+            j += 2;
+            continue;
+        }
+        if ch == '"' {
+            return Some(j + 1);
+        }
+        j += 1;
+    }
+    None
+}
+
+fn skip_ws_idx(chars: &[char], mut j: usize) -> usize {
+    while j < chars.len() && chars[j].is_whitespace() {
+        j += 1;
+    }
+    j
+}
+
+fn peek_after_closing_run(chars: &[char], pos: usize) -> AfterClose {
+    let k = match peek_non_ws_non_comment_idx(chars, pos) {
+        Some(idx) => idx,
+        None => return AfterClose::Eof,
+    };
+    if chars[k] != ',' {
+        return AfterClose::Other;
+    }
+    let k2 = match peek_non_ws_non_comment_idx(chars, k + 1) {
+        Some(idx) => idx,
+        None => return AfterClose::Eof,
+    };
+    if chars[k2] == '"' {
+        if let Some(end) = read_double_quoted_end(chars, k2) {
+            if let Some(k3) = peek_non_ws_non_comment_idx(chars, end) {
+                if chars[k3] == ':' {
+                    let key: String = chars[k2 + 1..end - 1].iter().collect();
+                    let val_start = peek_non_ws_non_comment_idx(chars, k3 + 1);
+                    let value_looks_like_page = val_start.is_some_and(|vs| {
+                        if chars.get(vs) != Some(&'{') {
+                            return false;
+                        }
+                        let scan_end = (vs + 160).min(chars.len());
+                        let snippet: String = chars[vs..scan_end].iter().collect();
+                        snippet.contains("\"type\":\"page\"")
+                            || snippet.contains("\"type\": \"page\"")
+                    });
+                    return AfterClose::Key {
+                        key,
+                        value_looks_like_page,
+                    };
+                }
+            }
+        }
+    }
+    AfterClose::Val
+}
+
+fn peek_non_ws_non_comment_idx(chars: &[char], mut j: usize) -> Option<usize> {
+    loop {
+        while j < chars.len() && chars[j].is_whitespace() {
+            j += 1;
+        }
+        if chars.get(j) == Some(&'/') && chars.get(j + 1) == Some(&'/') {
+            while j < chars.len() && chars[j] != '\n' {
+                j += 1;
+            }
+            continue;
+        }
+        if chars.get(j) == Some(&'/') && chars.get(j + 1) == Some(&'*') {
+            j += 2;
+            while j + 1 < chars.len() && !(chars[j] == '*' && chars[j + 1] == '/') {
+                j += 1;
+            }
+            j = (j + 2).min(chars.len());
+            continue;
+        }
+        return (j < chars.len()).then_some(j);
+    }
+}
+
+fn choose_closing_pop_count(
+    stack: &[(char, Option<String>)],
+    emitted_len: usize,
+    look: &AfterClose,
+    is_create_island: bool,
+    seen_top_keys: &BTreeSet<String>,
+) -> Option<usize> {
+    if stack.is_empty() {
+        return None;
+    }
+    match look {
+        AfterClose::Eof => Some(stack.len()),
+        AfterClose::Key {
+            key,
+            value_looks_like_page,
+        } => {
+            // Unclosed `schema` / `meta` right before an unseen top-level IR section key.
+            if is_create_island
+                && CREATE_ISLAND_TOP_SECTIONS.contains(&key.as_str())
+                && !seen_top_keys.contains(key)
+                && stack.len() >= 2
+                && stack[0].0 == '{'
+                && matches!(stack[1].1.as_deref(), Some("meta" | "schema"))
+            {
+                let rem = stack.len().saturating_sub(emitted_len);
+                if rem == 2 || key == "actions" {
+                    return Some(stack.len() - 1);
+                }
+            }
+            // A sibling page view inside `views` (`"type": "page"`): close back to `views`,
+            // never out into the root object.
+            if is_create_island && *value_looks_like_page {
+                if let Some(views_idx) = stack
+                    .iter()
+                    .position(|(op, kn)| *op == '{' && kn.as_deref() == Some("views"))
+                {
+                    let target_rem = views_idx + 1;
+                    if stack.len() > target_rem {
+                        return Some(stack.len() - target_rem);
+                    }
+                }
+            }
+            (1..=stack.len())
+                .filter(|&k| {
+                    let rem = stack.len() - k;
+                    rem > 0 && stack[rem - 1].0 == '{'
+                })
+                .min_by_key(|&k| (k.abs_diff(emitted_len), k))
+        }
+        AfterClose::Val => (1..=stack.len())
+            .filter(|&k| {
+                let rem = stack.len() - k;
+                rem > 0 && stack[rem - 1].0 == '['
+            })
+            .min_by_key(|&k| (k.abs_diff(emitted_len), k)),
+        AfterClose::Other => Some(emitted_len.clamp(1, stack.len())),
+    }
 }
 
 /// Strips optional Markdown code fences (e.g. ```` ```json ... ``` ````) around an LLM JSON payload.
@@ -673,6 +1463,8 @@ fn normalize_json_inner(value: &mut Value, ctx: &NormalizeContext<'_>, log: &mut
         return;
     };
 
+    lift_misnested_top_sections_out_of_schema(root, log);
+
     normalize_top_level_shape_output(root, log);
 
     normalize_schema_and_state_in_ir(root, log);
@@ -833,10 +1625,24 @@ fn apply_scalar_rules(
     in_threshold_line: bool,
     log: &mut RepairLog,
 ) {
-    // Enum canonicalization.
+    // Enum canonicalization (plus unambiguous tone aliases commonly emitted by LLMs).
     if let Some(candidates) = enum_candidates(key) {
         if let Some(Value::String(s)) = map.get(key) {
-            if let Some(canon) = canonical_enum_value(s, candidates) {
+            let canon = canonical_enum_value(s, candidates).or_else(|| {
+                if key == "tone" {
+                    match collapse(s).as_str() {
+                        "success" | "ok" | "green" | "emerald" | "mint" => Some("positive"),
+                        "error" | "fail" | "failed" | "red" | "pink" => Some("danger"),
+                        "info" | "indigo" | "blue" | "teal" | "cyan" | "purple" => Some("accent"),
+                        "warn" | "yellow" | "amber" | "orange" => Some("warning"),
+                        "gray" | "grey" | "brown" => Some("neutral"),
+                        _ => None,
+                    }
+                } else {
+                    None
+                }
+            });
+            if let Some(canon) = canon {
                 if canon != s
                     && log.apply(
                         "normalize_enum_value",
@@ -950,6 +1756,44 @@ fn canonical_expr_wrapper(raw: &str) -> Option<String> {
         return None;
     }
     Some(format!("{{{{{}}}}}", inner.trim()))
+}
+
+/// Lifts `state` / `queries` / `views` / `actions` back to the root object when a model forgot
+/// one `}` after `schema` (and happened to balance at EOF). Safe because `SchemaSpec` only
+/// defines `entities`.
+fn lift_misnested_top_sections_out_of_schema(root: &mut Map<String, Value>, log: &mut RepairLog) {
+    let is_create = root
+        .get("kind")
+        .and_then(Value::as_str)
+        .is_some_and(|k| collapse(k) == "createisland");
+    if !is_create {
+        return;
+    }
+    let keys_to_lift: Vec<&str> = match root.get("schema").and_then(Value::as_object) {
+        Some(schema) => CREATE_ISLAND_TOP_SECTIONS
+            .iter()
+            .copied()
+            .filter(|k| schema.contains_key(*k) && !root.contains_key(*k))
+            .collect(),
+        None => return,
+    };
+    for key in keys_to_lift {
+        if !log.apply(
+            "repair_envelope_fields",
+            &format!("schema.{key}"),
+            "nested_in_schema",
+            "top_level_section",
+        ) {
+            break;
+        }
+        let moved = root
+            .get_mut("schema")
+            .and_then(Value::as_object_mut)
+            .and_then(|s| s.remove(key));
+        if let Some(val) = moved {
+            root.insert(key.to_string(), val);
+        }
+    }
 }
 
 fn normalize_top_level_shape_output(root: &mut Map<String, Value>, log: &mut RepairLog) {
@@ -1618,6 +2462,21 @@ fn normalize_view_node_json(
             );
         }
         "form" => {
+            if let Some(Value::Object(binding)) = obj.get("submit_action").cloned() {
+                if let Some(Value::String(action_id)) = binding.get("action") {
+                    if log.apply(
+                        "repair_envelope_fields",
+                        &join_key(path, "submit_action"),
+                        "action_binding",
+                        "string",
+                    ) {
+                        obj.insert(
+                            "submit_action".to_string(),
+                            Value::String(action_id.clone()),
+                        );
+                    }
+                }
+            }
             promote_child_slot(
                 obj,
                 "children",
