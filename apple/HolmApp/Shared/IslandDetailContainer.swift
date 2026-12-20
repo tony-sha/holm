@@ -169,7 +169,19 @@ public struct IslandDetailContainer: View {
                 let isComparingOriginal = canCompareOriginal && (isHoldComparingOriginal || isCompareLocked)
                 let displayedArena = isComparingOriginal ? (appModel.store.arena ?? previewArena) : previewArena
 
-                ZStack(alignment: .topLeading) {
+                let hasChart = previewArena.nodes.contains { node in
+                    if case .chart = node.kind { return true }
+                    return false
+                }
+
+                VStack(spacing: 0) {
+                    previewComparisonHeaderBar(
+                        isComparingOriginal: isComparingOriginal,
+                        schemaRev: appModel.store.currentIslandSummary?.schemaRev
+                    )
+
+                    Divider()
+
                     ArenaRootView(
                         arena: displayedArena,
                         store: appModel.store,
@@ -178,14 +190,6 @@ public struct IslandDetailContainer: View {
                         isPreviewMode: true,
                         isShortcutSuppressed: true
                     )
-
-                    previewComparisonPill(
-                        isComparingOriginal: isComparingOriginal,
-                        schemaRev: appModel.store.currentIslandSummary?.schemaRev
-                    )
-                    .padding(.top, DesignTokens.Spacing.sm)
-                    .padding(.leading, DesignTokens.Spacing.md)
-                    .allowsHitTesting(false)
                 }
 
                 Divider()
@@ -196,6 +200,13 @@ public struct IslandDetailContainer: View {
                     canCompareOriginal: canCompareOriginal,
                     isCompareLocked: isCompareLocked,
                     refinementRound: appModel.shaper.refinementRound,
+                    hasChart: hasChart,
+                    onQuickRefine: { instruction in
+                        appModel.shaper.refineShaping(
+                            instruction: instruction,
+                            targetIrNodeId: appModel.shaper.targetIrNodeId
+                        )
+                    },
                     onHoldComparingChanged: { holding in
                         isHoldComparingOriginal = holding
                     },
@@ -248,6 +259,9 @@ public struct IslandDetailContainer: View {
         }
         .onChange(of: isGhostPreviewActive, initial: true) { _, isPreview in
             appModel.pointToEdit.setPreviewBlocked(isPreview)
+        }
+        .onChange(of: appModel.isSyncOverlayPresented, initial: true) { _, isBlocked in
+            appModel.pointToEdit.setModalBlocked(isBlocked)
         }
         .onChange(of: topmostViewId, initial: true) { _, viewId in
             appModel.pointToEdit.setTopmostViewId(viewId)
@@ -342,6 +356,28 @@ public struct IslandDetailContainer: View {
     }
 
     @ViewBuilder
+    private func previewComparisonHeaderBar(isComparingOriginal: Bool, schemaRev: Int64?) -> some View {
+        HStack(spacing: DesignTokens.Spacing.sm) {
+            previewComparisonPill(
+                isComparingOriginal: isComparingOriginal,
+                schemaRev: schemaRev
+            )
+            Text(
+                isComparingOriginal
+                    ? "正在对照原版视图"
+                    : "沙箱真实数据预览 · 未写入原岛"
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, DesignTokens.Spacing.md)
+        .frame(minHeight: 32)
+        .background(DesignTokens.cardBackground)
+    }
+
+    @ViewBuilder
     private func previewComparisonPill(isComparingOriginal: Bool, schemaRev: Int64?) -> some View {
         HStack(spacing: 5) {
             Image(systemName: isComparingOriginal ? "eye.fill" : "theatermasks.fill")
@@ -350,17 +386,21 @@ public struct IslandDetailContainer: View {
                 .font(.caption.weight(.semibold))
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .foregroundStyle(isComparingOriginal ? Color.primary : Color.indigo)
-        .background(.regularMaterial, in: Capsule())
+        .padding(.vertical, 3)
+        .foregroundStyle(isComparingOriginal ? Color.primary : Color.accentColor)
+        .background(
+            isComparingOriginal
+                ? Color.primary.opacity(0.06)
+                : Color.accentColor.opacity(0.12),
+            in: Capsule()
+        )
         .overlay(
             Capsule()
                 .strokeBorder(
-                    isComparingOriginal ? DesignTokens.subtleBorder : Color.indigo.opacity(0.35),
+                    isComparingOriginal ? DesignTokens.subtleBorder : Color.accentColor.opacity(0.28),
                     lineWidth: 1
                 )
         )
-        .shadow(color: .black.opacity(0.08), radius: 4, y: 2)
     }
 
     @ViewBuilder

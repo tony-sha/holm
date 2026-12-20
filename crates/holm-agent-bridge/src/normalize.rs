@@ -17,10 +17,10 @@
 //! fields, emptied containers, removed entities), unknown entities / state keys / queries / fields,
 //! Gate 3 data failures and business-meaning edits (thresholds, copy, expression logic).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use holm_ir::ir::SegmentedOption;
-use holm_ir::{FieldType, HolmValue, IslandIr, ViewNode, ViewNodeKind};
+use holm_ir::{ActionStep, FieldType, HolmValue, IslandIr, ViewNode, ViewNodeKind};
 use holm_validator::{is_whitelisted_icon, DiagnosticError};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -712,12 +712,68 @@ struct LenientExtract {
     trimmed_wrapper: bool,
 }
 
-/// Extracts the first bracket-balanced JSON object / array out of `text` while tolerating
+/// Extracts a bracket-balanced JSON object / array out of `text` while tolerating
 /// comments, trailing commas, single-quoted strings, smart quotes, invalid `\'` escapes inside
 /// double-quoted strings, literal control characters inside strings, and missing commas between
-/// adjacent tokens. Returns `None` when no bracket-balanced value exists.
+/// adjacent tokens.
+///
+/// - When `text` begins directly with `{` or `[` (no leading prose), only attempts extraction
+///   from that root opening bracket so a broken root object never gets replaced by a nested child
+///   (letting Stage 2 bracket/string repair recover the full payload).
+/// - When leading prose precedes the JSON and may contain inline `{example}` snippets, prefers
+///   the first balanced JSON object parsing with a top-level `"kind"` (`create_island` / `patch`
+///   preferred), falling back to the first balanced candidate.
 fn lenient_extract(text: &str) -> Option<LenientExtract> {
-    let start = text.find(['{', '['])?;
+    let first_rel = text.find(['{', '['])?;
+    let has_leading_prose = !text[..first_rel].trim().is_empty();
+    let root_candidate = lenient_extract_from(text, first_rel);
+
+    if !has_leading_prose {
+        return root_candidate;
+    }
+
+    // Check whether the very first balanced object already has a top-level `"kind"`.
+    if let Some(ref cand) = root_candidate {
+        if let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(&cand.text) {
+            if matches!(
+                obj.get("kind").and_then(Value::as_str),
+                Some("create_island" | "patch")
+            ) {
+                return root_candidate;
+            }
+        }
+    }
+
+    // Leading prose may contain an earlier `{foo}` example; scan for a real ShapeOutput object
+    // with `"kind"`, never downgrading to an arbitrary nested object.
+    let mut first_with_kind_key: Option<LenientExtract> = None;
+    let first_ch = text[first_rel..].chars().next()?;
+    let mut search_from = first_rel + first_ch.len_utf8();
+
+    while let Some(rel) = text[search_from..].find('{') {
+        let start = search_from + rel;
+        let next_pos = start + 1;
+
+        if let Some(candidate) = lenient_extract_from(text, start) {
+            if let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(&candidate.text) {
+                if matches!(
+                    obj.get("kind").and_then(Value::as_str),
+                    Some("create_island" | "patch")
+                ) {
+                    return Some(candidate);
+                }
+                if obj.contains_key("kind") && first_with_kind_key.is_none() {
+                    first_with_kind_key = Some(candidate);
+                }
+            }
+        }
+        search_from = next_pos;
+    }
+
+    first_with_kind_key.or(root_candidate)
+}
+
+fn lenient_extract_from(text: &str, start: usize) -> Option<LenientExtract> {
     let chars: Vec<char> = text[start..].chars().collect();
     let mut out = String::with_capacity(chars.len());
     let mut modified = false;
@@ -1653,6 +1709,11 @@ fn normalize_json_inner(value: &mut Value, ctx: &NormalizeContext<'_>, log: &mut
     normalize_top_level_shape_output(root, log);
 
     normalize_schema_and_state_in_ir(root, log);
+    if let Some(Value::Object(queries)) = root.get_mut("queries") {
+        for (qid, qspec) in queries.iter_mut() {
+            normalize_query_spec_exprs(qspec, &join_key("queries", qid), log);
+        }
+    }
     if let Some(actions_val) = root.get_mut("actions") {
         normalize_actions_map(actions_val, "actions", log);
     }
@@ -1816,11 +1877,17 @@ fn apply_scalar_rules(
             let canon = canonical_enum_value(s, candidates).or_else(|| {
                 if key == "tone" {
                     match collapse(s).as_str() {
-                        "success" | "ok" | "green" | "emerald" | "mint" => Some("positive"),
-                        "error" | "fail" | "failed" | "red" | "pink" => Some("danger"),
-                        "info" | "indigo" | "blue" | "teal" | "cyan" | "purple" => Some("accent"),
-                        "warn" | "yellow" | "amber" | "orange" => Some("warning"),
-                        "gray" | "grey" | "brown" => Some("neutral"),
+                        "success" | "ok" | "good" | "green" | "emerald" | "mint" => {
+                            Some("positive")
+                        }
+                        "error" | "err" | "critical" | "fail" | "failed" | "red" | "pink" => {
+                            Some("danger")
+                        }
+                        "info" | "primary" | "indigo" | "blue" | "teal" | "cyan" | "purple" => {
+                            Some("accent")
+                        }
+                        "warn" | "caution" | "yellow" | "amber" | "orange" => Some("warning"),
+                        "muted" | "default" | "gray" | "grey" | "brown" => Some("neutral"),
                         _ => None,
                     }
                 } else {
@@ -2233,7 +2300,38 @@ fn normalize_action_step_json(step: &mut Value, path: &str, log: &mut RepairLog)
         return;
     };
 
-    let is_branch = obj.get("op").and_then(Value::as_str) == Some("branch")
+    let op_name = obj.get("op").and_then(Value::as_str).map(str::to_owned);
+    if matches!(op_name.as_deref(), Some("update_record" | "delete_record")) {
+        unwrap_string_wrapped_record_id(obj, &join_key(path, "record_id"), log);
+    }
+
+    match op_name.as_deref() {
+        Some("validate") => {
+            normalize_bare_expr_field(obj, "condition", &join_key(path, "condition"), log);
+        }
+        Some("set_state") => {
+            normalize_bare_expr_field(obj, "value", &join_key(path, "value"), log);
+        }
+        Some("branch") => {
+            normalize_bare_expr_field(obj, "when", &join_key(path, "when"), log);
+        }
+        Some("insert_record") => {
+            normalize_bare_expr_map(obj, "data", &join_key(path, "data"), log);
+        }
+        Some("update_record") => {
+            normalize_bare_expr_field(obj, "record_id", &join_key(path, "record_id"), log);
+            normalize_bare_expr_map(obj, "data", &join_key(path, "data"), log);
+        }
+        Some("delete_record") => {
+            normalize_bare_expr_field(obj, "record_id", &join_key(path, "record_id"), log);
+        }
+        Some("navigate") => {
+            normalize_expr_punctuation_map(obj, "params", &join_key(path, "params"), log);
+        }
+        _ => {}
+    }
+
+    let is_branch = op_name.as_deref() == Some("branch")
         || (obj.contains_key("when") && obj.contains_key("then"));
     if is_branch
         && !obj.contains_key("else_steps")
@@ -2262,7 +2360,7 @@ fn normalize_action_step_json(step: &mut Value, path: &str, log: &mut RepairLog)
     }
 }
 
-const PROPS_PATCH_ALIASES: &[&str] = &["props", "properties", "changes", "updates", "set"];
+const PROPS_PATCH_ALIASES: &[&str] = &["props", "properties", "changes", "updates", "set", "patch"];
 
 fn normalize_patch_op(
     op: &mut Value,
@@ -2344,14 +2442,85 @@ fn normalize_patch_op(
                     &join_key(&join_key(path, "props_patch"), "options"),
                     log,
                 );
+                let patch_path = join_key(path, "props_patch");
+                unwrap_string_wrapped_record_id(patch, &join_key(&patch_path, "record_id"), log);
+                normalize_bare_expr_field(patch, "active", &join_key(&patch_path, "active"), log);
+                normalize_bare_expr_field(
+                    patch,
+                    "disabled",
+                    &join_key(&patch_path, "disabled"),
+                    log,
+                );
+                normalize_expr_punctuation_field(
+                    patch,
+                    "record_id",
+                    &join_key(&patch_path, "record_id"),
+                    log,
+                );
+                for binding_key in ["action", "on_tap", "on_delete"] {
+                    if let Some(Value::Object(binding)) = patch.get_mut(binding_key) {
+                        let bpath = join_key(&patch_path, binding_key);
+                        if let Some(Value::Object(params)) = binding.get_mut("params") {
+                            let ppath = join_key(&bpath, "params");
+                            unwrap_string_wrapped_record_id_key(
+                                params,
+                                "record_id",
+                                &join_key(&ppath, "record_id"),
+                                log,
+                            );
+                            unwrap_string_wrapped_record_id_key(
+                                params,
+                                "id",
+                                &join_key(&ppath, "id"),
+                                log,
+                            );
+                        }
+                        normalize_expr_punctuation_map(
+                            binding,
+                            "params",
+                            &join_key(&bpath, "params"),
+                            log,
+                        );
+                    }
+                }
             }
         }
         Some("action.upsert") => {
+            if !obj.contains_key("def")
+                && obj.get("action").is_some_and(Value::is_object)
+                && log.apply(
+                    "normalize_patch_op_key_alias",
+                    &join_key(path, "action"),
+                    "action_key",
+                    "def_key",
+                )
+            {
+                if let Some(v) = obj.remove("action") {
+                    obj.insert("def".to_string(), v);
+                }
+            }
             if let Some(def) = obj.get_mut("def") {
                 normalize_action_def_json(def, &join_key(path, "def"), log);
             }
         }
-        Some("schema.add_field") | Some("state.upsert") => {
+        Some("query.upsert") => {
+            fold_object_key_alias(obj, "spec", &["query", "value"], path, log);
+            if let Some(spec) = obj.get_mut("spec") {
+                normalize_query_spec_exprs(spec, &join_key(path, "spec"), log);
+            }
+        }
+        Some("schema.add_field") => {
+            fold_string_key_alias(obj, "field", &["field_name", "name"], path, log);
+            fold_object_key_alias(obj, "spec", &["value"], path, log);
+            if let Some(spec) = obj.get_mut("spec") {
+                normalize_field_spec_json(spec, &join_key(path, "spec"), log);
+            }
+        }
+        Some("schema.deprecate_field") => {
+            fold_string_key_alias(obj, "field", &["field_name", "name"], path, log);
+        }
+        Some("state.upsert") => {
+            fold_object_key_alias(obj, "spec", &["value", "state"], path, log);
             if let Some(spec) = obj.get_mut("spec") {
                 normalize_field_spec_json(spec, &join_key(path, "spec"), log);
             }
@@ -2594,9 +2763,29 @@ fn normalize_view_node_json(
                 obj.insert(binding_key.to_string(), json!({ "action": action_id }));
             }
         }
+        if let Some(Value::Object(binding)) = obj.get_mut(binding_key) {
+            let bpath = join_key(path, binding_key);
+            if let Some(Value::Object(params)) = binding.get_mut("params") {
+                let ppath = join_key(&bpath, "params");
+                unwrap_string_wrapped_record_id_key(
+                    params,
+                    "record_id",
+                    &join_key(&ppath, "record_id"),
+                    log,
+                );
+                unwrap_string_wrapped_record_id_key(params, "id", &join_key(&ppath, "id"), log);
+            }
+            normalize_expr_punctuation_map(binding, "params", &join_key(&bpath, "params"), log);
+        }
     }
 
     match node_type.as_str() {
+        "chip_item" => {
+            normalize_bare_expr_field(obj, "active", &join_key(path, "active"), log);
+        }
+        "button" | "icon_button" => {
+            normalize_bare_expr_field(obj, "disabled", &join_key(path, "disabled"), log);
+        }
         "list" => {
             if let Some(tmpl) = obj.get_mut("item_template") {
                 normalize_view_node_json(
@@ -2647,6 +2836,8 @@ fn normalize_view_node_json(
             );
         }
         "form" => {
+            unwrap_string_wrapped_record_id(obj, &join_key(path, "record_id"), log);
+            normalize_expr_punctuation_field(obj, "record_id", &join_key(path, "record_id"), log);
             if let Some(Value::Object(binding)) = obj.get("submit_action").cloned() {
                 let params_empty_or_absent = match binding.get("params") {
                     None | Some(Value::Null) => true,
@@ -2778,6 +2969,8 @@ pub(crate) fn repair_candidate_ir(
         }
     }
     clamp_segmented_defaults(base_ir, ir, &segmented_bindings, log);
+    repair_validate_field_ids(ir, log);
+    repair_item_record_id_aliases(ir, log);
 }
 
 struct SegmentedBinding {
@@ -3013,4 +3206,841 @@ fn alias_icon(raw: &str) -> Option<&'static str> {
     };
     debug_assert!(is_whitelisted_icon(mapped));
     Some(mapped)
+}
+
+// ---------------------------------------------------------------------------------------------
+// v0.2.0 deterministic patch-key, record_id, expression punctuation & L1 IR repairs
+// ---------------------------------------------------------------------------------------------
+
+fn fold_object_key_alias(
+    obj: &mut Map<String, Value>,
+    target: &str,
+    aliases: &[&str],
+    path: &str,
+    log: &mut RepairLog,
+) {
+    if obj.contains_key(target) {
+        return;
+    }
+    for alias in aliases {
+        if obj.get(*alias).is_some_and(Value::is_object)
+            && log.apply(
+                "normalize_patch_op_key_alias",
+                &join_key(path, alias),
+                "alias_key",
+                target,
+            )
+        {
+            if let Some(val) = obj.remove(*alias) {
+                obj.insert(target.to_string(), val);
+            }
+            return;
+        }
+    }
+}
+
+fn fold_string_key_alias(
+    obj: &mut Map<String, Value>,
+    target: &str,
+    aliases: &[&str],
+    path: &str,
+    log: &mut RepairLog,
+) {
+    if obj.contains_key(target) {
+        return;
+    }
+    for alias in aliases {
+        if obj.get(*alias).is_some_and(Value::is_string)
+            && log.apply(
+                "normalize_patch_op_key_alias",
+                &join_key(path, alias),
+                "alias_key",
+                target,
+            )
+        {
+            if let Some(val) = obj.remove(*alias) {
+                obj.insert(target.to_string(), val);
+            }
+            return;
+        }
+    }
+}
+
+/// Unwraps a single-key `{"value": "..."}`, `{"expr": "..."}`, or `{"$expr": "..."}` wrapper
+/// on `record_id` / `id` slots. Multi-key objects are left untouched for Gate 1 to diagnose.
+fn unwrap_string_wrapped_record_id(obj: &mut Map<String, Value>, path: &str, log: &mut RepairLog) {
+    unwrap_string_wrapped_record_id_key(obj, "record_id", path, log);
+}
+
+fn unwrap_string_wrapped_record_id_key(
+    obj: &mut Map<String, Value>,
+    key: &str,
+    path: &str,
+    log: &mut RepairLog,
+) {
+    let unwrapped = match obj.get(key) {
+        Some(Value::Object(inner)) if inner.len() == 1 => inner
+            .get("value")
+            .or_else(|| inner.get("expr"))
+            .or_else(|| inner.get("$expr"))
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        _ => None,
+    };
+    if let Some(text) = unwrapped {
+        if log.apply(
+            "normalize_string_wrapped_record_id",
+            path,
+            "object_wrapper",
+            "string",
+        ) {
+            obj.insert(key.to_string(), Value::String(text));
+        }
+    }
+}
+
+/// Folds full-width punctuation, smart quotes, JS/Python operator aliases (`===`->`==`,
+/// `!==`->`!=`, standalone `=`->`==`, keyword `and`->`&&`, keyword `or`->`||`), and
+/// `count(*)`/`count(1)`->`count()` strictly **outside** string literals. Optionally strips
+/// accidental outer `{{ ... }}`, `${ ... }`, or `{ ... }` wrappers in strictly bare-expression slots.
+fn normalize_expr_punctuation_str(raw: &str, strip_outer_braces: bool) -> Option<String> {
+    let mut source = raw.to_string();
+    if strip_outer_braces {
+        let trimmed = source.trim();
+        let inner = trimmed
+            .strip_prefix("{{")
+            .and_then(|rest| rest.strip_suffix("}}"))
+            .or_else(|| {
+                trimmed
+                    .strip_prefix("${")
+                    .and_then(|rest| rest.strip_suffix('}'))
+            })
+            .or_else(|| {
+                trimmed
+                    .strip_prefix('{')
+                    .and_then(|rest| rest.strip_suffix('}'))
+            });
+        if let Some(inner) = inner {
+            if !inner.is_empty() && !inner.contains('{') && !inner.contains('}') {
+                source = inner.trim().to_string();
+            }
+        }
+    }
+
+    let chars: Vec<char> = source.chars().collect();
+    let mut out = String::with_capacity(source.len() + 8);
+    let mut i = 0usize;
+    let mut in_quote: Option<char> = None;
+
+    while i < chars.len() {
+        let ch = chars[i];
+        if let Some(q) = in_quote {
+            // Preserve string literal contents verbatim, only closing on matching quote.
+            out.push(ch);
+            if ch == '\\' && i + 1 < chars.len() {
+                out.push(chars[i + 1]);
+                i += 2;
+                continue;
+            }
+            if ch == q
+                || (q == '\'' && matches!(ch, '\u{2018}' | '\u{2019}'))
+                || (q == '"' && matches!(ch, '\u{201c}' | '\u{201d}'))
+            {
+                if out.ends_with('\u{2018}') || out.ends_with('\u{2019}') {
+                    out.pop();
+                    out.push('\'');
+                } else if out.ends_with('\u{201c}') || out.ends_with('\u{201d}') {
+                    out.pop();
+                    out.push('"');
+                }
+                in_quote = None;
+            }
+            i += 1;
+            continue;
+        }
+
+        // Opening smart/ASCII quote.
+        match ch {
+            '"' | '\u{201c}' | '\u{201d}' => {
+                out.push('"');
+                in_quote = Some('"');
+                i += 1;
+                continue;
+            }
+            '\'' | '\u{2018}' | '\u{2019}' => {
+                out.push('\'');
+                in_quote = Some('\'');
+                i += 1;
+                continue;
+            }
+            '\u{ff08}' => {
+                out.push('(');
+                i += 1;
+                continue;
+            }
+            '\u{ff09}' => {
+                out.push(')');
+                i += 1;
+                continue;
+            }
+            '\u{ff0c}' => {
+                out.push(',');
+                i += 1;
+                continue;
+            }
+            '\u{ff01}' => {
+                out.push('!');
+                i += 1;
+                continue;
+            }
+            '\u{ff1d}' => {
+                out.push('=');
+                i += 1;
+                continue;
+            }
+            '\u{ff06}' => {
+                out.push('&');
+                i += 1;
+                continue;
+            }
+            '\u{ff5c}' => {
+                out.push('|');
+                i += 1;
+                continue;
+            }
+            '\u{ff1c}' => {
+                out.push('<');
+                i += 1;
+                continue;
+            }
+            '\u{ff1e}' => {
+                out.push('>');
+                i += 1;
+                continue;
+            }
+            '=' if chars.get(i + 1) == Some(&'=') && chars.get(i + 2) == Some(&'=') => {
+                out.push_str("==");
+                i += 3;
+                continue;
+            }
+            '=' if chars.get(i + 1) == Some(&'=') => {
+                out.push_str("==");
+                i += 2;
+                continue;
+            }
+            '=' => {
+                let prev = out.chars().next_back();
+                if matches!(prev, Some('!' | '<' | '>' | '=')) {
+                    out.push('=');
+                } else {
+                    out.push_str("==");
+                }
+                i += 1;
+                continue;
+            }
+            '!' if chars.get(i + 1) == Some(&'=') && chars.get(i + 2) == Some(&'=') => {
+                out.push_str("!=");
+                i += 3;
+                continue;
+            }
+            _ => {}
+        }
+
+        // Keyword `and` -> `&&`, `or` -> `||`, and `count(*)`/`count(1)`/`count(_id)` -> `count()`.
+        if is_expr_ident_start(ch) {
+            let prev_is_ident_or_dot = i > 0
+                && (chars[i - 1].is_ascii_alphanumeric()
+                    || chars[i - 1] == '_'
+                    || chars[i - 1] == '.');
+            if !prev_is_ident_or_dot {
+                let start = i;
+                let mut end = i + 1;
+                while end < chars.len() && (chars[end].is_ascii_alphanumeric() || chars[end] == '_')
+                {
+                    end += 1;
+                }
+                let word: String = chars[start..end].iter().collect();
+                if word == "and" {
+                    out.push_str("&&");
+                    i = end;
+                    continue;
+                }
+                if word == "or" {
+                    out.push_str("||");
+                    i = end;
+                    continue;
+                }
+                if word == "count" {
+                    if let Some(after_close) = match_trivial_count_arg(&chars, end) {
+                        out.push_str("count()");
+                        i = after_close;
+                        continue;
+                    }
+                }
+                out.push_str(&word);
+                i = end;
+                continue;
+            }
+        }
+
+        out.push(ch);
+        i += 1;
+    }
+
+    if out != raw {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+fn is_expr_ident_start(ch: char) -> bool {
+    ch.is_ascii_alphabetic() || ch == '_'
+}
+
+/// Matches `count(*)` / `count(1)` / `count(_id)` (with optional whitespace) and returns the
+/// index right after `)`.
+fn match_trivial_count_arg(chars: &[char], after_ident: usize) -> Option<usize> {
+    let mut j = after_ident;
+    while j < chars.len() && chars[j].is_whitespace() {
+        j += 1;
+    }
+    if chars.get(j) != Some(&'(') {
+        return None;
+    }
+    j += 1;
+    let arg_start = j;
+    while j < chars.len() && chars[j] != ')' {
+        if chars[j] == '(' || chars[j] == ',' {
+            return None;
+        }
+        j += 1;
+    }
+    if chars.get(j) != Some(&')') {
+        return None;
+    }
+    let arg: String = chars[arg_start..j].iter().collect();
+    let trimmed = arg.trim();
+    if matches!(trimmed, "*" | "1" | "_id" | "item._id") {
+        Some(j + 1)
+    } else {
+        None
+    }
+}
+
+fn normalize_expr_punctuation_field(
+    obj: &mut Map<String, Value>,
+    key: &str,
+    path: &str,
+    log: &mut RepairLog,
+) {
+    let updated = obj
+        .get(key)
+        .and_then(Value::as_str)
+        .and_then(|s| normalize_expr_punctuation_str(s, false));
+    if let Some(fixed) = updated {
+        if log.apply("normalize_expr_punctuation", path, "raw_expr", "clean_expr") {
+            obj.insert(key.to_string(), Value::String(fixed));
+        }
+    }
+}
+
+fn normalize_expr_punctuation_map(
+    obj: &mut Map<String, Value>,
+    map_key: &str,
+    path: &str,
+    log: &mut RepairLog,
+) {
+    let Some(Value::Object(map)) = obj.get_mut(map_key) else {
+        return;
+    };
+    let keys: Vec<String> = map.keys().cloned().collect();
+    for k in keys {
+        normalize_expr_punctuation_field(map, &k, &join_key(path, &k), log);
+    }
+}
+
+fn normalize_bare_expr_field(
+    obj: &mut Map<String, Value>,
+    key: &str,
+    path: &str,
+    log: &mut RepairLog,
+) {
+    let updated = obj
+        .get(key)
+        .and_then(Value::as_str)
+        .and_then(|s| normalize_expr_punctuation_str(s, true));
+    if let Some(fixed) = updated {
+        if log.apply("normalize_expr_punctuation", path, "raw_expr", "clean_expr") {
+            obj.insert(key.to_string(), Value::String(fixed));
+        }
+    }
+}
+
+fn normalize_bare_expr_map(
+    obj: &mut Map<String, Value>,
+    map_key: &str,
+    path: &str,
+    log: &mut RepairLog,
+) {
+    let Some(Value::Object(map)) = obj.get_mut(map_key) else {
+        return;
+    };
+    let keys: Vec<String> = map.keys().cloned().collect();
+    for k in keys {
+        normalize_bare_expr_field(map, &k, &join_key(path, &k), log);
+    }
+}
+
+fn normalize_query_spec_exprs(spec: &mut Value, path: &str, log: &mut RepairLog) {
+    let Some(obj) = spec.as_object_mut() else {
+        return;
+    };
+    normalize_bare_expr_field(obj, "filter", &join_key(path, "filter"), log);
+    normalize_bare_expr_field(obj, "group_by", &join_key(path, "group_by"), log);
+    normalize_bare_expr_map(obj, "aggregate", &join_key(path, "aggregate"), log);
+    normalize_bare_expr_map(obj, "compute", &join_key(path, "compute"), log);
+    if let Some(Value::Object(order)) = obj.get_mut("order_by") {
+        normalize_bare_expr_field(
+            order,
+            "expr",
+            &join_key(&join_key(path, "order_by"), "expr"),
+            log,
+        );
+    }
+}
+
+fn collect_view_ids_and_field_inputs(
+    node: &ViewNode,
+    all_node_ids: &mut BTreeSet<String>,
+    field_inputs_by_field: &mut BTreeMap<String, Vec<String>>,
+) {
+    all_node_ids.insert(node.id.clone());
+    if let ViewNodeKind::FieldInput { field, .. } = &node.kind {
+        field_inputs_by_field
+            .entry(field.clone())
+            .or_default()
+            .push(node.id.clone());
+    }
+    for (_, child) in node.all_child_nodes() {
+        collect_view_ids_and_field_inputs(child, all_node_ids, field_inputs_by_field);
+    }
+}
+
+/// L1 reversible repair: if `validate.field_id` is not an existing `ViewNode.id`,
+/// rewrite it to the matching `field_input.id` ONLY when exactly one `field_input`
+/// across the island binds that schema field name.
+fn repair_validate_field_ids(ir: &mut IslandIr, log: &mut RepairLog) {
+    let mut all_node_ids = BTreeSet::new();
+    let mut field_inputs_by_field: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for root in ir.views.values() {
+        collect_view_ids_and_field_inputs(root, &mut all_node_ids, &mut field_inputs_by_field);
+    }
+
+    let action_ids: Vec<String> = ir.actions.keys().cloned().collect();
+    for aid in action_ids {
+        if let Some(def) = ir.actions.get_mut(&aid) {
+            repair_validate_steps(
+                &mut def.steps,
+                &format!("actions.{aid}.steps"),
+                &all_node_ids,
+                &field_inputs_by_field,
+                log,
+            );
+        }
+    }
+}
+
+fn repair_validate_steps(
+    steps: &mut [ActionStep],
+    path: &str,
+    all_node_ids: &BTreeSet<String>,
+    field_inputs_by_field: &BTreeMap<String, Vec<String>>,
+    log: &mut RepairLog,
+) {
+    for (idx, step) in steps.iter_mut().enumerate() {
+        let step_path = join_idx(path, idx);
+        match step {
+            ActionStep::Validate {
+                field_id: Some(fid),
+                ..
+            } => {
+                if !all_node_ids.contains(fid.as_str()) {
+                    if let Some(matches) = field_inputs_by_field.get(fid.as_str()) {
+                        if matches.len() == 1
+                            && log.apply(
+                                "repair_validate_field_id_alias",
+                                &join_key(&step_path, "field_id"),
+                                "schema_field_name",
+                                "field_input_id",
+                            )
+                        {
+                            *fid = matches[0].clone();
+                        }
+                    }
+                }
+            }
+            ActionStep::Branch {
+                then, else_steps, ..
+            } => {
+                repair_validate_steps(
+                    then,
+                    &join_key(&step_path, "then"),
+                    all_node_ids,
+                    field_inputs_by_field,
+                    log,
+                );
+                repair_validate_steps(
+                    else_steps,
+                    &join_key(&step_path, "else_steps"),
+                    all_node_ids,
+                    field_inputs_by_field,
+                    log,
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+fn replace_item_record_id_token(input: &str) -> Option<String> {
+    const NEEDLE: &str = "item.record_id";
+    if !input.contains(NEEDLE) {
+        return None;
+    }
+
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    let mut changed = false;
+
+    while let Some(idx) = rest.find(NEEDLE) {
+        let before_ok = rest[..idx]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'));
+        let after_idx = idx + NEEDLE.len();
+        let after_ok = rest[after_idx..]
+            .chars()
+            .next()
+            .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'));
+
+        out.push_str(&rest[..idx]);
+        if before_ok && after_ok {
+            out.push_str("item._id");
+            changed = true;
+        } else {
+            out.push_str(NEEDLE);
+        }
+        rest = &rest[after_idx..];
+    }
+    out.push_str(rest);
+
+    if changed {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+fn apply_item_record_id_repair(target: &mut String, path: &str, log: &mut RepairLog) {
+    if let Some(fixed) = replace_item_record_id_token(target) {
+        if log.apply(
+            "repair_item_record_id_alias",
+            path,
+            "item_record_id",
+            "item_id",
+        ) {
+            *target = fixed;
+        }
+    }
+}
+
+fn apply_list_row_id_param_repair(
+    target: &mut String,
+    path: &str,
+    entity_has_record_id: bool,
+    entity_has_id: bool,
+    log: &mut RepairLog,
+) {
+    let trimmed = target.trim();
+    // Canonical forms are untouched.
+    if trimmed == "item._id" || trimmed == "{{item._id}}" {
+        return;
+    }
+
+    let is_alias = match trimmed {
+        "_id" | "row.id" | "row._id" | "$item.id" | "$item._id" | "{{row.id}}" | "{{row._id}}"
+        | "{{$item.id}}" | "{{$item._id}}" => true,
+        "record_id" | "item.record_id" | "{{record_id}}" | "{{item.record_id}}" => {
+            !entity_has_record_id
+        }
+        "id" | "item.id" | "{{id}}" | "{{item.id}}" => !entity_has_id,
+        _ => false,
+    };
+
+    if is_alias {
+        if log.apply(
+            "repair_item_record_id_alias",
+            path,
+            "list_row_id_alias",
+            "item_id",
+        ) {
+            *target = "item._id".to_string();
+        }
+        return;
+    }
+
+    if !entity_has_record_id {
+        apply_item_record_id_repair(target, path, log);
+    }
+}
+
+fn repair_row_action_id_params(
+    binding: &mut holm_ir::ActionBinding,
+    binding_path: &str,
+    entity_has_record_id: bool,
+    entity_has_id: bool,
+    log: &mut RepairLog,
+) {
+    for (k, v) in &mut binding.params {
+        let param_path = format!("{binding_path}.params.{k}");
+        if matches!(k.as_str(), "record_id" | "id") {
+            apply_list_row_id_param_repair(
+                v,
+                &param_path,
+                entity_has_record_id,
+                entity_has_id,
+                log,
+            );
+        } else if !entity_has_record_id {
+            apply_item_record_id_repair(v, &param_path, log);
+        }
+    }
+}
+
+/// L1 reversible repair: rewrites `item.record_id` (and common list-row ID aliases inside
+/// `on_delete` / `on_tap` / row action `params.record_id` / `params.id`) to `item._id`
+/// only when the target entity does NOT declare the corresponding persistent field.
+fn repair_item_record_id_aliases(ir: &mut IslandIr, log: &mut RepairLog) {
+    let entities_with_record_id: BTreeSet<String> = ir
+        .schema
+        .entities
+        .iter()
+        .filter(|(_, spec)| spec.fields.contains_key("record_id"))
+        .map(|(eid, _)| eid.clone())
+        .collect();
+    let entities_with_id: BTreeSet<String> = ir
+        .schema
+        .entities
+        .iter()
+        .filter(|(_, spec)| spec.fields.contains_key("id"))
+        .map(|(eid, _)| eid.clone())
+        .collect();
+
+    let query_entities: BTreeMap<String, String> = ir
+        .queries
+        .iter()
+        .map(|(qid, spec)| (qid.clone(), spec.entity.clone()))
+        .collect();
+
+    let action_ids: Vec<String> = ir.actions.keys().cloned().collect();
+    for aid in action_ids {
+        if let Some(def) = ir.actions.get_mut(&aid) {
+            repair_item_record_id_in_steps(
+                &mut def.steps,
+                &format!("actions.{aid}.steps"),
+                &entities_with_record_id,
+                log,
+            );
+        }
+    }
+
+    let view_ids: Vec<String> = ir.views.keys().cloned().collect();
+    for view_id in view_ids {
+        if let Some(root) = ir.views.get_mut(&view_id) {
+            repair_item_record_id_in_node(
+                root,
+                &join_key("views", &view_id),
+                None,
+                &entities_with_record_id,
+                &entities_with_id,
+                &query_entities,
+                log,
+            );
+        }
+    }
+}
+
+fn repair_item_record_id_in_steps(
+    steps: &mut [ActionStep],
+    path: &str,
+    entities_with_record_id: &BTreeSet<String>,
+    log: &mut RepairLog,
+) {
+    for (idx, step) in steps.iter_mut().enumerate() {
+        let step_path = join_idx(path, idx);
+        match step {
+            ActionStep::UpdateRecord {
+                entity, record_id, ..
+            }
+            | ActionStep::DeleteRecord {
+                entity, record_id, ..
+            } => {
+                if !entities_with_record_id.contains(entity.as_str()) {
+                    apply_item_record_id_repair(record_id, &join_key(&step_path, "record_id"), log);
+                }
+            }
+            ActionStep::Branch {
+                then, else_steps, ..
+            } => {
+                repair_item_record_id_in_steps(
+                    then,
+                    &join_key(&step_path, "then"),
+                    entities_with_record_id,
+                    log,
+                );
+                repair_item_record_id_in_steps(
+                    else_steps,
+                    &join_key(&step_path, "else_steps"),
+                    entities_with_record_id,
+                    log,
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+fn repair_item_record_id_in_node(
+    node: &mut ViewNode,
+    path: &str,
+    row_entity: Option<&str>,
+    entities_with_record_id: &BTreeSet<String>,
+    entities_with_id: &BTreeSet<String>,
+    query_entities: &BTreeMap<String, String>,
+    log: &mut RepairLog,
+) {
+    let entity_has_record_id =
+        row_entity.is_some_and(|entity| entities_with_record_id.contains(entity));
+    let entity_has_id = row_entity.is_some_and(|entity| entities_with_id.contains(entity));
+    let allow_in_row = row_entity.is_some() && !entity_has_record_id;
+
+    match &mut node.kind {
+        ViewNodeKind::Form {
+            entity,
+            record_id: Some(record_id),
+            ..
+        } => {
+            if !entities_with_record_id.contains(entity.as_str()) {
+                apply_item_record_id_repair(record_id, &join_key(path, "record_id"), log);
+            }
+        }
+        ViewNodeKind::List {
+            data,
+            item_template,
+            empty_state,
+            on_delete,
+        } => {
+            let list_entity = data
+                .strip_prefix("queries.")
+                .and_then(|qid| query_entities.get(qid))
+                .map(String::as_str);
+            if let Some(binding) = on_delete {
+                let list_has_record_id =
+                    list_entity.is_some_and(|e| entities_with_record_id.contains(e));
+                let list_has_id = list_entity.is_some_and(|e| entities_with_id.contains(e));
+                repair_row_action_id_params(
+                    binding,
+                    &join_key(path, "on_delete"),
+                    list_has_record_id,
+                    list_has_id,
+                    log,
+                );
+            }
+            repair_item_record_id_in_node(
+                item_template,
+                &join_key(path, "item_template"),
+                list_entity,
+                entities_with_record_id,
+                entities_with_id,
+                query_entities,
+                log,
+            );
+            repair_item_record_id_in_node(
+                empty_state,
+                &join_key(path, "empty_state"),
+                row_entity,
+                entities_with_record_id,
+                entities_with_id,
+                query_entities,
+                log,
+            );
+            return;
+        }
+        ViewNodeKind::RecordRow {
+            title,
+            subtitle,
+            trailing,
+            badge,
+            progress,
+            on_tap,
+            ..
+        } => {
+            if allow_in_row {
+                apply_item_record_id_repair(title, &join_key(path, "title"), log);
+                if let Some(s) = subtitle {
+                    apply_item_record_id_repair(s, &join_key(path, "subtitle"), log);
+                }
+                if let Some(t) = trailing {
+                    apply_item_record_id_repair(t, &join_key(path, "trailing"), log);
+                }
+                if let Some(b) = badge {
+                    apply_item_record_id_repair(b, &join_key(path, "badge"), log);
+                }
+                if let Some(p) = progress {
+                    apply_item_record_id_repair(p, &join_key(path, "progress"), log);
+                }
+            }
+            if row_entity.is_some() {
+                if let Some(binding) = on_tap {
+                    repair_row_action_id_params(
+                        binding,
+                        &join_key(path, "on_tap"),
+                        entity_has_record_id,
+                        entity_has_id,
+                        log,
+                    );
+                }
+            }
+        }
+        ViewNodeKind::Button { action, .. }
+        | ViewNodeKind::IconButton { action, .. }
+        | ViewNodeKind::ChipItem { action, .. } => {
+            if row_entity.is_some() {
+                repair_row_action_id_params(
+                    action,
+                    &join_key(path, "action"),
+                    entity_has_record_id,
+                    entity_has_id,
+                    log,
+                );
+            }
+        }
+        ViewNodeKind::Text { content, .. } if allow_in_row => {
+            apply_item_record_id_repair(content, &join_key(path, "content"), log);
+        }
+        _ => {}
+    }
+
+    for (suffix, child) in child_nodes_mut(node) {
+        repair_item_record_id_in_node(
+            child,
+            &format!("{path}.{suffix}"),
+            row_entity,
+            entities_with_record_id,
+            entities_with_id,
+            query_entities,
+            log,
+        );
+    }
 }

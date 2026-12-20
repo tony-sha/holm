@@ -1717,13 +1717,27 @@ fn check_analysis_refs(
     if let Some(fields) = allowed_fields {
         for fname in &analysis.field_names {
             if !fields.contains(fname) {
+                let is_row_action_record_id = (path.ends_with(".params.record_id")
+                    || path.ends_with(".params.id"))
+                    && (path.contains(".on_delete.")
+                        || path.contains(".on_tap.")
+                        || path.contains(".item_template."));
+                let avail: Vec<&str> = fields.iter().map(String::as_str).take(20).collect();
+                let avail_str = avail.join(", ");
+                let hint = if is_row_action_record_id {
+                    format!(
+                        "Use `item._id` for row primary key (not `record_id`/`id`). Available fields: {avail_str}"
+                    )
+                } else {
+                    format!("Available fields in this scope: {avail_str}")
+                };
                 errors.push(DiagnosticError::sanitized(
                     2,
                     path,
                     "unknown_field_ref",
                     "valid field/column in current context",
                     fname.clone(),
-                    "Reference an existing field or query output column",
+                    hint,
                 ));
             }
         }

@@ -5,7 +5,10 @@ pub mod ir;
 pub mod patch;
 pub mod value;
 
-pub use diff::{diff_ir, ChangeScope, ChangeSummaryItem, IrDiff, NodeDiffEntry, NodeDiffKind};
+pub use diff::{
+    count_diff_summary, diff_ir, format_one_line_summary, ChangeScope, ChangeSummaryItem,
+    DiffSummaryCounts, IrDiff, NodeDiffEntry, NodeDiffKind,
+};
 pub use ir::{
     ActionBinding, ActionDef, ActionStep, BucketFillSpec, ButtonStyle, ChartType, ConfirmSpec,
     ContainerSlot, DesktopColumn, DesktopLayout, EntitySpec, FieldSpec, FieldType, FormMode,

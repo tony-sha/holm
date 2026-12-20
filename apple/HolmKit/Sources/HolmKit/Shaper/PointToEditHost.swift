@@ -13,6 +13,7 @@ public struct PointToEditHost<Content: View>: View {
     public let viewId: String
     public let controller: PointToEditController?
     public let accentColor: Color
+    public let isShortcutSuppressed: Bool
     public let onRequestAiModify: (@MainActor (_ irNodeId: String, _ suggestedPrompt: String?) -> Void)?
     private let content: Content
 
@@ -23,12 +24,14 @@ public struct PointToEditHost<Content: View>: View {
         viewId: String,
         controller: PointToEditController?,
         accentColor: Color = .accentColor,
+        isShortcutSuppressed: Bool = false,
         onRequestAiModify: (@MainActor (_ irNodeId: String, _ suggestedPrompt: String?) -> Void)? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.viewId = viewId
         self.controller = controller
         self.accentColor = accentColor
+        self.isShortcutSuppressed = isShortcutSuppressed
         self.onRequestAiModify = onRequestAiModify
         self.content = content()
     }
@@ -80,6 +83,7 @@ public struct PointToEditHost<Content: View>: View {
                     SelectionBreadcrumbBar(
                         selection: selection,
                         accentColor: accentColor,
+                        isShortcutSuppressed: isShortcutSuppressed,
                         onSelectLevel: { renderId in
                             controller.ascend(viewId: viewId, to: renderId)
                         },

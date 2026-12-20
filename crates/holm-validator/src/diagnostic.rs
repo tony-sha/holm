@@ -79,13 +79,15 @@ impl DiagnosticError {
     pub fn from_expr_error(gate: u8, path: impl Into<String>, err: &ExprError) -> Self {
         let path = path.into();
         match err {
-            ExprError::Lex { position, .. } => Self::sanitized(
+            ExprError::Lex { message, position } => Self::sanitized(
                 gate,
                 path,
                 "expr_lex_error",
                 "valid expression syntax",
                 format!("lex_error_at_{position}"),
-                "Fix expression syntax or unbalanced quotes/tokens",
+                format!(
+                    "Lex error at col {position}: {message}. Use ASCII quotes, `==`/`!=`, `&&`/`||`, ternary `cond ? a : b`"
+                ),
             ),
             ExprError::Parse { position, .. } => Self::sanitized(
                 gate,
@@ -125,7 +127,7 @@ impl DiagnosticError {
                 "expr_invalid_arity",
                 format!("{name} expects {expected} args"),
                 format!("{actual} args"),
-                "Pass the exact number of arguments required by the function",
+                builtin_signature_hint(name, expected),
             ),
             ExprError::InvalidPath { path: sym, .. } => Self::sanitized(
                 gate,
@@ -369,6 +371,32 @@ pub(crate) const fn field_type_label(ft: FieldType) -> &'static str {
         FieldType::Timestamp => "timestamp",
         FieldType::Enum => "enum",
         FieldType::Bool => "bool",
+    }
+}
+
+fn builtin_signature_hint(name: &str, expected: &str) -> String {
+    match name {
+        "count" => "Use `count()` with 0 args (never `count(*)` or `count(field)`)".to_string(),
+        "sum" | "avg" | "streak" => {
+            format!("Use `{name}(field_expr)` with exactly 1 arg")
+        }
+        "min" | "max" => {
+            "Use `min(field)`/`max(field)` (1 arg aggregate) or `min(a, b)`/`max(a, b)` (2 args scalar)".to_string()
+        }
+        "round" => "Use `round(x)` or `round(x, digits)` (1 or 2 args)".to_string(),
+        "floor" | "ceil" | "abs" | "len" | "lower" | "is_today" | "hours_since"
+        | "days_since" | "day" | "year" | "month" | "format_month" => {
+            format!("Use `{name}(x)` with exactly 1 arg")
+        }
+        "pow" | "contains" | "in_month" => {
+            format!("Use `{name}(a, b)` with exactly 2 args")
+        }
+        "clamp" => "Use `clamp(x, min_val, max_val)` with exactly 3 args".to_string(),
+        "now" => "Use `now()` with 0 args".to_string(),
+        "coalesce" | "concat" => {
+            format!("Use `{name}(a, b, ...)` with at least 1 arg")
+        }
+        _ => format!("Pass {expected} arguments to `{name}(...)`"),
     }
 }
 

@@ -160,6 +160,8 @@ struct InFlightRefinement {
     ir_context_bytes: usize,
     last_prompt_bytes: usize,
     last_diag_fingerprint: Option<u64>,
+    recent_fingerprints: Vec<u64>,
+    ab_cycle_escalated: bool,
     stall_count: u8,
     heal_level: HealLevel,
 }
@@ -242,6 +244,8 @@ impl ShaperSessionStore {
                 ir_context_bytes,
                 last_prompt_bytes,
                 last_diag_fingerprint: None,
+                recent_fingerprints: Vec::new(),
+                ab_cycle_escalated: false,
                 stall_count: 0,
                 heal_level: HealLevel::L1,
             }),
@@ -316,6 +320,8 @@ impl ShaperSessionStore {
             ir_context_bytes: context_bytes_in_prompt(&user_prompt),
             last_prompt_bytes: user_prompt.len(),
             last_diag_fingerprint: None,
+            recent_fingerprints: Vec::new(),
+            ab_cycle_escalated: false,
             stall_count: 0,
             heal_level: HealLevel::L1,
         });
@@ -477,11 +483,26 @@ impl ShaperSessionStore {
                 } else {
                     1
                 };
+                let mut recent_fingerprints = in_flight.recent_fingerprints.clone();
+                recent_fingerprints.push(fingerprint);
+                if recent_fingerprints.len() > 4 {
+                    let excess = recent_fingerprints.len() - 4;
+                    recent_fingerprints.drain(0..excess);
+                }
+                let ab_cycle = is_ab_cycle(&recent_fingerprints);
                 let exhausted = in_flight.attempt >= MAX_SHAPE_ATTEMPTS;
-                let stalled = stall_count >= STALL_FINGERPRINT_LIMIT;
+                let consecutive_stalled = stall_count >= STALL_FINGERPRINT_LIMIT;
+                let ab_stalled_after_l3 = in_flight.ab_cycle_escalated
+                    && (ab_cycle || in_flight.heal_level == HealLevel::L3);
+                let stalled = consecutive_stalled || ab_stalled_after_l3;
 
                 if exhausted || stalled {
-                    let message = if stalled && !exhausted {
+                    let message = if ab_stalled_after_l3 && !exhausted {
+                        format!(
+                            "检测到校验问题 AB 循环震荡且 L3 最小改动仍未收敛，提前终止（{} 项问题）",
+                            diagnostics.len()
+                        )
+                    } else if consecutive_stalled && !exhausted {
                         format!(
                             "连续 {stall_count} 次出现相同校验问题，判定停滞并提前终止（{} 项问题）",
                             diagnostics.len()
@@ -524,11 +545,17 @@ impl ShaperSessionStore {
                 if stall_count >= 2 {
                     heal_level = heal_level.escalate();
                 }
+                let mut ab_cycle_escalated = in_flight.ab_cycle_escalated;
+                if ab_cycle {
+                    heal_level = HealLevel::L3;
+                    ab_cycle_escalated = true;
+                }
                 let stage_label = format!("正在自动修复校验问题 ({heal_idx}/{max_heals})");
                 let retry_prompt = build_self_heal_prompt(
                     &in_flight.active_user_prompt,
                     raw_llm_output,
                     &diagnostics,
+                    in_flight.working_base_ir.as_ref(),
                     heal_idx,
                     max_heals,
                     heal_level,
@@ -546,6 +573,8 @@ impl ShaperSessionStore {
                             inf.attempt = next_attempt;
                             inf.last_prompt_bytes = next_prompt_bytes;
                             inf.last_diag_fingerprint = Some(fingerprint);
+                            inf.recent_fingerprints = recent_fingerprints;
+                            inf.ab_cycle_escalated = ab_cycle_escalated;
                             inf.stall_count = stall_count;
                             inf.heal_level = heal_level;
                         }
@@ -1104,7 +1133,7 @@ fn build_shape_schema_hint(err_msg: &str) -> String {
                 .to_string();
         }
         if err_msg.contains("metric_grid") || err_msg.contains("record_row") {
-            return "ViewNode.type must be: page, section, v_stack, h_stack, metric_grid, metric_card, chart, list, record_row, empty_state, text, action_chips, chip_item, button, icon_button, search_bar, form, field_input."
+            return "ViewNode.type must be: page, section, v_stack, h_stack, metric_grid, metric_card, chart, list, record_row, empty_state, text, action_chips, chip_item, button, icon_button, search_bar, progress_bar, segmented_control, form, field_input."
                 .to_string();
         }
         if err_msg.contains("ui.insert_node") || err_msg.contains("schema.add_field") {
@@ -1217,10 +1246,19 @@ fn build_create_summary_items(ir: &IslandIr) -> Vec<ChangeSummaryItem> {
     items
 }
 
+fn is_ab_cycle(recent: &[u64]) -> bool {
+    let n = recent.len();
+    n >= 4
+        && recent[n - 4] == recent[n - 2]
+        && recent[n - 3] == recent[n - 1]
+        && recent[n - 4] != recent[n - 3]
+}
+
 fn build_self_heal_prompt(
     initial_user_prompt: &str,
     previous_raw_output: &str,
     diagnostics: &[DiagnosticError],
+    working_base_ir: Option<&IslandIr>,
     heal_round: u8,
     max_heals: u8,
     level: HealLevel,
@@ -1257,23 +1295,29 @@ fn build_self_heal_prompt(
     let escalation = match level {
         HealLevel::L1 => String::new(),
         HealLevel::L2 => {
-            let examples = canonical_examples_for_diagnostics(&capped);
+            let examples = canonical_examples_for_diagnostics(&capped, working_base_ir);
             if examples.is_empty() {
                 String::new()
             } else {
-                format!(
-                    "\n\n### 规范最小示例（Rust 静态校验表，仅示范合法形态）\n{examples}"
-                )
+                format!("\n\n### 规范最小示例（Rust 静态校验表，仅示范合法形态）\n{examples}")
             }
         }
-        HealLevel::L3 => format!(
-            "\n\n### 最小改动模式（L3）\n只允许修改下列诊断 `path` 指向的字段，其余内容必须与上一轮输出逐字保持一致，不要重写整棵 IR。\n{}",
-            capped
-                .iter()
-                .map(|d| format!("- `{}`: {}", d.path, d.hint))
-                .collect::<Vec<_>>()
-                .join("\n")
-        ),
+        HealLevel::L3 => {
+            let examples = canonical_examples_for_diagnostics(&capped, working_base_ir);
+            let extra_examples = if examples.is_empty() {
+                String::new()
+            } else {
+                format!("\n\n### 规范最小示例\n{examples}")
+            };
+            format!(
+                "\n\n### 最小改动模式（L3）\n只允许修改下列诊断 `path` 指向的字段，其余内容必须与上一轮输出逐字保持一致，不要重写整棵 IR。\n{}{extra_examples}",
+                capped
+                    .iter()
+                    .map(|d| format!("- `{}`: {}", d.path, d.hint))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            )
+        }
     };
 
     format!(
@@ -1296,22 +1340,101 @@ fn clip_utf8_bytes(s: &str, max_bytes: usize) -> String {
 
 /// Static canonical minimal examples for the distinct diagnostic codes present in a round.
 /// The table lives in Rust (never in the System Prompt) and only shows structural shape.
-fn canonical_examples_for_diagnostics(diagnostics: &[&DiagnosticError]) -> String {
+fn canonical_examples_for_diagnostics(
+    diagnostics: &[&DiagnosticError],
+    working_base_ir: Option<&IslandIr>,
+) -> String {
     let mut codes: BTreeSet<&str> = BTreeSet::new();
+    let mut arity_expected: BTreeSet<&str> = BTreeSet::new();
     for d in diagnostics {
         codes.insert(d.code.as_str());
+        if d.code == "expr_invalid_arity" && !d.expected.is_empty() {
+            arity_expected.insert(d.expected.as_str());
+        }
     }
     let mut blocks = Vec::new();
     for code in codes {
         if let Some(example) = canonical_example_for_code(code) {
-            blocks.push(format!("- `{code}`:\n  ```json\n{example}\n  ```"));
+            let mut details = example.to_string();
+            if code == "expr_invalid_arity" && !arity_expected.is_empty() {
+                let expected_list = arity_expected
+                    .iter()
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                details = format!("{example} | 本轮要求: {expected_list}");
+            }
+            if code == "unknown_field_input_id" {
+                if let Some(ir) = working_base_ir {
+                    let ids = collect_field_input_ids(ir, 6);
+                    if !ids.is_empty() {
+                        details = format!("{example} | 候选 field_input.id: {}", ids.join(", "));
+                    }
+                }
+            }
+            if code == "unknown_field_ref" {
+                if let Some(ir) = working_base_ir {
+                    let schema_hint = collect_schema_field_summary(ir);
+                    if !schema_hint.is_empty() {
+                        details = format!("{example} | 可用字段: {schema_hint}");
+                    }
+                }
+            }
+            blocks.push(format!("- `{code}`:\n  ```json\n{details}\n  ```"));
         }
     }
     blocks.join("\n")
 }
 
+fn collect_field_input_ids(ir: &IslandIr, limit: usize) -> Vec<String> {
+    let mut ids = BTreeSet::new();
+    fn visit(node: &ViewNode, out: &mut BTreeSet<String>) {
+        if matches!(node.kind, holm_ir::ViewNodeKind::FieldInput { .. }) {
+            out.insert(node.id.clone());
+        }
+        for (_, child) in node.all_child_nodes() {
+            visit(child, out);
+        }
+    }
+    for root in ir.views.values() {
+        visit(root, &mut ids);
+    }
+    ids.into_iter().take(limit).collect()
+}
+
+fn collect_schema_field_summary(ir: &IslandIr) -> String {
+    let mut parts = Vec::new();
+    for (eid, spec) in ir.schema.entities.iter().take(4) {
+        let mut fields: Vec<&str> = spec.fields.keys().map(String::as_str).collect();
+        fields.push("_id");
+        parts.push(format!("{eid}[{}]", fields.join(",")));
+    }
+    parts.join(" ")
+}
+
 fn canonical_example_for_code(code: &str) -> Option<&'static str> {
     match code {
+        "llm_output_parse_error" => Some(
+            "输出裸合法 JSON（双引号、无尾逗号、无注释），顶层含 kind:\"create_island\"（含 ir_version:\"0.5\", meta, schema, state, queries, views:{home:...}, actions）或 kind:\"patch\"（含 summary, ops:[...]）",
+        ),
+        "unknown_field_input_id" => Some(
+            "validate.field_id 必须引用表单内 field_input 节点的 id（而非 schema 字段名），如 {\"op\":\"validate\",\"condition\":\"form.amount > 0\",\"field_id\":\"input_amount\",\"message\":\"金额须大于 0\"}",
+        ),
+        "expr_invalid_path" => Some(
+            "合法根命名空间仅限: item.<field>（列表行，主键固定 item._id，严禁 item.record_id）、queries.<q>.<col>（聚合）、state.<k>、form.<field>、params.<k>",
+        ),
+        "expr_lex_error" => Some(
+            "检查未闭合引号、反引号、中文全角标点或误用 `=` 替代 `==`；合法运算符为 == != < <= > >= && || 及三元 cond ? a : b（无 if()/and/or 关键字）",
+        ),
+        "expr_invalid_arity" => Some(
+            "严格按 holm-expr 真实签名传参（无 if()/format_date()）: count() | sum(x) | avg(x) | min(x)/min(a,b) | max(x)/max(a,b) | round(x, digits?) | coalesce(a, b, ...) | concat(a, b, ...) | clamp(x, lo, hi) | in_month(ts, ym) | format_month(ts)",
+        ),
+        "unknown_field_ref" => Some(
+            "只引用对应实体 schema.entities.<e>.fields 中真实声明的字段名或查询 aggregate/compute 输出列名（列表行主键为 _id）",
+        ),
+        "shadow_arena_node_error" => Some(
+            "影子库演练渲染出错：检查 edit form 的 record_id 绑定、模板 {{...}} 引用键是否存在、chart 的 x/y 列名与数值类型是否匹配查询输出",
+        ),
         "unknown_state_key" => Some("\"state\": { \"kind_filter\": { \"field_type\": \"text\", \"default\": \"all\" } }"),
         "invalid_segmented_state_type" => Some("state 绑定字段的 field_type 必须是 text 或 enum"),
         "segmented_default_not_in_options" => Some(
@@ -1327,5 +1450,52 @@ fn canonical_example_for_code(code: &str) -> Option<&'static str> {
         "unknown_icon" => Some("icon 必须取自 SHAPER_SYSTEM_PROMPT 的 SF Symbols 白名单，如 \"plus.circle.fill\""),
         "unknown_field" => Some("data / params 引用的字段必须存在于对应 schema entity"),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_examples_cover_all_v020_top_failure_codes() {
+        for code in [
+            "llm_output_parse_error",
+            "unknown_field_input_id",
+            "expr_invalid_path",
+            "expr_lex_error",
+            "expr_invalid_arity",
+            "unknown_field_ref",
+            "shadow_arena_node_error",
+        ] {
+            assert!(
+                canonical_example_for_code(code).is_some(),
+                "missing canonical example for {code}"
+            );
+        }
+    }
+
+    #[test]
+    fn canonical_examples_for_diagnostics_injects_arity_expected() {
+        let diag = DiagnosticError::sanitized(
+            2,
+            "views.home.card",
+            "expr_invalid_arity",
+            "coalesce expects 2 args",
+            "1 args",
+            "Pass the exact number of arguments",
+        );
+        let rendered = canonical_examples_for_diagnostics(&[&diag], None);
+        assert!(rendered.contains("coalesce expects 2 args"));
+        assert!(rendered.contains("coalesce(a, b, ...)"));
+        assert!(rendered.contains("count()"));
+    }
+
+    #[test]
+    fn ab_cycle_detection_requires_alternating_four_rounds() {
+        assert!(!is_ab_cycle(&[1, 2, 1]));
+        assert!(!is_ab_cycle(&[1, 1, 1, 1]));
+        assert!(is_ab_cycle(&[1, 2, 1, 2]));
+        assert!(is_ab_cycle(&[9, 1, 2, 1, 2]));
     }
 }

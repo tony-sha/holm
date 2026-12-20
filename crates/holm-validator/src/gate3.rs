@@ -1,9 +1,7 @@
 use std::collections::BTreeMap;
 
 use holm_ir::{FieldType, IslandIr};
-use holm_runtime::{
-    build_resolved_arena_with_queries, evaluate_queries, json_to_holm, EvalClock, RuntimeError,
-};
+use holm_runtime::{build_resolved_arena_with_queries, evaluate_queries, json_to_holm, EvalClock};
 use holm_storage::{HolmStorage, RecordFilter};
 
 use crate::diagnostic::{field_type_label, DiagnosticError};
@@ -164,17 +162,15 @@ pub fn run_gate3(
             None,
         ) {
             Ok(arena) => {
-                for (_render_id, ir_node_id, code, _msg) in arena.error_placeholders() {
-                    errors.push(DiagnosticError::from_runtime_error(
+                for (_render_id, ir_node_id, placeholder_code, _msg) in arena.error_placeholders() {
+                    let (expected, hint) = describe_shadow_arena_error(placeholder_code);
+                    errors.push(DiagnosticError::sanitized(
                         3,
                         format!("views.{view_id}.{ir_node_id}"),
-                        None,
-                        &RuntimeError::ConstraintViolation {
-                            entity: String::new(),
-                            field: ir_node_id.to_string(),
-                            code: "shadow_arena_node_error",
-                            message: code.to_string(),
-                        },
+                        "shadow_arena_node_error",
+                        expected,
+                        placeholder_code,
+                        hint,
                     ));
                 }
             }
@@ -210,4 +206,91 @@ fn find_sample_record_id_for_view(
         }
     }
     None
+}
+
+/// Maps static `ErrorPlaceholder` codes from `holm-runtime::arena` to sanitized structural
+/// diagnostics (never inspects the placeholder message text or any stored record value).
+fn describe_shadow_arena_error(placeholder_code: &str) -> (&'static str, &'static str) {
+    match placeholder_code {
+        "form_record_id_eval_error" => (
+            "valid record_id binding expression for edit form",
+            "For edit forms, bind `record_id` to a valid expression (e.g. route param or `item._id`) or switch `mode` to `\"create\"`",
+        ),
+        "form_record_not_found" => (
+            "existing record matching edit form record_id",
+            "Ensure edit form `record_id` targets an existing record or provide a valid sample route param",
+        ),
+        "form_record_hydrate_error" => (
+            "stored record fields compatible with form schema",
+            "Align form entity field types and defaults with existing stored records",
+        ),
+        "form_unknown_entity" => (
+            "declared entity in schema.entities",
+            "Reference an existing `schema.entities.<id>` on the form node",
+        ),
+        "form_label_eval_error" | "field_input_eval_error" => (
+            "valid template expression on form/field_input label",
+            "Check `{{...}}` template keys on the form `submit_label` or field_input `label`/`placeholder`",
+        ),
+        "chart_invalid_data_ref" | "list_invalid_data_ref" => (
+            "data ref in the form `queries.<query_id>`",
+            "Set `data` to `\"queries.<query_id>\"` referencing a declared query",
+        ),
+        "chart_missing_query" | "list_missing_query" => (
+            "declared query_id in queries",
+            "Declare the referenced query under `queries` or update `data` to an existing query",
+        ),
+        "chart_missing_axis_field" => (
+            "chart `x` and numeric `y` columns present in query output",
+            "Ensure the chart `x` column exists and `y` column is a numeric field/aggregate in the referenced query",
+        ),
+        "chart_non_finite_value" => (
+            "finite numeric chart values",
+            "Guard chart `y` aggregation against NaN or Infinity (e.g. division by zero)",
+        ),
+        "progress_bar_invalid_value" => (
+            "numeric `current` and positive `target` (> 0)",
+            "Ensure `current` resolves to a number and `target` resolves to a number strictly greater than 0",
+        ),
+        "segmented_control_no_options" => (
+            "2..=6 options on segmented_control",
+            "Provide between 2 and 6 `{value, label}` options on the segmented control",
+        ),
+        "list_row_conversion_error" => (
+            "list row fields matching entity schema types",
+            "Ensure query output rows convert cleanly to entity field types",
+        ),
+        "page_eval_error"
+        | "section_eval_error"
+        | "metric_card_eval_error"
+        | "chart_eval_error"
+        | "record_row_eval_error"
+        | "record_row_progress_error"
+        | "empty_state_eval_error"
+        | "text_eval_error"
+        | "chip_eval_error"
+        | "chip_active_eval_error"
+        | "button_eval_error"
+        | "button_disabled_eval_error"
+        | "icon_button_eval_error"
+        | "icon_button_disabled_eval_error"
+        | "search_bar_eval_error"
+        | "progress_bar_eval_error"
+        | "segmented_control_eval_error" => (
+            "valid template/expression keys in node props",
+            "Verify every `{{...}}` template key and expression references declared `queries.*`, `state.*`, `form.*`, or `item.*` (row id is `item._id`)",
+        ),
+        "record_row_action_error"
+        | "empty_state_action_error"
+        | "chip_action_error"
+        | "button_action_error"
+        | "icon_button_action_error" => (
+            "valid action binding and parameter expressions",
+            "Verify `on_tap.action` exists in `actions` and all `on_tap.params` expressions resolve cleanly",
+        ),
+        _ => (
+            "clean ResolvedArena dry-run with zero error placeholders",
+            "Fix the node binding or expression referenced by `path` so the shadow arena renders without placeholders",
+        ),
+    }
 }

@@ -8,6 +8,7 @@ SWIFT_OUT_DIR="${HOLM_SWIFT_OUT_DIR:-$ROOT_DIR/apple/HolmKit/Sources/HolmCoreFFI
 XCFRAMEWORK_OUT="${HOLM_XCFRAMEWORK_OUT:-$ROOT_DIR/apple/Frameworks/HolmCore.xcframework}"
 BUILD_TMP_DIR="$ROOT_DIR/target/uniffi-xcframework"
 HEADERS_DIR="$BUILD_TMP_DIR/headers"
+MACOS_ONLY=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -18,6 +19,10 @@ while [ "$#" -gt 0 ]; do
     --xcframework-out)
       XCFRAMEWORK_OUT="$2"
       shift 2
+      ;;
+    --macos-only)
+      MACOS_ONLY=1
+      shift
       ;;
     *)
       echo "Unknown argument: $1" >&2
@@ -39,7 +44,7 @@ echo "==> Generating Swift bindings via built-in uniffi-bindgen..."
 rm -rf "$BUILD_TMP_DIR"
 mkdir -p "$BUILD_TMP_DIR/generated" "$HEADERS_DIR" "$SWIFT_OUT_DIR" "$(dirname "$XCFRAMEWORK_OUT")"
 
-cargo run -p holm-ffi --bin uniffi-bindgen -- generate \
+cargo run -p holm-ffi --release --bin uniffi-bindgen -- generate \
   --library "$HOST_DYLIB" \
   --language swift \
   --out-dir "$BUILD_TMP_DIR/generated"
@@ -58,11 +63,15 @@ cp "$SWIFT_FILE" "$SWIFT_OUT_DIR/"
 cp "$HEADER_FILE" "$HEADERS_DIR/"
 cp "$MODULEMAP_FILE" "$HEADERS_DIR/module.modulemap"
 
-TARGETS=(
-  "aarch64-apple-darwin"
-  "aarch64-apple-ios"
-  "aarch64-apple-ios-sim"
-)
+if [ "$MACOS_ONLY" -eq 1 ]; then
+  TARGETS=("aarch64-apple-darwin")
+else
+  TARGETS=(
+    "aarch64-apple-darwin"
+    "aarch64-apple-ios"
+    "aarch64-apple-ios-sim"
+  )
+fi
 
 for target in "${TARGETS[@]}"; do
   echo "==> Building holm-ffi staticlib for $target..."
@@ -85,20 +94,31 @@ DARWIN_LIB="$ROOT_DIR/target/aarch64-apple-darwin/release/libholm_ffi.a"
 IOS_LIB="$ROOT_DIR/target/aarch64-apple-ios/release/libholm_ffi.a"
 IOS_SIM_LIB="$ROOT_DIR/target/aarch64-apple-ios-sim/release/libholm_ffi.a"
 
-for lib in "$DARWIN_LIB" "$IOS_LIB" "$IOS_SIM_LIB"; do
-  if [ ! -f "$lib" ]; then
-    echo "ERROR: Missing built static library: $lib" >&2
+if [ "$MACOS_ONLY" -eq 1 ]; then
+  if [ ! -f "$DARWIN_LIB" ]; then
+    echo "ERROR: Missing built static library: $DARWIN_LIB" >&2
     exit 1
   fi
-done
-
-echo "==> Packaging XCFramework at $XCFRAMEWORK_OUT..."
-rm -rf "$XCFRAMEWORK_OUT"
-xcodebuild -create-xcframework \
-  -library "$DARWIN_LIB" -headers "$HEADERS_DIR" \
-  -library "$IOS_LIB" -headers "$HEADERS_DIR" \
-  -library "$IOS_SIM_LIB" -headers "$HEADERS_DIR" \
-  -output "$XCFRAMEWORK_OUT"
+  echo "==> Packaging macOS-only XCFramework at $XCFRAMEWORK_OUT..."
+  rm -rf "$XCFRAMEWORK_OUT"
+  xcodebuild -create-xcframework \
+    -library "$DARWIN_LIB" -headers "$HEADERS_DIR" \
+    -output "$XCFRAMEWORK_OUT"
+else
+  for lib in "$DARWIN_LIB" "$IOS_LIB" "$IOS_SIM_LIB"; do
+    if [ ! -f "$lib" ]; then
+      echo "ERROR: Missing built static library: $lib" >&2
+      exit 1
+    fi
+  done
+  echo "==> Packaging XCFramework at $XCFRAMEWORK_OUT..."
+  rm -rf "$XCFRAMEWORK_OUT"
+  xcodebuild -create-xcframework \
+    -library "$DARWIN_LIB" -headers "$HEADERS_DIR" \
+    -library "$IOS_LIB" -headers "$HEADERS_DIR" \
+    -library "$IOS_SIM_LIB" -headers "$HEADERS_DIR" \
+    -output "$XCFRAMEWORK_OUT"
+fi
 
 echo "==> Done!"
 echo "    Swift bindings: $SWIFT_OUT_DIR/$(basename "$SWIFT_FILE")"
