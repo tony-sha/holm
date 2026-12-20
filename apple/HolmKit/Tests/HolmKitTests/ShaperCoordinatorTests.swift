@@ -182,4 +182,28 @@ struct ShaperCoordinatorTests {
         let discarded = await tracker.discardedSessionIds
         #expect(discarded.count == 1)
     }
+
+    @Test("Single-shot injectMemoriesForNextRequest resets after beginShape and on discardOrCancel")
+    @MainActor
+    func injectMemoriesResetsAfterSingleShotAndDiscard() async {
+        let engine = HolmEngineService(client: PreviewMockEngineClient())
+        let llm = StubLlmClient(responses: ["{}"], delay: .milliseconds(250))
+        let coordinator = ShaperCoordinator(engine: engine, llmClient: llm)
+
+        coordinator.injectMemoriesForNextRequest = false
+        let task = coordinator.startShaping(
+            islandId: "caffeine_tracker",
+            targetIrNodeId: nil,
+            instruction: "降低每日上限"
+        )
+        await coordinator.discardOrCancel()
+        await task.value
+        #expect(coordinator.injectMemoriesForNextRequest == true)
+        #expect(coordinator.previewTargetIrNodeId == nil)
+
+        coordinator.injectMemoriesForNextRequest = false
+        coordinator.resetToIdle()
+        #expect(coordinator.injectMemoriesForNextRequest == true)
+        #expect(coordinator.previewTargetIrNodeId == nil)
+    }
 }

@@ -74,6 +74,115 @@ public protocol HolmEngineClient: Sendable {
         userInstruction: String
     ) async throws -> ShapeStep
 
+    func beginShape(
+        islandId: String?,
+        targetIrNodeId: String?,
+        userInstruction: String,
+        injectMemories: Bool
+    ) async throws -> ShapeStep
+
+    func listShaperMemories(includeDisabled: Bool) async throws -> [ShaperMemoryItem]
+
+    func upsertShaperMemory(
+        memoryId: String?,
+        category: ShaperMemoryCategory,
+        keySlug: String,
+        content: String,
+        enabled: Bool,
+        nowMs: Int64
+    ) async throws -> ShaperMemoryItem
+
+    func deleteShaperMemory(memoryId: String, nowMs: Int64) async throws
+
+    func getIslandSuggestionContext(islandId: String) async throws -> IslandSuggestionContext?
+
+    func exportIslandHtml(
+        islandId: String,
+        mode: HtmlExportMode,
+        locale: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> HtmlExportResult
+
+    func exportIslandPackageJson(islandId: String) async throws -> String
+
+    func previewImportIslandFile(
+        fileContent: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> IslandImportPreview
+
+    func commitImportIslandFile(
+        fileContent: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> IslandSummary
+
+    func parseBatchRecords(
+        islandId: String,
+        entity: String,
+        rawInput: String,
+        format: BatchInputFormat,
+        columnOverrides: [String: String],
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> BatchParseResult
+
+    func parseBatchRecordsBytes(
+        islandId: String,
+        entity: String,
+        rawBytes: Data,
+        format: BatchInputFormat,
+        columnOverrides: [String: String],
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> BatchParseResult
+
+    func buildBatchExtractPrompt(islandId: String, entity: String, rawText: String) async throws -> String
+
+    func parseBatchExtractResponse(
+        islandId: String,
+        entity: String,
+        llmRawResponse: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> BatchParseResult
+
+    func buildSmartColumnMappingPrompt(
+        islandId: String,
+        entity: String,
+        rawInput: String,
+        format: BatchInputFormat
+    ) async throws -> String
+
+    func parseSmartColumnMappingResponse(
+        islandId: String,
+        entity: String,
+        llmRawResponse: String
+    ) async throws -> [String: String]
+
+    func buildRepairRowsPrompt(
+        islandId: String,
+        entity: String,
+        errorRowsJson: String
+    ) async throws -> String
+
+    func parseRepairRowsResponse(
+        islandId: String,
+        entity: String,
+        llmRawResponse: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> [BatchImportRowPreview]
+
+    func commitBatchRecords(
+        islandId: String,
+        entity: String,
+        approvedRowsJson: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> UInt64
+
     func refineShape(
         sessionId: String,
         followUpInstruction: String,

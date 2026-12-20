@@ -262,6 +262,8 @@ public struct IslandDetailContainer: View {
                         Task {
                             isHoldComparingOriginal = false
                             isCompareLocked = false
+                            appModel.pointToEdit.exitSelectionMode(clearSelection: true)
+                            appModel.pointToEdit.releaseCommitted()
                             await appModel.shaper.discardOrCancel()
                         }
                     }
@@ -283,13 +285,17 @@ public struct IslandDetailContainer: View {
                     pointToEdit: appModel.pointToEdit
                 )
             } else if appModel.store.isLoading {
-                ProgressView("正在加载小岛...")
+                ProgressView(appModel.appLanguage.isEnglish() ? "Loading island..." : "正在加载小岛...")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ContentUnavailableView(
-                    "选择或创建一个小岛",
+                    appModel.appLanguage.isEnglish() ? "Select or Create an Island" : "选择或创建一个小岛",
                     systemImage: "circle.hexagongrid",
-                    description: Text("从列表选择一个内置种子岛，或让 Shaper 帮你新建一座。")
+                    description: Text(
+                        appModel.appLanguage.isEnglish()
+                            ? "Pick a built-in seed island from the sidebar, or ask Shaper to build a new one."
+                            : "从列表选择一个内置种子岛，或让 Shaper 帮你新建一座。"
+                    )
                 )
             }
         }
@@ -352,7 +358,7 @@ public struct IslandDetailContainer: View {
                 }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("取消") {
+                        Button(appModel.appLanguage.isEnglish() ? "Cancel" : "取消") {
                             appModel.store.dismissSheet()
                         }
                     }
@@ -377,8 +383,11 @@ public struct IslandDetailContainer: View {
         }
         .sheet(isPresented: $appModel.isShareExportPresented) {
             if let islandId = appModel.store.currentIslandId {
+                let displayName = appModel.store.currentIslandSummary
+                    .map { SeedLocalizationOverlay.localizedSummary($0, language: appModel.appLanguage).name }
+                    ?? islandId
                 IslandShareExportSheet(
-                    islandName: appModel.store.currentIslandSummary?.name ?? islandId,
+                    islandName: displayName,
                     islandId: islandId,
                     preferredLocaleTag: appModel.appLanguage.resolvedCode(),
                     handlers: appModel.makeShareExportHandlers(for: islandId)
@@ -392,12 +401,21 @@ public struct IslandDetailContainer: View {
         }
         .sheet(isPresented: $appModel.isBatchImportPresented) {
             if let islandId = appModel.store.currentIslandId {
+                let displayName = appModel.store.currentIslandSummary
+                    .map { SeedLocalizationOverlay.localizedSummary($0, language: appModel.appLanguage).name }
+                    ?? islandId
                 BatchRecordImportSheet(
-                    islandName: appModel.store.currentIslandSummary?.name ?? islandId,
+                    islandName: displayName,
                     entities: appModel.batchImportEntities,
                     selectedModelName: appModel.modelHub.activeProfile?.modelId,
+                    initialState: appModel.savedBatchImportSession,
                     callbacks: appModel.makeBatchImportCallbacks(for: islandId),
+                    onSessionChanged: { updated in
+                        appModel.savedBatchImportSession = updated
+                    },
                     onImported: { count in
+                        appModel.savedBatchImportSession = nil
+                        appModel.isBatchImportPresented = false
                         Task {
                             await appModel.store.reloadCurrentIsland()
                             await appModel.store.refreshIslandsSummaryOnly()
@@ -411,6 +429,9 @@ public struct IslandDetailContainer: View {
                         }
                     }
                 ) {
+                    if !appModel.returnToBatchImportAfterSettings {
+                        appModel.savedBatchImportSession = nil
+                    }
                     appModel.isBatchImportPresented = false
                 }
                 #if os(macOS)

@@ -49,8 +49,8 @@ GLOBAL OPTIONS:
 
 EXAMPLES:
   holm list-islands --db ~/path/to/holm.sqlite
-  holm query-records --island-id caffeine_tracker --entity drink_log --limit 20
-  holm add-record --allow-write --island-id caffeine_tracker --entity drink_log --fields '{\"drink\":\"Espresso\",\"mg\":80}'
+  holm query-records --island-id caffeine_tracker --entity entry --limit 20
+  holm add-record --allow-write --island-id caffeine_tracker --entity entry --fields '{\"drink\":\"Espresso\",\"mg\":80}'
   holm export-html --island-id caffeine_tracker --mode template --locale en --output-path ./out.html
   holm mcp --db ~/path/to/holm.sqlite
 ";

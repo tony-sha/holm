@@ -1731,6 +1731,12 @@ fn normalize_json_inner(value: &mut Value, ctx: &NormalizeContext<'_>, log: &mut
     normalize_top_level_shape_output(root, log);
 
     normalize_schema_and_state_in_ir(root, log);
+    // Run schema-critical action-step wrapper unwrapping before query/action expression punctuation
+    // normalization so hitting MAX_REPAIRS_PER_ROUND on cosmetic expr edits never leaves a
+    // Gate-1-blocking map value inside `actions.*.steps[*]`.
+    if let Some(actions_val) = root.get_mut("actions") {
+        unwrap_actions_value_maps(actions_val, "actions", log);
+    }
     if let Some(Value::Object(queries)) = root.get_mut("queries") {
         for (qid, qspec) in queries.iter_mut() {
             normalize_query_spec_exprs(qspec, &join_key("queries", qid), log);
@@ -2397,6 +2403,75 @@ fn normalize_field_spec_json(spec: &mut Value, path: &str, log: &mut RepairLog) 
     }
 }
 
+fn unwrap_actions_value_maps(actions_val: &mut Value, path: &str, log: &mut RepairLog) {
+    let Some(actions) = actions_val.as_object_mut() else {
+        return;
+    };
+    for (action_id, def_val) in actions.iter_mut() {
+        let def_path = join_key(path, action_id);
+        match def_val {
+            Value::Array(steps) => {
+                for (idx, step) in steps.iter_mut().enumerate() {
+                    unwrap_action_step_maps_recursive(
+                        step,
+                        &join_idx(&join_key(&def_path, "steps"), idx),
+                        log,
+                    );
+                }
+            }
+            Value::Object(obj) => {
+                if let Some(Value::Array(steps)) = obj.get_mut("steps") {
+                    for (idx, step) in steps.iter_mut().enumerate() {
+                        unwrap_action_step_maps_recursive(
+                            step,
+                            &join_idx(&join_key(&def_path, "steps"), idx),
+                            log,
+                        );
+                    }
+                } else if obj.contains_key("op") {
+                    unwrap_action_step_maps_recursive(
+                        def_val,
+                        &join_idx(&join_key(&def_path, "steps"), 0),
+                        log,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn unwrap_action_step_maps_recursive(step: &mut Value, path: &str, log: &mut RepairLog) {
+    let Some(obj) = step.as_object_mut() else {
+        return;
+    };
+    unwrap_action_step_string_fields(obj, path, log);
+    let op_name = obj.get("op").and_then(Value::as_str).map(str::to_owned);
+    match op_name.as_deref() {
+        Some("insert_record" | "update_record") => {
+            normalize_action_step_string_map(obj, "data", &join_key(path, "data"), log);
+        }
+        Some("navigate") => {
+            normalize_action_step_string_map(obj, "params", &join_key(path, "params"), log);
+        }
+        _ => {}
+    }
+    if let Some(Value::Array(then_steps)) = obj.get_mut("then") {
+        for (idx, s) in then_steps.iter_mut().enumerate() {
+            unwrap_action_step_maps_recursive(s, &join_idx(&join_key(path, "then"), idx), log);
+        }
+    }
+    if let Some(Value::Array(else_steps)) = obj.get_mut("else_steps") {
+        for (idx, s) in else_steps.iter_mut().enumerate() {
+            unwrap_action_step_maps_recursive(
+                s,
+                &join_idx(&join_key(path, "else_steps"), idx),
+                log,
+            );
+        }
+    }
+}
+
 fn normalize_actions_map(actions_val: &mut Value, path: &str, log: &mut RepairLog) {
     let Some(actions) = actions_val.as_object_mut() else {
         return;
@@ -2453,12 +2528,149 @@ fn normalize_action_def_json(def_val: &mut Value, path: &str, log: &mut RepairLo
     }
 }
 
+fn extract_scalar_wrapper_string(val: &Value) -> Option<String> {
+    let Value::Object(inner) = val else {
+        return None;
+    };
+    let scalar_to_string = |v: &Value| -> Option<String> {
+        match v {
+            Value::String(s) => Some(s.clone()),
+            Value::Number(n) => Some(n.to_string()),
+            Value::Bool(b) => Some(b.to_string()),
+            _ => None,
+        }
+    };
+    if inner.len() == 1 {
+        for key in [
+            "expr", "$expr", "value", "literal", "const", "formula", "text", "template", "id",
+        ] {
+            if let Some(s) = inner.get(key).and_then(scalar_to_string) {
+                return Some(s);
+            }
+        }
+        if let Some(fn_name) = inner
+            .get("op")
+            .or_else(|| inner.get("fn"))
+            .or_else(|| inner.get("call"))
+            .and_then(Value::as_str)
+        {
+            if fn_name.eq_ignore_ascii_case("now") {
+                return Some("now()".to_string());
+            }
+        }
+        if inner.get("now").and_then(Value::as_bool) == Some(true) {
+            return Some("now()".to_string());
+        }
+        return None;
+    }
+    if inner.len() == 2 {
+        if let Some(kind) = inner
+            .get("type")
+            .or_else(|| inner.get("kind"))
+            .and_then(Value::as_str)
+        {
+            if matches!(
+                kind.to_ascii_lowercase().as_str(),
+                "expr"
+                    | "expression"
+                    | "literal"
+                    | "const"
+                    | "value"
+                    | "text"
+                    | "template"
+                    | "string"
+            ) {
+                return inner
+                    .get("value")
+                    .or_else(|| inner.get("expr"))
+                    .or_else(|| inner.get("text"))
+                    .and_then(scalar_to_string);
+            }
+        }
+    }
+    None
+}
+
+fn unwrap_action_step_string_fields(obj: &mut Map<String, Value>, path: &str, log: &mut RepairLog) {
+    for key in [
+        "entity",
+        "view_id",
+        "key",
+        "value",
+        "condition",
+        "when",
+        "message",
+        "field_id",
+        "record_id",
+    ] {
+        let Some(val) = obj.get(key) else {
+            continue;
+        };
+        let replacement = match val {
+            Value::Object(_) => extract_scalar_wrapper_string(val).map(|s| (s, "map")),
+            Value::Number(n) if key != "entity" && key != "view_id" && key != "key" => {
+                Some((n.to_string(), "number"))
+            }
+            Value::Bool(b) if key != "entity" && key != "view_id" && key != "key" => {
+                Some((b.to_string(), "bool"))
+            }
+            _ => None,
+        };
+        if let Some((text, from_kind)) = replacement {
+            let field_path = join_key(path, key);
+            if log.apply(
+                "normalize_action_step_value_map",
+                &field_path,
+                from_kind,
+                "string",
+            ) {
+                obj.insert(key.to_string(), Value::String(text));
+            }
+        }
+    }
+}
+
+fn normalize_action_step_string_map(
+    obj: &mut Map<String, Value>,
+    map_key: &str,
+    path: &str,
+    log: &mut RepairLog,
+) {
+    let Some(Value::Object(map)) = obj.get_mut(map_key) else {
+        return;
+    };
+    let keys: Vec<String> = map.keys().cloned().collect();
+    for k in keys {
+        let Some(val) = map.get(&k) else {
+            continue;
+        };
+        let replacement = match val {
+            Value::Object(_) => extract_scalar_wrapper_string(val).map(|s| (s, "map")),
+            Value::Number(n) => Some((n.to_string(), "number")),
+            Value::Bool(b) => Some((b.to_string(), "bool")),
+            _ => None,
+        };
+        if let Some((text, from_kind)) = replacement {
+            let entry_path = join_key(path, &k);
+            if log.apply(
+                "normalize_action_step_value_map",
+                &entry_path,
+                from_kind,
+                "string",
+            ) {
+                map.insert(k, Value::String(text));
+            }
+        }
+    }
+}
+
 fn normalize_action_step_json(step: &mut Value, path: &str, log: &mut RepairLog) {
     let Some(obj) = step.as_object_mut() else {
         return;
     };
 
     let op_name = obj.get("op").and_then(Value::as_str).map(str::to_owned);
+    unwrap_action_step_string_fields(obj, path, log);
     if matches!(op_name.as_deref(), Some("update_record" | "delete_record")) {
         unwrap_string_wrapped_record_id(obj, &join_key(path, "record_id"), log);
     }
@@ -2474,16 +2686,19 @@ fn normalize_action_step_json(step: &mut Value, path: &str, log: &mut RepairLog)
             normalize_bare_expr_field(obj, "when", &join_key(path, "when"), log);
         }
         Some("insert_record") => {
+            normalize_action_step_string_map(obj, "data", &join_key(path, "data"), log);
             normalize_bare_expr_map(obj, "data", &join_key(path, "data"), log);
         }
         Some("update_record") => {
             normalize_bare_expr_field(obj, "record_id", &join_key(path, "record_id"), log);
+            normalize_action_step_string_map(obj, "data", &join_key(path, "data"), log);
             normalize_bare_expr_map(obj, "data", &join_key(path, "data"), log);
         }
         Some("delete_record") => {
             normalize_bare_expr_field(obj, "record_id", &join_key(path, "record_id"), log);
         }
         Some("navigate") => {
+            normalize_action_step_string_map(obj, "params", &join_key(path, "params"), log);
             normalize_expr_punctuation_map(obj, "params", &join_key(path, "params"), log);
         }
         _ => {}

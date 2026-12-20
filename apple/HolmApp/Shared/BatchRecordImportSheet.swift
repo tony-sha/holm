@@ -14,6 +14,7 @@ public struct BatchRecordImportSheet: View {
     public let entities: [BatchEntitySpecSummary]
     public let selectedModelName: String?
     public let callbacks: BatchImportCallbacks
+    public let onSessionChanged: ((BatchImportSessionState) -> Void)?
     public let onImported: (_ insertedCount: UInt64) -> Void
     public let onDismiss: () -> Void
 
@@ -44,6 +45,7 @@ public struct BatchRecordImportSheet: View {
         selectedModelName: String? = nil,
         initialState: BatchImportSessionState? = nil,
         callbacks: BatchImportCallbacks,
+        onSessionChanged: ((BatchImportSessionState) -> Void)? = nil,
         onImported: @escaping (_ insertedCount: UInt64) -> Void,
         onDismiss: @escaping () -> Void
     ) {
@@ -51,6 +53,7 @@ public struct BatchRecordImportSheet: View {
         self.entities = entities
         self.selectedModelName = selectedModelName
         self.callbacks = callbacks
+        self.onSessionChanged = onSessionChanged
         self.onImported = onImported
         self.onDismiss = onDismiss
 
@@ -61,6 +64,10 @@ public struct BatchRecordImportSheet: View {
         _session = State(
             initialValue: initialState ?? BatchImportSessionState(selectedEntity: resolvedEntity)
         )
+    }
+
+    private var isEnglish: Bool {
+        HolmKitL10n.isEnglish()
     }
 
     private var activeEntitySpec: BatchEntitySpecSummary? {
@@ -117,10 +124,10 @@ public struct BatchRecordImportSheet: View {
                 footerBar
             }
             .background(DesignTokens.surfaceBackground)
-            .navigationTitle("\(islandName) · 批量导入记录")
+            .navigationTitle(isEnglish ? "\(islandName) · Batch Import" : "\(islandName) · 批量导入记录")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭", action: onDismiss)
+                    Button(isEnglish ? "Close" : "关闭", action: onDismiss)
                         .disabled(isBusy)
                 }
             }
@@ -139,6 +146,9 @@ public struct BatchRecordImportSheet: View {
             if let name = newValue, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 session.clearModelSelectionPrompt()
             }
+        }
+        .onChange(of: session) { _, updated in
+            onSessionChanged?(updated)
         }
     }
 
@@ -161,13 +171,21 @@ public struct BatchRecordImportSheet: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Picker("格式", selection: $session.format) {
-                    ForEach(BatchInputFormat.allCases) { format in
-                        Text(format.displayName).tag(format)
+                HStack(spacing: DesignTokens.Spacing.xs) {
+                    Text(isEnglish ? "Format" : "格式")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+
+                    Picker(isEnglish ? "Format" : "格式", selection: $session.format) {
+                        ForEach(BatchInputFormat.allCases) { format in
+                            Text(format.displayName).tag(format)
+                        }
                     }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .fixedSize()
                 }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 280)
 
                 Spacer(minLength: DesignTokens.Spacing.sm)
 
@@ -258,12 +276,17 @@ public struct BatchRecordImportSheet: View {
         HStack(spacing: DesignTokens.Spacing.sm) {
             Image(systemName: "slider.horizontal.3")
                 .foregroundStyle(DesignTokens.toneColor(.warning))
-            Text("尚未选择模型。你刚粘贴/上传的内容已完整保留，选模后可继续使用智能辅助。")
+            Text(
+                isEnglish
+                    ? "No model selected yet. Your pasted/uploaded draft is preserved; select a model to continue using AI assist."
+                    : "尚未选择模型。你刚粘贴/上传的内容已完整保留，选模后可继续使用智能辅助。"
+            )
                 .font(.caption)
                 .foregroundStyle(.primary)
             Spacer()
             if let openModelHub = callbacks.onOpenModelHub {
-                Button("前往 Model Hub 选模") {
+                Button(isEnglish ? "Select Model in Model Hub" : "前往 Model Hub 选模") {
+                    onSessionChanged?(session)
                     openModelHub()
                 }
                 .buttonStyle(.bordered)
@@ -355,7 +378,10 @@ public struct BatchRecordImportSheet: View {
                     Button {
                         requestSmartColumnMapping(result: result)
                     } label: {
-                        Label("✨ 智能匹配列名", systemImage: "sparkles")
+                        Label(
+                            isEnglish ? "Smart Match Columns" : "智能匹配列名",
+                            systemImage: "sparkles"
+                        )
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -447,7 +473,12 @@ public struct BatchRecordImportSheet: View {
                     Button {
                         requestRepairInvalidRows(invalidCount: invalidCount)
                     } label: {
-                        Label("✨ 用模型修复这 \(invalidCount) 条异常行", systemImage: "sparkles")
+                        Label(
+                            isEnglish
+                                ? "Repair \(invalidCount) Invalid Rows"
+                                : "用模型修复这 \(invalidCount) 条异常行",
+                            systemImage: "sparkles"
+                        )
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -870,6 +901,7 @@ public struct BatchRecordImportSheet: View {
         do {
             let count = try await callbacks.onCommitBatch(session.selectedEntity, approved)
             onImported(count)
+            onDismiss()
         } catch let commitError as BatchImportCommitError {
             // Preserve 100% of checked rows, inline edits, and AI repair diffs on rollback.
             session.recordCommitFailure(commitError)

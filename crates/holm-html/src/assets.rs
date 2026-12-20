@@ -127,38 +127,70 @@ pub const STATIC_CSS: &str = r#":root {
 .accent-gray, .accent-neutral { --accent: #3f3f46; --accent-soft: rgba(63, 63, 70, 0.10); }
 
 @media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]).accent-amber,
+  :root:not([data-theme="light"]).accent-orange,
   :root:not([data-theme="light"]) .accent-amber,
   :root:not([data-theme="light"]) .accent-orange { --accent: #fb923c; --accent-soft: rgba(251, 146, 60, 0.16); }
+  :root:not([data-theme="light"]).accent-emerald,
+  :root:not([data-theme="light"]).accent-green,
   :root:not([data-theme="light"]) .accent-emerald,
   :root:not([data-theme="light"]) .accent-green { --accent: #34d399; --accent-soft: rgba(52, 211, 153, 0.16); }
+  :root:not([data-theme="light"]).accent-indigo,
   :root:not([data-theme="light"]) .accent-indigo { --accent: #818cf8; --accent-soft: rgba(129, 140, 248, 0.18); }
+  :root:not([data-theme="light"]).accent-blue,
   :root:not([data-theme="light"]) .accent-blue { --accent: #60a5fa; --accent-soft: rgba(96, 165, 250, 0.16); }
+  :root:not([data-theme="light"]).accent-teal,
+  :root:not([data-theme="light"]).accent-mint,
   :root:not([data-theme="light"]) .accent-teal,
   :root:not([data-theme="light"]) .accent-mint { --accent: #2dd4bf; --accent-soft: rgba(45, 212, 191, 0.16); }
+  :root:not([data-theme="light"]).accent-cyan,
   :root:not([data-theme="light"]) .accent-cyan { --accent: #22d3ee; --accent-soft: rgba(34, 211, 238, 0.16); }
+  :root:not([data-theme="light"]).accent-yellow,
   :root:not([data-theme="light"]) .accent-yellow { --accent: #facc15; --accent-soft: rgba(250, 204, 21, 0.16); }
+  :root:not([data-theme="light"]).accent-red,
   :root:not([data-theme="light"]) .accent-red { --accent: #f87171; --accent-soft: rgba(248, 113, 113, 0.16); }
+  :root:not([data-theme="light"]).accent-pink,
   :root:not([data-theme="light"]) .accent-pink { --accent: #f472b6; --accent-soft: rgba(244, 114, 182, 0.16); }
+  :root:not([data-theme="light"]).accent-purple,
   :root:not([data-theme="light"]) .accent-purple { --accent: #c084fc; --accent-soft: rgba(192, 132, 252, 0.16); }
+  :root:not([data-theme="light"]).accent-brown,
   :root:not([data-theme="light"]) .accent-brown { --accent: #d6a47c; --accent-soft: rgba(214, 164, 124, 0.16); }
+  :root:not([data-theme="light"]).accent-gray,
+  :root:not([data-theme="light"]).accent-neutral,
   :root:not([data-theme="light"]) .accent-gray,
   :root:not([data-theme="light"]) .accent-neutral { --accent: #d4d4d8; --accent-soft: rgba(212, 212, 216, 0.14); }
 }
 
+:root[data-theme="dark"].accent-amber,
+:root[data-theme="dark"].accent-orange,
 :root[data-theme="dark"] .accent-amber,
 :root[data-theme="dark"] .accent-orange { --accent: #fb923c; --accent-soft: rgba(251, 146, 60, 0.16); }
+:root[data-theme="dark"].accent-emerald,
+:root[data-theme="dark"].accent-green,
 :root[data-theme="dark"] .accent-emerald,
 :root[data-theme="dark"] .accent-green { --accent: #34d399; --accent-soft: rgba(52, 211, 153, 0.16); }
+:root[data-theme="dark"].accent-indigo,
 :root[data-theme="dark"] .accent-indigo { --accent: #818cf8; --accent-soft: rgba(129, 140, 248, 0.18); }
+:root[data-theme="dark"].accent-blue,
 :root[data-theme="dark"] .accent-blue { --accent: #60a5fa; --accent-soft: rgba(96, 165, 250, 0.16); }
+:root[data-theme="dark"].accent-teal,
+:root[data-theme="dark"].accent-mint,
 :root[data-theme="dark"] .accent-teal,
 :root[data-theme="dark"] .accent-mint { --accent: #2dd4bf; --accent-soft: rgba(45, 212, 191, 0.16); }
+:root[data-theme="dark"].accent-cyan,
 :root[data-theme="dark"] .accent-cyan { --accent: #22d3ee; --accent-soft: rgba(34, 211, 238, 0.16); }
+:root[data-theme="dark"].accent-yellow,
 :root[data-theme="dark"] .accent-yellow { --accent: #facc15; --accent-soft: rgba(250, 204, 21, 0.16); }
+:root[data-theme="dark"].accent-red,
 :root[data-theme="dark"] .accent-red { --accent: #f87171; --accent-soft: rgba(248, 113, 113, 0.16); }
+:root[data-theme="dark"].accent-pink,
 :root[data-theme="dark"] .accent-pink { --accent: #f472b6; --accent-soft: rgba(244, 114, 182, 0.16); }
+:root[data-theme="dark"].accent-purple,
 :root[data-theme="dark"] .accent-purple { --accent: #c084fc; --accent-soft: rgba(192, 132, 252, 0.16); }
+:root[data-theme="dark"].accent-brown,
 :root[data-theme="dark"] .accent-brown { --accent: #d6a47c; --accent-soft: rgba(214, 164, 124, 0.16); }
+:root[data-theme="dark"].accent-gray,
+:root[data-theme="dark"].accent-neutral,
 :root[data-theme="dark"] .accent-gray,
 :root[data-theme="dark"] .accent-neutral { --accent: #d4d4d8; --accent-soft: rgba(212, 212, 216, 0.14); }
 
@@ -415,13 +447,15 @@ html, body {
 
 .holm-metric-value {
   margin-top: var(--sp-1);
-  font-size: 26px;
+  font-size: clamp(17px, 4.6vw, 26px);
   font-weight: 650;
   letter-spacing: -0.02em;
   line-height: 1.15;
   color: var(--tone-fg, var(--text-primary));
   font-variant-numeric: tabular-nums;
-  word-break: break-word;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .holm-metric-subtitle {
@@ -1024,6 +1058,25 @@ pub const STATIC_INLINE_JS: &str = r#"(function(){
       applyFilters();
     });
   }
+  var chipButtons=document.querySelectorAll('[data-filter-chip-group][data-filter-chip-value]');
+  for(var c=0;c<chipButtons.length;c++){
+    chipButtons[c].addEventListener('click',function(ev){
+      var btn=ev.currentTarget;
+      var group=btn.getAttribute('data-filter-chip-group');
+      var val=btn.getAttribute('data-filter-chip-value')||'';
+      var peers=document.querySelectorAll('[data-filter-chip-group]');
+      for(var p=0;p<peers.length;p++){
+        if(peers[p].getAttribute('data-filter-chip-group')===group){
+          var isSel=peers[p]===btn;
+          peers[p].setAttribute('aria-pressed',isSel?'true':'false');
+          peers[p].classList.toggle('active',isSel);
+        }
+      }
+      if(val==='all'||val===''){delete activeSeg[group];}
+      else{activeSeg[group]=btn.getAttribute('data-filter-chip-label')||val;}
+      applyFilters();
+    });
+  }
   var hints=document.querySelectorAll('[data-readonly-hint]');
   for(var h=0;h<hints.length;h++){
     hints[h].addEventListener('click',function(ev){
@@ -1036,4 +1089,4 @@ pub const STATIC_INLINE_JS: &str = r#"(function(){
 
 /// Pinned Base64 SHA-256 hash of `STATIC_INLINE_JS` bytes for strict CSP `script-src 'sha256-...'`.
 /// Verified by unit tests so any JS modification without updating this pin fails immediately.
-pub const STATIC_INLINE_JS_SHA256: &str = "ROLR7wLj2Ff2az4u/fgHis1j7m+1YVcHZVdNAxfe6g0=";
+pub const STATIC_INLINE_JS_SHA256: &str = "duPx0H9W5WdFSNHWFIIUU9SJSTrvXqffVIxj4SPXs+E=";

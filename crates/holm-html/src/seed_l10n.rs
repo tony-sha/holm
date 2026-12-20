@@ -19,6 +19,14 @@ pub fn localize_seed_text(island_id: &str, locale: HtmlLocale, text: &str) -> St
         return mapped.to_string();
     }
 
+    if text.contains(" · ") {
+        let translated: Vec<String> = text
+            .split(" · ")
+            .map(|seg| localize_seed_text(island_id, locale, seg))
+            .collect();
+        return translated.join(" · ");
+    }
+
     // Interpolated template rules for seed islands (e.g. habit_pulse runtime strings).
     if let Some(rest) = text.strip_prefix("当前目标：") {
         let mapped_habit = exact_seed_en(rest).unwrap_or(rest);
@@ -39,8 +47,38 @@ pub fn localize_seed_text(island_id: &str, locale: HtmlLocale, text: &str) -> St
     if let Some(inner) = text.strip_suffix(" 天") {
         return format!("{inner} days");
     }
+    if let Some(inner) = text
+        .strip_prefix("共 ")
+        .and_then(|s| s.strip_suffix(" 笔支出"))
+    {
+        return format!("{inner} expenses");
+    }
+    if let Some(inner) = text
+        .strip_prefix("共 ")
+        .and_then(|s| s.strip_suffix(" 笔收入"))
+    {
+        return format!("{inner} income entries");
+    }
+    if let Some(inner) = text
+        .strip_prefix("共 ")
+        .and_then(|s| s.strip_suffix(" 笔记录").or_else(|| s.strip_suffix(" 笔")))
+    {
+        return format!("{inner} entries");
+    }
+    if let Some(inner) = text.strip_prefix("共 ").and_then(|s| s.strip_suffix(" 杯")) {
+        return format!("{inner} cups");
+    }
+    if let Some(inner) = text.strip_prefix("共 ").and_then(|s| s.strip_suffix(" 次")) {
+        return format!("{inner} check-ins");
+    }
     if let Some(inner) = text.strip_suffix(" 杯") {
         return format!("{inner} cups");
+    }
+    if let Some(inner) = text.strip_suffix(" 笔") {
+        return format!("{inner} entries");
+    }
+    if let Some(pct) = text.strip_prefix("占比 ") {
+        return format!("{pct} share");
     }
 
     text.to_string()
@@ -89,7 +127,18 @@ fn exact_seed_en(text: &str) -> Option<&'static str> {
         "备注" => Some("Note"),
         "保存记录" => Some("Save"),
         "保存修改" => Some("Save Changes"),
+        "保存账单" => Some("Save Entry"),
         "删除这条记录" => Some("Delete Entry"),
+        "删除这笔账单" => Some("Delete Entry"),
+        "咖啡因记录" => Some("Caffeine Entries"),
+        "杯" => Some("cups"),
+        "元" => Some("CNY"),
+        "收支流水" => Some("Transactions"),
+        "本月暂无支出分类数据" => Some("No expense categories yet this month"),
+        "编辑账单" => Some("Edit Transaction"),
+        "记账时间" => Some("Time"),
+        "金额 (元)" => Some("Amount (CNY)"),
+        "项目名称" => Some("Item"),
 
         // Daily Ledger categories & UI
         "餐饮" => Some("Dining"),
@@ -101,18 +150,36 @@ fn exact_seed_en(text: &str) -> Option<&'static str> {
         "其他" => Some("Other"),
         "本月支出" => Some("Monthly Expense"),
         "本月收入" => Some("Monthly Income"),
+        "本月结余" => Some("Monthly Balance"),
         "分类占比" => Some("Category Breakdown"),
+        "支出分类占比" => Some("Expense Breakdown"),
+        "收入分类占比" => Some("Income Breakdown"),
+        "新增一笔支出后将自动生成分类占比" => {
+            Some("Add an expense to see category breakdown.")
+        }
+        "搜索消费项目、分类或备注" => Some("Search transactions, categories, or notes"),
+        "搜索消费项目" => Some("Search transactions"),
+        "当前筛选下暂无账单" => Some("No matching transactions"),
+        "尝试切换月份、清空搜索词或记一笔新账单" => {
+            Some("Try changing the month, clearing search, or adding a new entry.")
+        }
+        "记一笔" => Some("Add Entry"),
         "收支明细" => Some("Transactions"),
         "全部" => Some("All"),
         "支出" => Some("Expense"),
         "收入" => Some("Income"),
         "新增流水" => Some("Add Transaction"),
         "编辑流水" => Some("Edit Transaction"),
+        "删除后本月汇总与分类占比将重新计算。" => {
+            Some("Monthly totals and category breakdown will recalculate after deletion.")
+        }
         "标题" => Some("Title"),
         "金额" => Some("Amount"),
         "类型" => Some("Kind"),
         "分类" => Some("Category"),
         "日期" => Some("Date"),
+        "expense" => Some("Expense"),
+        "income" => Some("Income"),
 
         // Habit Pulse
         "力量训练" => Some("Strength Training"),

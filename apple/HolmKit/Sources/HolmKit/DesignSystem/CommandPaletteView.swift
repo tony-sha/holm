@@ -5,6 +5,7 @@ import SwiftUI
 public struct CommandPaletteView: View {
     public let items: [CommandPaletteItem]
     public let currentIslandId: String?
+    public let defaultCreateFormViewId: String
     public let onSelect: (CommandPaletteItem) -> Void
     public let onSelectRouteIntent: ((CommandPaletteRouteIntent) -> Void)?
     public let onDismiss: () -> Void
@@ -16,15 +17,21 @@ public struct CommandPaletteView: View {
     public init(
         items: [CommandPaletteItem],
         currentIslandId: String? = nil,
+        defaultCreateFormViewId: String = "create",
         onSelect: @escaping (CommandPaletteItem) -> Void,
         onSelectRouteIntent: ((CommandPaletteRouteIntent) -> Void)? = nil,
         onDismiss: @escaping () -> Void
     ) {
         self.items = items
         self.currentIslandId = currentIslandId
+        self.defaultCreateFormViewId = defaultCreateFormViewId
         self.onSelect = onSelect
         self.onSelectRouteIntent = onSelectRouteIntent
         self.onDismiss = onDismiss
+    }
+
+    private var isEnglish: Bool {
+        HolmKitL10n.isEnglish()
     }
 
     private var filteredItems: [CommandPaletteItem] {
@@ -36,8 +43,9 @@ public struct CommandPaletteView: View {
         return CommandPaletteMatcher.matchRouteIntents(
             query: query,
             currentIslandId: currentIslandId,
+            defaultCreateFormViewId: defaultCreateFormViewId,
             hasHighScoreCommandHit: !filteredItems.isEmpty,
-            language: HolmKitL10n.isEnglish() ? .en : .zhHans
+            language: isEnglish ? .en : .zhHans
         )
     }
 
@@ -76,7 +84,10 @@ public struct CommandPaletteView: View {
                     .font(.body)
                     .foregroundStyle(.secondary)
 
-                TextField("搜索小岛、全局指令或快捷键...", text: $query)
+                TextField(
+                    isEnglish ? "Search islands, commands, or shortcuts..." : "搜索小岛、全局指令或快捷键...",
+                    text: $query
+                )
                     .textFieldStyle(.plain)
                     .font(.body)
                     .focused($isSearchFocused)
@@ -125,9 +136,9 @@ public struct CommandPaletteView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.title2)
                         .foregroundStyle(.secondary)
-                    Text("没有匹配的岛屿或指令")
+                    Text(isEnglish ? "No matching islands or commands" : "没有匹配的岛屿或指令")
                         .font(.subheadline.weight(.medium))
-                    Text("试试输入「咖啡因」、「记账」、「tm」或「demo」")
+                    Text(isEnglish ? "Try \"caffeine\", \"ledger\", \"tm\", or \"demo\"" : "试试输入「咖啡因」、「记账」、「tm」或「demo」")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -175,13 +186,13 @@ public struct CommandPaletteView: View {
 
                             if showGroupHeaders {
                                 if !islandItems.isEmpty {
-                                    sectionHeader("切换小岛")
+                                    sectionHeader(isEnglish ? "Switch Island" : "切换小岛")
                                     ForEach(islandItems) { item in
                                         rowView(item)
                                     }
                                 }
                                 if !commandItems.isEmpty {
-                                    sectionHeader("全局指令")
+                                    sectionHeader(isEnglish ? "Commands" : "全局指令")
                                     ForEach(commandItems) { item in
                                         rowView(item)
                                     }
@@ -245,7 +256,7 @@ public struct CommandPaletteView: View {
                             .foregroundStyle(item.isEnabled ? .primary : .secondary)
 
                         if item.isCurrentIsland {
-                            Text("当前")
+                            Text(isEnglish ? "Current" : "当前")
                                 .font(.caption2.weight(.semibold))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1)

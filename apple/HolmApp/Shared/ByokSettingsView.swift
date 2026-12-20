@@ -15,12 +15,12 @@ public struct ByokSettingsView: View {
         TabView {
             ModelHubSettingsView(store: appModel.modelHub)
                 .tabItem {
-                    Label("模型与渠道", systemImage: "cpu")
+                    Label(appModel.appLanguage.isEnglish() ? "Models" : "模型与渠道", systemImage: "cpu")
                 }
 
             DesktopMenuBarSettingsTab(appModel: appModel)
                 .tabItem {
-                    Label("桌面与菜单栏", systemImage: "menubar.rectangle")
+                    Label(appModel.appLanguage.isEnglish() ? "Desktop & Menu Bar" : "桌面与菜单栏", systemImage: "menubar.rectangle")
                 }
         }
         #else
@@ -86,29 +86,44 @@ private struct DesktopMenuBarSettingsTab: View {
                     .foregroundStyle(.secondary)
                 }
 
-                Section("菜单栏常驻微视图") {
-                    Toggle("在菜单栏显示 Holm 微视图", isOn: $appModel.isMenuBarEnabled)
+                Section(appModel.appLanguage.isEnglish() ? "Menu Bar Mini View" : "菜单栏常驻微视图") {
+                    Toggle(
+                        appModel.appLanguage.isEnglish() ? "Show Holm in Menu Bar" : "在菜单栏显示 Holm 微视图",
+                        isOn: $appModel.isMenuBarEnabled
+                    )
 
-                    Picker("菜单栏钉选小岛", selection: pinnedIslandSelection) {
-                        Text("跟随当前主窗口小岛").tag("")
+                    Picker(
+                        appModel.appLanguage.isEnglish() ? "Pinned Island" : "菜单栏钉选小岛",
+                        selection: pinnedIslandSelection
+                    ) {
+                        Text(appModel.appLanguage.isEnglish() ? "Follow active window island" : "跟随当前主窗口小岛").tag("")
                         ForEach(appModel.store.islands) { island in
-                            Text(island.name).tag(island.islandId)
+                            Text(
+                                SeedLocalizationOverlay.localizedSummary(
+                                    island,
+                                    language: appModel.appLanguage
+                                ).name
+                            ).tag(island.islandId)
                         }
                     }
                     .disabled(!appModel.isMenuBarEnabled)
                 }
 
                 Section {
-                    Text("关闭菜单栏图标后，可随时按 ⌘, 打开设置重新开启；关闭主窗口时 Holm 仍可在菜单栏常驻运行，并可一键唤醒主窗口。")
+                    Text(
+                        appModel.appLanguage.isEnglish()
+                            ? "You can re-enable the menu bar icon anytime via ⌘,. Closing the main window keeps Holm running in the menu bar."
+                            : "关闭菜单栏图标后，可随时按 ⌘, 打开设置重新开启；关闭主窗口时 Holm 仍可在菜单栏常驻运行，并可一键唤醒主窗口。"
+                    )
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle("桌面与菜单栏")
+            .navigationTitle(appModel.appLanguage.isEnglish() ? "Desktop & Menu Bar" : "桌面与菜单栏")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") {
+                    Button(appModel.appLanguage.isEnglish() ? "Done" : "完成") {
                         dismiss()
                     }
                 }

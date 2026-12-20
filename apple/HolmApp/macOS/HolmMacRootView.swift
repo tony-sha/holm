@@ -31,9 +31,12 @@ public struct HolmMacRootView: View {
                             Button {
                                 appModel.toggleCommandPalette()
                             } label: {
-                                Label("命令面板 (⌘K)", systemImage: "magnifyingglass")
+                                Label(
+                                    appModel.appLanguage.isEnglish() ? "Commands (⌘K)" : "命令面板 (⌘K)",
+                                    systemImage: "magnifyingglass"
+                                )
                             }
-                            .help("打开快速命令面板 (⌘K)")
+                            .help(appModel.appLanguage.isEnglish() ? "Open Command Palette (⌘K)" : "打开快速命令面板 (⌘K)")
 
                             ModelQuickSwitcher(store: appModel.modelHub, compact: false) {
                                 appModel.isSettingsPresented = true
@@ -46,7 +49,7 @@ public struct HolmMacRootView: View {
                             } label: {
                                 Label("Shaper (⌘J)", systemImage: "sparkles")
                             }
-                            .help("打开或收起右侧 Shaper 演进面板 (⌘J)")
+                            .help(appModel.appLanguage.isEnglish() ? "Toggle Shaper Inspector (⌘J)" : "打开或收起右侧 Shaper 演进面板 (⌘J)")
 
                             Button {
                                 appModel.isTimeMachinePresented = true
@@ -54,7 +57,7 @@ public struct HolmMacRootView: View {
                                 Label("Time Machine", systemImage: "clock.arrow.circlepath")
                             }
                             .disabled(appModel.store.currentIslandId == nil)
-                            .help("查看版本历史并无损回滚")
+                            .help(appModel.appLanguage.isEnglish() ? "Browse revision history and roll back safely" : "查看版本历史并无损回滚")
 
                             Button {
                                 Task {
@@ -95,9 +98,12 @@ public struct HolmMacRootView: View {
                             Button {
                                 appModel.isSettingsPresented = true
                             } label: {
-                                Label("模型与渠道", systemImage: "cpu")
+                                Label(
+                                    appModel.appLanguage.isEnglish() ? "Models" : "模型与渠道",
+                                    systemImage: "cpu"
+                                )
                             }
-                            .help("打开模型与渠道中心")
+                            .help(appModel.appLanguage.isEnglish() ? "Open Models & Providers hub" : "打开模型与渠道中心")
                         }
                     }
             }
@@ -129,8 +135,11 @@ public struct HolmMacRootView: View {
             }
 
             if appModel.isCommandPalettePresented {
+                let localizedIslands = appModel.store.islands.map {
+                    SeedLocalizationOverlay.localizedSummary($0, language: appModel.appLanguage)
+                }
                 let items = CommandPaletteMatcher.buildItems(
-                    islands: appModel.store.islands,
+                    islands: localizedIslands,
                     currentIslandId: appModel.store.currentIslandId,
                     pinnedIslandId: appModel.pinnedIslandId,
                     isMenuBarEnabled: appModel.isMenuBarEnabled
@@ -138,6 +147,7 @@ public struct HolmMacRootView: View {
                 CommandPaletteView(
                     items: items,
                     currentIslandId: appModel.store.currentIslandId,
+                    defaultCreateFormViewId: appModel.currentIslandCreateFormViewId ?? "create",
                     onSelect: { item in
                         handleCommandPaletteAction(item.action)
                     },
@@ -154,16 +164,26 @@ public struct HolmMacRootView: View {
         }
         .background(WindowIdentifierSetter(identifier: HolmMacWindowController.mainWindowIdentifier))
         .onChange(of: appModel.isShaperPresented) { wasPresented, isPresented in
-            if wasPresented && !isPresented && appModel.isMenuBarEnabled {
-                Task {
-                    await appModel.refreshMenuBarSnapshot()
+            if wasPresented && !isPresented {
+                if !appModel.shaper.isPreviewReady {
+                    appModel.pointToEdit.exitSelectionMode(clearSelection: true)
+                    appModel.pointToEdit.releaseCommitted()
+                    appModel.shaper.injectMemoriesForNextRequest = true
+                }
+                if appModel.isMenuBarEnabled {
+                    Task {
+                        await appModel.refreshMenuBarSnapshot()
+                    }
                 }
             }
         }
         .sheet(
             isPresented: $appModel.isSettingsPresented,
             onDismiss: {
-                if appModel.shaper.returnToShaperAfterSettings {
+                if appModel.returnToBatchImportAfterSettings {
+                    appModel.returnToBatchImportAfterSettings = false
+                    appModel.isBatchImportPresented = true
+                } else if appModel.shaper.returnToShaperAfterSettings {
                     appModel.shaper.returnToShaperAfterSettings = false
                     appModel.isShaperPresented = true
                 }

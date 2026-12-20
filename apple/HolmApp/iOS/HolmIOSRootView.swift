@@ -147,7 +147,10 @@ public struct HolmIOSRootView: View {
         .sheet(
             isPresented: $appModel.isSettingsPresented,
             onDismiss: {
-                if appModel.shaper.returnToShaperAfterSettings {
+                if appModel.returnToBatchImportAfterSettings {
+                    appModel.returnToBatchImportAfterSettings = false
+                    appModel.isBatchImportPresented = true
+                } else if appModel.shaper.returnToShaperAfterSettings {
                     appModel.shaper.returnToShaperAfterSettings = false
                     appModel.isShaperPresented = true
                 }

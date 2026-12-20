@@ -347,6 +347,7 @@ public final class ShaperCoordinator {
         instructionHistory = []
         degradationNote = nil
         isDemoMode = false
+        injectMemoriesForNextRequest = true
         clearPreviewTarget()
         if let sessionToDiscard {
             try? await engine.discardShape(sessionId: sessionToDiscard)
@@ -364,6 +365,7 @@ public final class ShaperCoordinator {
         instructionHistory = []
         degradationNote = nil
         isDemoMode = false
+        injectMemoriesForNextRequest = true
         clearPreviewTarget()
         phase = .idle
     }
@@ -425,11 +427,14 @@ public final class ShaperCoordinator {
         }
         do {
             try Task.checkCancellation()
+            let injectMemories = injectMemoriesForNextRequest
+            // Single-shot toggle: immediately restore default ON after consuming it for this request.
+            injectMemoriesForNextRequest = true
             var step = try await engine.beginShape(
                 islandId: islandId,
                 targetIrNodeId: targetIrNodeId,
                 userInstruction: instruction,
-                injectMemories: injectMemoriesForNextRequest
+                injectMemories: injectMemories
             )
 
             while case let .needLlm(sessionId, attempt, stageLabel, systemPrompt, userPrompt) = step {

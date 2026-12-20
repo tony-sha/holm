@@ -220,6 +220,26 @@ public final class IslandStore {
         pushedArenas[destination.id]
     }
 
+    private func effectiveEngineViewState(for islandId: String) -> [String: HolmValue] {
+        guard SeedLocalizationOverlay.isBuiltInSeed(islandId),
+              HolmKitL10n.isEnglish() else {
+            return viewState
+        }
+        var mapped = viewState
+        for (key, value) in viewState {
+            if case let .text(raw) = value {
+                let canonical = SeedLocalizationOverlay.mapSearchQueryForSeed(
+                    islandId: islandId,
+                    rawQuery: raw
+                )
+                if canonical != raw {
+                    mapped[key] = .text(canonical)
+                }
+            }
+        }
+        return mapped
+    }
+
     public func reloadCurrentIsland() async {
         guard let islandId = currentIslandId else { return }
         isLoading = arena == nil
@@ -231,7 +251,7 @@ public final class IslandStore {
                 islandId: islandId,
                 viewId: currentViewId,
                 params: routeParams,
-                viewState: viewState
+                viewState: effectiveEngineViewState(for: islandId)
             )
             guard self.currentIslandId == islandId else { return }
             _ = applySnapshotIfNewer(snapshot)
@@ -253,7 +273,7 @@ public final class IslandStore {
                 islandId: islandId,
                 viewId: destination.viewId,
                 params: destination.params,
-                viewState: viewState
+                viewState: effectiveEngineViewState(for: islandId)
             )
             guard self.currentIslandId == islandId, self.presentedSheet == destination else { return }
             sheetArena = loaded
@@ -374,7 +394,7 @@ public final class IslandStore {
                 islandId: islandId,
                 viewId: targetViewId,
                 params: params,
-                viewState: viewState
+                viewState: effectiveEngineViewState(for: islandId)
             )
             guard self.currentIslandId == islandId, generation == stateUpdateGeneration else { return }
             if let sheet {

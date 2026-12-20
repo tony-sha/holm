@@ -41,6 +41,9 @@ public final class HolmAppModel {
     public var isShareExportPresented: Bool = false
     public var isBatchImportPresented: Bool = false
     public var batchImportEntities: [BatchEntitySpecSummary] = []
+    public var savedBatchImportSession: BatchImportSessionState?
+    public var returnToBatchImportAfterSettings: Bool = false
+    public var currentIslandCreateFormViewId: String?
     public var pendingIslandImportContent: String?
     public var pendingIslandImportPreview: IslandImportPreview?
     public var isIslandImportSheetPresented: Bool = false
@@ -49,6 +52,11 @@ public final class HolmAppModel {
         didSet {
             guard oldValue != appLanguage else { return }
             appLanguage.saveOverride()
+            if isMenuBarEnabled {
+                Task { @MainActor [weak self] in
+                    await self?.refreshMenuBarSnapshot()
+                }
+            }
         }
     }
     private var externalDbWatcher: ExternalDbChangeWatcher?
@@ -338,6 +346,19 @@ public final class HolmAppModel {
 
     public func toggleCommandPalette() {
         isCommandPalettePresented.toggle()
+        if isCommandPalettePresented, let islandId = store.currentIslandId {
+            Task { @MainActor [weak self] in
+                await self?.refreshCreateFormViewId(for: islandId)
+            }
+        }
+    }
+
+    public func refreshCreateFormViewId(for islandId: String) async {
+        guard let pkgJson = try? await engineService.exportIslandPackageJson(islandId: islandId) else {
+            return
+        }
+        guard store.currentIslandId == islandId else { return }
+        currentIslandCreateFormViewId = CommandPaletteMatcher.resolveCreateFormViewId(fromPackageJson: pkgJson)
     }
 
     public func togglePinCurrentIslandToMenuBar() {
@@ -419,6 +440,7 @@ public final class HolmAppModel {
         if store.currentIslandId != islandId || store.arena == nil {
             await store.selectIsland(islandId)
         }
+        await refreshCreateFormViewId(for: islandId)
     }
 
     /// Commits the staged Shaper preview, refreshes island metadata and active Arena,
@@ -494,7 +516,10 @@ public final class HolmAppModel {
             guard effectivePinnedIslandId == targetId else { return }
             guard snapshot.arena.snapshotSeq > latestMenuBarSnapshotSeq else { return }
             latestMenuBarSnapshotSeq = snapshot.arena.snapshotSeq
-            menuBarSnapshot = snapshot
+            menuBarSnapshot = SeedLocalizationOverlay.localizedMenuBarSnapshot(
+                snapshot,
+                language: appLanguage
+            )
             syncMenuBarMinuteRefresh(policy: snapshot.refreshPolicy)
         } catch {
             // Keep existing snapshot visible if a transient refresh fails.
@@ -669,72 +694,67 @@ public final class HolmAppModel {
     public func makeBatchImportCallbacks(for islandId: String) -> BatchImportCallbacks {
         let service = engineService
         let llm = modelHub.httpClient.makeSessionClient()
-        let hasModel = !(modelHub.activeProfile?.modelId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
 
-        var smartMapHandler: BatchImportCallbacks.SmartMapColumnsHandler?
-        var extractHandler: BatchImportCallbacks.ExtractFreeTextHandler?
-        var repairHandler: BatchImportCallbacks.RepairInvalidRowsHandler?
-
-        if hasModel {
-            smartMapHandler = { req in
-                let headerLine = req.headers.joined(separator: ",")
-                let sampleLines = req.sampleRows.map { row in
-                    req.headers.map { col in
-                        let v = row[col] ?? ""
-                        return "\"\(v.replacingOccurrences(of: "\"", with: "\"\""))\""
-                    }.joined(separator: ",")
-                }
-                let rawSample = ([headerLine] + sampleLines).joined(separator: "\n")
-                let prompt = try await service.buildSmartColumnMappingPrompt(
-                    islandId: islandId,
-                    entity: req.entitySpec.entityName,
-                    rawInput: rawSample,
-                    format: .csv
-                )
-                let reply = try await llm.complete(system: "Return strictly valid JSON.", user: prompt)
-                return try await service.parseSmartColumnMappingResponse(
-                    islandId: islandId,
-                    entity: req.entitySpec.entityName,
-                    llmRawResponse: reply
-                )
+        // Always provide non-nil AI handlers so buttons remain visible even before a model is selected;
+        // `BatchRecordImportSheet` checks `hasSelectedModel` and routes to Model Hub with draft preserved.
+        let smartMapHandler: BatchImportCallbacks.SmartMapColumnsHandler = { req in
+            let headerLine = req.headers.joined(separator: ",")
+            let sampleLines = req.sampleRows.map { row in
+                req.headers.map { col in
+                    let v = row[col] ?? ""
+                    return "\"\(v.replacingOccurrences(of: "\"", with: "\"\""))\""
+                }.joined(separator: ",")
             }
+            let rawSample = ([headerLine] + sampleLines).joined(separator: "\n")
+            let prompt = try await service.buildSmartColumnMappingPrompt(
+                islandId: islandId,
+                entity: req.entitySpec.entityName,
+                rawInput: rawSample,
+                format: .csv
+            )
+            let reply = try await llm.complete(system: "Return strictly valid JSON.", user: prompt)
+            return try await service.parseSmartColumnMappingResponse(
+                islandId: islandId,
+                entity: req.entitySpec.entityName,
+                llmRawResponse: reply
+            )
+        }
 
-            extractHandler = { req in
-                let prompt = try await service.buildBatchExtractPrompt(
-                    islandId: islandId,
-                    entity: req.entitySpec.entityName,
-                    rawText: req.rawText
-                )
-                let reply = try await llm.complete(system: "Return strictly valid JSON.", user: prompt)
-                return try await service.parseBatchExtractResponse(
-                    islandId: islandId,
-                    entity: req.entitySpec.entityName,
-                    llmRawResponse: reply
-                )
-            }
+        let extractHandler: BatchImportCallbacks.ExtractFreeTextHandler = { req in
+            let prompt = try await service.buildBatchExtractPrompt(
+                islandId: islandId,
+                entity: req.entitySpec.entityName,
+                rawText: req.rawText
+            )
+            let reply = try await llm.complete(system: "Return strictly valid JSON.", user: prompt)
+            return try await service.parseBatchExtractResponse(
+                islandId: islandId,
+                entity: req.entitySpec.entityName,
+                llmRawResponse: reply
+            )
+        }
 
-            repairHandler = { req in
-                let payload = req.invalidRows.map { row -> [String: Any] in
-                    [
-                        "row_index": Int(row.rowIndex),
-                        "fields": row.fields,
-                        "field_errors": row.fieldErrors,
-                    ]
-                }
-                let errData = try JSONSerialization.data(withJSONObject: payload)
-                let errJson = String(data: errData, encoding: .utf8) ?? "[]"
-                let prompt = try await service.buildRepairRowsPrompt(
-                    islandId: islandId,
-                    entity: req.entitySpec.entityName,
-                    errorRowsJson: errJson
-                )
-                let reply = try await llm.complete(system: "Return strictly valid JSON.", user: prompt)
-                return try await service.parseRepairRowsResponse(
-                    islandId: islandId,
-                    entity: req.entitySpec.entityName,
-                    llmRawResponse: reply
-                )
+        let repairHandler: BatchImportCallbacks.RepairInvalidRowsHandler = { req in
+            let payload = req.invalidRows.map { row -> [String: Any] in
+                [
+                    "row_index": Int(row.rowIndex),
+                    "fields": row.fields,
+                    "field_errors": row.fieldErrors,
+                ]
             }
+            let errData = try JSONSerialization.data(withJSONObject: payload)
+            let errJson = String(data: errData, encoding: .utf8) ?? "[]"
+            let prompt = try await service.buildRepairRowsPrompt(
+                islandId: islandId,
+                entity: req.entitySpec.entityName,
+                errorRowsJson: errJson
+            )
+            let reply = try await llm.complete(system: "Return strictly valid JSON.", user: prompt)
+            return try await service.parseRepairRowsResponse(
+                islandId: islandId,
+                entity: req.entitySpec.entityName,
+                llmRawResponse: reply
+            )
         }
 
         return BatchImportCallbacks(
@@ -786,6 +806,7 @@ public final class HolmAppModel {
                 )
             },
             onOpenModelHub: { [weak self] in
+                self?.returnToBatchImportAfterSettings = true
                 self?.isBatchImportPresented = false
                 self?.isSettingsPresented = true
             }

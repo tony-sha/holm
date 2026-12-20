@@ -11,19 +11,23 @@ public struct HolmHubListView: View {
         self.onSelectIsland = onSelectIsland
     }
 
+    private var isEnglish: Bool {
+        appModel.appLanguage.isEnglish()
+    }
+
     public var body: some View {
         #if os(iOS)
         List {
             islandsSection(interactiveLinks: true)
             actionsSection
         }
-        .navigationTitle("Holm 群岛")
+        .navigationTitle(isEnglish ? "Holm Islands" : "Holm 群岛")
         #else
         List(selection: macOSSidebarSelection) {
             islandsSection(interactiveLinks: false)
             macOSSidebarActionsSection
         }
-        .navigationTitle("Holm 群岛")
+        .navigationTitle(isEnglish ? "Holm Islands" : "Holm 群岛")
         #endif
     }
 
@@ -49,59 +53,63 @@ public struct HolmHubListView: View {
 
     @ViewBuilder
     private func islandsSection(interactiveLinks: Bool) -> some View {
-        Section("我的小岛") {
+        Section(isEnglish ? "My Islands" : "我的小岛") {
             ForEach(appModel.store.islands) { island in
+                let displayIsland = SeedLocalizationOverlay.localizedSummary(
+                    island,
+                    language: appModel.appLanguage
+                )
                 if interactiveLinks {
-                    NavigationLink(value: island.islandId) {
-                        islandRowContent(island)
+                    NavigationLink(value: displayIsland.islandId) {
+                        islandRowContent(displayIsland)
                     }
                 } else {
-                    islandRowContent(island)
-                        .tag(HolmSidebarSelection.island(island.islandId))
+                    islandRowContent(displayIsland)
+                        .tag(HolmSidebarSelection.island(displayIsland.islandId))
                 }
             }
         }
     }
 
     private var actionsSection: some View {
-        Section("创造与维护") {
+        Section(isEnglish ? "Create & Manage" : "创造与维护") {
             Button {
                 Task { await appModel.openShaperForNewIsland() }
             } label: {
-                Label("新建自定义小岛 (AI)", systemImage: "sparkles")
+                Label(isEnglish ? "New Custom Island (AI)" : "新建自定义小岛 (AI)", systemImage: "sparkles")
             }
 
             Button {
                 appModel.isSettingsPresented = true
             } label: {
-                Label("模型与渠道中心", systemImage: "cpu")
+                Label(isEnglish ? "Models & Providers" : "模型与渠道中心", systemImage: "cpu")
             }
         }
     }
 
     #if os(macOS)
     private var macOSSidebarActionsSection: some View {
-        Section("创造与维护") {
+        Section(isEnglish ? "Create & Manage" : "创造与维护") {
             macOSSidebarActionRow(
-                title: "新建小岛",
+                title: isEnglish ? "New Island" : "新建小岛",
                 systemImage: "sparkles",
-                accessibilityLabel: "新建自定义小岛 (AI)"
+                accessibilityLabel: isEnglish ? "New Custom Island (AI)" : "新建自定义小岛 (AI)"
             )
-            .accessibilityHint("打开 Shaper 新建小岛流程")
+            .accessibilityHint(isEnglish ? "Open Shaper to create a new island" : "打开 Shaper 新建小岛流程")
             .tag(HolmSidebarSelection.newIsland)
 
             Button {
                 appModel.isSettingsPresented = true
             } label: {
                 macOSSidebarActionRow(
-                    title: "模型与渠道中心",
+                    title: isEnglish ? "Models & Providers" : "模型与渠道中心",
                     systemImage: "cpu",
-                    accessibilityLabel: "模型与渠道中心"
+                    accessibilityLabel: isEnglish ? "Models & Providers" : "模型与渠道中心"
                 )
             }
             .buttonStyle(.plain)
             .selectionDisabled(true)
-            .accessibilityHint("打开模型与渠道中心")
+            .accessibilityHint(isEnglish ? "Open Models & Providers settings" : "打开模型与渠道中心")
         }
     }
 
@@ -149,7 +157,7 @@ public struct HolmHubListView: View {
                         .foregroundStyle(.secondary)
                     Text("·")
                         .foregroundStyle(.secondary)
-                    Text("\(island.recordCount) 条记录")
+                    Text(isEnglish ? "\(island.recordCount) records" : "\(island.recordCount) 条记录")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

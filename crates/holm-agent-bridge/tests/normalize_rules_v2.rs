@@ -1222,3 +1222,81 @@ fn form_submit_action_only_unwraps_when_params_absent_or_empty() {
         "must not silently drop non-empty submit_action.params"
     );
 }
+
+#[test]
+fn unwraps_action_step_map_wrappers_before_serde_parse() {
+    let payload = json!({
+        "kind": "create_island",
+        "ir_version": "0.5",
+        "meta": {
+            "island_id": "finance_test",
+            "name": "Finance",
+            "icon": "wallet.pass.fill",
+            "accent": "emerald",
+            "summary": "Budget"
+        },
+        "schema": {
+            "entities": {
+                "tx": {
+                    "fields": {
+                        "name": { "field_type": "text", "required": true },
+                        "amount": { "field_type": "number", "required": true },
+                        "category": { "field_type": "text", "required": false },
+                        "occurred_at": { "field_type": "timestamp", "required": true }
+                    }
+                }
+            }
+        },
+        "state": {},
+        "queries": {},
+        "views": {
+            "home": {
+                "id": "home_page",
+                "type": "page",
+                "title": "Finance",
+                "children": []
+            }
+        },
+        "actions": {
+            "quick_add_coffee": {
+                "steps": [
+                    {
+                        "op": "insert_record",
+                        "entity": { "value": "tx" },
+                        "data": {
+                            "name": { "literal": "Coffee" },
+                            "amount": { "value": 32 },
+                            "category": { "type": "expr", "value": "'coffee'" },
+                            "occurred_at": { "op": "now" }
+                        }
+                    },
+                    {
+                        "op": "toast",
+                        "message": { "text": "Logged coffee" }
+                    }
+                ]
+            }
+        }
+    });
+
+    let out = normalize_value(payload, &NormalizeContext::default());
+    let parsed: ShapeOutput =
+        serde_json::from_value(out.value).expect("normalized ShapeOutput must parse");
+    match parsed {
+        ShapeOutput::CreateIsland(ir) => {
+            let steps = &ir.actions["quick_add_coffee"].steps;
+            assert_eq!(steps.len(), 2);
+            match &steps[0] {
+                holm_ir::ActionStep::InsertRecord { entity, data } => {
+                    assert_eq!(entity, "tx");
+                    assert_eq!(data["name"], "Coffee");
+                    assert_eq!(data["amount"], "32");
+                    assert_eq!(data["category"], "'coffee'");
+                    assert_eq!(data["occurred_at"], "now()");
+                }
+                other => panic!("expected InsertRecord, got {other:?}"),
+            }
+        }
+        other => panic!("expected CreateIsland, got {other:?}"),
+    }
+}

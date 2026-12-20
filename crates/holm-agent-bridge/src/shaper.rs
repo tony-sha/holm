@@ -1081,7 +1081,25 @@ fn diagnose_create_island_error(root: &Map<String, Value>, fallback_err: &str) -
                 if let Some(Value::Array(steps)) = adef.get("steps") {
                     for (idx, step) in steps.iter().enumerate() {
                         if let Err(se) = serde_json::from_value::<ActionStep>(step.clone()) {
-                            return (format!("actions.{aid}.steps[{idx}]"), se.to_string());
+                            let step_path = format!("actions.{aid}.steps[{idx}]");
+                            if let Some(step_obj) = step.as_object() {
+                                for map_key in ["data", "params"] {
+                                    if let Some(Value::Object(entries)) = step_obj.get(map_key) {
+                                        for (ek, ev) in entries {
+                                            if !ev.is_string() {
+                                                return (
+                                                    format!("{step_path}.{map_key}.{ek}"),
+                                                    format!(
+                                                        "expected a string value, got {}",
+                                                        json_type_label(ev)
+                                                    ),
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            return (step_path, se.to_string());
                         }
                     }
                 }
@@ -1104,6 +1122,17 @@ fn diagnose_create_island_error(root: &Map<String, Value>, fallback_err: &str) -
     }
 
     ("shape_output".to_string(), fallback_err.to_string())
+}
+
+fn json_type_label(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "map",
+    }
 }
 
 fn diagnose_view_node_error(path: &str, node: &Value, fallback_err: &str) -> (String, String) {

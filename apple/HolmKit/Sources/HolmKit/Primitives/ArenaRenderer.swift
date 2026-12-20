@@ -47,9 +47,14 @@ public struct ArenaRootView: View {
         return pointToEdit.isActiveHost(viewId: viewId)
     }
 
+    private var localizedArena: ResolvedArena {
+        guard let islandId = store.currentIslandId else { return arena }
+        return SeedLocalizationOverlay.localizedArena(arena, islandId: islandId)
+    }
+
     private var context: RenderContext {
         RenderContext(
-            arena: arena,
+            arena: localizedArena,
             store: store,
             viewId: viewId,
             accentColor: accentColor,
@@ -85,8 +90,9 @@ public struct ArenaRootView: View {
         // never rebuilds the subtree (ScrollView offset, IME focus and form drafts survive).
         PointToEditHost(
             viewId: viewId,
-            controller: isPreviewMode ? nil : pointToEdit,
+            controller: (!isPreviewMode || allowPointToEditInPreview) ? pointToEdit : nil,
             accentColor: accentColor,
+            isShortcutSuppressed: isShortcutSuppressed,
             onRequestAiModify: onRequestAiModify
         ) {
             arenaContent
@@ -103,13 +109,17 @@ public struct ArenaRootView: View {
 
     private var arenaContent: some View {
         ZStack(alignment: .bottom) {
-            if let root = arena.rootNode {
+            if let root = localizedArena.rootNode {
                 ArenaNodeView(node: root, context: context)
             } else {
                 ContentUnavailableView(
-                    "空视图",
+                    HolmKitL10n.isEnglish() ? "Empty View" : "空视图",
                     systemImage: "exclamationmark.triangle",
-                    description: Text("当前快照未包含可渲染的根节点。")
+                    description: Text(
+                        HolmKitL10n.isEnglish()
+                            ? "The current snapshot contains no renderable root node."
+                            : "当前快照未包含可渲染的根节点。"
+                    )
                 )
             }
 

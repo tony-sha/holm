@@ -102,6 +102,20 @@ fn x_label_stride(count: usize, plot_width: f64) -> usize {
     count.div_ceil(max_labels).max(1)
 }
 
+fn compact_axis_label(text: &str) -> String {
+    let bytes = text.as_bytes();
+    if bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes[0..4].iter().all(u8::is_ascii_digit)
+        && bytes[5..7].iter().all(u8::is_ascii_digit)
+        && bytes[8..10].iter().all(u8::is_ascii_digit)
+    {
+        return text[5..].to_string();
+    }
+    truncate_chars(text, 10)
+}
+
 fn truncate_chars(text: &str, max_chars: usize) -> String {
     let count = text.chars().count();
     if count <= max_chars {
@@ -180,15 +194,29 @@ fn render_horizontal_threshold(
         x2 = left + plot_w
     );
     if let Some(label) = threshold.label.as_deref().filter(|l| !l.is_empty()) {
-        let label_y = if y - 6.0 < top + 10.0 {
-            y + 13.0
+        let display_label = truncate_chars(label, 24);
+        // Estimate pill width generously for mixed CJK / Latin text so text never clips.
+        let estimated_text_w: f64 = display_label
+            .chars()
+            .map(|ch| if ch.is_ascii() { 6.2 } else { 11.0 })
+            .sum();
+        let pill_w = (estimated_text_w + 14.0).clamp(42.0, plot_w);
+        let pill_h = 17.0;
+        let pill_x = left + plot_w - pill_w;
+        // Always place the pill cleanly above the dashed line unless near the very top edge.
+        let pill_y = if y - pill_h - 4.0 < 2.0 {
+            y + 5.0
         } else {
-            y - 5.0
+            y - pill_h - 4.0
         };
+        let text_x = pill_x + pill_w / 2.0;
+        let text_y = pill_y + 12.0;
         s.push_str(&format!(
-            "<text x=\"{x:.1}\" y=\"{label_y:.1}\" text-anchor=\"end\" font-size=\"10\" font-weight=\"600\" fill=\"{color}\">{text}</text>",
-            x = left + plot_w,
-            text = escape_html(&truncate_chars(label, 24))
+            "<rect x=\"{pill_x:.1}\" y=\"{pill_y:.1}\" width=\"{pill_w:.1}\" height=\"{pill_h:.1}\" rx=\"8.5\" ry=\"8.5\" fill=\"var(--bg-card)\" fill-opacity=\"0.94\" stroke=\"{color}\" stroke-opacity=\"0.42\" stroke-width=\"0.9\"/>"
+        ));
+        s.push_str(&format!(
+            "<text x=\"{text_x:.1}\" y=\"{text_y:.1}\" text-anchor=\"middle\" font-size=\"10\" font-weight=\"600\" fill=\"{color}\">{text}</text>",
+            text = escape_html(&display_label)
         ));
     }
     s
@@ -200,10 +228,10 @@ fn render_bar_svg(
     y_label: Option<&str>,
 ) -> String {
     let width = 560.0;
-    let height = 220.0;
+    let height = 230.0;
     let left = 46.0;
     let right = 18.0;
-    let top = 18.0;
+    let top = 28.0;
     let bottom = 36.0;
     let plot_w = width - left - right;
     let plot_h = height - top - bottom;
@@ -239,7 +267,7 @@ fn render_bar_svg(
             s.push_str(&format!(
                 "<text x=\"{cx:.1}\" y=\"{ty:.1}\" text-anchor=\"middle\" font-size=\"10\" fill=\"var(--text-tertiary)\">{lbl}</text>",
                 ty = height - 12.0,
-                lbl = escape_html(&truncate_chars(&pt.x_label, 10))
+                lbl = escape_html(&compact_axis_label(&pt.x_label))
             ));
         }
     }
@@ -260,10 +288,10 @@ fn render_line_or_area_svg(
     y_label: Option<&str>,
 ) -> String {
     let width = 560.0;
-    let height = 220.0;
+    let height = 230.0;
     let left = 46.0;
     let right = 18.0;
-    let top = 18.0;
+    let top = 28.0;
     let bottom = 36.0;
     let plot_w = width - left - right;
     let plot_h = height - top - bottom;

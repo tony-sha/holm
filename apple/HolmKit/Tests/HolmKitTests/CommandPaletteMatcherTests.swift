@@ -111,4 +111,41 @@ struct CommandPaletteMatcherTests {
         // Unmatched query returns empty
         #expect(CommandPaletteMatcher.filter(items: items, query: "zzzz_no_match").isEmpty)
     }
+
+    @Test("Resolves real create-form view id from island IR package JSON")
+    func resolvesRealCreateFormViewId() {
+        let pkg = """
+        {
+          "ir": {
+            "views": {
+              "home": { "id": "p", "type": "page", "children": [] },
+              "add_entry": {
+                "id": "add_p",
+                "type": "page",
+                "children": [
+                  { "id": "f", "type": "form", "entity": "entry", "mode": "create", "submit_action": "save" }
+                ]
+              },
+              "edit_entry": {
+                "id": "edit_p",
+                "type": "page",
+                "children": [
+                  { "id": "ef", "type": "form", "entity": "entry", "mode": "edit", "submit_action": "update" }
+                ]
+              }
+            }
+          }
+        }
+        """
+        let resolved = CommandPaletteMatcher.resolveCreateFormViewId(fromPackageJson: pkg)
+        #expect(resolved == "add_entry")
+
+        let routes = CommandPaletteMatcher.matchRouteIntents(
+            query: "+ espresso",
+            currentIslandId: "caffeine_tracker",
+            defaultCreateFormViewId: resolved ?? "create",
+            language: .en
+        )
+        #expect(routes.first?.intent == .quickLogCurrentIsland(suggestedFormViewId: "add_entry"))
+    }
 }

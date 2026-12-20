@@ -1,8 +1,12 @@
 use std::collections::BTreeMap;
 
-use holm_ir::{FieldType, IslandIr};
-use holm_runtime::{build_resolved_arena_with_queries, evaluate_queries, json_to_holm, EvalClock};
-use holm_storage::{HolmStorage, RecordFilter};
+use holm_ir::{EntitySpec, FieldSpec, FieldType, HolmValue, IslandIr};
+use holm_runtime::{
+    build_resolved_arena_with_queries, evaluate_queries, holm_to_storage_json, json_to_holm,
+    EvalClock,
+};
+use holm_storage::{HolmStorage, IndexSlotBinding, RecordFilter};
+use serde_json::Value;
 
 use crate::diagnostic::{field_type_label, DiagnosticError};
 
@@ -53,6 +57,15 @@ pub fn run_gate3(
 
         if let Some(first) = records.first() {
             sample_record_id_by_entity.insert(entity_id.clone(), first.record_id.clone());
+        } else if let Ok(synthetic) = shadow.insert_record(
+            island_id,
+            entity_id,
+            1,
+            synthesize_shadow_record(entity_spec, now_ms),
+            &IndexSlotBinding::empty(),
+            now_ms,
+        ) {
+            sample_record_id_by_entity.insert(entity_id.clone(), synthetic.record_id);
         }
 
         let mut reported_field_errors = std::collections::BTreeSet::new();
@@ -142,12 +155,16 @@ pub fn run_gate3(
     // 3. Dry-run ResolvedArena across all views on shadow DB.
     for (view_id, root_view) in &candidate_ir.views {
         let mut route_params = BTreeMap::new();
-        // If this view contains an edit Form, supply a sample record_id if available.
-        if let Some(sample_id) =
-            find_sample_record_id_for_view(root_view, &sample_record_id_by_entity)
-        {
-            route_params.insert("record_id".to_string(), holm_ir::HolmValue::Text(sample_id));
-        }
+        let mut view_state = empty_state.clone();
+        // If this view contains any edit Form, bind its sample record_id into route_params
+        // and any referenced `params.<k>` / `state.<k>` binding keys so Shadow Arena validates
+        // the real edit hydration path instead of failing on an empty table.
+        bind_edit_form_shadow_samples(
+            root_view,
+            &sample_record_id_by_entity,
+            &mut route_params,
+            &mut view_state,
+        );
 
         match build_resolved_arena_with_queries(
             candidate_ir,
@@ -155,7 +172,7 @@ pub fn run_gate3(
             island_id,
             root_view,
             &evaluated,
-            &empty_state,
+            &view_state,
             &route_params,
             clock,
             1,
@@ -186,26 +203,99 @@ pub fn run_gate3(
     }
 }
 
-fn find_sample_record_id_for_view(
+fn synthesize_shadow_record(entity_spec: &EntitySpec, now_ms: i64) -> BTreeMap<String, Value> {
+    let mut payload = BTreeMap::new();
+    for (field_name, field_spec) in &entity_spec.fields {
+        let holm_val = match &field_spec.default {
+            Some(default_val) => default_val.clone(),
+            None => default_synthetic_value(field_name, field_spec, now_ms),
+        };
+        if let Ok(json_val) = holm_to_storage_json(&holm_val) {
+            payload.insert(field_name.clone(), json_val);
+        }
+    }
+    payload
+}
+
+fn default_synthetic_value(field_name: &str, field_spec: &FieldSpec, now_ms: i64) -> HolmValue {
+    match field_spec.field_type {
+        FieldType::Text => HolmValue::Text(format!("sample_{field_name}")),
+        FieldType::Number => {
+            let n = field_spec
+                .min
+                .map(|m| if m <= 0.0 { 1.0 } else { m })
+                .unwrap_or(1.0);
+            let clamped = field_spec.max.map(|mx| n.min(mx)).unwrap_or(n);
+            HolmValue::Float(clamped)
+        }
+        FieldType::Bool => HolmValue::Bool(false),
+        FieldType::Enum => field_spec
+            .enum_values
+            .as_ref()
+            .and_then(|vals| vals.first())
+            .map(|first| HolmValue::Text(first.clone()))
+            .unwrap_or_else(|| HolmValue::Text("default".to_string())),
+        FieldType::Timestamp => HolmValue::TimestampMs(now_ms),
+    }
+}
+
+fn bind_edit_form_shadow_samples(
     node: &holm_ir::ViewNode,
     samples: &BTreeMap<String, String>,
-) -> Option<String> {
+    route_params: &mut BTreeMap<String, holm_ir::HolmValue>,
+    view_state: &mut BTreeMap<String, holm_ir::HolmValue>,
+) {
     if let holm_ir::ViewNodeKind::Form {
         entity,
         mode: holm_ir::FormMode::Edit,
+        record_id,
         ..
     } = &node.kind
     {
-        if let Some(id) = samples.get(entity) {
-            return Some(id.clone());
+        if let Some(sample_id) = samples.get(entity) {
+            route_params
+                .entry("record_id".to_string())
+                .or_insert_with(|| holm_ir::HolmValue::Text(sample_id.clone()));
+            if let Some(tmpl) = record_id.as_deref() {
+                if let Some((ns, key)) = extract_simple_binding_path(tmpl) {
+                    match ns {
+                        "params" => {
+                            route_params.insert(
+                                key.to_string(),
+                                holm_ir::HolmValue::Text(sample_id.clone()),
+                            );
+                        }
+                        "state" => {
+                            view_state.insert(
+                                key.to_string(),
+                                holm_ir::HolmValue::Text(sample_id.clone()),
+                            );
+                        }
+                        _ => {}
+                    }
+                }
+            }
         }
     }
     for (_, child) in node.all_child_nodes() {
-        if let Some(found) = find_sample_record_id_for_view(child, samples) {
-            return Some(found);
-        }
+        bind_edit_form_shadow_samples(child, samples, route_params, view_state);
     }
-    None
+}
+
+fn extract_simple_binding_path(tmpl: &str) -> Option<(&str, &str)> {
+    let trimmed = tmpl.trim();
+    let inner = trimmed
+        .strip_prefix("{{")
+        .and_then(|s| s.strip_suffix("}}"))
+        .map(str::trim)
+        .unwrap_or(trimmed);
+    let (ns, key) = inner.split_once('.')?;
+    let key = key.trim();
+    if !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        Some((ns.trim(), key))
+    } else {
+        None
+    }
 }
 
 /// Maps static `ErrorPlaceholder` codes from `holm-runtime::arena` to sanitized structural

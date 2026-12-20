@@ -124,7 +124,7 @@ pub fn export_island_html_from_ir(
 
     let (ephemeral_opt, included_record_count) = match opts.mode {
         HtmlExportMode::TemplateSynthetic => {
-            let mem = build_synthetic_storage(ir, opts.now_ms)?;
+            let mem = build_synthetic_storage(ir, opts.now_ms, opts.locale)?;
             (Some(mem), 0u64)
         }
         HtmlExportMode::FullArchive => {
@@ -338,7 +338,11 @@ fn sanitize_filename_segment(raw: &str) -> String {
     }
 }
 
-fn build_synthetic_storage(ir: &IslandIr, now_ms: i64) -> Result<HolmStorage, HtmlError> {
+fn build_synthetic_storage(
+    ir: &IslandIr,
+    now_ms: i64,
+    locale: HtmlLocale,
+) -> Result<HolmStorage, HtmlError> {
     let mem = HolmStorage::open_in_memory_with_node_id(Some("html_template"))?;
     let ir_json = serde_json::to_string(ir)?;
     mem.create_island(
@@ -348,6 +352,16 @@ fn build_synthetic_storage(ir: &IslandIr, now_ms: i64) -> Result<HolmStorage, Ht
         "template",
         now_ms,
     )?;
+
+    if let Some(curated_rows) = build_curated_seed_samples(ir, now_ms, locale) {
+        for (entity_id, rows) in curated_rows {
+            let binding = ir_entity_binding(ir, &entity_id);
+            for payload in rows {
+                mem.insert_record(&ir.meta.island_id, &entity_id, 1, payload, &binding, now_ms)?;
+            }
+        }
+        return Ok(mem);
+    }
 
     let samples = generate_synthetic_samples(&ir.schema);
     // Anchor timestamps relative to `now_ms` so time-window queries (`is_today`, `last_7_days`) populate meaningfully.
@@ -364,12 +378,21 @@ fn build_synthetic_storage(ir: &IslandIr, now_ms: i64) -> Result<HolmStorage, Ht
 
     for (entity_id, rows) in samples {
         let binding = ir_entity_binding(ir, &entity_id);
-        for row in rows {
+        for (idx, row) in rows.into_iter().enumerate() {
             let mut payload = BTreeMap::new();
             for (k, v) in row {
                 let adjusted = match v {
                     HolmValue::TimestampMs(ts) => {
                         HolmValue::TimestampMs(ts.saturating_add(ts_offset))
+                    }
+                    HolmValue::Text(s) if s.starts_with("mock_") => {
+                        HolmValue::Text(humanize_mock_text(&k, idx, locale))
+                    }
+                    HolmValue::Float(n) if n >= 10_000.0 => {
+                        HolmValue::Float(humanize_mock_number(&k, idx))
+                    }
+                    HolmValue::Int(n) if n >= 10_000 => {
+                        HolmValue::Float(humanize_mock_number(&k, idx))
                     }
                     other => other,
                 };
@@ -379,6 +402,201 @@ fn build_synthetic_storage(ir: &IslandIr, now_ms: i64) -> Result<HolmStorage, Ht
         }
     }
     Ok(mem)
+}
+
+type CuratedEntityRows = (String, Vec<BTreeMap<String, serde_json::Value>>);
+
+fn build_curated_seed_samples(
+    ir: &IslandIr,
+    now_ms: i64,
+    locale: HtmlLocale,
+) -> Option<Vec<CuratedEntityRows>> {
+    let hour = 3_600_000i64;
+    let day = 24 * hour;
+    let is_en = locale == HtmlLocale::En;
+    match ir.meta.island_id.as_str() {
+        "daily_ledger" if ir.schema.entities.contains_key("transaction") => {
+            let mut rows = Vec::new();
+            let items: &[(&str, &str, f64, &str, &str, &str, i64)] = if is_en {
+                &[
+                    (
+                        "Morning Coffee",
+                        "餐饮",
+                        32.0,
+                        "expense",
+                        "Oat latte",
+                        "",
+                        2 * hour,
+                    ),
+                    ("Team Lunch", "餐饮", 45.0, "expense", "Bento bowl", "", day),
+                    (
+                        "Monthly Rent",
+                        "居住",
+                        3200.0,
+                        "expense",
+                        "Apartment",
+                        "",
+                        2 * day,
+                    ),
+                    (
+                        "Subway Pass",
+                        "交通",
+                        18.0,
+                        "expense",
+                        "Commute",
+                        "",
+                        3 * day,
+                    ),
+                    (
+                        "Salary Deposit",
+                        "薪资",
+                        12500.0,
+                        "income",
+                        "Payroll",
+                        "",
+                        4 * day,
+                    ),
+                ]
+            } else {
+                &[
+                    (
+                        "早间咖啡",
+                        "餐饮",
+                        32.0,
+                        "expense",
+                        "燕麦拿铁",
+                        "",
+                        2 * hour,
+                    ),
+                    ("工作日午餐", "餐饮", 45.0, "expense", "轻食便当", "", day),
+                    (
+                        "本月房租",
+                        "居住",
+                        3200.0,
+                        "expense",
+                        "公寓租金",
+                        "",
+                        2 * day,
+                    ),
+                    ("地铁通勤", "交通", 18.0, "expense", "往返刷卡", "", 3 * day),
+                    (
+                        "月度薪资",
+                        "薪资",
+                        12500.0,
+                        "income",
+                        "工资到账",
+                        "",
+                        4 * day,
+                    ),
+                ]
+            };
+            for (title, category, amount, kind, note, _unused, offset) in items {
+                let mut m = BTreeMap::new();
+                m.insert("title".to_string(), serde_json::json!(title));
+                m.insert("category".to_string(), serde_json::json!(category));
+                m.insert("amount".to_string(), serde_json::json!(amount));
+                m.insert("kind".to_string(), serde_json::json!(kind));
+                m.insert("note".to_string(), serde_json::json!(note));
+                m.insert("spent_at".to_string(), serde_json::json!(now_ms - offset));
+                rows.push(m);
+            }
+            Some(vec![("transaction".to_string(), rows)])
+        }
+        "caffeine_tracker" if ir.schema.entities.contains_key("entry") => {
+            let mut rows = Vec::new();
+            let items: &[(&str, f64, f64, &str, i64)] = if is_en {
+                &[
+                    ("Iced Americano", 120.0, 355.0, "Morning boost", hour),
+                    ("Espresso", 65.0, 60.0, "Afternoon shot", 4 * hour),
+                    ("Latte", 85.0, 280.0, "Oat milk", day),
+                    ("Cold Brew", 150.0, 350.0, "Light ice", 2 * day),
+                    ("Matcha Latte", 70.0, 300.0, "Unsweetened", 3 * day),
+                ]
+            } else {
+                &[
+                    ("冰美式", 120.0, 355.0, "晨间提神", hour),
+                    ("浓缩咖啡", 65.0, 60.0, "午后一杯", 4 * hour),
+                    ("热拿铁", 85.0, 280.0, "燕麦奶", day),
+                    ("冷萃咖啡", 150.0, 350.0, "少冰", 2 * day),
+                    ("抹茶拿铁", 70.0, 300.0, "无糖", 3 * day),
+                ]
+            };
+            for (drink, mg, size_ml, note, offset) in items {
+                let mut m = BTreeMap::new();
+                m.insert("drink".to_string(), serde_json::json!(drink));
+                m.insert("mg".to_string(), serde_json::json!(mg));
+                m.insert("size_ml".to_string(), serde_json::json!(size_ml));
+                m.insert("note".to_string(), serde_json::json!(note));
+                m.insert("taken_at".to_string(), serde_json::json!(now_ms - offset));
+                rows.push(m);
+            }
+            Some(vec![("entry".to_string(), rows)])
+        }
+        _ => None,
+    }
+}
+
+fn humanize_mock_text(field: &str, idx: usize, locale: HtmlLocale) -> String {
+    let en = ["Coffee", "Lunch", "Book", "Transit", "Gym"];
+    let zh = ["咖啡", "午餐", "书本", "通勤", "健身"];
+    let pick = if locale == HtmlLocale::En {
+        en[idx % en.len()]
+    } else {
+        zh[idx % zh.len()]
+    };
+    if field.contains("note") || field.contains("desc") {
+        if locale == HtmlLocale::En {
+            format!("Sample {pick}")
+        } else {
+            format!("示例{pick}")
+        }
+    } else {
+        pick.to_string()
+    }
+}
+
+fn humanize_mock_number(field: &str, idx: usize) -> f64 {
+    let lower = field.to_ascii_lowercase();
+    if lower.contains("amount") || lower.contains("price") || lower.contains("cost") {
+        [32.0, 45.0, 128.0, 3200.0, 18.0][idx % 5]
+    } else {
+        [20.0, 45.0, 60.0, 85.0, 120.0][idx % 5]
+    }
+}
+
+fn format_kpi_commas(text: &str) -> String {
+    // Only format values containing a decimal/integer run of 4+ digits (e.g. "¥3277.00" -> "¥3,277.00").
+    let mut out = String::with_capacity(text.len() + 4);
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i].is_ascii_digit() {
+            let start = i;
+            while i < chars.len() && chars[i].is_ascii_digit() {
+                i += 1;
+            }
+            let digits = &chars[start..i];
+            let preceded_by_dot = start > 0 && chars[start - 1] == '.';
+            let preceded_by_hyphen = start > 0 && chars[start - 1] == '-';
+            let followed_by_hyphen = i < chars.len() && chars[i] == '-';
+            if !preceded_by_dot && !preceded_by_hyphen && !followed_by_hyphen && digits.len() >= 4 {
+                for (pos, ch) in digits.iter().enumerate() {
+                    if pos > 0 && (digits.len() - pos).is_multiple_of(3) {
+                        out.push(',');
+                    }
+                    out.push(*ch);
+                }
+            } else {
+                for ch in digits {
+                    out.push(*ch);
+                }
+            }
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out
 }
 
 fn count_active_records_for_ir(storage: &HolmStorage, ir: &IslandIr) -> Result<u64, HtmlError> {
@@ -579,7 +797,7 @@ impl<'a> NodeCtx<'a> {
                 out.push_str("<div class=\"holm-metric-label\">");
                 out.push_str(&escape_html(&self.loc(label)));
                 out.push_str("</div><div class=\"holm-metric-value\">");
-                out.push_str(&escape_html(&self.loc(value)));
+                out.push_str(&escape_html(&format_kpi_commas(&self.loc(value))));
                 out.push_str("</div>");
                 if let Some(sub) = subtitle.as_deref().filter(|s| !s.is_empty()) {
                     out.push_str("<div class=\"holm-metric-subtitle\">");
@@ -760,19 +978,33 @@ impl<'a> NodeCtx<'a> {
                 icon,
                 active,
                 tone,
+                action,
                 ..
             } => {
                 let t_cls = tone_class(*tone);
                 let act_cls = if *active { " active" } else { "" };
+                let l_label = self.loc(label);
                 let ic = icon
                     .as_deref()
                     .map(|name| render_icon_svg(name, "holm-icon"))
                     .unwrap_or_default();
-                format!(
-                    "<button type=\"button\" class=\"holm-chip {t_cls}{act_cls}\" data-readonly-hint=\"{hint}\">{ic}<span>{}</span></button>",
-                    escape_html(&self.loc(label)),
-                    hint = escape_html(self.strings.readonly_hint)
-                )
+                if let Some((group, raw_val)) =
+                    extract_filter_chip_binding(self.ir, &action.action, &action.params)
+                {
+                    let pressed = if *active { "true" } else { "false" };
+                    format!(
+                        "<button type=\"button\" class=\"holm-chip {t_cls}{act_cls}\" data-filter-chip-group=\"{grp}\" data-filter-chip-value=\"{val}\" data-filter-chip-label=\"{lbl}\" aria-pressed=\"{pressed}\">{ic}<span>{lbl}</span></button>",
+                        grp = escape_html(&group),
+                        val = escape_html(&raw_val),
+                        lbl = escape_html(&l_label),
+                    )
+                } else {
+                    format!(
+                        "<button type=\"button\" class=\"holm-chip {t_cls}{act_cls}\" data-readonly-hint=\"{hint}\">{ic}<span>{}</span></button>",
+                        escape_html(&l_label),
+                        hint = escape_html(self.strings.readonly_hint)
+                    )
+                }
             }
             FlatNodeKind::Button {
                 label,
@@ -1117,4 +1349,39 @@ fn render_schema_details(ir: &IslandIr, locale: HtmlLocale, strings: &RenderStri
     }
     out.push_str("</div></details>");
     out
+}
+
+/// Detects filter-style `action_chips` whose action executes a `set_state` step, returning
+/// `(state_key, raw_value)` so the inline JS can bind active toggling and live row filtering.
+fn extract_filter_chip_binding(
+    ir: &IslandIr,
+    action_id: &str,
+    params: &BTreeMap<String, HolmValue>,
+) -> Option<(String, String)> {
+    let action_def = ir.actions.get(action_id)?;
+    for step in &action_def.steps {
+        if let holm_ir::ActionStep::SetState { key, value } = step {
+            let trimmed = value.trim();
+            let resolved = if let Some(param_key) = trimmed.strip_prefix("params.") {
+                match params.get(param_key) {
+                    Some(HolmValue::Text(s)) => s.clone(),
+                    Some(HolmValue::Int(n)) => n.to_string(),
+                    Some(HolmValue::Float(n)) => n.to_string(),
+                    Some(HolmValue::Bool(b)) => b.to_string(),
+                    _ => String::new(),
+                }
+            } else {
+                trimmed
+                    .strip_prefix('\'')
+                    .and_then(|s| s.strip_suffix('\''))
+                    .or_else(|| trimmed.strip_prefix('"').and_then(|s| s.strip_suffix('"')))
+                    .unwrap_or(trimmed)
+                    .to_string()
+            };
+            if !key.is_empty() && !resolved.is_empty() {
+                return Some((key.clone(), resolved));
+            }
+        }
+    }
+    None
 }

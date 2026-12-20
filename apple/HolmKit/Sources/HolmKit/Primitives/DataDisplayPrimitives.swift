@@ -160,20 +160,35 @@ public struct HolmChartView: View {
         DesignTokens.toneColor(props.tone, accent: context.accentColor)
     }
 
+    static func compactAxisLabel(_ raw: String) -> String {
+        // Format ISO date strings "YYYY-MM-DD" as compact "MM-DD" so all 7 bar labels fit cleanly.
+        let bytes = Array(raw.utf8)
+        if bytes.count == 10,
+           bytes[4] == UInt8(ascii: "-"),
+           bytes[7] == UInt8(ascii: "-"),
+           bytes[0...3].allSatisfy({ $0 >= 48 && $0 <= 57 }),
+           bytes[5...6].allSatisfy({ $0 >= 48 && $0 <= 57 }),
+           bytes[8...9].allSatisfy({ $0 >= 48 && $0 <= 57 }) {
+            return String(raw.dropFirst(5))
+        }
+        return raw
+    }
+
     private var cartesianChart: some View {
         Chart {
             ForEach(indexedPoints, id: \.offset) { _, point in
+                let axisLabel = Self.compactAxisLabel(point.x)
                 switch props.chartType {
                 case .bar:
                     BarMark(
-                        x: .value(props.xLabel ?? "日期", point.x),
+                        x: .value(props.xLabel ?? "日期", axisLabel),
                         y: .value(props.yLabel ?? "数值", point.y)
                     )
                     .foregroundStyle(toneColor.gradient)
                     .cornerRadius(4)
                 case .area:
                     AreaMark(
-                        x: .value(props.xLabel ?? "日期", point.x),
+                        x: .value(props.xLabel ?? "日期", axisLabel),
                         y: .value(props.yLabel ?? "数值", point.y)
                     )
                     .foregroundStyle(
@@ -186,21 +201,21 @@ public struct HolmChartView: View {
                     .interpolationMethod(.catmullRom)
 
                     LineMark(
-                        x: .value(props.xLabel ?? "日期", point.x),
+                        x: .value(props.xLabel ?? "日期", axisLabel),
                         y: .value(props.yLabel ?? "数值", point.y)
                     )
                     .foregroundStyle(toneColor)
                     .interpolationMethod(.catmullRom)
                 default:
                     LineMark(
-                        x: .value(props.xLabel ?? "日期", point.x),
+                        x: .value(props.xLabel ?? "日期", axisLabel),
                         y: .value(props.yLabel ?? "数值", point.y)
                     )
                     .foregroundStyle(toneColor)
                     .interpolationMethod(.catmullRom)
 
                     PointMark(
-                        x: .value(props.xLabel ?? "日期", point.x),
+                        x: .value(props.xLabel ?? "日期", axisLabel),
                         y: .value(props.yLabel ?? "数值", point.y)
                     )
                     .foregroundStyle(toneColor)

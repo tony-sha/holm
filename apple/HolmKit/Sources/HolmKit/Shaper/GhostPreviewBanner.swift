@@ -10,11 +10,12 @@ public enum GhostShapeStage: Int, CaseIterable, Sendable, Equatable, Identifiabl
     public var id: Int { rawValue }
 
     public var title: String {
+        let isEn = HolmKitL10n.isEnglish()
         switch self {
-        case .understandingIntent: "理解意图"
-        case .generatingStructure: "生成结构"
-        case .validatingGates: "校验闸门"
-        case .renderingPreview: "渲染预览"
+        case .understandingIntent: return isEn ? "Understanding" : "理解意图"
+        case .generatingStructure: return isEn ? "Generating" : "生成结构"
+        case .validatingGates: return isEn ? "Validating" : "校验闸门"
+        case .renderingPreview: return isEn ? "Preview" : "渲染预览"
         }
     }
 }
@@ -28,10 +29,11 @@ public enum GhostQuickRefineAction: String, CaseIterable, Sendable, Equatable, I
     public var id: String { rawValue }
 
     public var label: String {
+        let isEn = HolmKitL10n.isEnglish()
         switch self {
-        case .compact: "更紧凑"
-        case .switchChart: "换图表样式"
-        case .simplify: "简化字段"
+        case .compact: return isEn ? "Compact" : "更紧凑"
+        case .switchChart: return isEn ? "Chart Style" : "换图表样式"
+        case .simplify: return isEn ? "Simplify" : "简化字段"
         }
     }
 
@@ -63,7 +65,7 @@ public enum GhostQuickRefineAction: String, CaseIterable, Sendable, Equatable, I
 
     public func helpText(hasChart: Bool) -> String {
         if self == .switchChart && !hasChart {
-            return "当前预览不含图表"
+            return HolmKitL10n.isEnglish() ? "Current preview has no chart" : "当前预览不含图表"
         }
         return instruction
     }
@@ -101,7 +103,7 @@ public struct ShaperStageProgressBar: View {
         }
         .frame(height: 28)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("塑形阶段：\(currentStage.title)")
+        .accessibilityLabel(HolmKitL10n.isEnglish() ? "Shaping stage: \(currentStage.title)" : "塑形阶段：\(currentStage.title)")
     }
 }
 
@@ -114,13 +116,14 @@ public enum GhostDiffSummaryFormatter: Sendable {
         removed: UInt32,
         schemaChanged: UInt32 = 0
     ) -> String {
+        let isEn = HolmKitL10n.isEnglish()
         var parts: [String] = []
-        if added > 0 { parts.append("新增 \(added) 项") }
-        if modified > 0 { parts.append("修改 \(modified) 项") }
-        if moved > 0 { parts.append("移动 \(moved) 项") }
-        if removed > 0 { parts.append("移除 \(removed) 项") }
-        if schemaChanged > 0 { parts.append("调整 \(schemaChanged) 项字段") }
-        return parts.isEmpty ? "无变更" : parts.joined(separator: " · ")
+        if added > 0 { parts.append(isEn ? "+\(added) added" : "新增 \(added) 项") }
+        if modified > 0 { parts.append(isEn ? "\(modified) modified" : "修改 \(modified) 项") }
+        if moved > 0 { parts.append(isEn ? "\(moved) moved" : "移动 \(moved) 项") }
+        if removed > 0 { parts.append(isEn ? "-\(removed) removed" : "移除 \(removed) 项") }
+        if schemaChanged > 0 { parts.append(isEn ? "\(schemaChanged) schema" : "调整 \(schemaChanged) 项字段") }
+        return parts.isEmpty ? (isEn ? "No changes" : "无变更") : parts.joined(separator: " · ")
     }
 }
 
@@ -204,10 +207,10 @@ public struct GhostPreviewBanner: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text("Ghost 沙箱真实数据预览")
+                        Text(HolmKitL10n.isEnglish() ? "Ghost Sandbox Preview" : "Ghost 沙箱真实数据预览")
                             .font(.subheadline.weight(.semibold))
                         if refinementRound > 0 {
-                            Text("第 \(refinementRound + 1) 轮")
+                            Text(HolmKitL10n.isEnglish() ? "Round \(refinementRound + 1)" : "第 \(refinementRound + 1) 轮")
                                 .font(.caption2.weight(.semibold).monospacedDigit())
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1)
@@ -236,15 +239,19 @@ public struct GhostPreviewBanner: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .tint(isCompareLocked ? .accentColor : nil)
-                    .help(isCompareLocked ? "取消锁定原版对照" : "锁定对比原版视图")
-                    .accessibilityLabel(isCompareLocked ? "取消锁定原版对照" : "锁定对比原版视图")
+                    .help(isCompareLocked
+                        ? (HolmKitL10n.isEnglish() ? "Unlock original comparison" : "取消锁定原版对照")
+                        : (HolmKitL10n.isEnglish() ? "Lock original comparison" : "锁定对比原版视图"))
+                    .accessibilityLabel(isCompareLocked
+                        ? (HolmKitL10n.isEnglish() ? "Unlock original comparison" : "取消锁定原版对照")
+                        : (HolmKitL10n.isEnglish() ? "Lock original comparison" : "锁定对比原版视图"))
                 }
 
-                Button("放弃", action: onDiscard)
+                Button(HolmKitL10n.isEnglish() ? "Discard" : "放弃", action: onDiscard)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
 
-                Button("应用新版本", action: onApply)
+                Button(HolmKitL10n.isEnglish() ? "Apply Revision" : "应用新版本", action: onApply)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
             }
@@ -320,7 +327,7 @@ public struct GhostPreviewBanner: View {
     private var holdToCompareControl: some View {
         HStack(spacing: 5) {
             Image(systemName: isHoldComparing ? "eye.fill" : "eye")
-            Text("按住对比原版")
+            Text(HolmKitL10n.isEnglish() ? "Hold to Compare" : "按住对比原版")
         }
         .font(.caption.weight(.medium))
         .foregroundStyle(isHoldComparing ? Color.white : Color.accentColor)
@@ -354,8 +361,8 @@ public struct GhostPreviewBanner: View {
                 }
         )
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("按住对比原版")
+        .accessibilityLabel(HolmKitL10n.isEnglish() ? "Hold to Compare" : "按住对比原版")
         .accessibilityAddTraits(.isButton)
-        .help("按住切换为原版视图，松手恢复 Ghost 预览")
+        .help(HolmKitL10n.isEnglish() ? "Hold to view original; release to return to Ghost preview" : "按住切换为原版视图，松手恢复 Ghost 预览")
     }
 }

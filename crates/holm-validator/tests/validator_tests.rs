@@ -532,3 +532,134 @@ fn gate4_rejects_nested_list_missing_empty_state_deep_tree_incomplete_form_and_e
         .iter()
         .any(|e| e.gate == 4 && e.code == "empty_island_ux"));
 }
+
+#[test]
+fn gate3_empty_new_finance_island_with_edit_form_seeds_shadow_record_and_passes() {
+    let finance_ir: IslandIr = serde_json::from_value(serde_json::json!({
+        "ir_version": "0.5",
+        "meta": {
+            "island_id": "finance_cockpit",
+            "name": "Finance Cockpit",
+            "icon": "creditcard.fill",
+            "accent": "emerald",
+            "summary": "Track income and expenses"
+        },
+        "schema": {
+            "entities": {
+                "tx": {
+                    "fields": {
+                        "title": { "field_type": "text", "required": true },
+                        "amount": { "field_type": "number", "required": true, "min": 0.01 },
+                        "flow_type": {
+                            "field_type": "enum",
+                            "required": true,
+                            "enum_values": ["expense", "income"],
+                            "default": "expense"
+                        },
+                        "occurred_at": { "field_type": "timestamp", "required": true }
+                    }
+                }
+            }
+        },
+        "state": {},
+        "queries": {
+            "all_tx": {
+                "entity": "tx",
+                "order_by": { "expr": "item.occurred_at", "dir": "desc" },
+                "limit": 20
+            }
+        },
+        "views": {
+            "home": {
+                "id": "home_page",
+                "type": "page",
+                "title": "Finance",
+                "children": [
+                    {
+                        "id": "tx_list",
+                        "type": "list",
+                        "data": "queries.all_tx",
+                        "item_template": {
+                            "id": "tx_row",
+                            "type": "record_row",
+                            "title": "{{item.title}}",
+                            "value": "{{item.amount}}",
+                            "on_tap": {
+                                "action": "open_edit",
+                                "params": { "tx_id": "item._id" }
+                            }
+                        },
+                        "empty_state": {
+                            "id": "empty_tx",
+                            "type": "empty_state",
+                            "title": "No transactions",
+                            "subtitle": "Add your first transaction"
+                        }
+                    }
+                ]
+            },
+            "edit_tx": {
+                "id": "edit_tx_page",
+                "type": "page",
+                "title": "Edit Transaction",
+                "children": [
+                    {
+                        "id": "edit_form",
+                        "type": "form",
+                        "entity": "tx",
+                        "mode": "edit",
+                        "record_id": "{{params.tx_id}}",
+                        "submit_action": "update_tx",
+                        "children": [
+                            { "id": "input_title", "type": "field_input", "field": "title", "label": "Title" },
+                            { "id": "input_amount", "type": "field_input", "field": "amount", "label": "Amount" }
+                        ]
+                    }
+                ]
+            }
+        },
+        "actions": {
+            "open_edit": {
+                "steps": [
+                    {
+                        "op": "navigate",
+                        "view_id": "edit_tx",
+                        "presentation": "sheet",
+                        "params": { "tx_id": "params.tx_id" }
+                    }
+                ]
+            },
+            "update_tx": {
+                "steps": [
+                    {
+                        "op": "update_record",
+                        "entity": "tx",
+                        "record_id": "params.tx_id",
+                        "data": {
+                            "title": "form.title",
+                            "amount": "form.amount"
+                        }
+                    },
+                    { "op": "dismiss" }
+                ]
+            }
+        }
+    }))
+    .expect("valid finance IR");
+
+    let storage = holm_storage::HolmStorage::open_in_memory().expect("in-memory storage");
+    let report = validate_candidate(None, &finance_ir, Some(&storage), NOW_MS, TZ_OFFSET_SECS);
+    assert!(
+        report.is_valid(),
+        "empty new finance island with views.edit_tx.edit_form should pass Gate 3 without form_record_not_found; got: {:?}",
+        report.errors
+    );
+    // Original storage must remain untouched (0 synthetic records persisted outside shadow clone).
+    let stored = storage
+        .list_records("finance_cockpit", "tx", None)
+        .expect("list records");
+    assert!(
+        stored.is_empty(),
+        "Gate 3 must never pollute caller storage"
+    );
+}

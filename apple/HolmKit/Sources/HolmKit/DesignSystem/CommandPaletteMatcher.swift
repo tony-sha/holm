@@ -406,6 +406,50 @@ public enum CommandPaletteMatcher: Sendable {
         return suggestions
     }
 
+    /// Resolves the actual create-form view ID from an island's IR / `.holm.json` package JSON,
+    /// instead of assuming a hardcoded `"create"` view ID.
+    public static func resolveCreateFormViewId(fromPackageJson json: String) -> String? {
+        guard let data = json.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let ir = (root["ir"] as? [String: Any]) ?? Optional(root),
+              let views = ir["views"] as? [String: Any] else {
+            return nil
+        }
+
+        // First look for any view (excluding "home" unless it's the only one) containing a create-mode Form.
+        let orderedIds = views.keys.sorted { lhs, rhs in
+            if lhs == "home" { return false }
+            if rhs == "home" { return true }
+            return lhs < rhs
+        }
+        for viewId in orderedIds {
+            guard let viewNode = views[viewId] else { continue }
+            if containsCreateForm(viewNode) {
+                return viewId
+            }
+        }
+        return nil
+    }
+
+    private static func containsCreateForm(_ node: Any) -> Bool {
+        guard let dict = node as? [String: Any] else { return false }
+        if (dict["type"] as? String) == "form",
+           (dict["mode"] as? String) == "create" {
+            return true
+        }
+        for slot in ["children", "toolbar"] {
+            if let list = dict[slot] as? [Any], list.contains(where: containsCreateForm) {
+                return true
+            }
+        }
+        for slot in ["item_template", "empty_state"] {
+            if let child = dict[slot], containsCreateForm(child) {
+                return true
+            }
+        }
+        return false
+    }
+
     private static func isQuickLogQuery(_ lower: String) -> Bool {
         let prefixes = ["记", "+", "add", "log", "喝水", "打卡", "记账"]
         return prefixes.contains { prefix in
