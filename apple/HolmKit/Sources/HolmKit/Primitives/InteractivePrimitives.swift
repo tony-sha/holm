@@ -257,13 +257,52 @@ public struct HolmFormView: View {
         return nil
     }
 
+    /// Returns the displayed default value for controls whose UI shows an implicit initial choice
+    /// (`enumOptions`, `date`, `datetime`, `toggle`). Returns `nil` for text/numeric fields so
+    /// optional empty inputs are never populated with synthetic values.
+    public static func defaultControlValue(for props: FieldInputProps, now: Date = Date()) -> HolmValue? {
+        switch props.fieldType {
+        case let .enumOptions(options):
+            guard let first = options.first else { return nil }
+            return .text(first.value)
+        case .date, .datetime:
+            return .timestampMs(Int64(now.timeIntervalSince1970 * 1000))
+        case .toggle:
+            return .bool(false)
+        case .text, .integer, .number:
+            return nil
+        }
+    }
+
+    /// Backfills missing control defaults for untouched Enum/Date/Toggle fields without overwriting
+    /// any existing draft value, `initialValues`, or `fieldDefaults`.
+    @MainActor
+    public static func backfillUntouchedControlDefaults(
+        children: [FlatResolvedNode],
+        formKey: FormDraftKey,
+        draftStore: FormDraftStore,
+        now: Date = Date()
+    ) {
+        for child in children {
+            if case let .fieldInput(fieldProps) = child.kind,
+               let defaultValue = defaultControlValue(for: fieldProps, now: now) {
+                draftStore.setDefaultIfMissing(defaultValue, for: formKey, field: fieldProps.field)
+            }
+        }
+    }
+
+    private var formErrorText: String? {
+        context.store.formDraftStore.errorMessage(for: formKey, field: "_form")
+    }
+
     public var body: some View {
         // `HolmFormView` renders `HolmFieldInputView` directly (bypassing `ArenaNodeView`), so it must
         // attach the anchor modifier itself with the child-level context.
         let childContext = context.entering(node)
+        let children = context.children(of: node)
         let autoFocusId = firstEditableFieldRenderId
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
-            ForEach(context.children(of: node), id: \.renderId) { child in
+            ForEach(children, id: \.renderId) { child in
                 if case let .fieldInput(fieldProps) = child.kind {
                     HolmFieldInputView(
                         nodeId: child.irNodeId,
@@ -280,8 +319,31 @@ public struct HolmFormView: View {
                 }
             }
 
+            if let formErrorText, !formErrorText.isEmpty {
+                HStack(alignment: .top, spacing: DesignTokens.Spacing.sm) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                    Text(formErrorText)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(DesignTokens.Spacing.sm)
+                .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+                .overlay(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                        .strokeBorder(Color.red.opacity(0.35), lineWidth: 1)
+                )
+            }
+
             Button {
                 guard !context.blocksBusinessInteraction else { return }
+                Self.backfillUntouchedControlDefaults(
+                    children: children,
+                    formKey: formKey,
+                    draftStore: context.store.formDraftStore
+                )
                 Task {
                     await context.store.submitForm(
                         form: props,
@@ -307,12 +369,22 @@ public struct HolmFormView: View {
                 initialValues: props.initialValues,
                 fieldDefaults: props.fieldDefaults
             )
+            Self.backfillUntouchedControlDefaults(
+                children: children,
+                formKey: formKey,
+                draftStore: context.store.formDraftStore
+            )
         }
         .onChange(of: props.fieldDefaults) { _, newDefaults in
             context.store.formDraftStore.hydrateIfNeeded(
                 key: formKey,
                 initialValues: props.initialValues,
                 fieldDefaults: newDefaults
+            )
+            Self.backfillUntouchedControlDefaults(
+                children: children,
+                formKey: formKey,
+                draftStore: context.store.formDraftStore
             )
         }
     }
@@ -380,6 +452,9 @@ public struct HolmFieldInputView: View {
                 .strokeBorder(errorText != nil ? Color.red.opacity(0.75) : DesignTokens.subtleBorder, lineWidth: 1)
         )
         .onAppear {
+            if let defaultValue = HolmFormView.defaultControlValue(for: props) {
+                draftStore.setDefaultIfMissing(defaultValue, for: formKey, field: props.field)
+            }
             if autoFocusOnAppear, !context.isPreviewMode, !context.isSelectionMode {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(60))

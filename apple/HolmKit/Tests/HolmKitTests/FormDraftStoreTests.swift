@@ -69,4 +69,77 @@ struct FormDraftStoreTests {
         #expect(store.errorMessage(for: key, field: "drink") == nil)
         #expect(store.errorMessage(for: key, field: "mg") == "咖啡因含量无效")
     }
+
+    @Test("Untouched Enum/Date/Toggle controls backfill defaults without clobbering edits or optional text")
+    @MainActor
+    func testUntouchedControlDefaultsBackfillWithoutOverwriting() {
+        let store = FormDraftStore()
+        let key = FormDraftKey(viewId: "add_item", formNodeId: "item_form")
+        let fixedNow = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let enumProps = FieldInputProps(
+            field: "category",
+            label: "分类",
+            fieldType: .enumOptions([
+                EnumOption(value: "food", label: "餐饮"),
+                EnumOption(value: "transit", label: "交通"),
+            ]),
+            required: true
+        )
+        let dateProps = FieldInputProps(
+            field: "occurred_at",
+            label: "日期",
+            fieldType: .date,
+            required: true
+        )
+        let toggleProps = FieldInputProps(
+            field: "is_fixed",
+            label: "固定支出",
+            fieldType: .toggle,
+            required: false
+        )
+        let optionalTextProps = FieldInputProps(
+            field: "note",
+            label: "备注",
+            fieldType: .text,
+            required: false
+        )
+        let numberProps = FieldInputProps(
+            field: "amount",
+            label: "金额",
+            fieldType: .number,
+            required: true
+        )
+
+        #expect(HolmFormView.defaultControlValue(for: enumProps, now: fixedNow) == .text("food"))
+        #expect(HolmFormView.defaultControlValue(for: dateProps, now: fixedNow) == .timestampMs(1_700_000_000_000))
+        #expect(HolmFormView.defaultControlValue(for: toggleProps, now: fixedNow) == .bool(false))
+        #expect(HolmFormView.defaultControlValue(for: optionalTextProps, now: fixedNow) == nil)
+        #expect(HolmFormView.defaultControlValue(for: numberProps, now: fixedNow) == nil)
+
+        // Pre-seed user choice for category and attach a _form error; backfill must preserve both.
+        store.setValue(.text("transit"), for: key, field: "category")
+        store.setFieldErrors([FieldError(field: "_form", message: "保存失败")], for: key)
+
+        let children = [
+            FlatResolvedNode(irNodeId: "in_cat", renderId: "in_cat", kind: .fieldInput(enumProps)),
+            FlatResolvedNode(irNodeId: "in_date", renderId: "in_date", kind: .fieldInput(dateProps)),
+            FlatResolvedNode(irNodeId: "in_toggle", renderId: "in_toggle", kind: .fieldInput(toggleProps)),
+            FlatResolvedNode(irNodeId: "in_note", renderId: "in_note", kind: .fieldInput(optionalTextProps)),
+            FlatResolvedNode(irNodeId: "in_amount", renderId: "in_amount", kind: .fieldInput(numberProps)),
+        ]
+        HolmFormView.backfillUntouchedControlDefaults(
+            children: children,
+            formKey: key,
+            draftStore: store,
+            now: fixedNow
+        )
+
+        #expect(store.value(for: key, field: "category") == .text("transit"))
+        #expect(store.value(for: key, field: "occurred_at") == .timestampMs(1_700_000_000_000))
+        #expect(store.value(for: key, field: "is_fixed") == .bool(false))
+        #expect(store.value(for: key, field: "note") == nil)
+        #expect(store.value(for: key, field: "amount") == nil)
+        #expect(store.errorMessage(for: key, field: "_form") == "保存失败")
+    }
 }

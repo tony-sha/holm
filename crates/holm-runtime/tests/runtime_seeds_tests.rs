@@ -1060,3 +1060,257 @@ fn action_outcome_reports_exact_inserted_records_and_had_delete() {
     assert!(del_outcome.had_delete);
     assert!(del_outcome.inserted_records.is_empty());
 }
+
+#[test]
+fn end_to_end_crud_form_blank_optional_string_number_quick_add_undo_delete_island() {
+    let ir_json = serde_json::json!({
+        "ir_version": "0.5",
+        "meta": {
+            "island_id": "crud_e2e_island",
+            "name": "记账测试",
+            "icon": "creditcard.fill",
+            "accent": "teal"
+        },
+        "schema": {
+            "entities": {
+                "expense": {
+                    "fields": {
+                        "title": { "field_type": "text", "required": true, "default": "" },
+                        "amount": { "field_type": "number", "required": true, "min": 1, "default": 1 },
+                        "category": { "field_type": "enum", "required": true, "enum_values": ["food", "transit"], "default": "food" },
+                        "note": { "field_type": "text", "required": false, "default": "" }
+                    }
+                }
+            }
+        },
+        "state": {
+            "filter_category": { "field_type": "text", "default": "all" }
+        },
+        "queries": {
+            "filtered": {
+                "entity": "expense",
+                "filter": "state.filter_category == 'all' || item.category == state.filter_category"
+            }
+        },
+        "views": {
+            "home": {
+                "id": "home_page",
+                "type": "page",
+                "title": "主页",
+                "children": []
+            }
+        },
+        "actions": {
+            "create_expense": {
+                "steps": [
+                    {
+                        "op": "insert_record",
+                        "entity": "expense",
+                        "data": {
+                            "title": "form.title",
+                            "amount": "form.amount",
+                            "category": "form.category",
+                            "note": "coalesce(form.note, '')"
+                        }
+                    }
+                ]
+            },
+            "edit_expense": {
+                "steps": [
+                    {
+                        "op": "update_record",
+                        "entity": "expense",
+                        "record_id": "params.record_id",
+                        "data": {
+                            "title": "form.title",
+                            "amount": "form.amount"
+                        }
+                    }
+                ]
+            },
+            "quick_coffee": {
+                "steps": [
+                    {
+                        "op": "insert_record",
+                        "entity": "expense",
+                        "data": {
+                            "title": "'咖啡'",
+                            "amount": "28",
+                            "category": "'food'"
+                        }
+                    }
+                ]
+            },
+            "delete_expense": {
+                "steps": [
+                    {
+                        "op": "delete_record",
+                        "entity": "expense",
+                        "record_id": "args.record_id"
+                    }
+                ]
+            }
+        }
+    });
+    let ir: IslandIr = serde_json::from_value(ir_json.clone()).expect("valid CRUD IR");
+    let storage = HolmStorage::open_in_memory().unwrap();
+    storage
+        .create_island(
+            &ir.meta.island_id,
+            &ir.meta.name,
+            &serde_json::to_string(&ir).unwrap(),
+            "init",
+            NOW_MS,
+        )
+        .unwrap();
+    let clock = EvalClock::new(NOW_MS, TZ_OFFSET_SECS);
+
+    // 1. Form create with stringified number "1" and optional `note` omitted.
+    let mut create_draft = BTreeMap::new();
+    create_draft.insert("title".to_string(), HolmValue::Text("午餐".to_string()));
+    create_draft.insert("amount".to_string(), HolmValue::Text("1".to_string()));
+    create_draft.insert("category".to_string(), HolmValue::Text("food".to_string()));
+    let created = execute_action(
+        &ir,
+        &storage,
+        ActionRequest {
+            island_id: "crud_e2e_island",
+            action_id: "create_expense",
+            active_view_id: "home",
+            args: BTreeMap::new(),
+            form_draft: create_draft,
+            view_state: BTreeMap::new(),
+            route_params: BTreeMap::new(),
+            clock,
+            snapshot_seq: 1,
+        },
+    )
+    .unwrap();
+    assert!(created.succeeded && created.field_errors.is_empty());
+    assert_eq!(created.inserted_records.len(), 1);
+    let rec_id = created.inserted_records[0].record_id.clone();
+
+    // 2. Verify record persisted in DB.
+    let rows = storage
+        .list_records("crud_e2e_island", "expense", None)
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].payload["title"], serde_json::json!("午餐"));
+    assert_eq!(rows[0].payload["amount"], serde_json::json!(1));
+
+    // 3. Edit and save.
+    let mut edit_draft = BTreeMap::new();
+    edit_draft.insert("title".to_string(), HolmValue::Text("商务午餐".to_string()));
+    edit_draft.insert("amount".to_string(), HolmValue::Text("32.5".to_string()));
+    let mut edit_params = BTreeMap::new();
+    edit_params.insert("record_id".to_string(), HolmValue::Text(rec_id.clone()));
+    let edited = execute_action(
+        &ir,
+        &storage,
+        ActionRequest {
+            island_id: "crud_e2e_island",
+            action_id: "edit_expense",
+            active_view_id: "home",
+            args: BTreeMap::new(),
+            form_draft: edit_draft,
+            view_state: BTreeMap::new(),
+            route_params: edit_params,
+            clock,
+            snapshot_seq: 2,
+        },
+    )
+    .unwrap();
+    assert!(edited.succeeded && edited.mutated);
+
+    // 4. Quick-add + exact undo via inserted_records + soft_delete_record.
+    let quick = execute_action(
+        &ir,
+        &storage,
+        ActionRequest {
+            island_id: "crud_e2e_island",
+            action_id: "quick_coffee",
+            active_view_id: "home",
+            args: BTreeMap::new(),
+            form_draft: BTreeMap::new(),
+            view_state: BTreeMap::new(),
+            route_params: BTreeMap::new(),
+            clock,
+            snapshot_seq: 3,
+        },
+    )
+    .unwrap();
+    assert_eq!(quick.inserted_records.len(), 1);
+    let quick_ref = &quick.inserted_records[0];
+    assert_eq!(
+        storage
+            .list_records("crud_e2e_island", "expense", None)
+            .unwrap()
+            .len(),
+        2
+    );
+
+    // Filter state check: transit has 0, food has 2.
+    let mut transit_state = BTreeMap::new();
+    transit_state.insert(
+        "filter_category".to_string(),
+        HolmValue::Text("transit".to_string()),
+    );
+    let q_transit = evaluate_queries(
+        &ir,
+        &storage,
+        "crud_e2e_island",
+        &transit_state,
+        &BTreeMap::new(),
+        clock,
+    )
+    .unwrap();
+    assert_eq!(q_transit.rows("filtered").unwrap().len(), 0);
+
+    // Exact undo deletes only quick_coffee.
+    storage
+        .soft_delete_record(
+            "crud_e2e_island",
+            &quick_ref.entity_id,
+            &quick_ref.record_id,
+            NOW_MS + 10,
+        )
+        .unwrap();
+    let remaining = storage
+        .list_records("crud_e2e_island", "expense", None)
+        .unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].record_id, rec_id);
+
+    // 5. Delete remaining record via action, then delete island atomically.
+    let mut del_args = BTreeMap::new();
+    del_args.insert("record_id".to_string(), HolmValue::Text(rec_id));
+    let deleted = execute_action(
+        &ir,
+        &storage,
+        ActionRequest {
+            island_id: "crud_e2e_island",
+            action_id: "delete_expense",
+            active_view_id: "home",
+            args: del_args,
+            form_draft: BTreeMap::new(),
+            view_state: BTreeMap::new(),
+            route_params: BTreeMap::new(),
+            clock,
+            snapshot_seq: 4,
+        },
+    )
+    .unwrap();
+    assert!(deleted.succeeded && deleted.had_delete);
+    assert_eq!(
+        storage
+            .list_records("crud_e2e_island", "expense", None)
+            .unwrap()
+            .len(),
+        0
+    );
+
+    storage
+        .delete_island("crud_e2e_island", NOW_MS + 20)
+        .unwrap();
+    assert!(storage.list_islands().unwrap().is_empty());
+}

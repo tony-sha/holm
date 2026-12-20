@@ -571,6 +571,10 @@ public final class IslandStore {
         )
     }
 
+    public func dismissErrorMessage() {
+        errorMessage = nil
+    }
+
     private func performAction(
         _ invocation: ActionInvocation,
         formKey: FormDraftKey?,
@@ -605,7 +609,24 @@ public final class IslandStore {
                 if let formKey {
                     formDraftStore.setFieldErrors(outcome.fieldErrors, for: formKey)
                 }
-            } else if outcome.succeeded, let formKey {
+            } else if !outcome.succeeded {
+                if outcome.toast == nil {
+                    let fallback = HolmKitL10n.isEnglish()
+                        ? "Couldn't save this change. Please check your input and try again."
+                        : "保存失败，请检查输入后重试。"
+                    errorMessage = fallback
+                    if let formKey {
+                        formDraftStore.setFieldErrors(
+                            [FieldError(field: "_form", message: fallback)],
+                            for: formKey
+                        )
+                    }
+                    showToast(
+                        ToastMessage(message: fallback, tone: .critical),
+                        duration: .seconds(4)
+                    )
+                }
+            } else if let formKey {
                 formDraftStore.clearDraft(for: formKey)
             }
 
@@ -666,6 +687,12 @@ public final class IslandStore {
         } catch {
             if self.currentIslandId == islandId {
                 errorMessage = error.localizedDescription
+                if let formKey {
+                    formDraftStore.setFieldErrors(
+                        [FieldError(field: "_form", message: error.localizedDescription)],
+                        for: formKey
+                    )
+                }
             }
         }
     }

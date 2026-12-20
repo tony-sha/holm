@@ -2463,23 +2463,175 @@ fn normalize_field_spec_json(spec: &mut Value, path: &str, log: &mut RepairLog) 
         }
     }
     if obj.get("field_type").and_then(Value::as_str) == Some("timestamp") {
-        let invalid_default = match obj.get("default") {
-            None => false,
-            Some(Value::Number(n)) => n.as_i64().is_none(),
-            Some(Value::Object(map)) => !(map.len() == 1 && map.contains_key("TimestampMs")),
-            Some(_) => true,
+        let is_state_field = path.starts_with("state.");
+        let valid_default = match obj.get("default") {
+            None => true,
+            Some(Value::Number(n)) => n.as_i64().is_some(),
+            Some(Value::Object(map)) => {
+                map.len() == 1
+                    && (map.contains_key("timestamp_ms") || map.contains_key("TimestampMs"))
+            }
+            Some(_) => false,
         };
-        if invalid_default
-            && log.apply(
+        if !valid_default {
+            if is_state_field {
+                // On `state.*`, `default` is required by Gate 1 — never drop it into a deadlock.
+                // A `YYYY-MM` string (e.g. `state.budget_month = "2026-12"`) is a month label, so
+                // coerce `field_type` to `text` and keep `default` intact.
+                let default_str = obj
+                    .get("default")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .map(str::to_owned);
+                if let Some(s) = default_str {
+                    if is_year_month_literal(&s) {
+                        if log.apply(
+                            "repair_envelope_fields",
+                            &join_key(path, "field_type"),
+                            "timestamp_with_month_string",
+                            "text",
+                        ) {
+                            obj.insert("field_type".to_string(), Value::String("text".to_string()));
+                        }
+                    } else if let Some(ms) = parse_iso_date_or_datetime_ms(&s) {
+                        if log.apply(
+                            "repair_envelope_fields",
+                            &join_key(path, "default"),
+                            "iso_timestamp_default",
+                            "timestamp_ms_object",
+                        ) {
+                            obj.insert("default".to_string(), json!({ "timestamp_ms": ms }));
+                        }
+                    } else if log.apply(
+                        "repair_envelope_fields",
+                        &join_key(path, "field_type"),
+                        "timestamp_with_text_default",
+                        "text",
+                    ) {
+                        obj.insert("field_type".to_string(), Value::String("text".to_string()));
+                    }
+                } else if log.apply(
+                    "repair_envelope_fields",
+                    &join_key(path, "default"),
+                    "invalid_state_timestamp_default",
+                    "timestamp_ms_zero",
+                ) {
+                    obj.insert("default".to_string(), json!({ "timestamp_ms": 0 }));
+                }
+            } else if log.apply(
                 "repair_envelope_fields",
                 &join_key(path, "default"),
                 "invalid_timestamp_default",
                 "absent",
-            )
-        {
-            obj.remove("default");
+            ) {
+                obj.remove("default");
+            }
         }
     }
+}
+
+fn is_year_month_literal(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 7
+        && b[0].is_ascii_digit()
+        && b[1].is_ascii_digit()
+        && b[2].is_ascii_digit()
+        && b[3].is_ascii_digit()
+        && b[4] == b'-'
+        && b[5].is_ascii_digit()
+        && b[6].is_ascii_digit()
+}
+
+fn parse_iso_date_or_datetime_ms(s: &str) -> Option<i64> {
+    let b = s.as_bytes();
+    if b.len() < 10 || b[4] != b'-' || b[7] != b'-' {
+        return None;
+    }
+    let year: i64 = s[0..4].parse().ok()?;
+    let month: u32 = s[5..7].parse().ok()?;
+    let day: u32 = s[8..10].parse().ok()?;
+    let days = days_from_civil(year, month, day)?;
+    if b.len() == 10 {
+        return Some(days * 86_400_000);
+    }
+    if b[10] != b'T' && b[10] != b't' && b[10] != b' ' {
+        return None;
+    }
+    let rest = &s[11..];
+    if rest.len() < 8 || rest.as_bytes()[2] != b':' || rest.as_bytes()[5] != b':' {
+        return None;
+    }
+    let hour: i64 = rest[0..2].parse().ok()?;
+    let min: i64 = rest[3..5].parse().ok()?;
+    let sec: i64 = rest[6..8].parse().ok()?;
+    if !(0..24).contains(&hour) || !(0..60).contains(&min) || !(0..60).contains(&sec) {
+        return None;
+    }
+    let mut tail = &rest[8..];
+    let mut millis: i64 = 0;
+    if let Some(after_dot) = tail.strip_prefix('.') {
+        let digits_len = after_dot.bytes().take_while(|c| c.is_ascii_digit()).count();
+        if digits_len == 0 {
+            return None;
+        }
+        let frac = &after_dot[..digits_len];
+        let mut scale = 100i64;
+        for byte in frac.bytes().take(3) {
+            millis += i64::from(byte - b'0') * scale;
+            scale /= 10;
+        }
+        tail = &after_dot[digits_len..];
+    }
+    let tz_offset_ms: i64 = if tail.is_empty() || tail == "Z" || tail == "z" {
+        0
+    } else if (tail.starts_with('+') || tail.starts_with('-')) && tail.len() == 6 {
+        let sign = if tail.starts_with('+') { 1i64 } else { -1i64 };
+        if tail.as_bytes()[3] != b':' {
+            return None;
+        }
+        let tz_h: i64 = tail[1..3].parse().ok()?;
+        let tz_m: i64 = tail[4..6].parse().ok()?;
+        if !(0..24).contains(&tz_h) || !(0..60).contains(&tz_m) {
+            return None;
+        }
+        sign * (tz_h * 3_600_000 + tz_m * 60_000)
+    } else {
+        return None;
+    };
+    let local_ms = days * 86_400_000 + hour * 3_600_000 + min * 60_000 + sec * 1_000 + millis;
+    Some(local_ms - tz_offset_ms)
+}
+
+/// Howard Hinnant's civil-from-days inverse: returns days since 1970-01-01.
+fn days_from_civil(year: i64, month: u32, day: u32) -> Option<i64> {
+    if !(1..=12).contains(&month) || day < 1 {
+        return None;
+    }
+    let leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if leap {
+                29
+            } else {
+                28
+            }
+        }
+        _ => return None,
+    };
+    if day > max_day {
+        return None;
+    }
+    let m = i64::from(month);
+    let d = i64::from(day);
+    let y = year - i64::from(m <= 2);
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = m + if m > 2 { -3 } else { 9 };
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some(era * 146_097 + doe - 719_468)
 }
 
 fn unwrap_actions_value_maps(actions_val: &mut Value, path: &str, log: &mut RepairLog) {
@@ -3470,6 +3622,430 @@ pub(crate) fn repair_candidate_ir(
     repair_action_data_literals(ir, log);
     repair_validate_field_ids(ir, log);
     repair_item_record_id_aliases(ir, log);
+    repair_action_bare_identifiers(ir, log);
+}
+
+/// Deterministically qualifies bare identifiers inside `actions.*.steps` expressions with
+/// `form.<field>` (when referenced by a Form's `submit_action`) or `args.<param>` (when supplied
+/// by a caller's `ActionBinding.params`), without modifying string literals, function names,
+/// keywords, or already-prefixed paths.
+fn repair_action_bare_identifiers(ir: &mut IslandIr, log: &mut RepairLog) {
+    let mut form_fields_by_action: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut call_params_by_action: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+
+    for root in ir.views.values() {
+        collect_action_scopes_from_node(
+            root,
+            &ir.schema.entities,
+            &mut form_fields_by_action,
+            &mut call_params_by_action,
+        );
+    }
+
+    let action_ids: Vec<String> = ir.actions.keys().cloned().collect();
+    for action_id in action_ids {
+        let form_fields = form_fields_by_action
+            .get(&action_id)
+            .cloned()
+            .unwrap_or_default();
+        let call_params = call_params_by_action
+            .get(&action_id)
+            .cloned()
+            .unwrap_or_default();
+        if form_fields.is_empty() && call_params.is_empty() {
+            continue;
+        }
+        if let Some(action_def) = ir.actions.get_mut(&action_id) {
+            rewrite_action_steps_idents(
+                &mut action_def.steps,
+                &format!("actions.{action_id}.steps"),
+                &form_fields,
+                &call_params,
+                log,
+            );
+        }
+    }
+}
+
+fn collect_action_scopes_from_node(
+    node: &ViewNode,
+    entities: &BTreeMap<String, holm_ir::EntitySpec>,
+    form_fields_by_action: &mut BTreeMap<String, BTreeSet<String>>,
+    call_params_by_action: &mut BTreeMap<String, BTreeSet<String>>,
+) {
+    match &node.kind {
+        ViewNodeKind::Form {
+            entity,
+            submit_action,
+            children,
+            ..
+        } => {
+            let entry = form_fields_by_action
+                .entry(submit_action.clone())
+                .or_default();
+            if let Some(spec) = entities.get(entity) {
+                for field_name in spec.fields.keys() {
+                    entry.insert(field_name.clone());
+                }
+            }
+            for child in children {
+                collect_form_input_fields(child, entry);
+            }
+        }
+        ViewNodeKind::RecordRow {
+            on_tap: Some(b), ..
+        }
+        | ViewNodeKind::EmptyState {
+            action: Some(b), ..
+        }
+        | ViewNodeKind::List {
+            on_delete: Some(b), ..
+        } => {
+            record_binding_params(b, call_params_by_action);
+        }
+        ViewNodeKind::ChipItem { action, .. }
+        | ViewNodeKind::Button { action, .. }
+        | ViewNodeKind::IconButton { action, .. } => {
+            record_binding_params(action, call_params_by_action);
+        }
+        _ => {}
+    }
+
+    for (_, child) in node.all_child_nodes() {
+        collect_action_scopes_from_node(
+            child,
+            entities,
+            form_fields_by_action,
+            call_params_by_action,
+        );
+    }
+}
+
+fn collect_form_input_fields(node: &ViewNode, out: &mut BTreeSet<String>) {
+    if let ViewNodeKind::FieldInput { field, .. } = &node.kind {
+        out.insert(field.clone());
+    }
+    for (_, child) in node.all_child_nodes() {
+        collect_form_input_fields(child, out);
+    }
+}
+
+fn record_binding_params(
+    binding: &holm_ir::ActionBinding,
+    out: &mut BTreeMap<String, BTreeSet<String>>,
+) {
+    if !binding.params.is_empty() {
+        let entry = out.entry(binding.action.clone()).or_default();
+        for key in binding.params.keys() {
+            entry.insert(key.clone());
+        }
+    }
+}
+
+fn rewrite_action_steps_idents(
+    steps: &mut [holm_ir::ActionStep],
+    path: &str,
+    form_fields: &BTreeSet<String>,
+    call_params: &BTreeSet<String>,
+    log: &mut RepairLog,
+) {
+    for (idx, step) in steps.iter_mut().enumerate() {
+        let spath = join_idx(path, idx);
+        match step {
+            holm_ir::ActionStep::Validate { condition, .. } => {
+                rewrite_expr_field_in_place(
+                    condition,
+                    &join_key(&spath, "condition"),
+                    form_fields,
+                    call_params,
+                    false,
+                    log,
+                );
+            }
+            holm_ir::ActionStep::SetState { value, .. } => {
+                rewrite_expr_field_in_place(
+                    value,
+                    &join_key(&spath, "value"),
+                    form_fields,
+                    call_params,
+                    false,
+                    log,
+                );
+            }
+            holm_ir::ActionStep::Branch {
+                when,
+                then,
+                else_steps,
+            } => {
+                rewrite_expr_field_in_place(
+                    when,
+                    &join_key(&spath, "when"),
+                    form_fields,
+                    call_params,
+                    false,
+                    log,
+                );
+                rewrite_action_steps_idents(
+                    then,
+                    &join_key(&spath, "then"),
+                    form_fields,
+                    call_params,
+                    log,
+                );
+                rewrite_action_steps_idents(
+                    else_steps,
+                    &join_key(&spath, "else_steps"),
+                    form_fields,
+                    call_params,
+                    log,
+                );
+            }
+            holm_ir::ActionStep::InsertRecord { data, .. } => {
+                let keys: Vec<String> = data.keys().cloned().collect();
+                for k in keys {
+                    if let Some(expr) = data.get_mut(&k) {
+                        rewrite_expr_field_in_place(
+                            expr,
+                            &format!("{spath}.data.{k}"),
+                            form_fields,
+                            call_params,
+                            false,
+                            log,
+                        );
+                    }
+                }
+            }
+            holm_ir::ActionStep::UpdateRecord {
+                record_id, data, ..
+            } => {
+                rewrite_expr_field_in_place(
+                    record_id,
+                    &join_key(&spath, "record_id"),
+                    form_fields,
+                    call_params,
+                    true,
+                    log,
+                );
+                let keys: Vec<String> = data.keys().cloned().collect();
+                for k in keys {
+                    if let Some(expr) = data.get_mut(&k) {
+                        rewrite_expr_field_in_place(
+                            expr,
+                            &format!("{spath}.data.{k}"),
+                            form_fields,
+                            call_params,
+                            false,
+                            log,
+                        );
+                    }
+                }
+            }
+            holm_ir::ActionStep::DeleteRecord { record_id, .. } => {
+                rewrite_expr_field_in_place(
+                    record_id,
+                    &join_key(&spath, "record_id"),
+                    form_fields,
+                    call_params,
+                    true,
+                    log,
+                );
+            }
+            holm_ir::ActionStep::Navigate { params, .. } => {
+                let keys: Vec<String> = params.keys().cloned().collect();
+                for k in keys {
+                    if let Some(expr) = params.get_mut(&k) {
+                        rewrite_expr_field_in_place(
+                            expr,
+                            &format!("{spath}.params.{k}"),
+                            form_fields,
+                            call_params,
+                            true,
+                            log,
+                        );
+                    }
+                }
+            }
+            holm_ir::ActionStep::Dismiss
+            | holm_ir::ActionStep::Toast { .. }
+            | holm_ir::ActionStep::Haptic { .. } => {}
+        }
+    }
+}
+
+fn rewrite_expr_field_in_place(
+    raw: &mut String,
+    path: &str,
+    form_fields: &BTreeSet<String>,
+    call_params: &BTreeSet<String>,
+    prefer_args: bool,
+    log: &mut RepairLog,
+) {
+    let rewritten = if raw.contains("{{") {
+        rewrite_template_expr_idents(raw, form_fields, call_params, prefer_args)
+    } else {
+        rewrite_bare_expr_idents(raw, form_fields, call_params, prefer_args)
+    };
+    if let Some(next) = rewritten {
+        if next != *raw
+            && log.apply(
+                "qualify_action_ident",
+                path,
+                "bare_ident",
+                "namespaced_ident",
+            )
+        {
+            *raw = next;
+        }
+    }
+}
+
+fn rewrite_template_expr_idents(
+    raw: &str,
+    form_fields: &BTreeSet<String>,
+    call_params: &BTreeSet<String>,
+    prefer_args: bool,
+) -> Option<String> {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    let mut changed = false;
+    while let Some(open) = rest.find("{{") {
+        out.push_str(&rest[..open + 2]);
+        let after_open = &rest[open + 2..];
+        let close = after_open.find("}}")?;
+        let inner = &after_open[..close];
+        if let Some(fixed) = rewrite_bare_expr_idents(inner, form_fields, call_params, prefer_args)
+        {
+            out.push_str(&fixed);
+            changed = true;
+        } else {
+            out.push_str(inner);
+        }
+        out.push_str("}}");
+        rest = &after_open[close + 2..];
+    }
+    out.push_str(rest);
+    changed.then_some(out)
+}
+
+fn rewrite_bare_expr_idents(
+    expr: &str,
+    form_fields: &BTreeSet<String>,
+    call_params: &BTreeSet<String>,
+    prefer_args: bool,
+) -> Option<String> {
+    let trimmed = expr.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let bytes = expr.as_bytes();
+    let mut out = String::with_capacity(expr.len() + 16);
+    let mut i = 0usize;
+    let mut changed = false;
+
+    while i < bytes.len() {
+        let ch = bytes[i];
+        // Copy string literals verbatim (slice-based so multi-byte UTF-8 is preserved byte-for-byte).
+        if ch == b'\'' || ch == b'"' {
+            let quote = ch;
+            let q_start = i;
+            i += 1;
+            while i < bytes.len() {
+                let c = bytes[i];
+                i += 1;
+                if c == b'\\' && i < bytes.len() {
+                    i += 1;
+                    continue;
+                }
+                if c == quote {
+                    break;
+                }
+            }
+            out.push_str(&expr[q_start..i]);
+            continue;
+        }
+
+        if ch.is_ascii_alphabetic() || ch == b'_' {
+            let start = i;
+            i += 1;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let ident = &expr[start..i];
+            let preceded_by_dot = start > 0 && bytes[start - 1] == b'.';
+            let mut look = i;
+            while look < bytes.len() && bytes[look].is_ascii_whitespace() {
+                look += 1;
+            }
+            let followed_by_dot = look < bytes.len() && bytes[look] == b'.';
+            let followed_by_paren = look < bytes.len() && bytes[look] == b'(';
+            let is_reserved = matches!(
+                ident,
+                "true"
+                    | "false"
+                    | "null"
+                    | "and"
+                    | "or"
+                    | "not"
+                    | "form"
+                    | "args"
+                    | "state"
+                    | "queries"
+                    | "item"
+                    | "params"
+                    | "route"
+                    | "expr"
+            );
+
+            if !preceded_by_dot && !followed_by_dot && !followed_by_paren && !is_reserved {
+                let in_form = form_fields.contains(ident);
+                let in_args = call_params.contains(ident);
+                let prefix = if prefer_args {
+                    if in_args {
+                        Some("args.")
+                    } else if in_form {
+                        Some("form.")
+                    } else {
+                        None
+                    }
+                } else if in_form {
+                    Some("form.")
+                } else if in_args {
+                    Some("args.")
+                } else {
+                    None
+                };
+
+                if let Some(p) = prefix {
+                    out.push_str(p);
+                    out.push_str(ident);
+                    changed = true;
+                    continue;
+                }
+            }
+
+            out.push_str(ident);
+            continue;
+        }
+
+        // Preserve UTF-8 multi-byte characters accurately.
+        let ch_str = &expr[i..];
+        let next_ch = ch_str.chars().next()?;
+        out.push(next_ch);
+        i += next_ch.len_utf8();
+    }
+
+    if !changed {
+        return None;
+    }
+
+    let check_trimmed = out.trim();
+    let parses = holm_expr::parse_prefixed_expr(check_trimmed)
+        .and_then(|opt| match opt {
+            Some(ast) => Ok(ast),
+            None => holm_expr::parse_expr(check_trimmed),
+        })
+        .is_ok();
+    parses.then_some(out)
 }
 
 struct SegmentedBinding {

@@ -57,6 +57,15 @@ public final class FormDraftStore {
         drafts[key]?[field]
     }
 
+    /// Backfills a control default only when `field` has no value yet.
+    /// Never overwrites user input and never clears existing field errors.
+    public func setDefaultIfMissing(_ value: HolmValue, for key: FormDraftKey, field: String) {
+        var current = drafts[key] ?? [:]
+        guard current[field] == nil else { return }
+        current[field] = value
+        drafts[key] = current
+    }
+
     public func setValue(_ value: HolmValue, for key: FormDraftKey, field: String, nodeId: String? = nil) {
         var current = drafts[key] ?? [:]
         current[field] = value

@@ -134,6 +134,15 @@ actor SpyEngineClient: HolmEngineClient {
                 hadDelete: true
             )
         }
+        if actionId == "silent_failure_action" {
+            return ActionOutcome(
+                succeeded: false,
+                arena: nil,
+                fieldErrors: [],
+                toast: nil,
+                mutated: false
+            )
+        }
         return ActionOutcome(
             arena: Self.makeArena(seq: seq, title: "after_\(actionId)"),
             navigation: nav,
@@ -418,5 +427,34 @@ struct IslandStoreTests {
 
         await store.triggerAction(ActionInvocation(actionId: "mixed_insert_and_delete"))
         #expect(store.activeToastAction == nil)
+    }
+
+    @Test("Silent failed form action surfaces errorMessage, _form field error, and critical toast")
+    @MainActor
+    func testSilentActionFailureBecomesVisibleErrorAndFormError() async {
+        let spy = SpyEngineClient()
+        let service = HolmEngineService(client: spy)
+        let store = IslandStore(engine: service)
+        await store.loadIslands()
+
+        let formProps = FormProps(
+            entity: "entry",
+            mode: .create,
+            recordId: nil,
+            submitActionId: "silent_failure_action",
+            submitLabel: "保存",
+            initialValues: [:],
+            fieldDefaults: [:]
+        )
+        let formKey = FormDraftKey(viewId: "create_sheet", formNodeId: "form_1")
+        await store.submitForm(form: formProps, viewId: "create_sheet", formNodeId: "form_1")
+
+        #expect(store.errorMessage != nil && !(store.errorMessage?.isEmpty ?? true))
+        let formError = store.formDraftStore.errorMessage(for: formKey, field: "_form")
+        #expect(formError != nil && !(formError?.isEmpty ?? true))
+        #expect(store.activeToast?.tone == .critical)
+
+        store.dismissErrorMessage()
+        #expect(store.errorMessage == nil)
     }
 }

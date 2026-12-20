@@ -184,6 +184,8 @@ public struct IslandDetailContainer: View {
                 )
             }
 
+            storeErrorBanner
+
             if appModel.isShaperPreviewVisible,
                case let .preview(_, summary, changeItems, previewArena) = appModel.shaper.phase {
                 let canCompareOriginal = (appModel.shaper.targetIslandId != nil && appModel.store.arena != nil)
@@ -376,22 +378,25 @@ public struct IslandDetailContainer: View {
             }
         ) { destination in
             NavigationStack {
-                Group {
-                    if let sheetArena = appModel.store.sheetArena {
-                        ArenaRootView(
-                            arena: sheetArena,
-                            store: appModel.store,
-                            viewId: destination.viewId,
-                            accentColor: accentColor,
-                            isShortcutSuppressed: isFormSheetShortcutSuppressed,
-                            onRequestAiModify: { irNodeId, suggestedPrompt in
-                                requestAiModify(irNodeId: irNodeId, suggestedPrompt: suggestedPrompt)
-                            },
-                            pointToEdit: appModel.pointToEdit
-                        )
-                    } else {
-                        ProgressView("加载表单...")
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 0) {
+                    storeErrorBanner
+                    Group {
+                        if let sheetArena = appModel.store.sheetArena {
+                            ArenaRootView(
+                                arena: sheetArena,
+                                store: appModel.store,
+                                viewId: destination.viewId,
+                                accentColor: accentColor,
+                                isShortcutSuppressed: isFormSheetShortcutSuppressed,
+                                onRequestAiModify: { irNodeId, suggestedPrompt in
+                                    requestAiModify(irNodeId: irNodeId, suggestedPrompt: suggestedPrompt)
+                                },
+                                pointToEdit: appModel.pointToEdit
+                            )
+                        } else {
+                            ProgressView("加载表单...")
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
                     }
                 }
                 .toolbar {
@@ -400,11 +405,6 @@ public struct IslandDetailContainer: View {
                             appModel.store.dismissSheet()
                         }
                         .holmCancelEscapeShortcut(isEnabled: !isFormSheetShortcutSuppressed)
-                    }
-                    // `.sheet` content is a separate view tree with its own host; it needs its own entry
-                    // point to selection mode (the main window's toolbar is not reachable while modal).
-                    ToolbarItem(placement: .primaryAction) {
-                        PointToEditToggleButton(appModel: appModel, compact: true)
                     }
                 }
             }
@@ -542,6 +542,36 @@ public struct IslandDetailContainer: View {
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             guard let content = try? String(contentsOf: url, encoding: .utf8) else { return }
             Task { await appModel.previewImportIslandFileContent(content) }
+        }
+    }
+
+    @ViewBuilder
+    private var storeErrorBanner: some View {
+        if let message = appModel.store.errorMessage, !message.isEmpty {
+            HStack(alignment: .center, spacing: DesignTokens.Spacing.sm) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                Text(message)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(3)
+                Spacer(minLength: 0)
+                Button {
+                    appModel.store.dismissErrorMessage()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(appModel.appLanguage.isEnglish() ? "Dismiss error" : "关闭错误提示")
+            }
+            .padding(.horizontal, DesignTokens.Spacing.md)
+            .padding(.vertical, DesignTokens.Spacing.sm)
+            .background(Color.red.opacity(0.09))
+            .overlay(alignment: .bottom) {
+                Divider()
+            }
         }
     }
 

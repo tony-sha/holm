@@ -372,4 +372,18 @@ struct HolmMacAppSidebarTests {
         #expect(appModel.store.activeToast?.tone != .critical)
         #expect(appModel.store.errorMessage == nil)
     }
+
+    @Test("Sheet toolbar never places PointToEditToggleButton in .primaryAction")
+    func testSheetToolbarDoesNotPlacePointToEditInPrimaryAction() throws {
+        let testFile = URL(fileURLWithPath: #filePath)
+        let repoRoot = testFile
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let detailPath = repoRoot.appendingPathComponent("apple/HolmApp/Shared/IslandDetailContainer.swift")
+        let source = try String(contentsOf: detailPath, encoding: .utf8)
+        #expect(!source.contains("ToolbarItem(placement: .primaryAction) {\n                        PointToEditToggleButton"))
+        #expect(!source.contains("ToolbarItem(placement: .primaryAction) {\n                    PointToEditToggleButton"))
+        #expect(source.contains("storeErrorBanner"))
+    }
 }

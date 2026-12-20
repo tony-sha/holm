@@ -1786,20 +1786,52 @@ fn check_analysis_refs(
                 ));
             }
         }
-    } else if !analysis.field_names.is_empty() && !allow_args && !allow_form {
+    } else if !analysis.field_names.is_empty() {
         for fname in &analysis.field_names {
-            let hint = if path.ends_with(".record_id") {
-                "In edit forms use `{{params.record_id}}` (template) matching `navigate.params`; inside `List.item_template` use `item._id`"
+            let hint = if allow_form || allow_args {
+                let mut suggestions: Vec<String> = Vec::new();
+                if allow_form {
+                    suggestions.push(format!("`form.{fname}` (form input)"));
+                }
+                if allow_args {
+                    suggestions.push(format!("`args.{fname}` (action param)"));
+                }
+                if ir.state.contains_key(fname) {
+                    suggestions.push(format!("`state.{fname}` (declared state)"));
+                }
+                let state_list: Vec<String> = ir
+                    .state
+                    .keys()
+                    .take(8)
+                    .map(|k| format!("state.{k}"))
+                    .collect();
+                let state_note = if state_list.is_empty() {
+                    String::new()
+                } else {
+                    format!(" Declared state: {}.", state_list.join(", "))
+                };
+                format!(
+                    "Bare identifier `{fname}` is unbound inside actions. Use {}.{}",
+                    suggestions.join(" or "),
+                    state_note
+                )
+            } else if path.ends_with(".record_id") {
+                "In edit forms use `{{params.record_id}}` (template) matching `navigate.params`; inside `List.item_template` use `item._id`".to_string()
             } else if path.contains(".params.") {
-                "In secondary views use `params.record_id` matching `navigate.params`; inside `List.item_template` use `item._id`"
+                "In secondary views use `params.record_id` matching `navigate.params`; inside `List.item_template` use `item._id`".to_string()
             } else {
-                "Row fields can only be referenced inside queries or `List.item_template` (row primary key is `item._id`; in edit views use `{{params.record_id}}` / `params.record_id`)"
+                "Row fields can only be referenced inside queries or `List.item_template` (row primary key is `item._id`; in edit views use `{{params.record_id}}` / `params.record_id`)".to_string()
+            };
+            let expected = if allow_form || allow_args {
+                "namespaced path (`form.*` / `args.*` / `state.*` / `queries.*`)"
+            } else {
+                "namespaced path (`state.*` / `queries.*` / `params.*`)"
             };
             errors.push(DiagnosticError::sanitized(
                 2,
                 path,
                 "unbound_field_ref",
-                "namespaced path (`state.*` / `queries.*` / `params.*`)",
+                expected,
                 fname.clone(),
                 hint,
             ));

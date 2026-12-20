@@ -1,9 +1,12 @@
 use std::collections::BTreeMap;
 
-use holm_ir::{EntitySpec, FieldSpec, FieldType, HolmValue, IslandIr};
+use holm_ir::{
+    ActionBinding, ActionStep, EntitySpec, FieldSpec, FieldType, FormMode, HolmValue, IslandIr,
+    ViewNode, ViewNodeKind,
+};
 use holm_runtime::{
-    build_resolved_arena_with_queries, evaluate_queries, holm_to_storage_json, json_to_holm,
-    EvalClock,
+    build_resolved_arena_with_queries, evaluate_queries, execute_action, holm_to_storage_json,
+    json_to_holm, ActionRequest, EvalClock,
 };
 use holm_storage::{HolmStorage, IndexSlotBinding, RecordFilter};
 use serde_json::Value;
@@ -195,6 +198,391 @@ pub fn run_gate3(
                 errors.push(DiagnosticError::from_runtime_error(
                     3,
                     format!("views.{view_id}"),
+                    None,
+                    &err,
+                ));
+            }
+        }
+    }
+
+    if !errors.is_empty() {
+        return;
+    }
+
+    // 4. Dry-run real Form(create/edit) submissions and static quick-add actions inside isolated
+    //    shadow clones so broken `form.*`/`args.*` bindings or schema mismatches fail Gate 3.
+    dry_run_forms_and_quick_actions(
+        candidate_ir,
+        &shadow,
+        &sample_record_id_by_entity,
+        clock,
+        errors,
+    );
+}
+
+struct FormDryRunTarget<'a> {
+    view_id: &'a str,
+    node_id: &'a str,
+    entity: &'a str,
+    mode: FormMode,
+    submit_action: &'a str,
+    record_id_tmpl: Option<&'a str>,
+    node: &'a ViewNode,
+}
+
+struct QuickActionDryRunTarget<'a> {
+    view_id: &'a str,
+    node_id: &'a str,
+    binding: &'a ActionBinding,
+}
+
+fn collect_dry_run_targets<'a>(
+    view_id: &'a str,
+    node: &'a ViewNode,
+    inside_list_item: bool,
+    forms: &mut Vec<FormDryRunTarget<'a>>,
+    quick_actions: &mut Vec<QuickActionDryRunTarget<'a>>,
+) {
+    match &node.kind {
+        ViewNodeKind::Form {
+            entity,
+            mode,
+            submit_action,
+            record_id,
+            ..
+        } => {
+            forms.push(FormDryRunTarget {
+                view_id,
+                node_id: &node.id,
+                entity,
+                mode: *mode,
+                submit_action,
+                record_id_tmpl: record_id.as_deref(),
+                node,
+            });
+        }
+        ViewNodeKind::ChipItem { action, .. }
+        | ViewNodeKind::Button { action, .. }
+        | ViewNodeKind::IconButton { action, .. }
+            if !inside_list_item =>
+        {
+            quick_actions.push(QuickActionDryRunTarget {
+                view_id,
+                node_id: &node.id,
+                binding: action,
+            });
+        }
+        ViewNodeKind::List {
+            item_template,
+            empty_state,
+            ..
+        } => {
+            collect_dry_run_targets(view_id, item_template, true, forms, quick_actions);
+            collect_dry_run_targets(view_id, empty_state, inside_list_item, forms, quick_actions);
+            return;
+        }
+        _ => {}
+    }
+
+    for (_, child) in node.all_child_nodes() {
+        collect_dry_run_targets(view_id, child, inside_list_item, forms, quick_actions);
+    }
+}
+
+fn action_has_step_insert(steps: &[ActionStep]) -> bool {
+    steps.iter().any(|s| match s {
+        ActionStep::InsertRecord { .. } => true,
+        ActionStep::Branch {
+            then, else_steps, ..
+        } => action_has_step_insert(then) || action_has_step_insert(else_steps),
+        _ => false,
+    })
+}
+
+fn action_has_step_update(steps: &[ActionStep]) -> bool {
+    steps.iter().any(|s| match s {
+        ActionStep::UpdateRecord { .. } => true,
+        ActionStep::Branch {
+            then, else_steps, ..
+        } => action_has_step_update(then) || action_has_step_update(else_steps),
+        _ => false,
+    })
+}
+
+fn collect_input_field_names(node: &ViewNode, out: &mut std::collections::BTreeSet<String>) {
+    if let ViewNodeKind::FieldInput { field, .. } = &node.kind {
+        out.insert(field.clone());
+    }
+    for (_, child) in node.all_child_nodes() {
+        collect_input_field_names(child, out);
+    }
+}
+
+fn synthesize_form_draft_for_dry_run(
+    entity_spec: &EntitySpec,
+    form_fields: &std::collections::BTreeSet<String>,
+    now_ms: i64,
+) -> BTreeMap<String, HolmValue> {
+    let mut draft = BTreeMap::new();
+    for (field_name, field_spec) in &entity_spec.fields {
+        // Intentionally leave optional fields omitted to mirror real users leaving optional inputs blank.
+        if !field_spec.required {
+            continue;
+        }
+        if !form_fields.contains(field_name) && field_spec.default.is_some() {
+            continue;
+        }
+        let val = match field_spec.field_type {
+            FieldType::Text => HolmValue::Text(format!("sample_{field_name}")),
+            FieldType::Number => {
+                // Simulate SwiftUI numeric TextField string input (e.g. "32.5" or clamped min/max).
+                let candidate = field_spec
+                    .min
+                    .map(|m| if m <= 0.0 { 1.0 } else { m })
+                    .unwrap_or(1.0);
+                let chosen = match (field_spec.min, field_spec.max) {
+                    (Some(mn), Some(mx)) if 32.5 >= mn && 32.5 <= mx => 32.5,
+                    (None, Some(mx)) if 32.5 <= mx => 32.5,
+                    (Some(mn), None) if 32.5 >= mn => 32.5,
+                    (None, None) => 32.5,
+                    (_, Some(mx)) => candidate.min(mx),
+                    _ => candidate,
+                };
+                HolmValue::Text(format!("{chosen}"))
+            }
+            FieldType::Bool => HolmValue::Bool(false),
+            FieldType::Enum => field_spec
+                .enum_values
+                .as_ref()
+                .and_then(|vals| vals.first())
+                .map(|first| HolmValue::Text(first.clone()))
+                .unwrap_or_else(|| HolmValue::Text("default".to_string())),
+            FieldType::Timestamp => HolmValue::TimestampMs(now_ms),
+        };
+        draft.insert(field_name.clone(), val);
+    }
+    draft
+}
+
+fn evaluate_static_action_args(binding: &ActionBinding) -> Option<BTreeMap<String, HolmValue>> {
+    let mut args = BTreeMap::new();
+    for (k, raw) in &binding.params {
+        let trimmed = raw.trim();
+        let inner = trimmed
+            .strip_prefix("{{")
+            .and_then(|s| s.strip_suffix("}}"))
+            .map(str::trim)
+            .unwrap_or(trimmed);
+        if inner.contains("item.")
+            || inner.contains("state.")
+            || inner.contains("params.")
+            || inner.contains("form.")
+            || inner.contains("queries.")
+            || inner.contains("args.")
+        {
+            return None;
+        }
+        let val = if let Ok(n) = inner.parse::<i64>() {
+            HolmValue::Int(n)
+        } else if let Ok(f) = inner.parse::<f64>() {
+            HolmValue::Float(f)
+        } else if inner == "true" {
+            HolmValue::Bool(true)
+        } else if inner == "false" {
+            HolmValue::Bool(false)
+        } else if let Some(unquoted) = inner
+            .strip_prefix('\'')
+            .and_then(|s| s.strip_suffix('\''))
+            .or_else(|| inner.strip_prefix('"').and_then(|s| s.strip_suffix('"')))
+        {
+            HolmValue::Text(unquoted.to_string())
+        } else {
+            HolmValue::Text(inner.to_string())
+        };
+        args.insert(k.clone(), val);
+    }
+    Some(args)
+}
+
+fn dry_run_forms_and_quick_actions(
+    candidate_ir: &IslandIr,
+    shadow: &HolmStorage,
+    sample_record_id_by_entity: &BTreeMap<String, String>,
+    clock: EvalClock,
+    errors: &mut Vec<DiagnosticError>,
+) {
+    let island_id = &candidate_ir.meta.island_id;
+    let mut forms = Vec::new();
+    let mut quick_actions = Vec::new();
+    for (view_id, root) in &candidate_ir.views {
+        collect_dry_run_targets(view_id, root, false, &mut forms, &mut quick_actions);
+    }
+
+    for form in forms {
+        let Some(entity_spec) = candidate_ir.schema.entities.get(form.entity) else {
+            continue;
+        };
+        if !candidate_ir.actions.contains_key(form.submit_action) {
+            continue;
+        }
+        let Ok(form_shadow) = shadow.clone_to_memory() else {
+            continue;
+        };
+
+        let mut form_fields = std::collections::BTreeSet::new();
+        collect_input_field_names(form.node, &mut form_fields);
+        let form_draft = synthesize_form_draft_for_dry_run(entity_spec, &form_fields, clock.now_ms);
+        let mut route_params = BTreeMap::new();
+        let mut view_state = BTreeMap::new();
+
+        if form.mode == FormMode::Edit {
+            bind_edit_form_shadow_samples(
+                form.node,
+                sample_record_id_by_entity,
+                &mut route_params,
+                &mut view_state,
+            );
+            if let (Some(sample_id), Some(tmpl)) = (
+                sample_record_id_by_entity.get(form.entity),
+                form.record_id_tmpl,
+            ) {
+                if let Some(("params" | "route", key)) = extract_simple_binding_path(tmpl) {
+                    route_params
+                        .entry(key.to_string())
+                        .or_insert_with(|| HolmValue::Text(sample_id.clone()));
+                }
+            }
+        }
+
+        let outcome = execute_action(
+            candidate_ir,
+            &form_shadow,
+            ActionRequest {
+                island_id,
+                action_id: form.submit_action,
+                active_view_id: form.view_id,
+                args: BTreeMap::new(),
+                form_draft,
+                view_state,
+                route_params,
+                clock,
+                snapshot_seq: 100,
+            },
+        );
+
+        let (code, expected_label) = match form.mode {
+            FormMode::Create => (
+                "shadow_form_create_dry_run_failed",
+                "Form(create) submit action succeeds and inserts a record in shadow DB",
+            ),
+            FormMode::Edit => (
+                "shadow_form_edit_dry_run_failed",
+                "Form(edit) submit action succeeds and updates the target record in shadow DB",
+            ),
+        };
+        let diag_path = format!("views.{}.{}", form.view_id, form.node_id);
+
+        match outcome {
+            Ok(res) if !res.succeeded || !res.field_errors.is_empty() => {
+                let err_keys: Vec<String> = res.field_errors.keys().cloned().collect();
+                errors.push(DiagnosticError::sanitized(
+                    3,
+                    diag_path,
+                    code,
+                    expected_label,
+                    format!("action={} field_errors={:?}", form.submit_action, err_keys),
+                    "Ensure the form's submit_action reads inputs via `form.<field>`, keeps optional fields nullable/defaulted, and passes validation with valid sample values",
+                ));
+            }
+            Ok(res) if form.mode == FormMode::Create && res.inserted_records.is_empty() => {
+                errors.push(DiagnosticError::sanitized(
+                    3,
+                    diag_path,
+                    code,
+                    expected_label,
+                    format!("action={} inserted_records=0", form.submit_action),
+                    "Ensure the Form(create) submit_action executes `insert_record` for the form entity",
+                ));
+            }
+            Ok(res)
+                if form.mode == FormMode::Edit
+                    && candidate_ir
+                        .actions
+                        .get(form.submit_action)
+                        .is_some_and(|def| action_has_step_update(&def.steps))
+                    && !res.mutated =>
+            {
+                errors.push(DiagnosticError::sanitized(
+                    3,
+                    diag_path,
+                    code,
+                    expected_label,
+                    format!("action={} mutated=false", form.submit_action),
+                    "Ensure the Form(edit) submit_action executes `update_record` targeting `params.record_id`",
+                ));
+            }
+            Ok(_) => {}
+            Err(err) => {
+                errors.push(DiagnosticError::from_runtime_error(
+                    3, diag_path, None, &err,
+                ));
+            }
+        }
+    }
+
+    let mut seen_quick: std::collections::BTreeSet<(String, String)> =
+        std::collections::BTreeSet::new();
+    for target in quick_actions {
+        let Some(action_def) = candidate_ir.actions.get(&target.binding.action) else {
+            continue;
+        };
+        if !action_has_step_insert(&action_def.steps) {
+            continue;
+        }
+        let Some(args) = evaluate_static_action_args(target.binding) else {
+            continue;
+        };
+        let key = (target.view_id.to_string(), target.node_id.to_string());
+        if !seen_quick.insert(key) {
+            continue;
+        }
+        let Ok(action_shadow) = shadow.clone_to_memory() else {
+            continue;
+        };
+        match execute_action(
+            candidate_ir,
+            &action_shadow,
+            ActionRequest {
+                island_id,
+                action_id: &target.binding.action,
+                active_view_id: target.view_id,
+                args,
+                form_draft: BTreeMap::new(),
+                view_state: BTreeMap::new(),
+                route_params: BTreeMap::new(),
+                clock,
+                snapshot_seq: 101,
+            },
+        ) {
+            Ok(res) if res.succeeded && res.field_errors.is_empty() => {}
+            Ok(res) => {
+                let err_keys: Vec<String> = res.field_errors.keys().cloned().collect();
+                errors.push(DiagnosticError::sanitized(
+                    3,
+                    format!("views.{}.{}", target.view_id, target.node_id),
+                    "shadow_action_dry_run_failed",
+                    "Quick-add action succeeds cleanly in shadow DB",
+                    format!(
+                        "action={} field_errors={:?}",
+                        target.binding.action, err_keys
+                    ),
+                    "Verify quick-add action reads passed params via `args.<param>` and supplies all required entity fields",
+                ));
+            }
+            Err(err) => {
+                errors.push(DiagnosticError::from_runtime_error(
+                    3,
+                    format!("views.{}.{}", target.view_id, target.node_id),
                     None,
                     &err,
                 ));

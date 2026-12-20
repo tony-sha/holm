@@ -2064,3 +2064,194 @@ fn bare_template_expressions_auto_wrap_evaluate_and_ignore_prose() {
         }
     }
 }
+
+#[test]
+fn repair_action_bare_identifiers_prefixes_form_and_args_without_touching_literals_or_calls() {
+    let raw = json!({
+        "kind": "create_island",
+        "ir_version": "0.5",
+        "meta": {
+            "island_id": "reading_log",
+            "name": "阅读记录",
+            "icon": "book.fill",
+            "accent": "indigo"
+        },
+        "schema": {
+            "entities": {
+                "book": {
+                    "fields": {
+                        "title": { "field_type": "text", "required": true, "default": "" },
+                        "pages": { "field_type": "number", "required": true, "min": 1, "default": 1 },
+                        "note": { "field_type": "text", "required": false, "default": "" }
+                    }
+                }
+            }
+        },
+        "state": {
+            "budget_month": { "field_type": "timestamp", "default": "2026-12" }
+        },
+        "queries": {
+            "all_books": { "entity": "book" }
+        },
+        "views": {
+            "home": {
+                "id": "home_page",
+                "type": "page",
+                "title": "书架",
+                "children": [
+                    {
+                        "id": "add_form",
+                        "type": "form",
+                        "entity": "book",
+                        "mode": "create",
+                        "submit_action": "submit_book",
+                        "children": [
+                            { "id": "in_title", "type": "field_input", "field": "title", "label": "书名" },
+                            { "id": "in_pages", "type": "field_input", "field": "pages", "label": "页数" },
+                            { "id": "in_note", "type": "field_input", "field": "note", "label": "备注" }
+                        ]
+                    },
+                    {
+                        "id": "list_books",
+                        "type": "list",
+                        "data": "queries.all_books",
+                        "item_template": {
+                            "id": "row_book",
+                            "type": "record_row",
+                            "title": "{{item.title}}",
+                            "on_tap": {
+                                "action": "delete_book",
+                                "params": { "record_id": "{{item._id}}" }
+                            }
+                        },
+                        "empty_state": {
+                            "id": "empty_books",
+                            "type": "empty_state",
+                            "title": "暂无书籍"
+                        }
+                    }
+                ]
+            }
+        },
+        "actions": {
+            "submit_book": {
+                "steps": [
+                    {
+                        "op": "validate",
+                        "condition": "{{len(lower(title)) > 0 && title != '备注' && coalesce(pages, 0) > 0}}",
+                        "field": "title",
+                        "message": "书名不能为空"
+                    },
+                    {
+                        "op": "insert_record",
+                        "entity": "book",
+                        "data": {
+                            "title": "{{title}}",
+                            "pages": "{{pages}}",
+                            "note": "{{coalesce(note, 'note')}}"
+                        }
+                    }
+                ]
+            },
+            "delete_book": {
+                "steps": [
+                    {
+                        "op": "delete_record",
+                        "entity": "book",
+                        "record_id": "{{record_id}}"
+                    }
+                ]
+            }
+        }
+    });
+
+    let normalized = normalize_value(raw, &NormalizeContext::default());
+    // 1. state.budget_month = "2026-12" must be coerced to text with default intact (never dropped!).
+    assert_eq!(
+        normalized.value["state"]["budget_month"]["field_type"],
+        "text"
+    );
+    assert_eq!(
+        normalized.value["state"]["budget_month"]["default"],
+        "2026-12"
+    );
+
+    // 2. Deserializing + IR auto-repair rewrites bare form/args identifiers safely.
+    let ShapeOutput::CreateIsland(mut ir) =
+        serde_json::from_value(normalized.value).expect("deserialize CreateIsland")
+    else {
+        panic!("expected CreateIsland");
+    };
+    let repairs = auto_repair_candidate_ir(None, &mut ir);
+    assert!(
+        repairs.iter().any(|r| r.code == "qualify_action_ident"),
+        "expected qualify_action_ident audit, got: {repairs:?}"
+    );
+
+    let submit = &ir.actions["submit_book"];
+    match &submit.steps[0] {
+        holm_ir::ActionStep::Validate { condition, .. } => {
+            assert_eq!(
+                condition,
+                "len(lower(form.title)) > 0 && form.title != '备注' && coalesce(form.pages, 0) > 0",
+                "function names, UTF-8 string literals, and keywords must stay untouched"
+            );
+        }
+        other => panic!("expected Validate step, got {other:?}"),
+    }
+    match &submit.steps[1] {
+        holm_ir::ActionStep::InsertRecord { data, .. } => {
+            assert_eq!(data["title"], "form.title");
+            assert_eq!(data["pages"], "form.pages");
+            assert_eq!(data["note"], "coalesce(form.note, 'note')");
+        }
+        other => panic!("expected InsertRecord step, got {other:?}"),
+    }
+
+    let delete = &ir.actions["delete_book"];
+    match &delete.steps[0] {
+        holm_ir::ActionStep::DeleteRecord { record_id, .. } => {
+            assert_eq!(record_id, "args.record_id");
+        }
+        other => panic!("expected DeleteRecord step, got {other:?}"),
+    }
+
+    // 3. After deterministic repair, all 4 gates pass including Gate 3 dry-run!
+    let storage = holm_storage::HolmStorage::open_in_memory().unwrap();
+    let report =
+        holm_validator::validate_candidate(None, &ir, Some(&storage), 1_700_000_000_000, 0);
+    assert!(
+        report.is_valid(),
+        "repaired IR must pass Gates 1-4, got: {:?}",
+        report.errors
+    );
+}
+
+#[test]
+fn state_iso_date_default_converts_to_timestamp_ms_without_dropping() {
+    let raw = json!({
+        "kind": "create_island",
+        "ir_version": "0.5",
+        "meta": { "island_id": "iso_test", "name": "日期", "icon": "calendar", "accent": "blue" },
+        "schema": { "entities": {} },
+        "state": {
+            "month": { "field_type": "timestamp", "default": "2026-12" },
+            "anchor_day": { "field_type": "timestamp", "default": "2026-12-20" },
+            "anchor_ts": { "field_type": "timestamp", "default": "2026-12-20T08:30:00+08:00" }
+        },
+        "queries": {},
+        "views": { "home": { "id": "home", "type": "page", "title": "H", "children": [] } },
+        "actions": {}
+    });
+    let out = normalize_value(raw, &NormalizeContext::default());
+    assert_eq!(out.value["state"]["month"]["field_type"], "text");
+    assert_eq!(out.value["state"]["month"]["default"], "2026-12");
+    assert_eq!(
+        out.value["state"]["anchor_day"]["default"]["timestamp_ms"],
+        1_797_724_800_000i64
+    );
+    assert_eq!(
+        out.value["state"]["anchor_ts"]["default"]["timestamp_ms"],
+        1_797_726_600_000i64
+    );
+}

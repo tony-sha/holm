@@ -751,3 +751,347 @@ fn gate3_edit_form_handles_coalesce_state_and_custom_param_keys() {
         );
     }
 }
+
+#[test]
+fn gate2_rejects_unrepaired_action_bare_identifier_with_precise_scope_hints() {
+    let ir: IslandIr = serde_json::from_value(serde_json::json!({
+        "ir_version": "0.5",
+        "meta": {
+            "island_id": "bare_action_test",
+            "name": "测试岛",
+            "icon": "book.fill",
+            "accent": "blue"
+        },
+        "schema": {
+            "entities": {
+                "book": {
+                    "fields": {
+                        "title": { "field_type": "text", "required": true, "default": "" },
+                        "pages": { "field_type": "number", "required": true, "min": 1, "default": 1 }
+                    }
+                }
+            }
+        },
+        "state": {
+            "filter_mode": { "field_type": "text", "default": "all" }
+        },
+        "queries": {},
+        "views": {
+            "home": {
+                "id": "home_page",
+                "type": "page",
+                "title": "主页",
+                "children": [
+                    {
+                        "id": "create_form",
+                        "type": "form",
+                        "entity": "book",
+                        "mode": "create",
+                        "submit_action": "add_book",
+                        "children": [
+                            { "id": "in_title", "type": "field_input", "field": "title", "label": "书名" },
+                            { "id": "in_pages", "type": "field_input", "field": "pages", "label": "页数" }
+                        ]
+                    }
+                ]
+            }
+        },
+        "actions": {
+            "add_book": {
+                "steps": [
+                    {
+                        "op": "insert_record",
+                        "entity": "book",
+                        "data": {
+                            "title": "title",
+                            "pages": "form.pages"
+                        }
+                    }
+                ]
+            }
+        }
+    }))
+    .expect("valid IR");
+
+    let storage = holm_storage::HolmStorage::open_in_memory().expect("in-memory storage");
+    let report = validate_candidate(None, &ir, Some(&storage), NOW_MS, TZ_OFFSET_SECS);
+    assert!(
+        !report.is_valid(),
+        "bare `title` in insert_record must fail Gate 2"
+    );
+    let diag = report
+        .errors
+        .iter()
+        .find(|e| e.gate == 2 && e.code == "unbound_field_ref")
+        .expect("expected Gate 2 unbound_field_ref diagnostic");
+    assert!(
+        diag.hint.contains("form.title") && diag.hint.contains("args.title"),
+        "hint must guide exact scope prefixes, got: {}",
+        diag.hint
+    );
+}
+
+#[test]
+fn gate3_dry_run_catches_failing_create_and_edit_forms_and_accepts_valid_forms() {
+    // 1. Failing create form: validate rejects every valid sample because condition is always false.
+    let bad_create: IslandIr = serde_json::from_value(serde_json::json!({
+        "ir_version": "0.5",
+        "meta": {
+            "island_id": "bad_create_island",
+            "name": "坏表单",
+            "icon": "book.fill",
+            "accent": "blue"
+        },
+        "schema": {
+            "entities": {
+                "item": {
+                    "fields": {
+                        "title": { "field_type": "text", "required": true, "default": "" },
+                        "amount": { "field_type": "number", "required": true, "min": 1, "default": 1 },
+                        "note": { "field_type": "text", "required": false, "default": "" }
+                    }
+                }
+            }
+        },
+        "state": {},
+        "queries": {},
+        "views": {
+            "home": {
+                "id": "home_page",
+                "type": "page",
+                "title": "主页",
+                "children": [
+                    {
+                        "id": "create_form",
+                        "type": "form",
+                        "entity": "item",
+                        "mode": "create",
+                        "submit_action": "save_item",
+                        "children": [
+                            { "id": "in_title", "type": "field_input", "field": "title", "label": "标题" },
+                            { "id": "in_amount", "type": "field_input", "field": "amount", "label": "金额" },
+                            { "id": "in_note", "type": "field_input", "field": "note", "label": "备注" }
+                        ]
+                    }
+                ]
+            }
+        },
+        "actions": {
+            "save_item": {
+                "steps": [
+                    {
+                        "op": "validate",
+                        "condition": "form.amount < 0",
+                        "field": "amount",
+                        "message": "金额必须小于零"
+                    },
+                    {
+                        "op": "insert_record",
+                        "entity": "item",
+                        "data": {
+                            "title": "form.title",
+                            "amount": "form.amount",
+                            "note": "coalesce(form.note, '')"
+                        }
+                    }
+                ]
+            }
+        }
+    }))
+    .expect("valid bad_create IR");
+
+    let storage = holm_storage::HolmStorage::open_in_memory().expect("in-memory storage");
+    let bad_report = validate_candidate(None, &bad_create, Some(&storage), NOW_MS, TZ_OFFSET_SECS);
+    assert!(
+        bad_report
+            .errors
+            .iter()
+            .any(|e| e.gate == 3 && e.code == "shadow_form_create_dry_run_failed"),
+        "expected shadow_form_create_dry_run_failed, got: {:?}",
+        bad_report.errors
+    );
+
+    // 2. Failing edit form: update_record targets wrong param key so shadow record is never updated.
+    let bad_edit: IslandIr = serde_json::from_value(serde_json::json!({
+        "ir_version": "0.5",
+        "meta": {
+            "island_id": "bad_edit_island",
+            "name": "坏编辑表单",
+            "icon": "book.fill",
+            "accent": "blue"
+        },
+        "schema": {
+            "entities": {
+                "item": {
+                    "fields": {
+                        "title": { "field_type": "text", "required": true, "default": "" }
+                    }
+                }
+            }
+        },
+        "state": {},
+        "queries": {},
+        "views": {
+            "home": { "id": "home_page", "type": "page", "title": "主页", "children": [] },
+            "edit": {
+                "id": "edit_page",
+                "type": "page",
+                "title": "编辑",
+                "children": [
+                    {
+                        "id": "edit_form",
+                        "type": "form",
+                        "entity": "item",
+                        "mode": "edit",
+                        "record_id": "{{params.record_id}}",
+                        "submit_action": "update_item",
+                        "children": [
+                            { "id": "in_title", "type": "field_input", "field": "title", "label": "标题" }
+                        ]
+                    }
+                ]
+            }
+        },
+        "actions": {
+            "open_edit": {
+                "steps": [
+                    {
+                        "op": "navigate",
+                        "view_id": "edit",
+                        "presentation": "sheet",
+                        "params": { "record_id": "args.record_id" }
+                    }
+                ]
+            },
+            "update_item": {
+                "steps": [
+                    {
+                        "op": "update_record",
+                        "entity": "item",
+                        "record_id": "params.wrong_key",
+                        "data": { "title": "form.title" }
+                    }
+                ]
+            }
+        }
+    }))
+    .expect("valid bad_edit IR");
+
+    let bad_edit_report =
+        validate_candidate(None, &bad_edit, Some(&storage), NOW_MS, TZ_OFFSET_SECS);
+    assert!(
+        bad_edit_report.errors.iter().any(|e| {
+            e.gate == 3
+                && e.path == "views.edit.edit_form"
+                && (e.code == "shadow_form_edit_dry_run_failed" || e.code == "record_not_found")
+        }),
+        "expected Gate 3 edit form dry-run failure on views.edit.edit_form, got: {:?}",
+        bad_edit_report.errors
+    );
+
+    // 3. Valid create + edit forms (with optional field omitted and stringified number) pass Gate 3.
+    let good: IslandIr = serde_json::from_value(serde_json::json!({
+        "ir_version": "0.5",
+        "meta": {
+            "island_id": "good_forms_island",
+            "name": "好表单",
+            "icon": "book.fill",
+            "accent": "blue"
+        },
+        "schema": {
+            "entities": {
+                "item": {
+                    "fields": {
+                        "title": { "field_type": "text", "required": true, "default": "" },
+                        "amount": { "field_type": "number", "required": true, "min": 1, "default": 1 },
+                        "note": { "field_type": "text", "required": false, "default": "" }
+                    }
+                }
+            }
+        },
+        "state": {},
+        "queries": {},
+        "views": {
+            "home": {
+                "id": "home_page",
+                "type": "page",
+                "title": "主页",
+                "children": [
+                    {
+                        "id": "create_form",
+                        "type": "form",
+                        "entity": "item",
+                        "mode": "create",
+                        "submit_action": "save_item",
+                        "children": [
+                            { "id": "in_title", "type": "field_input", "field": "title", "label": "标题" },
+                            { "id": "in_amount", "type": "field_input", "field": "amount", "label": "金额" },
+                            { "id": "in_note", "type": "field_input", "field": "note", "label": "备注" }
+                        ]
+                    }
+                ]
+            },
+            "edit": {
+                "id": "edit_page",
+                "type": "page",
+                "title": "编辑",
+                "children": [
+                    {
+                        "id": "edit_form",
+                        "type": "form",
+                        "entity": "item",
+                        "mode": "edit",
+                        "record_id": "{{params.record_id}}",
+                        "submit_action": "update_item",
+                        "children": [
+                            { "id": "ed_title", "type": "field_input", "field": "title", "label": "标题" }
+                        ]
+                    }
+                ]
+            }
+        },
+        "actions": {
+            "open_edit": {
+                "steps": [
+                    {
+                        "op": "navigate",
+                        "view_id": "edit",
+                        "presentation": "sheet",
+                        "params": { "record_id": "args.record_id" }
+                    }
+                ]
+            },
+            "save_item": {
+                "steps": [
+                    {
+                        "op": "insert_record",
+                        "entity": "item",
+                        "data": {
+                            "title": "form.title",
+                            "amount": "form.amount",
+                            "note": "coalesce(form.note, '')"
+                        }
+                    }
+                ]
+            },
+            "update_item": {
+                "steps": [
+                    {
+                        "op": "update_record",
+                        "entity": "item",
+                        "record_id": "params.record_id",
+                        "data": { "title": "form.title" }
+                    }
+                ]
+            }
+        }
+    }))
+    .expect("valid good IR");
+
+    let good_report = validate_candidate(None, &good, Some(&storage), NOW_MS, TZ_OFFSET_SECS);
+    assert!(
+        good_report.is_valid(),
+        "valid create/edit forms must pass Gates 1-4, got: {:?}",
+        good_report.errors
+    );
+}
