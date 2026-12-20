@@ -50,3 +50,75 @@ jobs:
 
       - name: Run Rust workspace tests
         run: cargo test --workspace
+
+  apple-macos-ci:
+    name: Apple Swift Tests & macOS Build
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (with Apple Darwin target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "holm-ffi-macos"
+
+      - name: Compute XCFramework hash
+        id: xcf-hash
+        run: |
+          echo "hash=${{ hashFiles('Cargo.lock', 'crates/holm-ffi/**', 'crates/holm-ir/**', 'crates/holm-expr/**', 'crates/holm-storage/**', 'crates/holm-sync/**', 'crates/holm-runtime/**', 'crates/holm-validator/**', 'crates/holm-agent-bridge/**', 'crates/holm-model-hub/**', 'crates/holm-html/**', 'scripts/build-xcframework.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache macOS HolmCore.xcframework and Swift bindings
+        id: xcf-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            apple/Frameworks/HolmCore.xcframework
+            apple/HolmKit/Sources/HolmCoreFFI/holm_ffi.swift
+          key: xcframework-macos-${{ steps.xcf-hash.outputs.hash }}
+
+      - name: Build macOS HolmCore.xcframework
+        if: steps.xcf-cache.outputs.cache-hit != 'true'
+        run: ./scripts/build-xcframework.sh --macos-only
+
+      - name: Verify UniFFI Swift bindings exist
+        run: test -f apple/HolmKit/Sources/HolmCoreFFI/holm_ffi.swift
+
+      - name: Verify holm-ffi dependency isolation
+        run: |
+          HOLM_FFI_TREE="$(cargo tree -p holm-ffi -e normal --prefix none)"
+          if printf '%s\n' "$HOLM_FFI_TREE" | grep -E '^(tokio|reqwest|hyper|ureq|holm-eval) '; then
+            echo "ERROR: holm-ffi must not depend on tokio/reqwest/hyper/ureq/holm-eval" >&2
+            exit 1
+          fi
+
+      - name: Cache SwiftPM build artifacts
+        uses: actions/cache@v4
+        with:
+          path: apple/.build
+          key: swiftpm-macos-${{ hashFiles('apple/Package.swift') }}-${{ steps.xcf-hash.outputs.hash }}
+
+      - name: Run Swift tests (warnings as errors)
+        run: swift test --package-path apple -Xswiftc -warnings-as-errors
+
+      - name: Build HolmMacApp (warnings as errors)
+        run: swift build --package-path apple --product HolmMacApp -Xswiftc -warnings-as-errors
+
+      - name: Verify Xcode project consistency
+        run: |
+          plutil -lint apple/Holm.xcodeproj/project.pbxproj
+          python3 scripts/gen_xcodeproj.py --check
+
+      - name: Build HolmMac via xcodebuild
+        run: |
+          xcodebuild -project apple/Holm.xcodeproj \
+            -scheme HolmMac \
+            -destination 'platform=macOS' \
+            -derivedDataPath build/XcodeCI \
+            CODE_SIGNING_ALLOWED=NO \
+            build

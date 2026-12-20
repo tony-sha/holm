@@ -17,6 +17,8 @@ public final class PointToEditController {
     public private(set) var topmostViewId: String?
     /// Ghost preview (`isPreviewMode`) forces selection off and refuses re-entry.
     public private(set) var isPreviewBlocked: Bool = false
+    /// Modal overlays (sync settings, file importers, etc.) suspend selection gestures while preserving selections.
+    public private(set) var isModalBlocked: Bool = false
 
     /// Number of consecutive IR refreshes a selected `renderId` must be absent before it is dropped.
     public let missThreshold: Int
@@ -46,7 +48,7 @@ public final class PointToEditController {
 
     /// Whether the host for `viewId` should currently run selection gestures / draw overlays.
     public func isActiveHost(viewId: String) -> Bool {
-        guard isSelectionMode, !isPreviewBlocked else { return false }
+        guard isSelectionMode, !isPreviewBlocked, !isModalBlocked else { return false }
         guard let topmostViewId else { return true }
         return topmostViewId == viewId
     }
@@ -55,7 +57,7 @@ public final class PointToEditController {
 
     @discardableResult
     public func enterSelectionMode() -> Bool {
-        guard !isPreviewBlocked else { return false }
+        guard !isPreviewBlocked, !isModalBlocked else { return false }
         isSelectionMode = true
         return true
     }
@@ -82,6 +84,13 @@ public final class PointToEditController {
 
     public func setPreviewBlocked(_ blocked: Bool) {
         isPreviewBlocked = blocked
+        if blocked {
+            isSelectionMode = false
+        }
+    }
+
+    public func setModalBlocked(_ blocked: Bool) {
+        isModalBlocked = blocked
         if blocked {
             isSelectionMode = false
         }

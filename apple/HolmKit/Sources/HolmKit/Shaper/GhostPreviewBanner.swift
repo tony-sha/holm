@@ -1,13 +1,142 @@
 import SwiftUI
 
+/// Deterministic 4-stage shaping progress used by Ghost / Shaper UI without layout shift.
+public enum GhostShapeStage: Int, CaseIterable, Sendable, Equatable, Identifiable {
+    case understandingIntent = 0
+    case generatingStructure = 1
+    case validatingGates = 2
+    case renderingPreview = 3
+
+    public var id: Int { rawValue }
+
+    public var title: String {
+        switch self {
+        case .understandingIntent: "理解意图"
+        case .generatingStructure: "生成结构"
+        case .validatingGates: "校验闸门"
+        case .renderingPreview: "渲染预览"
+        }
+    }
+}
+
+/// Fixed, deterministic single-point refinement actions displayed on `GhostPreviewBanner`.
+public enum GhostQuickRefineAction: String, CaseIterable, Sendable, Equatable, Identifiable {
+    case compact
+    case switchChart
+    case simplify
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .compact: "更紧凑"
+        case .switchChart: "换图表样式"
+        case .simplify: "简化字段"
+        }
+    }
+
+    public var systemImage: String {
+        switch self {
+        case .compact: "rectangle.compress.vertical"
+        case .switchChart: "chart.bar.xaxis"
+        case .simplify: "line.3.horizontal.decrease.circle"
+        }
+    }
+
+    public var instruction: String {
+        switch self {
+        case .compact:
+            "压缩布局间距与次要副标题，优先使用紧凑网格与单行列表展示"
+        case .switchChart:
+            "在 bar → line → area → horizontal_bar 间循环切换图表样式，保持数据源与坐标轴不变"
+        case .simplify:
+            "精简非必填展示字段与冗余说明文本，不删除已有 Schema 持久化字段或存量数据"
+        }
+    }
+
+    public func isEnabled(hasChart: Bool) -> Bool {
+        switch self {
+        case .switchChart: hasChart
+        case .compact, .simplify: true
+        }
+    }
+
+    public func helpText(hasChart: Bool) -> String {
+        if self == .switchChart && !hasChart {
+            return "当前预览不含图表"
+        }
+        return instruction
+    }
+}
+
+/// Fixed-height, zero-layout-shift 4-stage progress bar for Shaper generation.
+public struct ShaperStageProgressBar: View {
+    public let currentStage: GhostShapeStage
+
+    public init(currentStage: GhostShapeStage) {
+        self.currentStage = currentStage
+    }
+
+    public var body: some View {
+        HStack(spacing: DesignTokens.Spacing.sm) {
+            ForEach(GhostShapeStage.allCases) { stage in
+                let isDone = stage.rawValue < currentStage.rawValue
+                let isCurrent = stage == currentStage
+                VStack(spacing: 4) {
+                    Capsule()
+                        .fill(
+                            isDone || isCurrent
+                                ? Color.accentColor
+                                : Color.primary.opacity(0.10)
+                        )
+                        .frame(height: 3)
+                    Text(stage.title)
+                        .font(.caption2.weight(isCurrent ? .semibold : .regular))
+                        .foregroundStyle(isCurrent ? .primary : .secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .frame(height: 28)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("塑形阶段：\(currentStage.title)")
+    }
+}
+
+/// Pure deterministic diff summary formatter for Apple UI rendering from flat counts.
+public enum GhostDiffSummaryFormatter: Sendable {
+    public static func oneLineSummary(
+        added: UInt32,
+        modified: UInt32,
+        moved: UInt32,
+        removed: UInt32,
+        schemaChanged: UInt32 = 0
+    ) -> String {
+        var parts: [String] = []
+        if added > 0 { parts.append("新增 \(added) 项") }
+        if modified > 0 { parts.append("修改 \(modified) 项") }
+        if moved > 0 { parts.append("移动 \(moved) 项") }
+        if removed > 0 { parts.append("移除 \(removed) 项") }
+        if schemaChanged > 0 { parts.append("调整 \(schemaChanged) 项字段") }
+        return parts.isEmpty ? "无变更" : parts.joined(separator: " · ")
+    }
+}
+
 /// Docked bottom banner below the Shadow-DB Ghost preview Arena allowing users to inspect
-/// real data, hold-to-compare against the original island view, and apply or discard changes.
+/// real data, trigger deterministic quick refinements, hold-to-compare against the original
+/// island view, and apply or discard changes.
+///
+/// Pure closure-driven view: intentionally holds no reference to `ShaperCoordinator`.
 public struct GhostPreviewBanner: View {
     public let summary: String
     public let changeItems: [ChangeSummaryItem]
     public let canCompareOriginal: Bool
     public let isCompareLocked: Bool
     public let refinementRound: UInt32
+    public let hasChart: Bool
+    public let onQuickRefine: ((String) -> Void)?
     public let onHoldComparingChanged: ((Bool) -> Void)?
     public let onToggleCompareLock: (() -> Void)?
     public let onApply: () -> Void
@@ -21,6 +150,8 @@ public struct GhostPreviewBanner: View {
         canCompareOriginal: Bool = false,
         isCompareLocked: Bool = false,
         refinementRound: UInt32 = 0,
+        hasChart: Bool = false,
+        onQuickRefine: ((String) -> Void)? = nil,
         onHoldComparingChanged: ((Bool) -> Void)? = nil,
         onToggleCompareLock: (() -> Void)? = nil,
         onApply: @escaping () -> Void,
@@ -31,6 +162,8 @@ public struct GhostPreviewBanner: View {
         self.canCompareOriginal = canCompareOriginal
         self.isCompareLocked = isCompareLocked
         self.refinementRound = refinementRound
+        self.hasChart = hasChart
+        self.onQuickRefine = onQuickRefine
         self.onHoldComparingChanged = onHoldComparingChanged
         self.onToggleCompareLock = onToggleCompareLock
         self.onApply = onApply
@@ -41,7 +174,7 @@ public struct GhostPreviewBanner: View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
             HStack(alignment: .center, spacing: DesignTokens.Spacing.sm) {
                 Image(systemName: "theatermasks.fill")
-                    .foregroundStyle(.indigo)
+                    .foregroundStyle(Color.accentColor)
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
@@ -49,20 +182,21 @@ public struct GhostPreviewBanner: View {
                             .font(.subheadline.weight(.semibold))
                         if refinementRound > 0 {
                             Text("第 \(refinementRound + 1) 轮")
-                                .font(.caption2.weight(.semibold))
+                                .font(.caption2.weight(.semibold).monospacedDigit())
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1)
-                                .background(Color.indigo.opacity(0.16), in: Capsule())
-                                .foregroundStyle(.indigo)
+                                .background(Color.accentColor.opacity(0.14), in: Capsule())
+                                .foregroundStyle(Color.accentColor)
                         }
                     }
                     Text(summary)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .help(summary)
                 }
 
-                Spacer(minLength: 8)
+                Spacer(minLength: DesignTokens.Spacing.sm)
 
                 if canCompareOriginal {
                     holdToCompareControl
@@ -75,7 +209,7 @@ public struct GhostPreviewBanner: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .tint(isCompareLocked ? .indigo : nil)
+                    .tint(isCompareLocked ? .accentColor : nil)
                     .help(isCompareLocked ? "取消锁定原版对照" : "锁定对比原版视图")
                     .accessibilityLabel(isCompareLocked ? "取消锁定原版对照" : "锁定对比原版视图")
                 }
@@ -87,7 +221,29 @@ public struct GhostPreviewBanner: View {
                 Button("应用新版本", action: onApply)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
-                    .tint(.indigo)
+            }
+
+            if let onQuickRefine {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: DesignTokens.Spacing.sm) {
+                        ForEach(GhostQuickRefineAction.allCases) { action in
+                            let enabled = action.isEnabled(hasChart: hasChart)
+                            Button {
+                                onQuickRefine(action.instruction)
+                            } label: {
+                                Label(action.label, systemImage: action.systemImage)
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(!enabled)
+                            .help(action.helpText(hasChart: hasChart))
+                            .accessibilityLabel(action.label)
+                            .accessibilityHint(action.helpText(hasChart: hasChart))
+                        }
+                    }
+                }
             }
 
             if !changeItems.isEmpty {
@@ -95,19 +251,29 @@ public struct GhostPreviewBanner: View {
                     HStack(spacing: DesignTokens.Spacing.sm) {
                         ForEach(changeItems) { item in
                             ChangeSummaryRow(item: item)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(DesignTokens.cardBackground, in: RoundedRectangle(cornerRadius: 8))
+                                .padding(.horizontal, DesignTokens.Spacing.sm)
+                                .padding(.vertical, DesignTokens.Spacing.xs)
+                                .background(
+                                    DesignTokens.cardBackground,
+                                    in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                                        .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
+                                )
                         }
                     }
                 }
             }
         }
         .padding(DesignTokens.Spacing.md)
-        .background(Color.indigo.opacity(0.1), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.md))
+        .background(
+            DesignTokens.cardBackground,
+            in: RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+        )
         .overlay(
             RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
-                .strokeBorder(Color.indigo.opacity(0.3), lineWidth: 1)
+                .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
         )
         .padding(.horizontal, DesignTokens.Spacing.md)
         .padding(.vertical, DesignTokens.Spacing.sm)
@@ -131,16 +297,19 @@ public struct GhostPreviewBanner: View {
             Text("按住对比原版")
         }
         .font(.caption.weight(.medium))
-        .foregroundStyle(isHoldComparing ? .white : .indigo)
+        .foregroundStyle(isHoldComparing ? Color.white : Color.accentColor)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(
-            isHoldComparing ? Color.indigo : DesignTokens.cardBackground,
+            isHoldComparing ? Color.accentColor : DesignTokens.cardBackground,
             in: Capsule()
         )
         .overlay(
             Capsule()
-                .strokeBorder(Color.indigo.opacity(0.35), lineWidth: 1)
+                .strokeBorder(
+                    isHoldComparing ? Color.accentColor : DesignTokens.subtleBorder,
+                    lineWidth: 1
+                )
         )
         .contentShape(Capsule())
         .gesture(

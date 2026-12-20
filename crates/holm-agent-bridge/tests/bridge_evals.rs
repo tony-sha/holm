@@ -435,8 +435,20 @@ fn discard_and_max_attempts_failure_behave_cleanly() {
 
     let parse_blob = "not valid json";
     let wrong_kind = r#"{"kind":"patch","summary":"wrong mode","ops":[]}"#;
-    // attempts 1..=5 inputs; fingerprints alternate A,B,A,B,A (never 3 equal in a row).
-    let heal_inputs = [parse_blob, wrong_kind, parse_blob, wrong_kind, parse_blob];
+    let missing_meta =
+        r#"{"kind":"create_island","ir_version":"0.5","schema":{"entities":{}},"views":{}}"#;
+    let missing_schema = r#"{"kind":"create_island","ir_version":"0.5","meta":{},"views":{}}"#;
+    let missing_views =
+        r#"{"kind":"create_island","ir_version":"0.5","meta":{},"schema":{"entities":{}}}"#;
+    // attempts 1..=5 inputs; distinct non-cycling fingerprints test full 6-attempt exhaustion
+    // without tripping either consecutive-3 or AB-cycle stall detection.
+    let heal_inputs = [
+        parse_blob,
+        wrong_kind,
+        missing_meta,
+        missing_schema,
+        missing_views,
+    ];
     for (expected_heal, raw) in heal_inputs.iter().enumerate().map(|(i, r)| (i + 1, *r)) {
         let next_step = store
             .step_shape(&storage, &sid2, raw, NOW_MS, TZ_OFFSET_SECS)

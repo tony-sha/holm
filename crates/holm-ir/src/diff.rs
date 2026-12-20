@@ -53,6 +53,154 @@ pub struct IrDiff {
     pub summary_items: Vec<ChangeSummaryItem>,
 }
 
+/// Aggregated deterministic counts across [`ChangeScope`] and [`NodeDiffKind`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffSummaryCounts {
+    pub added: u32,
+    pub modified: u32,
+    pub moved: u32,
+    pub removed: u32,
+    pub schema_changed: u32,
+}
+
+/// Computes deterministic [`DiffSummaryCounts`] from a slice of [`ChangeSummaryItem`]s.
+#[must_use]
+pub fn count_diff_summary(items: &[ChangeSummaryItem]) -> DiffSummaryCounts {
+    let mut counts = DiffSummaryCounts::default();
+    for item in items {
+        match item.kind {
+            NodeDiffKind::Added => counts.added = counts.added.saturating_add(1),
+            NodeDiffKind::Modified => counts.modified = counts.modified.saturating_add(1),
+            NodeDiffKind::Moved => counts.moved = counts.moved.saturating_add(1),
+            NodeDiffKind::Removed => counts.removed = counts.removed.saturating_add(1),
+        }
+        if item.scope == ChangeScope::Schema {
+            counts.schema_changed = counts.schema_changed.saturating_add(1);
+        }
+    }
+    counts
+}
+
+/// Formats a deterministic, single-line summary of [`ChangeSummaryItem`]s with zero LLM calls.
+///
+/// Used by CLI, logs, and unit tests; Apple UI localizes from `FfiDiffSummaryCounts`.
+#[must_use]
+pub fn format_one_line_summary(items: &[ChangeSummaryItem]) -> String {
+    if items.is_empty() {
+        return "无变更".to_string();
+    }
+    if items.len() == 1 {
+        let single = items[0]
+            .description
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        return single;
+    }
+
+    let mut view_counts: BTreeMap<NodeDiffKindKey, usize> = BTreeMap::new();
+    let mut scope_counts: BTreeMap<(ScopeBucket, NodeDiffKindKey), usize> = BTreeMap::new();
+
+    for item in items {
+        let kind_key = NodeDiffKindKey::from(item.kind);
+        match item.scope {
+            ChangeScope::View => {
+                *view_counts.entry(kind_key).or_insert(0) += 1;
+            }
+            ChangeScope::Schema => {
+                *scope_counts
+                    .entry((ScopeBucket::Schema, kind_key))
+                    .or_insert(0) += 1;
+            }
+            ChangeScope::Query => {
+                *scope_counts
+                    .entry((ScopeBucket::Query, kind_key))
+                    .or_insert(0) += 1;
+            }
+            ChangeScope::Action => {
+                *scope_counts
+                    .entry((ScopeBucket::Action, kind_key))
+                    .or_insert(0) += 1;
+            }
+            ChangeScope::State => {
+                *scope_counts
+                    .entry((ScopeBucket::State, kind_key))
+                    .or_insert(0) += 1;
+            }
+            ChangeScope::Meta => {
+                *scope_counts
+                    .entry((ScopeBucket::Meta, kind_key))
+                    .or_insert(0) += 1;
+            }
+        }
+    }
+
+    let mut parts: Vec<String> = Vec::new();
+    for (kind, count) in view_counts {
+        parts.push(format!("{} {count} 个组件", kind.verb_zh()));
+    }
+    for ((bucket, kind), count) in scope_counts {
+        parts.push(format!(
+            "{} {count} {}",
+            kind.verb_zh(),
+            bucket.unit_and_label_zh()
+        ));
+    }
+
+    parts.join(" · ")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum NodeDiffKindKey {
+    Added,
+    Modified,
+    Moved,
+    Removed,
+}
+
+impl From<NodeDiffKind> for NodeDiffKindKey {
+    fn from(kind: NodeDiffKind) -> Self {
+        match kind {
+            NodeDiffKind::Added => Self::Added,
+            NodeDiffKind::Modified => Self::Modified,
+            NodeDiffKind::Moved => Self::Moved,
+            NodeDiffKind::Removed => Self::Removed,
+        }
+    }
+}
+
+impl NodeDiffKindKey {
+    const fn verb_zh(self) -> &'static str {
+        match self {
+            Self::Added => "新增",
+            Self::Modified => "修改",
+            Self::Moved => "移动",
+            Self::Removed => "移除",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum ScopeBucket {
+    Schema,
+    Query,
+    Action,
+    State,
+    Meta,
+}
+
+impl ScopeBucket {
+    const fn unit_and_label_zh(self) -> &'static str {
+        match self {
+            Self::Schema => "项字段",
+            Self::Query => "个查询",
+            Self::Action => "个动作",
+            Self::State => "项状态",
+            Self::Meta => "项配置",
+        }
+    }
+}
+
 struct IndexedNode {
     view_id: String,
     parent_id: Option<String>,

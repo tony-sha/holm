@@ -34,7 +34,7 @@ echo "==> Running cargo test --workspace..."
 cargo test --workspace
 
 XCFRAMEWORK_PATH="$ROOT_DIR/apple/Frameworks/HolmCore.xcframework"
-if [ "$REBUILD_XCFRAMEWORK" -eq 1 ] || [ ! -d "$XCFRAMEWORK_PATH" ]; then
+if [ "$REBUILD_XCFRAMEWORK" -eq 1 ] || [ ! -d "$XCFRAMEWORK_PATH/ios-arm64-simulator" ]; then
   echo "==> Building HolmCore.xcframework and UniFFI Swift bindings..."
   "$ROOT_DIR/scripts/build-xcframework.sh"
 fi

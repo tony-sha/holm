@@ -8,6 +8,7 @@ import SwiftUI
 public struct SelectionBreadcrumbBar: View {
     public let selection: PointToEditSelection?
     public let accentColor: Color
+    public let isShortcutSuppressed: Bool
     public let onSelectLevel: (String) -> Void
     public let onAiModify: () -> Void
     public let onExit: () -> Void
@@ -15,12 +16,14 @@ public struct SelectionBreadcrumbBar: View {
     public init(
         selection: PointToEditSelection?,
         accentColor: Color = .accentColor,
+        isShortcutSuppressed: Bool = false,
         onSelectLevel: @escaping (String) -> Void,
         onAiModify: @escaping () -> Void,
         onExit: @escaping () -> Void
     ) {
         self.selection = selection
         self.accentColor = accentColor
+        self.isShortcutSuppressed = isShortcutSuppressed
         self.onSelectLevel = onSelectLevel
         self.onAiModify = onAiModify
         self.onExit = onExit
@@ -101,6 +104,7 @@ public struct SelectionBreadcrumbBar: View {
         .accessibilityLabel("选择层级 \(item.displayLabel)")
     }
 
+    @ViewBuilder
     private var aiModifyButton: some View {
         let button = Button(action: onAiModify) {
             Label("AI 修改", systemImage: "sparkles")
@@ -110,24 +114,35 @@ public struct SelectionBreadcrumbBar: View {
         .controlSize(.small)
         .tint(accentColor)
         #if os(macOS)
-        return button
-            .keyboardShortcut(.return, modifiers: [.command, .shift])
-            .help("带着当前选中的组件唤起 Shaper (⌘⇧↵)")
+        if isShortcutSuppressed {
+            button
+                .help("带着当前选中的组件唤起 Shaper (⌘⇧↵)")
+        } else {
+            button
+                .keyboardShortcut(.return, modifiers: [.command, .shift])
+                .help("带着当前选中的组件唤起 Shaper (⌘⇧↵)")
+        }
         #else
-        return button
+        button
         #endif
     }
 
+    @ViewBuilder
     private func exitButton(label: String) -> some View {
         let button = Button(label, action: onExit)
             .buttonStyle(.bordered)
             .controlSize(.small)
         #if os(macOS)
-        return button
-            .keyboardShortcut(.cancelAction)
-            .help("退出点选模式 (Esc)")
+        if isShortcutSuppressed {
+            button
+                .help("退出点选模式 (Esc)")
+        } else {
+            button
+                .keyboardShortcut(.cancelAction)
+                .help("退出点选模式 (Esc)")
+        }
         #else
-        return button
+        button
         #endif
     }
 }

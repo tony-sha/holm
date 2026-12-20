@@ -37,7 +37,9 @@ public enum SyncShortcutSuppressionPolicy: Sendable {
         isTimeMachinePresented: Bool,
         isJsonExportPresented: Bool,
         isShaperPresented: Bool,
-        isSyncOverlayPresented: Bool
+        isSyncOverlayPresented: Bool,
+        isBatchImportPresented: Bool = false,
+        isIslandImportPresented: Bool = false
     ) -> Bool {
         isShaperPreviewReady
             || isFormSheetPresented
@@ -48,6 +50,35 @@ public enum SyncShortcutSuppressionPolicy: Sendable {
             || isJsonExportPresented
             || isShaperPresented
             || isSyncOverlayPresented
+            || isBatchImportPresented
+            || isIslandImportPresented
+    }
+
+    /// Shortcut suppression for Point-to-Edit (`⌘⇧↵` and `Esc`).
+    /// Explicitly excludes `isShaperPresented` so keeping the macOS right-side Shaper Inspector open
+    /// never kills Point-to-Edit selection shortcuts.
+    public static func shouldSuppressPointToEditShortcuts(
+        isShaperPreviewReady: Bool,
+        isFormSheetPresented: Bool,
+        isConfirmationPresented: Bool,
+        isCommandPalettePresented: Bool,
+        isModelSettingsPresented: Bool,
+        isTimeMachinePresented: Bool,
+        isJsonExportPresented: Bool,
+        isSyncOverlayPresented: Bool,
+        isBatchImportPresented: Bool = false,
+        isIslandImportPresented: Bool = false
+    ) -> Bool {
+        isShaperPreviewReady
+            || isFormSheetPresented
+            || isConfirmationPresented
+            || isCommandPalettePresented
+            || isModelSettingsPresented
+            || isTimeMachinePresented
+            || isJsonExportPresented
+            || isSyncOverlayPresented
+            || isBatchImportPresented
+            || isIslandImportPresented
     }
 
     public static func shouldSuppressBaseShortcuts(
@@ -63,7 +94,9 @@ public enum SyncShortcutSuppressionPolicy: Sendable {
         isModelSettingsPresented: Bool,
         isTimeMachinePresented: Bool,
         isJsonExportPresented: Bool,
-        isSyncOverlayPresented: Bool
+        isSyncOverlayPresented: Bool,
+        isBatchImportPresented: Bool = false,
+        isIslandImportPresented: Bool = false
     ) -> Bool {
         isConfirmationPresented
             || isCommandPalettePresented
@@ -71,5 +104,7 @@ public enum SyncShortcutSuppressionPolicy: Sendable {
             || isTimeMachinePresented
             || isJsonExportPresented
             || isSyncOverlayPresented
+            || isBatchImportPresented
+            || isIslandImportPresented
     }
 }

@@ -364,8 +364,20 @@ fn five_distinct_failures_then_sixth_attempt_succeeds() {
 
     let parse_blob = "not valid json";
     let wrong_kind = r#"{"kind":"patch","summary":"wrong mode","ops":[]}"#;
-    // Alternate distinct fingerprints A,B,A,B,A so stall detection never trips (no 3-run).
-    let failures = [parse_blob, wrong_kind, parse_blob, wrong_kind, parse_blob];
+    let missing_meta =
+        r#"{"kind":"create_island","ir_version":"0.5","schema":{"entities":{}},"views":{}}"#;
+    let missing_schema = r#"{"kind":"create_island","ir_version":"0.5","meta":{},"views":{}}"#;
+    let missing_views =
+        r#"{"kind":"create_island","ir_version":"0.5","meta":{},"schema":{"entities":{}}}"#;
+    // Five genuinely distinct non-cycling fingerprints so neither consecutive-3 nor AB-cycle
+    // stall detection trips before attempt 6 succeeds.
+    let failures = [
+        parse_blob,
+        wrong_kind,
+        missing_meta,
+        missing_schema,
+        missing_views,
+    ];
     for (i, raw) in failures.iter().enumerate() {
         let traced = store
             .step_shape_with_trace(&storage, &sid, raw, NOW_MS, TZ_OFFSET_SECS)
