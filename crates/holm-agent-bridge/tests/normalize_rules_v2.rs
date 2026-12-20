@@ -920,3 +920,305 @@ fn unrecoverable_syntax_error_includes_caret_context_and_redacts_secrets() {
         "context section must redact long digit run: {context_section}"
     );
 }
+
+#[test]
+fn redacts_email_six_digit_numbers_and_secret_prefixes_in_snippet_and_clipped_prev() {
+    let storage = holm_storage::HolmStorage::open_in_memory().unwrap();
+    let store = holm_agent_bridge::ShaperSessionStore::new();
+    let sid = match store
+        .begin_shape(
+            &storage,
+            holm_agent_bridge::ShapeRequest {
+                mode: holm_agent_bridge::ShapeMode::CreateIsland,
+                instruction: "测试全量脱敏覆盖".to_string(),
+            },
+        )
+        .unwrap()
+    {
+        holm_agent_bridge::ShapeStep::NeedLlm { session_id, .. } => session_id,
+        other => panic!("expected NeedLlm, got {other:?}"),
+    };
+
+    let secrets = [
+        "alice.dev+tag@example.com",
+        "123456",
+        "9876543",
+        "sk-testsecretkey123456",
+        "ghp_1234567890abcdef",
+        "github_pat_11ABCDEF0123456789",
+        "AIzaSyDummyKey123456789",
+        "AKIAIOSFODNN7EXAMPLE",
+        "xoxb-1234567890-abcdef",
+        "eyJhbGciOiJIUzI1NiJ9.payload.sig",
+    ];
+    let broken = concat!(
+        r#"{"kind":"patch","summary":"ok","ops":[{"#,
+        r#""email":"alice.dev+tag@example.com","#,
+        r#""pin6":123456,"pin7":9876543,"keep5":12345,"word":"task-1234","#,
+        r#""sk":"sk-testsecretkey123456","#,
+        r#""ghp":"ghp_1234567890abcdef","#,
+        r#""pat":"github_pat_11ABCDEF0123456789","#,
+        r#""gcp":"AIzaSyDummyKey123456789","#,
+        r#""aws":"AKIAIOSFODNN7EXAMPLE","#,
+        r#""slack":"xoxb-1234567890-abcdef","#,
+        r#""auth":"Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig", bad}]}"#,
+    );
+
+    let step = store
+        .step_shape(&storage, &sid, broken, 1_765_950_000_000, 8 * 3600)
+        .unwrap();
+    let holm_agent_bridge::ShapeStep::NeedLlm { user_prompt, .. } = step else {
+        panic!("expected NeedLlm");
+    };
+
+    let context_section = user_prompt
+        .split("### JSON 语法错误位置")
+        .nth(1)
+        .expect("missing syntax caret section")
+        .split("### 上一次输出")
+        .next()
+        .unwrap();
+    let prev_section = user_prompt
+        .split("### 上一次输出")
+        .nth(1)
+        .expect("missing previous output section")
+        .split("### 原始上下文与需求")
+        .next()
+        .unwrap();
+
+    for secret in secrets {
+        assert!(
+            !context_section.contains(secret),
+            "syntax snippet leaked secret {secret:?}:\n{context_section}"
+        );
+        assert!(
+            !prev_section.contains(secret),
+            "clipped_prev leaked secret {secret:?}:\n{prev_section}"
+        );
+    }
+    assert!(
+        prev_section.contains("<email>")
+            && prev_section.contains("<num>")
+            && prev_section.contains("<redacted>"),
+        "expected redaction markers in clipped_prev:\n{prev_section}"
+    );
+    assert!(
+        prev_section.contains("\"keep5\":12345"),
+        "5-digit number should not be redacted:\n{prev_section}"
+    );
+    assert!(
+        prev_section.contains("\"word\":\"task-1234\""),
+        "word boundary must prevent task- from matching sk-:\n{prev_section}"
+    );
+}
+
+#[test]
+fn syntax_error_caret_aligns_on_stage1_text_and_after_redaction_length_change() {
+    let storage = holm_storage::HolmStorage::open_in_memory().unwrap();
+    let store = holm_agent_bridge::ShaperSessionStore::new();
+
+    // Case 1: Leading prose shifts line/col vs lenient_extract text (Stage 1 error source).
+    let sid1 = match store
+        .begin_shape(
+            &storage,
+            holm_agent_bridge::ShapeRequest {
+                mode: holm_agent_bridge::ShapeMode::CreateIsland,
+                instruction: "测试 Stage 1 源文本对齐".to_string(),
+            },
+        )
+        .unwrap()
+    {
+        holm_agent_bridge::ShapeStep::NeedLlm { session_id, .. } => session_id,
+        other => panic!("expected NeedLlm, got {other:?}"),
+    };
+    let with_prose = "以下是结果：\n{\"kind\":\"patch\",\"summary\":\"ok\",\"ops\":[bad]}";
+    let step1 = store
+        .step_shape(&storage, &sid1, with_prose, 1_765_950_000_000, 8 * 3600)
+        .unwrap();
+    let holm_agent_bridge::ShapeStep::NeedLlm {
+        user_prompt: p1, ..
+    } = step1
+    else {
+        panic!("expected NeedLlm");
+    };
+    let block1 = p1
+        .split("```text\n")
+        .nth(1)
+        .expect("missing text fence")
+        .split("\n```")
+        .next()
+        .unwrap();
+    let mut lines1 = block1.lines();
+    let code1 = lines1.next().unwrap();
+    let caret1 = lines1.next().unwrap();
+    let pos1 = caret1.chars().position(|c| c == '^').unwrap();
+    assert_eq!(
+        code1.chars().nth(pos1),
+        Some('b'),
+        "Stage 1 caret must point at 'b' in lenient text:\n{code1}\n{caret1}"
+    );
+
+    // Case 2: Redaction shrinks/expands multiple tokens before the failing column.
+    let sid2 = match store
+        .begin_shape(
+            &storage,
+            holm_agent_bridge::ShapeRequest {
+                mode: holm_agent_bridge::ShapeMode::CreateIsland,
+                instruction: "测试脱敏后 caret 对齐".to_string(),
+            },
+        )
+        .unwrap()
+    {
+        holm_agent_bridge::ShapeStep::NeedLlm { session_id, .. } => session_id,
+        other => panic!("expected NeedLlm, got {other:?}"),
+    };
+    let with_secrets = concat!(
+        r#"{"k":"sk-testsecretkey123456","#,
+        r#""e":"a@b.co","n":123456,"#,
+        r#""b":"Bearer abcdef123456","x":bad}"#,
+    );
+    let step2 = store
+        .step_shape(&storage, &sid2, with_secrets, 1_765_950_000_000, 8 * 3600)
+        .unwrap();
+    let holm_agent_bridge::ShapeStep::NeedLlm {
+        user_prompt: p2, ..
+    } = step2
+    else {
+        panic!("expected NeedLlm");
+    };
+    let block2 = p2
+        .split("```text\n")
+        .nth(1)
+        .expect("missing text fence")
+        .split("\n```")
+        .next()
+        .unwrap();
+    let mut lines2 = block2.lines();
+    let code2 = lines2.next().unwrap();
+    let caret2 = lines2.next().unwrap();
+    let pos2 = caret2.chars().position(|c| c == '^').unwrap();
+    assert!(
+        !code2.contains("sk-testsecretkey123456")
+            && !code2.contains("a@b.co")
+            && !code2.contains("123456")
+            && !code2.contains("abcdef123456"),
+        "snippet must be redacted:\n{code2}"
+    );
+    assert_eq!(
+        code2.chars().nth(pos2),
+        Some('b'),
+        "caret must still point at 'b' in 'bad' after redaction:\n{code2}\n{caret2}"
+    );
+}
+
+#[test]
+fn schema_entities_actions_field_is_not_lifted_to_root_on_bracket_mismatch() {
+    // Case 1: Mismatched `]` after `name` field right before a legitimate `actions` field inside
+    // `schema.entities.task.fields` must keep `actions` in `fields` and NOT lift it to root.
+    let dirty_single = concat!(
+        r#"{"kind":"create_island","ir_version":"0.5","#,
+        r#""meta":{"island_id":"wf_test","name":"工作流","icon":"calendar","accent":"indigo"},"#,
+        r#""schema":{"entities":{"task":{"fields":{"name":{"field_type":"text","required":true,"default":""],"#,
+        r#""actions":{"field_type":"text","required":false,"default":""}}}}},"#,
+        r#""state":{},"queries":{},"#,
+        r#""views":{"home":{"id":"home","type":"page","title":"首页"}},"#,
+        r#""actions":{"noop":{"confirm":null,"steps":[{"op":"toast","message":"ok","tone":"positive"}]}}}"#,
+    );
+
+    let out = normalize_output(dirty_single, &NormalizeContext::default())
+        .expect("bracket mismatch inside schema.entities should recover without lifting actions");
+    let v = &out.value;
+    assert!(
+        v["schema"]["entities"]["task"]["fields"]["actions"].is_object(),
+        "nested field 'actions' must stay inside schema.entities.task.fields: {v}"
+    );
+    assert!(
+        v["actions"]["noop"].is_object(),
+        "top-level actions section must remain intact: {v}"
+    );
+    assert!(
+        v["actions"].get("field_type").is_none(),
+        "nested field 'actions' must NOT be lifted to root.actions: {v}"
+    );
+
+    // Case 2: Even a 2-bracket mismatch `]}` before `actions` inside `schema.entities` must NOT
+    // pop all the way to root `actions`.
+    let dirty_pair = concat!(
+        r#"{"kind":"create_island","ir_version":"0.5","#,
+        r#""meta":{"island_id":"wf_test","name":"工作流","icon":"calendar","accent":"indigo"},"#,
+        r#""schema":{"entities":{"task":{"fields":{"name":{"field_type":"text","required":true,"default":""]},"#,
+        r#""actions":{"field_type":"text","required":false,"default":""}}}}},"#,
+        r#""state":{},"queries":{},"#,
+        r#""views":{"home":{"id":"home","type":"page","title":"首页"}},"#,
+        r#""actions":{"noop":{"confirm":null,"steps":[{"op":"toast","message":"ok","tone":"positive"}]}}}"#,
+    );
+    let out2 = normalize_output(dirty_pair, &NormalizeContext::default())
+        .expect("pair bracket mismatch inside schema.entities should not lift actions to root");
+    let v2 = &out2.value;
+    assert!(
+        v2["actions"]["noop"].is_object(),
+        "top-level actions section must remain intact: {v2}"
+    );
+    assert!(
+        v2["actions"].get("field_type").is_none(),
+        "nested field 'actions' must NOT be lifted to root.actions: {v2}"
+    );
+    assert!(
+        v2["schema"]["entities"]["task"].get("actions").is_some()
+            || v2["schema"]["entities"]["task"]["fields"]
+                .get("actions")
+                .is_some(),
+        "nested 'actions' must stay inside schema.entities.task: {v2}"
+    );
+}
+
+#[test]
+fn form_submit_action_only_unwraps_when_params_absent_or_empty() {
+    let base_form = |submit_action: Value| {
+        json!({
+            "kind": "create_island",
+            "ir_version": "0.5",
+            "meta": {"island_id": "form_test", "name": "表单", "icon": "calendar", "accent": "teal"},
+            "schema": {"entities": {"item": {"fields": {"name": {"field_type": "text", "required": true, "default": ""}}}}},
+            "state": {},
+            "queries": {},
+            "views": {
+                "home": {
+                    "id": "home",
+                    "type": "page",
+                    "title": "首页",
+                    "children": [{
+                        "id": "f1",
+                        "type": "form",
+                        "entity": "item",
+                        "mode": "create",
+                        "submit_action": submit_action,
+                        "children": [{"id": "i1", "type": "field_input", "field": "name", "label": "名称"}]
+                    }]
+                }
+            },
+            "actions": {}
+        })
+    };
+
+    // Absent, null, and empty object params unwrap to string action id.
+    for submit in [
+        json!({"action": "save_item"}),
+        json!({"action": "save_item", "params": null}),
+        json!({"action": "save_item", "params": {}}),
+    ] {
+        let out = normalize_value(base_form(submit.clone()), &NormalizeContext::default()).value;
+        assert_eq!(
+            out["views"]["home"]["children"][0]["submit_action"], "save_item",
+            "should unwrap {submit}"
+        );
+    }
+
+    // Non-empty params must NOT be silently dropped.
+    let with_params = json!({"action": "save_item", "params": {"record_id": "form.id"}});
+    let out = normalize_value(base_form(with_params.clone()), &NormalizeContext::default()).value;
+    assert_eq!(
+        out["views"]["home"]["children"][0]["submit_action"], with_params,
+        "must not silently drop non-empty submit_action.params"
+    );
+}

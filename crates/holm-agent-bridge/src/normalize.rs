@@ -157,20 +157,11 @@ pub fn auto_repair_shape_json(value: Value) -> Value {
     normalize_value(value, &NormalizeContext::default()).value
 }
 
-/// Builds the controlled `llm_output_parse_error` diagnostic for unrecoverable syntax.
-#[allow(dead_code)]
-pub(crate) fn json_syntax_diagnostic(err_msg: &str) -> Box<DiagnosticError> {
-    json_syntax_diagnostic_with_context(err_msg, None)
-}
-
 /// Builds the controlled `llm_output_parse_error` diagnostic. Keeps `hint` compact and
 /// single-line so it fits inside [`DiagnosticError::sanitized`]'s 240-char limit and UI banners;
 /// the self-heal prompt separately renders a fenced monospace caret snippet via
 /// [`extract_syntax_error_context`].
-pub(crate) fn json_syntax_diagnostic_with_context(
-    err_msg: &str,
-    _source_and_loc: Option<(&str, usize, usize)>,
-) -> Box<DiagnosticError> {
+pub(crate) fn json_syntax_diagnostic(err_msg: &str) -> Box<DiagnosticError> {
     Box::new(DiagnosticError::sanitized(
         1,
         "shape_output",
@@ -184,7 +175,9 @@ pub(crate) fn json_syntax_diagnostic_with_context(
 }
 
 /// Parses `at line L column C` from a `Gate 1` `invalid_json_syntax` diagnostic hint and builds a
-/// redacted monospace snippet with a `^` pointer beneath the failing character against `raw`.
+/// redacted monospace snippet with a `^` pointer beneath the failing character. Prefers the
+/// `lenient_extract` text when present because Stage 1 `serde_json` errors are reported against
+/// that transformed text.
 pub(crate) fn extract_syntax_error_context(
     raw: &str,
     hint: &str,
@@ -192,9 +185,9 @@ pub(crate) fn extract_syntax_error_context(
     let (line, col) = parse_line_col_from_hint(hint)?;
     let trimmed = raw.trim_start_matches('\u{feff}').trim();
     let fenced = strip_markdown_json_fence(trimmed);
-    let snippet = build_syntax_caret_snippet(&fenced, line, col).or_else(|| {
-        lenient_extract(&fenced).and_then(|l| build_syntax_caret_snippet(&l.text, line, col))
-    })?;
+    let snippet = lenient_extract(&fenced)
+        .and_then(|l| build_syntax_caret_snippet(&l.text, line, col))
+        .or_else(|| build_syntax_caret_snippet(&fenced, line, col))?;
     Some((line, col, snippet))
 }
 
@@ -214,7 +207,8 @@ fn parse_line_col_from_hint(hint: &str) -> Option<(usize, usize)> {
 
 /// Formats a compact single-line window around `(line, col)` (1-based; `serde_json::Error::column()`
 /// reports a 1-based UTF-8 byte offset within the line) with a `^` pointer beneath the failing
-/// character. Masks long digit runs and obvious secret-like tokens.
+/// character. Redacts emails, 6+ digit runs, and common secret/credential prefixes while keeping
+/// the caret aligned with the redacted text.
 fn build_syntax_caret_snippet(src: &str, line: usize, col: usize) -> Option<String> {
     if line == 0 || col == 0 {
         return None;
@@ -235,51 +229,243 @@ fn build_syntax_caret_snippet(src: &str, line: usize, col: usize) -> Option<Stri
     let prefix = if start > 0 { "…" } else { "" };
     let suffix = if end < chars.len() { "…" } else { "" };
     let raw_window: String = chars[start..end].iter().collect();
-    let redacted = redact_snippet_tokens(&raw_window);
-    let caret_offset = prefix.chars().count() + err_char_idx.saturating_sub(start);
-    let caret_pad: String = " ".repeat(caret_offset.min(redacted.chars().count() + 1));
+    let (redacted, mapped_caret) =
+        redact_snippet_tokens_with_caret(&raw_window, Some(err_char_idx.saturating_sub(start)));
+    let caret_offset = prefix.chars().count() + mapped_caret;
+    let caret_pad: String =
+        " ".repeat(caret_offset.min(prefix.chars().count() + redacted.chars().count()));
     Some(format!("{prefix}{redacted}{suffix}\n{caret_pad}^"))
 }
 
-/// Lightly redacts obvious secret/PII-shaped tokens (emails, `sk-...` keys, 6+ digit runs) inside
-/// a diagnostic window without disturbing JSON punctuation or structural keys.
-fn redact_snippet_tokens(window: &str) -> String {
+const SECRET_PREFIXES: &[(&str, usize)] = &[
+    ("github_pat_", 15),
+    ("sk_live_", 12),
+    ("sk_test_", 12),
+    ("pk_live_", 12),
+    ("rk_live_", 12),
+    ("glpat-", 10),
+    ("ghp_", 8),
+    ("gho_", 8),
+    ("ghu_", 8),
+    ("ghs_", 8),
+    ("ghr_", 8),
+    ("AIza", 8),
+    ("AKIA", 8),
+    ("ASIA", 8),
+    ("xox", 8),
+    ("sk-", 8),
+];
+
+/// Redacts obvious secret/PII-shaped tokens (emails, `Bearer ` credentials, common API/token
+/// prefixes such as `sk-`/`ghp_`/`github_pat_`/`AIza`/`AKIA`/`xox`, and 6+ consecutive digits)
+/// without disturbing JSON punctuation or structural keys.
+pub(crate) fn redact_snippet_tokens(window: &str) -> String {
+    redact_snippet_tokens_with_caret(window, None).0
+}
+
+fn redact_snippet_tokens_with_caret(window: &str, caret_idx: Option<usize>) -> (String, usize) {
     let mut out = String::with_capacity(window.len());
     let chars: Vec<char> = window.chars().collect();
+    let mut out_chars = 0usize;
+    let mut mapped_caret: Option<usize> = None;
     let mut i = 0;
+
+    let push_literal = |out: &mut String,
+                        out_chars: &mut usize,
+                        mapped_caret: &mut Option<usize>,
+                        start: usize,
+                        end: usize| {
+        for (offset, ch) in chars[start..end].iter().enumerate() {
+            if mapped_caret.is_none() && caret_idx == Some(start + offset) {
+                *mapped_caret = Some(*out_chars);
+            }
+            out.push(*ch);
+            *out_chars += 1;
+        }
+    };
+
+    let push_replacement = |out: &mut String,
+                            out_chars: &mut usize,
+                            mapped_caret: &mut Option<usize>,
+                            start: usize,
+                            end: usize,
+                            rep: &str| {
+        if let Some(target) = caret_idx {
+            if mapped_caret.is_none() && target >= start && target < end {
+                *mapped_caret = Some(*out_chars);
+            }
+        }
+        out.push_str(rep);
+        *out_chars += rep.chars().count();
+    };
+
     while i < chars.len() {
-        if chars[i] == 's' && chars.get(i + 1) == Some(&'k') && chars.get(i + 2) == Some(&'-') {
-            let mut j = i + 3;
-            while j < chars.len()
-                && (chars[j].is_ascii_alphanumeric() || chars[j] == '_' || chars[j] == '-')
-            {
-                j += 1;
-            }
-            if j - i >= 8 {
-                out.push_str("<redacted>");
-                i = j;
-                continue;
-            }
+        if let Some((prefix_end, tok_end)) = match_bearer_token(&chars, i) {
+            push_literal(&mut out, &mut out_chars, &mut mapped_caret, i, prefix_end);
+            push_replacement(
+                &mut out,
+                &mut out_chars,
+                &mut mapped_caret,
+                prefix_end,
+                tok_end,
+                "<redacted>",
+            );
+            i = tok_end;
+            continue;
+        }
+        if let Some(tok_end) = match_secret_prefix(&chars, i) {
+            push_replacement(
+                &mut out,
+                &mut out_chars,
+                &mut mapped_caret,
+                i,
+                tok_end,
+                "<redacted>",
+            );
+            i = tok_end;
+            continue;
+        }
+        if let Some(email_end) = match_email_token(&chars, i) {
+            push_replacement(
+                &mut out,
+                &mut out_chars,
+                &mut mapped_caret,
+                i,
+                email_end,
+                "<email>",
+            );
+            i = email_end;
+            continue;
         }
         if chars[i].is_ascii_digit() {
             let mut j = i;
             while j < chars.len() && chars[j].is_ascii_digit() {
                 j += 1;
             }
-            if j - i >= 8 {
-                out.push_str("<num>");
+            if j - i >= 6 {
+                push_replacement(&mut out, &mut out_chars, &mut mapped_caret, i, j, "<num>");
             } else {
-                for ch in &chars[i..j] {
-                    out.push(*ch);
-                }
+                push_literal(&mut out, &mut out_chars, &mut mapped_caret, i, j);
             }
             i = j;
             continue;
         }
-        out.push(chars[i]);
+        push_literal(&mut out, &mut out_chars, &mut mapped_caret, i, i + 1);
         i += 1;
     }
-    out
+
+    (out, mapped_caret.unwrap_or(out_chars))
+}
+
+fn is_word_boundary(chars: &[char], idx: usize) -> bool {
+    idx == 0 || !(chars[idx - 1].is_ascii_alphanumeric() || chars[idx - 1] == '_')
+}
+
+fn match_bearer_token(chars: &[char], start: usize) -> Option<(usize, usize)> {
+    if !is_word_boundary(chars, start) {
+        return None;
+    }
+    const WORD: &[u8] = b"bearer";
+    if start + WORD.len() >= chars.len() {
+        return None;
+    }
+    for (k, b) in WORD.iter().enumerate() {
+        if !chars[start + k].is_ascii() || chars[start + k].to_ascii_lowercase() as u8 != *b {
+            return None;
+        }
+    }
+    let mut prefix_end = start + WORD.len();
+    while prefix_end < chars.len() && matches!(chars[prefix_end], ' ' | '\t') {
+        prefix_end += 1;
+    }
+    if prefix_end == start + WORD.len() {
+        return None;
+    }
+    let mut tok_end = prefix_end;
+    while tok_end < chars.len() && is_bearer_token_char(chars[tok_end]) {
+        tok_end += 1;
+    }
+    (tok_end > prefix_end).then_some((prefix_end, tok_end))
+}
+
+fn is_bearer_token_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '~' | '+' | '/' | '=' | '-')
+}
+
+fn match_secret_prefix(chars: &[char], start: usize) -> Option<usize> {
+    if !is_word_boundary(chars, start) {
+        return None;
+    }
+    for &(prefix, min_total_len) in SECRET_PREFIXES {
+        let mut p_idx = 0usize;
+        let mut matched = true;
+        for pch in prefix.chars() {
+            if chars.get(start + p_idx) != Some(&pch) {
+                matched = false;
+                break;
+            }
+            p_idx += 1;
+        }
+        if !matched {
+            continue;
+        }
+        let mut j = start + p_idx;
+        while j < chars.len()
+            && (chars[j].is_ascii_alphanumeric() || chars[j] == '_' || chars[j] == '-')
+        {
+            j += 1;
+        }
+        if j - start >= min_total_len {
+            return Some(j);
+        }
+    }
+    None
+}
+
+fn is_email_local_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '%' | '+' | '-')
+}
+
+fn match_email_token(chars: &[char], start: usize) -> Option<usize> {
+    if start > 0 && is_email_local_char(chars[start - 1]) {
+        return None;
+    }
+    if !chars[start].is_ascii_alphanumeric() {
+        return None;
+    }
+    let mut j = start;
+    while j < chars.len() && is_email_local_char(chars[j]) {
+        j += 1;
+    }
+    if j == start || chars.get(j) != Some(&'@') || chars[j - 1] == '.' {
+        return None;
+    }
+    let domain_start = j + 1;
+    let mut domain_end = domain_start;
+    while domain_end < chars.len()
+        && (chars[domain_end].is_ascii_alphanumeric()
+            || chars[domain_end] == '.'
+            || chars[domain_end] == '-')
+    {
+        domain_end += 1;
+    }
+    // Avoid swallowing trailing punctuation like "alice@example.com.".
+    while domain_end > domain_start && matches!(chars[domain_end - 1], '.' | '-') {
+        domain_end -= 1;
+    }
+    let domain = &chars[domain_start..domain_end];
+    if domain.is_empty() || domain[0] == '.' || domain[0] == '-' {
+        return None;
+    }
+    if domain.windows(2).any(|w| w == ['.', '.']) {
+        return None;
+    }
+    let last_dot = domain.iter().rposition(|&c| c == '.')?;
+    let tld = &domain[last_dot + 1..];
+    if tld.len() < 2 || !tld.iter().all(|c| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    Some(domain_end)
 }
 
 fn extract_json_value(raw: &str, log: &mut RepairLog) -> Result<Value, Box<DiagnosticError>> {
@@ -318,10 +504,7 @@ fn extract_json_value(raw: &str, log: &mut RepairLog) -> Result<Value, Box<Diagn
             }
             return Ok(recovered);
         }
-        return Err(json_syntax_diagnostic_with_context(
-            &first_err.to_string(),
-            Some((&fenced, first_err.line(), first_err.column())),
-        ));
+        return Err(json_syntax_diagnostic(&first_err.to_string()));
     };
     let stage1_err = match serde_json::from_str::<Value>(&lenient.text) {
         Ok(val) => {
@@ -360,10 +543,7 @@ fn extract_json_value(raw: &str, log: &mut RepairLog) -> Result<Value, Box<Diagn
         return Ok(recovered);
     }
 
-    Err(json_syntax_diagnostic_with_context(
-        &stage1_err.to_string(),
-        Some((&lenient.text, stage1_err.line(), stage1_err.column())),
-    ))
+    Err(json_syntax_diagnostic(&stage1_err.to_string()))
 }
 
 /// Normalizes comments, trailing/duplicate commas, smart/single-quoted JSON tokens, invalid `\'`
@@ -1117,7 +1297,12 @@ fn choose_closing_pop_count(
                 && matches!(stack[1].1.as_deref(), Some("meta" | "schema"))
             {
                 let rem = stack.len().saturating_sub(emitted_len);
-                if rem == 2 || key == "actions" {
+                let in_schema_entities = stack[1].1.as_deref() == Some("schema")
+                    && stack
+                        .iter()
+                        .skip(2)
+                        .any(|(_, kn)| kn.as_deref() == Some("entities"));
+                if rem == 2 || (key == "actions" && !in_schema_entities) {
                     return Some(stack.len() - 1);
                 }
             }
@@ -2463,17 +2648,24 @@ fn normalize_view_node_json(
         }
         "form" => {
             if let Some(Value::Object(binding)) = obj.get("submit_action").cloned() {
-                if let Some(Value::String(action_id)) = binding.get("action") {
-                    if log.apply(
-                        "repair_envelope_fields",
-                        &join_key(path, "submit_action"),
-                        "action_binding",
-                        "string",
-                    ) {
-                        obj.insert(
-                            "submit_action".to_string(),
-                            Value::String(action_id.clone()),
-                        );
+                let params_empty_or_absent = match binding.get("params") {
+                    None | Some(Value::Null) => true,
+                    Some(Value::Object(map)) => map.is_empty(),
+                    Some(_) => false,
+                };
+                if params_empty_or_absent {
+                    if let Some(Value::String(action_id)) = binding.get("action") {
+                        if log.apply(
+                            "repair_envelope_fields",
+                            &join_key(path, "submit_action"),
+                            "action_binding",
+                            "string",
+                        ) {
+                            obj.insert(
+                                "submit_action".to_string(),
+                                Value::String(action_id.clone()),
+                            );
+                        }
                     }
                 }
             }

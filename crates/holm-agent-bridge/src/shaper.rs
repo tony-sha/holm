@@ -1236,7 +1236,10 @@ fn build_self_heal_prompt(
     });
     let capped: Vec<&DiagnosticError> = ordered.into_iter().take(MAX_HEAL_DIAGNOSTICS).collect();
     let diag_json = serde_json::to_string_pretty(&capped).unwrap_or_else(|_| "[]".to_string());
-    let clipped_prev = clip_utf8_bytes(previous_raw_output, MAX_HEAL_PREV_OUTPUT_BYTES);
+    let clipped_prev = clip_utf8_bytes(
+        &crate::normalize::redact_snippet_tokens(previous_raw_output),
+        MAX_HEAL_PREV_OUTPUT_BYTES,
+    );
 
     let syntax_context_block = capped
         .iter()
