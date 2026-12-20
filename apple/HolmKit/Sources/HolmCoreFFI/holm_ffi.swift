@@ -648,6 +648,12 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func deleteIsland(islandId: String, nowMs: Int64) throws 
     
     /**
+     * Soft-deletes a single exact record identified by `(island_id, entity_id, record_id)`,
+     * emitting a `record_delete` sync tombstone in `oplog`.
+     */
+    func deleteRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) throws 
+    
+    /**
      * Soft-deletes a Shaper Memory (syncable tombstone with HLC LWW).
      */
     func deleteShaperMemory(memoryId: String, nowMs: Int64) throws 
@@ -1032,6 +1038,20 @@ open func commitShape(sessionId: String, nowMs: Int64)throws  -> FfiRevisionInfo
 open func deleteIsland(islandId: String, nowMs: Int64)throws   {try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_method_holmengine_delete_island(self.uniffiClonePointer(),
         FfiConverterString.lower(islandId),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+}
+}
+    
+    /**
+     * Soft-deletes a single exact record identified by `(island_id, entity_id, record_id)`,
+     * emitting a `record_delete` sync tombstone in `oplog`.
+     */
+open func deleteRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64)throws   {try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_delete_record(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(entityId),
+        FfiConverterString.lower(recordId),
         FfiConverterInt64.lower(nowMs),$0
     )
 }
@@ -1639,11 +1659,13 @@ public struct FfiActionOutcome {
     public var toasts: [FfiToastEffect]
     public var haptics: [FfiHapticStyle]
     public var mutated: Bool
+    public var insertedRecords: [FfiInsertedRecordRef]
+    public var hadDelete: Bool
     public var resolvedArena: FfiResolvedArena?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(succeeded: Bool, newState: [String: FfiHolmValue], fieldErrors: [String: String], navigation: [FfiNavigationInstruction], toasts: [FfiToastEffect], haptics: [FfiHapticStyle], mutated: Bool, resolvedArena: FfiResolvedArena?) {
+    public init(succeeded: Bool, newState: [String: FfiHolmValue], fieldErrors: [String: String], navigation: [FfiNavigationInstruction], toasts: [FfiToastEffect], haptics: [FfiHapticStyle], mutated: Bool, insertedRecords: [FfiInsertedRecordRef], hadDelete: Bool, resolvedArena: FfiResolvedArena?) {
         self.succeeded = succeeded
         self.newState = newState
         self.fieldErrors = fieldErrors
@@ -1651,6 +1673,8 @@ public struct FfiActionOutcome {
         self.toasts = toasts
         self.haptics = haptics
         self.mutated = mutated
+        self.insertedRecords = insertedRecords
+        self.hadDelete = hadDelete
         self.resolvedArena = resolvedArena
     }
 }
@@ -1683,6 +1707,12 @@ extension FfiActionOutcome: Equatable, Hashable {
         if lhs.mutated != rhs.mutated {
             return false
         }
+        if lhs.insertedRecords != rhs.insertedRecords {
+            return false
+        }
+        if lhs.hadDelete != rhs.hadDelete {
+            return false
+        }
         if lhs.resolvedArena != rhs.resolvedArena {
             return false
         }
@@ -1697,6 +1727,8 @@ extension FfiActionOutcome: Equatable, Hashable {
         hasher.combine(toasts)
         hasher.combine(haptics)
         hasher.combine(mutated)
+        hasher.combine(insertedRecords)
+        hasher.combine(hadDelete)
         hasher.combine(resolvedArena)
     }
 }
@@ -1717,6 +1749,8 @@ public struct FfiConverterTypeFfiActionOutcome: FfiConverterRustBuffer {
                 toasts: FfiConverterSequenceTypeFfiToastEffect.read(from: &buf), 
                 haptics: FfiConverterSequenceTypeFfiHapticStyle.read(from: &buf), 
                 mutated: FfiConverterBool.read(from: &buf), 
+                insertedRecords: FfiConverterSequenceTypeFfiInsertedRecordRef.read(from: &buf), 
+                hadDelete: FfiConverterBool.read(from: &buf), 
                 resolvedArena: FfiConverterOptionTypeFfiResolvedArena.read(from: &buf)
         )
     }
@@ -1729,6 +1763,8 @@ public struct FfiConverterTypeFfiActionOutcome: FfiConverterRustBuffer {
         FfiConverterSequenceTypeFfiToastEffect.write(value.toasts, into: &buf)
         FfiConverterSequenceTypeFfiHapticStyle.write(value.haptics, into: &buf)
         FfiConverterBool.write(value.mutated, into: &buf)
+        FfiConverterSequenceTypeFfiInsertedRecordRef.write(value.insertedRecords, into: &buf)
+        FfiConverterBool.write(value.hadDelete, into: &buf)
         FfiConverterOptionTypeFfiResolvedArena.write(value.resolvedArena, into: &buf)
     }
 }
@@ -3470,6 +3506,76 @@ public func FfiConverterTypeFfiImportRowPreview_lift(_ buf: RustBuffer) throws -
 #endif
 public func FfiConverterTypeFfiImportRowPreview_lower(_ value: FfiImportRowPreview) -> RustBuffer {
     return FfiConverterTypeFfiImportRowPreview.lower(value)
+}
+
+
+public struct FfiInsertedRecordRef {
+    public var entityId: String
+    public var recordId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(entityId: String, recordId: String) {
+        self.entityId = entityId
+        self.recordId = recordId
+    }
+}
+
+#if compiler(>=6)
+extension FfiInsertedRecordRef: Sendable {}
+#endif
+
+
+extension FfiInsertedRecordRef: Equatable, Hashable {
+    public static func ==(lhs: FfiInsertedRecordRef, rhs: FfiInsertedRecordRef) -> Bool {
+        if lhs.entityId != rhs.entityId {
+            return false
+        }
+        if lhs.recordId != rhs.recordId {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(entityId)
+        hasher.combine(recordId)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiInsertedRecordRef: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiInsertedRecordRef {
+        return
+            try FfiInsertedRecordRef(
+                entityId: FfiConverterString.read(from: &buf), 
+                recordId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiInsertedRecordRef, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.entityId, into: &buf)
+        FfiConverterString.write(value.recordId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiInsertedRecordRef_lift(_ buf: RustBuffer) throws -> FfiInsertedRecordRef {
+    return try FfiConverterTypeFfiInsertedRecordRef.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiInsertedRecordRef_lower(_ value: FfiInsertedRecordRef) -> RustBuffer {
+    return FfiConverterTypeFfiInsertedRecordRef.lower(value)
 }
 
 
@@ -10095,6 +10201,31 @@ fileprivate struct FfiConverterSequenceTypeFfiImportRowPreview: FfiConverterRust
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiInsertedRecordRef: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiInsertedRecordRef]
+
+    public static func write(_ value: [FfiInsertedRecordRef], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiInsertedRecordRef.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiInsertedRecordRef] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiInsertedRecordRef]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiInsertedRecordRef.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiIslandSummary: FfiConverterRustBuffer {
     typealias SwiftType = [FfiIslandSummary]
 
@@ -10741,6 +10872,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_delete_island() != 38040) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_delete_record() != 42781) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_delete_shaper_memory() != 20206) {

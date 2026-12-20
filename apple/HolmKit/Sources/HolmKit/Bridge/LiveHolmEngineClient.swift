@@ -643,6 +643,14 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         }
     }
 
+    public func deleteRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws {
+        do {
+            try engine.deleteRecord(islandId: islandId, entityId: entityId, recordId: recordId, nowMs: nowMs)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
     public func restoreBuiltInSeeds() async throws -> [String] {
         do {
             return try installBundledSeedsIfEmpty()
@@ -1152,7 +1160,11 @@ public actor LiveHolmEngineClient: HolmEngineClient {
             toast: toast,
             haptic: haptic,
             viewState: fromFfiMap(outcome.newState),
-            mutated: outcome.mutated
+            mutated: outcome.mutated,
+            insertedRecords: outcome.insertedRecords.map {
+                InsertedRecordRef(entityId: $0.entityId, recordId: $0.recordId)
+            },
+            hadDelete: outcome.hadDelete
         )
     }
 

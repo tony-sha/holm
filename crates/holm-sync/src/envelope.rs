@@ -283,9 +283,18 @@ pub fn open_envelope(
     })?;
 
     let is_global_prefs = batch.island_id == holm_storage::GLOBAL_PREFS_ISLAND_ID;
+    let has_island_delete = batch
+        .ops
+        .iter()
+        .any(|op| op.op_kind == holm_storage::op_kind::ISLAND_DELETE);
+    let all_island_delete = !batch.ops.is_empty()
+        && batch
+            .ops
+            .iter()
+            .all(|op| op.op_kind == holm_storage::op_kind::ISLAND_DELETE);
     let version_ok = match batch.batch_version {
-        BATCH_VERSION => !is_global_prefs,
-        BATCH_VERSION_GLOBAL_PREFS => is_global_prefs,
+        BATCH_VERSION => !is_global_prefs && !has_island_delete,
+        BATCH_VERSION_GLOBAL_PREFS => is_global_prefs || all_island_delete,
         _ => false,
     };
     if !version_ok {

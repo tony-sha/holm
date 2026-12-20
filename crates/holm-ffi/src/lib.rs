@@ -383,6 +383,20 @@ impl HolmEngine {
         storage.delete_island(&island_id, now_ms)?;
         Ok(())
     }
+
+    /// Soft-deletes a single exact record identified by `(island_id, entity_id, record_id)`,
+    /// emitting a `record_delete` sync tombstone in `oplog`.
+    pub fn delete_record(
+        &self,
+        island_id: String,
+        entity_id: String,
+        record_id: String,
+        now_ms: i64,
+    ) -> Result<(), HolmFfiError> {
+        let storage = self.lock_storage()?;
+        storage.soft_delete_record(&island_id, &entity_id, &record_id, now_ms)?;
+        Ok(())
+    }
 }
 
 impl HolmEngine {

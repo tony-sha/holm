@@ -62,5 +62,19 @@ struct HolmEngineServiceDispatchTests {
         _ = try await service.restoreBuiltInSeeds()
         let afterRestore = try await service.listIslands()
         #expect(afterRestore.contains(where: { $0.islandId == "caffeine_tracker" }))
+
+        // 5. Exact deleteRecord dynamically dispatches through HolmEngineService to LiveHolmEngineClient.
+        let outcome = try await service.executeAction(
+            islandId: "caffeine_tracker",
+            actionId: "quick_add",
+            args: ["drink": .text("Espresso"), "mg": .int(65), "size_ml": .int(30)],
+            viewId: "home"
+        )
+        #expect(outcome.insertedRecords.count == 1)
+        #expect(!outcome.hadDelete)
+        let ref = outcome.insertedRecords[0]
+        try await service.deleteRecord(islandId: "caffeine_tracker", entityId: ref.entityId, recordId: ref.recordId)
+        let afterUndo = try await service.listIslands()
+        #expect(afterUndo.first(where: { $0.islandId == "caffeine_tracker" })?.recordCount == 0)
     }
 }

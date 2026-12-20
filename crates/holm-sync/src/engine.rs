@@ -271,50 +271,65 @@ pub fn prepare_push_with_options(
     let mut out = Vec::new();
 
     for (island_id, island_entries) in by_island {
-        let mut current: Vec<SyncOpEnvelope> = Vec::new();
-        let mut est_bytes: usize = 256;
+        let is_global_prefs = island_id == GLOBAL_PREFS_ISLAND_ID;
+        let (v2_entries, v1_entries): (Vec<OplogEntry>, Vec<OplogEntry>) = island_entries
+            .into_iter()
+            .partition(|e| is_global_prefs || e.op_kind == op_kind::ISLAND_DELETE);
 
-        for entry in island_entries {
-            let env = SyncOpEnvelope {
-                op_id: entry.op_id,
-                op_kind: entry.op_kind,
-                hlc_ts: entry.hlc_ts,
-                payload_json: entry.payload_json,
-            };
-            let op_size = env.op_id.len()
-                + env.op_kind.len()
-                + env.hlc_ts.len()
-                + env.payload_json.len()
-                + 64;
+        for (batch_version, entries_group) in [
+            (BATCH_VERSION, v1_entries),
+            (BATCH_VERSION_GLOBAL_PREFS, v2_entries),
+        ] {
+            if entries_group.is_empty() {
+                continue;
+            }
+            let mut current: Vec<SyncOpEnvelope> = Vec::new();
+            let mut est_bytes: usize = 256;
 
-            let would_exceed = !current.is_empty()
-                && (current.len() >= MAX_OPS_PER_BLOB
-                    || est_bytes + op_size > MAX_UNCOMPRESSED_BATCH_BYTES);
-            if would_exceed {
-                let batch_ops = std::mem::take(&mut current);
-                est_bytes = 256;
+            for entry in entries_group {
+                let env = SyncOpEnvelope {
+                    op_id: entry.op_id,
+                    op_kind: entry.op_kind,
+                    hlc_ts: entry.hlc_ts,
+                    payload_json: entry.payload_json,
+                };
+                let op_size = env.op_id.len()
+                    + env.op_kind.len()
+                    + env.hlc_ts.len()
+                    + env.payload_json.len()
+                    + 64;
+
+                let would_exceed = !current.is_empty()
+                    && (current.len() >= MAX_OPS_PER_BLOB
+                        || est_bytes + op_size > MAX_UNCOMPRESSED_BATCH_BYTES);
+                if would_exceed {
+                    let batch_ops = std::mem::take(&mut current);
+                    est_bytes = 256;
+                    out.push(seal_island_batch(
+                        storage,
+                        master_key,
+                        device_id,
+                        &island_id,
+                        batch_version,
+                        batch_ops,
+                        &mut used_names,
+                    )?);
+                }
+                est_bytes += op_size;
+                current.push(env);
+            }
+
+            if !current.is_empty() {
                 out.push(seal_island_batch(
                     storage,
                     master_key,
                     device_id,
                     &island_id,
-                    batch_ops,
+                    batch_version,
+                    current,
                     &mut used_names,
                 )?);
             }
-            est_bytes += op_size;
-            current.push(env);
-        }
-
-        if !current.is_empty() {
-            out.push(seal_island_batch(
-                storage,
-                master_key,
-                device_id,
-                &island_id,
-                current,
-                &mut used_names,
-            )?);
         }
     }
 
@@ -326,6 +341,7 @@ fn seal_island_batch(
     master_key: &MasterKey,
     device_id: &str,
     island_id: &str,
+    batch_version: u8,
     ops: Vec<SyncOpEnvelope>,
     used_names: &mut HashSet<String>,
 ) -> Result<EncryptedDeltaBlob> {
@@ -340,11 +356,6 @@ fn seal_island_batch(
     let op_ids: Vec<String> = ops.iter().map(|o| o.op_id.clone()).collect();
 
     let seq = storage.next_push_seq(device_id, 0)?;
-    let batch_version = if island_id == GLOBAL_PREFS_ISLAND_ID {
-        BATCH_VERSION_GLOBAL_PREFS
-    } else {
-        BATCH_VERSION
-    };
     let batch = SyncDeltaBatch {
         batch_version,
         island_id: island_id.to_string(),

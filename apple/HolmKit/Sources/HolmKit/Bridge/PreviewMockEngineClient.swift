@@ -441,7 +441,9 @@ public actor PreviewMockEngineClient: HolmEngineClient {
                 arena: arena,
                 toast: ToastMessage(message: "已记录 \(drink) (+\(mg)mg)", tone: .positive),
                 haptic: .success,
-                viewState: nextViewState
+                viewState: nextViewState,
+                mutated: true,
+                insertedRecords: [InsertedRecordRef(entityId: "entry", recordId: record.id)]
             )
 
         case ("caffeine_tracker", "save_intake"):
@@ -460,6 +462,7 @@ public actor PreviewMockEngineClient: HolmEngineClient {
             let category = formDraft["category"]?.stringValue ?? "coffee"
             let takenAtMs = formDraft["taken_at"]?.intValue ?? nowMs
             let note = formDraft["note"]?.stringValue ?? ""
+            var inserted: [InsertedRecordRef] = []
             if let editId = params["record_id"]?.stringValue,
                let idx = caffeineRecords.firstIndex(where: { $0.id == editId }) {
                 caffeineRecords[idx].drink = drink
@@ -468,9 +471,10 @@ public actor PreviewMockEngineClient: HolmEngineClient {
                 caffeineRecords[idx].takenAtMs = takenAtMs
                 caffeineRecords[idx].note = note
             } else {
+                let newId = "caf_\(UUID().uuidString.prefix(8))"
                 caffeineRecords.insert(
                     IntakeRecord(
-                        id: "caf_\(UUID().uuidString.prefix(8))",
+                        id: newId,
                         drink: drink,
                         mg: mg,
                         category: category,
@@ -479,6 +483,7 @@ public actor PreviewMockEngineClient: HolmEngineClient {
                     ),
                     at: 0
                 )
+                inserted = [InsertedRecordRef(entityId: "entry", recordId: newId)]
             }
             let arena = try buildArena(
                 islandId: islandId,
@@ -494,7 +499,9 @@ public actor PreviewMockEngineClient: HolmEngineClient {
                 navigation: .dismiss,
                 toast: ToastMessage(message: "已保存咖啡因记录", tone: .positive),
                 haptic: .success,
-                viewState: nextViewState
+                viewState: nextViewState,
+                mutated: true,
+                insertedRecords: inserted
             )
 
         case ("caffeine_tracker", "delete_intake"):
@@ -515,7 +522,9 @@ public actor PreviewMockEngineClient: HolmEngineClient {
                 navigation: viewId == "home" ? nil : .dismiss,
                 toast: ToastMessage(message: "记录已删除", tone: .neutral),
                 haptic: .warning,
-                viewState: nextViewState
+                viewState: nextViewState,
+                mutated: true,
+                hadDelete: true
             )
 
         // MARK: Daily Ledger Actions
@@ -1185,6 +1194,20 @@ public actor PreviewMockEngineClient: HolmEngineClient {
         default:
             break
         }
+    }
+
+    public func deleteRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws {
+        switch islandId {
+        case "caffeine_tracker":
+            caffeineRecords.removeAll { $0.id == recordId }
+        case "daily_ledger":
+            ledgerRecords.removeAll { $0.id == recordId }
+        case "habit_pulse":
+            habitRecords.removeAll { $0.id == recordId }
+        default:
+            customRecordsByIsland[islandId]?.removeAll { $0.id == recordId }
+        }
+        refreshIslandRecordCounts()
     }
 
     public func restoreBuiltInSeeds() async throws -> [String] {

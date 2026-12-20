@@ -576,7 +576,6 @@ public final class IslandStore {
         let draft = formKey.map { formDraftStore.draft(for: $0) } ?? [:]
         let effectiveViewId = overrideViewId ?? currentViewId
         let effectiveParams = overrideParams ?? routeParams
-        let beforeRecordKeys = Self.collectRecordKeys(from: arena)
 
         do {
             let outcome = try await engine.executeAction(
@@ -626,21 +625,15 @@ public final class IslandStore {
 
             guard self.currentIslandId == islandId else { return }
 
-            let undoCandidate: UndoRecordEntry? = {
-                guard outcome.succeeded, outcome.mutated else { return nil }
-                let afterEntries = Self.collectUndoEntries(from: arena)
-                let newlyAdded = afterEntries.filter { !beforeRecordKeys.contains($0.recordKey) }
-                guard newlyAdded.count == 1, let single = newlyAdded.first, single.deleteAction != nil else {
-                    return nil
-                }
-                return single
-            }()
-
-            if let undoEntry = undoCandidate, let deleteAction = undoEntry.deleteAction {
+            if outcome.succeeded,
+               outcome.mutated,
+               !outcome.hadDelete,
+               outcome.insertedRecords.count == 1,
+               let insertedRef = outcome.insertedRecords.first {
                 let message = outcome.toast?.message ?? (
                     HolmKitL10n.isEnglish()
-                        ? "Logged \(undoEntry.title)"
-                        : "已记录「\(undoEntry.title)」"
+                        ? "Entry saved"
+                        : "已记录"
                 )
                 let undoLabel = HolmKitL10n.isEnglish() ? "Undo" : "撤回"
                 showToast(
@@ -649,7 +642,7 @@ public final class IslandStore {
                     duration: .seconds(4)
                 ) { [weak self] in
                     guard let self else { return }
-                    await self.undoInsertedRecord(deleteAction, islandId: islandId)
+                    await self.undoInsertedRecord(insertedRef, islandId: islandId)
                 }
             } else if let toast = outcome.toast {
                 showToast(toast)
@@ -796,20 +789,14 @@ public final class IslandStore {
         }
     }
 
-    private func undoInsertedRecord(_ deleteAction: ActionInvocation, islandId: String) async {
+    private func undoInsertedRecord(_ insertedRef: InsertedRecordRef, islandId: String) async {
         do {
-            let outcome = try await engine.executeAction(
+            try await engine.deleteRecord(
                 islandId: islandId,
-                actionId: deleteAction.actionId,
-                args: deleteAction.args,
-                formDraft: [:],
-                viewId: "home",
-                params: [:],
-                viewState: currentIslandId == islandId ? viewState : [:]
+                entityId: insertedRef.entityId,
+                recordId: insertedRef.recordId
             )
-            if outcome.mutated {
-                notifyLocalMutated()
-            }
+            notifyLocalMutated()
             if currentIslandId == islandId {
                 await reloadCurrentIsland()
             } else {
@@ -826,40 +813,6 @@ public final class IslandStore {
         } catch {
             showToast(ToastMessage(message: error.localizedDescription, tone: .critical))
         }
-    }
-
-    private struct UndoRecordEntry {
-        let recordKey: String
-        let title: String
-        let deleteAction: ActionInvocation?
-    }
-
-    private static func collectRecordKeys(from arena: ResolvedArena?) -> Set<String> {
-        guard let arena else { return [] }
-        var keys: Set<String> = []
-        for node in arena.nodes {
-            if case let .recordRow(props) = node.kind, !props.recordKey.isEmpty {
-                keys.insert(props.recordKey)
-            }
-        }
-        return keys
-    }
-
-    private static func collectUndoEntries(from arena: ResolvedArena?) -> [UndoRecordEntry] {
-        guard let arena else { return [] }
-        var out: [UndoRecordEntry] = []
-        for node in arena.nodes {
-            if case let .recordRow(props) = node.kind, !props.recordKey.isEmpty {
-                out.append(
-                    UndoRecordEntry(
-                        recordKey: props.recordKey,
-                        title: props.title,
-                        deleteAction: props.onDeleteAction
-                    )
-                )
-            }
-        }
-        return out
     }
 
     private func emitHaptic(_ style: HapticStyle) {

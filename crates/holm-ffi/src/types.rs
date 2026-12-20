@@ -9,7 +9,7 @@ use holm_ir::{
 };
 use holm_runtime::arena::ResolvedSegmentedOption;
 use holm_runtime::{
-    ActionOutcome, ChartPoint, FlatNodeKind, FlatResolvedNode, MenuBarSnapshot,
+    ActionOutcome, ChartPoint, FlatNodeKind, FlatResolvedNode, InsertedRecordRef, MenuBarSnapshot,
     NavigationInstruction, ResolvedActionBinding, ResolvedArena, ToastEffect,
 };
 use holm_storage::RevisionRow;
@@ -930,6 +930,21 @@ impl From<ToastEffect> for FfiToastEffect {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiInsertedRecordRef {
+    pub entity_id: String,
+    pub record_id: String,
+}
+
+impl From<InsertedRecordRef> for FfiInsertedRecordRef {
+    fn from(v: InsertedRecordRef) -> Self {
+        Self {
+            entity_id: v.entity_id,
+            record_id: v.record_id,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiActionOutcome {
     pub succeeded: bool,
@@ -939,6 +954,8 @@ pub struct FfiActionOutcome {
     pub toasts: Vec<FfiToastEffect>,
     pub haptics: Vec<FfiHapticStyle>,
     pub mutated: bool,
+    pub inserted_records: Vec<FfiInsertedRecordRef>,
+    pub had_delete: bool,
     pub resolved_arena: Option<FfiResolvedArena>,
 }
 
@@ -952,6 +969,8 @@ impl From<ActionOutcome> for FfiActionOutcome {
             toasts: v.toasts.into_iter().map(Into::into).collect(),
             haptics: v.haptics.into_iter().map(Into::into).collect(),
             mutated: v.mutated,
+            inserted_records: v.inserted_records.into_iter().map(Into::into).collect(),
+            had_delete: v.had_delete,
             resolved_arena: v.resolved_arena.map(Into::into),
         }
     }

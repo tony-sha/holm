@@ -993,3 +993,70 @@ fn desktop_column_propagation_and_menubar_snapshot_extraction() {
     assert_eq!(name_fallback_snap.pill_icon, None);
     assert_eq!(name_fallback_snap.pill_text, custom_ir.meta.name);
 }
+
+#[test]
+fn action_outcome_reports_exact_inserted_records_and_had_delete() {
+    let storage = HolmStorage::open_in_memory().unwrap();
+    let seed_json = include_str!("../../../seeds/caffeine_tracker.json");
+    let ir: IslandIr = serde_json::from_str(seed_json).unwrap();
+    storage
+        .create_island("caffeine_tracker", &ir.meta.name, seed_json, "seed", 1_000)
+        .unwrap();
+
+    let clock = EvalClock::new(1_700_000_000_000, 0);
+    let mut args = BTreeMap::new();
+    args.insert("drink".to_string(), HolmValue::Text("Espresso".to_string()));
+    args.insert("mg".to_string(), HolmValue::Int(65));
+    args.insert("size_ml".to_string(), HolmValue::Int(30));
+
+    let insert_outcome = execute_action(
+        &ir,
+        &storage,
+        ActionRequest {
+            island_id: "caffeine_tracker",
+            action_id: "quick_add",
+            active_view_id: "home",
+            args,
+            form_draft: BTreeMap::new(),
+            view_state: BTreeMap::new(),
+            route_params: BTreeMap::new(),
+            clock,
+            snapshot_seq: 1,
+        },
+    )
+    .unwrap();
+    assert!(insert_outcome.succeeded);
+    assert!(insert_outcome.mutated);
+    assert!(!insert_outcome.had_delete);
+    assert_eq!(insert_outcome.inserted_records.len(), 1);
+    let created = &insert_outcome.inserted_records[0];
+    assert_eq!(created.entity_id, "entry");
+    assert!(!created.record_id.is_empty());
+
+    // Delete action must set had_delete = true and leave inserted_records empty.
+    let mut del_args = BTreeMap::new();
+    del_args.insert(
+        "record_id".to_string(),
+        HolmValue::Text(created.record_id.clone()),
+    );
+    let del_outcome = execute_action(
+        &ir,
+        &storage,
+        ActionRequest {
+            island_id: "caffeine_tracker",
+            action_id: "delete_entry",
+            active_view_id: "home",
+            args: del_args,
+            form_draft: BTreeMap::new(),
+            view_state: BTreeMap::new(),
+            route_params: BTreeMap::new(),
+            clock,
+            snapshot_seq: 2,
+        },
+    )
+    .unwrap();
+    assert!(del_outcome.succeeded);
+    assert!(del_outcome.mutated);
+    assert!(del_outcome.had_delete);
+    assert!(del_outcome.inserted_records.is_empty());
+}

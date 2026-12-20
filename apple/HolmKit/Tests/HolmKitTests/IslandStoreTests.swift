@@ -85,6 +85,55 @@ actor SpyEngineClient: HolmEngineClient {
         default:
             nil
         }
+        if actionId == "insert_with_concurrent_sync_row" {
+            let concurrentRow = FlatResolvedNode(
+                irNodeId: "row_item",
+                renderId: "row:remote_sync_999",
+                kind: .recordRow(
+                    RecordRowProps(
+                        recordKey: "remote_sync_999",
+                        title: "Remote Sync Row"
+                    )
+                )
+            )
+            let arena = ResolvedArena(
+                snapshotSeq: seq,
+                refreshPolicy: .onMutationOnly,
+                rootIndex: 0,
+                nodes: [
+                    FlatResolvedNode(
+                        irNodeId: "page",
+                        renderId: "page",
+                        kind: .page(PageProps(title: "filtered", subtitle: nil)),
+                        childrenIndices: [1]
+                    ),
+                    concurrentRow,
+                ]
+            )
+            return ActionOutcome(
+                arena: arena,
+                toast: ToastMessage(message: "Saved", tone: .positive),
+                mutated: true,
+                insertedRecords: [InsertedRecordRef(entityId: "entry", recordId: "exact_inserted_42")]
+            )
+        }
+        if actionId == "delete_action_stub" {
+            return ActionOutcome(
+                arena: Self.makeArena(seq: seq, title: "after_delete"),
+                toast: ToastMessage(message: "Deleted", tone: .neutral),
+                mutated: true,
+                hadDelete: true
+            )
+        }
+        if actionId == "mixed_insert_and_delete" {
+            return ActionOutcome(
+                arena: Self.makeArena(seq: seq, title: "after_mixed"),
+                toast: ToastMessage(message: "Updated", tone: .neutral),
+                mutated: true,
+                insertedRecords: [InsertedRecordRef(entityId: "entry", recordId: "mixed_1")],
+                hadDelete: true
+            )
+        }
         return ActionOutcome(
             arena: Self.makeArena(seq: seq, title: "after_\(actionId)"),
             navigation: nav,
@@ -121,8 +170,12 @@ actor SpyEngineClient: HolmEngineClient {
 
     func exportIslandJson(islandId: String) async throws -> String { "{}" }
     func deleteIsland(islandId: String, nowMs: Int64) async throws { deletedIslandIds.append(islandId) }
+    func deleteRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws {
+        deletedRecords.append((islandId, entityId, recordId))
+    }
     func restoreBuiltInSeeds() async throws -> [String] { [] }
     var deletedIslandIds: [String] = []
+    var deletedRecords: [(String, String, String)] = []
 
     static func makeArena(seq: UInt64, title: String, policy: RefreshPolicy = .onMutationOnly) -> ResolvedArena {
         ResolvedArena(
@@ -337,6 +390,33 @@ struct IslandStoreTests {
 
         await store.performActiveToastAction()
         #expect(store.currentIslandSummary?.recordCount == initialCount)
+        #expect(store.activeToastAction == nil)
+    }
+
+    @Test("Undo toast uses exact inserted record ID even when arena contains concurrent remote rows")
+    @MainActor
+    func testUndoUsesExactEngineRefNotArenaDiff() async {
+        let spy = SpyEngineClient()
+        let service = HolmEngineService(client: spy)
+        let store = IslandStore(engine: service)
+        await store.loadIslands()
+
+        // Concurrent remote row appears in returned arena while exact_inserted_42 is absent (limit/filter).
+        await store.triggerAction(ActionInvocation(actionId: "insert_with_concurrent_sync_row"))
+        #expect(store.activeToastAction != nil)
+        await store.performActiveToastAction()
+
+        let deleted = await spy.deletedRecords
+        #expect(deleted.count == 1)
+        #expect(deleted[0].0 == "test_island")
+        #expect(deleted[0].1 == "entry")
+        #expect(deleted[0].2 == "exact_inserted_42")
+
+        // Delete actions and mixed insert+delete actions must never offer Undo.
+        await store.triggerAction(ActionInvocation(actionId: "delete_action_stub"))
+        #expect(store.activeToastAction == nil)
+
+        await store.triggerAction(ActionInvocation(actionId: "mixed_insert_and_delete"))
         #expect(store.activeToastAction == nil)
     }
 }

@@ -228,6 +228,16 @@ public enum NavigationEffect: Sendable, Equatable, Hashable, Codable {
     case dismiss
 }
 
+public struct InsertedRecordRef: Sendable, Equatable, Hashable, Codable {
+    public let entityId: String
+    public let recordId: String
+
+    public init(entityId: String, recordId: String) {
+        self.entityId = entityId
+        self.recordId = recordId
+    }
+}
+
 public struct ActionOutcome: Sendable, Equatable, Codable {
     public let succeeded: Bool
     public let arena: ResolvedArena?
@@ -237,6 +247,8 @@ public struct ActionOutcome: Sendable, Equatable, Codable {
     public let haptic: HapticStyle?
     public let viewState: [String: HolmValue]?
     public let mutated: Bool
+    public let insertedRecords: [InsertedRecordRef]
+    public let hadDelete: Bool
 
     public init(
         succeeded: Bool = true,
@@ -246,7 +258,9 @@ public struct ActionOutcome: Sendable, Equatable, Codable {
         toast: ToastMessage? = nil,
         haptic: HapticStyle? = nil,
         viewState: [String: HolmValue]? = nil,
-        mutated: Bool = false
+        mutated: Bool = false,
+        insertedRecords: [InsertedRecordRef] = [],
+        hadDelete: Bool = false
     ) {
         self.succeeded = succeeded
         self.arena = arena
@@ -256,6 +270,8 @@ public struct ActionOutcome: Sendable, Equatable, Codable {
         self.haptic = haptic
         self.viewState = viewState
         self.mutated = mutated
+        self.insertedRecords = insertedRecords
+        self.hadDelete = hadDelete
     }
 }
 

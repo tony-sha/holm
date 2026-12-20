@@ -208,6 +208,8 @@ public protocol HolmEngineClient: Sendable {
 
     func deleteIsland(islandId: String, nowMs: Int64) async throws
 
+    func deleteRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws
+
     func restoreBuiltInSeeds() async throws -> [String]
 }
 
@@ -776,6 +778,15 @@ public actor HolmEngineService {
         nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
     ) async throws {
         try await client.deleteIsland(islandId: islandId, nowMs: nowMs)
+    }
+
+    public func deleteRecord(
+        islandId: String,
+        entityId: String,
+        recordId: String,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) async throws {
+        try await client.deleteRecord(islandId: islandId, entityId: entityId, recordId: recordId, nowMs: nowMs)
     }
 
     @discardableResult

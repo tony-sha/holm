@@ -994,6 +994,105 @@ fn island_delete_tombstone_replicates_and_is_idempotent() {
     dev_a.delete_island("caffeine_tracker", 300).unwrap();
 
     let blobs = prepare_push(&dev_a, "dev_a", &key).unwrap();
+    assert!(
+        blobs.len() >= 2,
+        "expected ordinary ops (v1) and island_delete (v2) to be split into separate blobs"
+    );
+
+    let mut saw_v1_ordinary = false;
+    let mut saw_v2_island_delete = false;
+    for b in &blobs {
+        let batch =
+            holm_sync::open_envelope(&b.bytes, &key).expect("pushed blob must open cleanly");
+        if batch.batch_version == holm_sync::BATCH_VERSION {
+            assert!(
+                batch
+                    .ops
+                    .iter()
+                    .all(|op| op.op_kind != holm_storage::op_kind::ISLAND_DELETE),
+                "v1 batch must never contain island_delete"
+            );
+            saw_v1_ordinary = true;
+        } else if batch.batch_version == holm_sync::BATCH_VERSION_GLOBAL_PREFS {
+            assert!(
+                !batch.ops.is_empty()
+                    && batch
+                        .ops
+                        .iter()
+                        .all(|op| op.op_kind == holm_storage::op_kind::ISLAND_DELETE),
+                "v2 business-island batch must contain only island_delete ops"
+            );
+            saw_v2_island_delete = true;
+        } else {
+            panic!("unexpected batch_version {}", batch.batch_version);
+        }
+    }
+    assert!(saw_v1_ordinary, "expected a v1 batch for ordinary ops");
+    assert!(
+        saw_v2_island_delete,
+        "expected a v2 batch for island_delete"
+    );
+
+    // Forged v1 batch containing island_delete must be rejected by open_envelope.
+    let forged_v1 = seal_batch(
+        &key,
+        &SyncDeltaBatch {
+            batch_version: holm_sync::BATCH_VERSION,
+            island_id: "caffeine_tracker".to_string(),
+            device_id: "dev_a".to_string(),
+            seq: 900,
+            min_hlc: "0000000000000300-0000-dev_a".to_string(),
+            max_hlc: "0000000000000300-0000-dev_a".to_string(),
+            ops: vec![SyncOpEnvelope {
+                op_id: "01FORGED000000000000000001".to_string(),
+                op_kind: holm_storage::op_kind::ISLAND_DELETE.to_string(),
+                hlc_ts: "0000000000000300-0000-dev_a".to_string(),
+                payload_json: json!({
+                    "island_id": "caffeine_tracker",
+                    "deleted_at": 300,
+                    "hlc_ts": "0000000000000300-0000-dev_a"
+                })
+                .to_string(),
+            }],
+        },
+    )
+    .unwrap();
+    assert!(holm_sync::open_envelope(&forged_v1, &key).is_err());
+
+    // Forged v2 batch mixing island_delete with record_upsert must be rejected by open_envelope.
+    let forged_v2_mixed = seal_batch(
+        &key,
+        &SyncDeltaBatch {
+            batch_version: holm_sync::BATCH_VERSION_GLOBAL_PREFS,
+            island_id: "caffeine_tracker".to_string(),
+            device_id: "dev_a".to_string(),
+            seq: 901,
+            min_hlc: "0000000000000300-0000-dev_a".to_string(),
+            max_hlc: "0000000000000301-0000-dev_a".to_string(),
+            ops: vec![
+                SyncOpEnvelope {
+                    op_id: "01FORGED000000000000000002".to_string(),
+                    op_kind: holm_storage::op_kind::ISLAND_DELETE.to_string(),
+                    hlc_ts: "0000000000000300-0000-dev_a".to_string(),
+                    payload_json: json!({
+                        "island_id": "caffeine_tracker",
+                        "deleted_at": 300,
+                        "hlc_ts": "0000000000000300-0000-dev_a"
+                    })
+                    .to_string(),
+                },
+                SyncOpEnvelope {
+                    op_id: "01FORGED000000000000000003".to_string(),
+                    op_kind: holm_storage::op_kind::RECORD_UPSERT.to_string(),
+                    hlc_ts: "0000000000000301-0000-dev_a".to_string(),
+                    payload_json: "{}".to_string(),
+                },
+            ],
+        },
+    )
+    .unwrap();
+    assert!(holm_sync::open_envelope(&forged_v2_mixed, &key).is_err());
+
     let remote_blobs: Vec<RemoteSyncBlob> = blobs
         .into_iter()
         .map(|b| RemoteSyncBlob {

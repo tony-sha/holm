@@ -51,6 +51,13 @@ pub struct ToastEffect {
     pub tone: Option<Tone>,
 }
 
+/// Exact reference to a record created by an executed action.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InsertedRecordRef {
+    pub entity_id: String,
+    pub record_id: String,
+}
+
 /// Structured result of executing a declarative [`holm_ir::ActionDef`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ActionOutcome {
@@ -61,6 +68,10 @@ pub struct ActionOutcome {
     pub toasts: Vec<ToastEffect>,
     pub haptics: Vec<HapticStyle>,
     pub mutated: bool,
+    #[serde(default)]
+    pub inserted_records: Vec<InsertedRecordRef>,
+    #[serde(default)]
+    pub had_delete: bool,
     pub resolved_arena: Option<ResolvedArena>,
 }
 
@@ -103,6 +114,8 @@ pub fn execute_action(
         toasts: Vec::new(),
         haptics: Vec::new(),
         mutated: false,
+        inserted_records: Vec::new(),
+        had_delete: false,
         aborted_by_validation: false,
     };
 
@@ -117,6 +130,8 @@ pub fn execute_action(
             toasts: Vec::new(),
             haptics: Vec::new(),
             mutated: false,
+            inserted_records: Vec::new(),
+            had_delete: false,
             resolved_arena: None,
         });
     }
@@ -155,6 +170,8 @@ pub fn execute_action(
         toasts: runner.toasts,
         haptics: runner.haptics,
         mutated: runner.mutated,
+        inserted_records: runner.inserted_records,
+        had_delete: runner.had_delete,
         resolved_arena: Some(arena),
     })
 }
@@ -176,6 +193,8 @@ struct ActionRunner<'a> {
     toasts: Vec<ToastEffect>,
     haptics: Vec<HapticStyle>,
     mutated: bool,
+    inserted_records: Vec<InsertedRecordRef>,
+    had_delete: bool,
     aborted_by_validation: bool,
 }
 
@@ -325,7 +344,7 @@ impl<'a> ActionRunner<'a> {
                     }
 
                     let binding = entity_index_binding(entity_spec);
-                    self.storage.insert_record(
+                    let inserted = self.storage.insert_record(
                         self.island_id,
                         entity,
                         self.schema_rev,
@@ -333,6 +352,10 @@ impl<'a> ActionRunner<'a> {
                         &binding,
                         self.clock.now_ms,
                     )?;
+                    self.inserted_records.push(InsertedRecordRef {
+                        entity_id: entity.clone(),
+                        record_id: inserted.record_id,
+                    });
                     self.mutated = true;
                     self.queries_dirty = true;
                 }
@@ -389,6 +412,7 @@ impl<'a> ActionRunner<'a> {
                         &resolved_id,
                         self.clock.now_ms,
                     )?;
+                    self.had_delete = true;
                     self.mutated = true;
                     self.queries_dirty = true;
                 }
