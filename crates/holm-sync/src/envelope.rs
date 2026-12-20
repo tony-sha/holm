@@ -21,6 +21,7 @@ use crate::error::{Result, SyncBlobFailureKind, SyncError};
 pub const ENVELOPE_MAGIC: &[u8; 4] = b"HLM1";
 pub const ENVELOPE_VERSION: u8 = 0x01;
 pub const BATCH_VERSION: u8 = 1;
+pub const BATCH_VERSION_GLOBAL_PREFS: u8 = 2;
 pub const CODEC_RAW: u8 = 0x00;
 pub const CODEC_DEFLATE: u8 = 0x01;
 pub const MAX_DECOMPRESSED_BYTES: usize = 8 * 1024 * 1024;
@@ -281,10 +282,19 @@ pub fn open_envelope(
         )
     })?;
 
-    if batch.batch_version != BATCH_VERSION {
+    let is_global_prefs = batch.island_id == holm_storage::GLOBAL_PREFS_ISLAND_ID;
+    let version_ok = match batch.batch_version {
+        BATCH_VERSION => !is_global_prefs,
+        BATCH_VERSION_GLOBAL_PREFS => is_global_prefs,
+        _ => false,
+    };
+    if !version_ok {
         return Err((
             SyncBlobFailureKind::CorruptPayload,
-            format!("unsupported batch_version {}", batch.batch_version),
+            format!(
+                "unsupported batch_version {} for island_id '{}'",
+                batch.batch_version, batch.island_id
+            ),
         ));
     }
     if batch.device_id != device_id {

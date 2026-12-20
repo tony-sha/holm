@@ -7,8 +7,9 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use holm_ir::{FieldType, IslandIr};
 use holm_runtime::{ir_entity_binding, json_to_holm};
 use holm_storage::{
-    blob_status, branch_status, compare_hlc, op_kind, HlcClock, HolmStorage, IslandRow, OplogEntry,
-    PendingOp, RevisionBranch, RevisionMeta, RevisionRow, SyncRecord, SyncTx, SEED_HLC,
+    blob_status, branch_status, compare_hlc, op_kind, validate_memory_input, HlcClock, HolmStorage,
+    IslandRow, MemoryCategory, MemorySyncTx, OplogEntry, PendingOp, RevisionBranch, RevisionMeta,
+    RevisionRow, ShaperMemory, SyncRecord, SyncTx, GLOBAL_PREFS_ISLAND_ID, SEED_HLC,
 };
 use holm_validator::{validate_candidate, validate_rollback};
 use serde::Deserialize;
@@ -16,8 +17,8 @@ use serde_json::Value;
 
 use crate::crypto::{validate_safe_blob_name, validate_safe_device_id, MasterKey};
 use crate::envelope::{
-    open_envelope, seal_batch, SyncDeltaBatch, SyncOpEnvelope, BATCH_VERSION, MAX_OPS_PER_BLOB,
-    MAX_UNCOMPRESSED_BATCH_BYTES,
+    open_envelope, seal_batch, SyncDeltaBatch, SyncOpEnvelope, BATCH_VERSION,
+    BATCH_VERSION_GLOBAL_PREFS, MAX_OPS_PER_BLOB, MAX_UNCOMPRESSED_BATCH_BYTES,
 };
 use crate::error::{Result, SyncBlobFailureKind, SyncError};
 
@@ -113,11 +114,36 @@ struct RevisionCommitPayload {
     created_at: i64,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+struct MemoryUpsertPayload {
+    memory_id: String,
+    category: MemoryCategory,
+    key_slug: String,
+    content: String,
+    enabled: bool,
+    #[serde(default)]
+    field_hlcs: BTreeMap<String, String>,
+    hlc_ts: String,
+    #[serde(default)]
+    created_at: Option<i64>,
+    updated_at: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct MemoryDeletePayload {
+    memory_id: String,
+    deleted_at: i64,
+    hlc_ts: String,
+}
+
 #[derive(Debug, Clone)]
 enum ParsedOpPayload {
     RevisionCommit(RevisionCommitPayload),
     RecordUpsert(RecordUpsertPayload),
     RecordDelete(RecordDeletePayload),
+    MemoryUpsert(MemoryUpsertPayload),
+    MemoryDelete(MemoryDeletePayload),
+    Unknown,
 }
 
 impl ParsedOpPayload {
@@ -132,8 +158,25 @@ impl ParsedOpPayload {
             op_kind::RECORD_DELETE => serde_json::from_str::<RecordDeletePayload>(payload_json)
                 .map(Self::RecordDelete)
                 .map_err(|e| format!("invalid record_delete payload: {e}")),
-            other => Err(format!("unknown op_kind '{other}'")),
+            op_kind::MEMORY_UPSERT => serde_json::from_str::<MemoryUpsertPayload>(payload_json)
+                .map(Self::MemoryUpsert)
+                .map_err(|e| format!("invalid memory_upsert payload: {e}")),
+            op_kind::MEMORY_DELETE => serde_json::from_str::<MemoryDeletePayload>(payload_json)
+                .map(Self::MemoryDelete)
+                .map_err(|e| format!("invalid memory_delete payload: {e}")),
+            _ => Ok(Self::Unknown),
         }
+    }
+
+    fn is_memory_op(&self) -> bool {
+        matches!(self, Self::MemoryUpsert(_) | Self::MemoryDelete(_))
+    }
+
+    fn is_business_op(&self) -> bool {
+        matches!(
+            self,
+            Self::RevisionCommit(_) | Self::RecordUpsert(_) | Self::RecordDelete(_)
+        )
     }
 }
 
@@ -156,12 +199,32 @@ enum OpStepOutcome {
     Park(&'static str),
 }
 
+/// One-time v0.2.0 upgrade helper releasing previously `corrupt_quarantined` blobs for re-fetch.
+pub fn rescan_quarantined_blobs_for_v2_once(storage: &HolmStorage) -> Result<Vec<String>> {
+    Ok(storage.rescan_quarantined_blobs_for_v2_once()?)
+}
+
 /// Package all unsynced local `oplog` entries into per-island encrypted `.holmblob` batches
 /// respecting `MAX_OPS_PER_BLOB = 200` and `MAX_UNCOMPRESSED_BATCH_BYTES = 512 KiB`.
+///
+/// Global Shaper Memory sync (`GLOBAL_PREFS_ISLAND_ID`, `batch_version = 2`) is **disabled by
+/// default** to avoid permanently alerting v0.1.0 peers before all devices upgrade to v0.2.0.
+/// Use [`prepare_push_with_options`] with `include_global_prefs = true` after user opt-in.
 pub fn prepare_push(
     storage: &HolmStorage,
     device_id: &str,
     master_key: &MasterKey,
+) -> Result<Vec<EncryptedDeltaBlob>> {
+    prepare_push_with_options(storage, device_id, master_key, false)
+}
+
+/// Same as [`prepare_push`], with explicit opt-in for replicating `GLOBAL_PREFS_ISLAND_ID`
+/// (`shaper_memories`, sealed with `batch_version = 2`).
+pub fn prepare_push_with_options(
+    storage: &HolmStorage,
+    device_id: &str,
+    master_key: &MasterKey,
+    include_global_prefs: bool,
 ) -> Result<Vec<EncryptedDeltaBlob>> {
     validate_safe_device_id(device_id)?;
     let entries = storage.list_unsynced_oplog()?;
@@ -172,10 +235,16 @@ pub fn prepare_push(
     // Group by island_id preserving deterministic order.
     let mut by_island: BTreeMap<String, Vec<OplogEntry>> = BTreeMap::new();
     for entry in entries {
+        if !include_global_prefs && entry.island_id == GLOBAL_PREFS_ISLAND_ID {
+            continue;
+        }
         by_island
             .entry(entry.island_id.clone())
             .or_default()
             .push(entry);
+    }
+    if by_island.is_empty() {
+        return Ok(Vec::new());
     }
 
     let mut used_names = HashSet::new();
@@ -251,8 +320,13 @@ fn seal_island_batch(
     let op_ids: Vec<String> = ops.iter().map(|o| o.op_id.clone()).collect();
 
     let seq = storage.next_push_seq(device_id, 0)?;
+    let batch_version = if island_id == GLOBAL_PREFS_ISLAND_ID {
+        BATCH_VERSION_GLOBAL_PREFS
+    } else {
+        BATCH_VERSION
+    };
     let batch = SyncDeltaBatch {
-        batch_version: BATCH_VERSION,
+        batch_version,
         island_id: island_id.to_string(),
         device_id: device_id.to_string(),
         seq,
@@ -339,19 +413,36 @@ pub fn ingest_remote_blobs(
 
         let mut parsed_batch_ops = Vec::with_capacity(batch.ops.len());
         let mut corrupt_msg = None;
+        let is_global_prefs = batch.island_id == GLOBAL_PREFS_ISLAND_ID;
         for op in batch.ops {
             match ParsedOpPayload::parse(&op.op_kind, &op.payload_json) {
-                Ok(parsed) => parsed_batch_ops.push(CandidateOp {
-                    op_id: op.op_id,
-                    island_id: batch.island_id.clone(),
-                    device_id: batch.device_id.clone(),
-                    hlc_ts: op.hlc_ts,
-                    op_kind: op.op_kind,
-                    payload_json: op.payload_json,
-                    parsed,
-                    received_at: now_ms,
-                    was_pending: false,
-                }),
+                Ok(parsed) => {
+                    if parsed.is_memory_op() && !is_global_prefs {
+                        corrupt_msg = Some(format!(
+                            "memory op '{}' is only permitted inside {}",
+                            op.op_kind, GLOBAL_PREFS_ISLAND_ID
+                        ));
+                        break;
+                    }
+                    if parsed.is_business_op() && is_global_prefs {
+                        corrupt_msg = Some(format!(
+                            "business op '{}' is not permitted inside {}",
+                            op.op_kind, GLOBAL_PREFS_ISLAND_ID
+                        ));
+                        break;
+                    }
+                    parsed_batch_ops.push(CandidateOp {
+                        op_id: op.op_id,
+                        island_id: batch.island_id.clone(),
+                        device_id: batch.device_id.clone(),
+                        hlc_ts: op.hlc_ts,
+                        op_kind: op.op_kind,
+                        payload_json: op.payload_json,
+                        parsed,
+                        received_at: now_ms,
+                        was_pending: false,
+                    });
+                }
                 Err(msg) => {
                     corrupt_msg = Some(msg);
                     break;
@@ -369,17 +460,40 @@ pub fn ingest_remote_blobs(
         decoded_ops.extend(parsed_batch_ops);
     }
 
+    // Partition decoded ops + pending ops so business ops run in `sync_transaction` and
+    // global-prefs memory ops run atomically in `memory_sync_transaction`.
+    let mut business_decoded = Vec::new();
+    let mut memory_decoded = Vec::new();
+    let mut unknown_decoded = Vec::new();
+    for op in decoded_ops {
+        match op.parsed {
+            ParsedOpPayload::MemoryUpsert(_) | ParsedOpPayload::MemoryDelete(_) => {
+                memory_decoded.push(op);
+            }
+            ParsedOpPayload::Unknown => unknown_decoded.push(op),
+            _ => business_decoded.push(op),
+        }
+    }
+
     // Stage B: Single atomic SQLite transaction — global sort + fixed-point replay.
-    let report = storage.sync_transaction::<SyncApplyReport, SyncError, _>(|tx| {
+    let mut report = storage.sync_transaction::<SyncApplyReport, SyncError, _>(|tx| {
         let mut report = SyncApplyReport {
             blob_failures,
             ..Default::default()
         };
 
         let pending_rows = tx.list_pending_ops()?;
-        let mut all_candidates = Vec::with_capacity(pending_rows.len() + decoded_ops.len());
+        let mut all_candidates = Vec::with_capacity(pending_rows.len() + business_decoded.len());
         for p in pending_rows {
             match ParsedOpPayload::parse(&p.op_kind, &p.payload_json) {
+                Ok(ParsedOpPayload::Unknown) => {
+                    // Forward-compat: retain unknown op_kind in `sync_pending_ops` untouched.
+                    continue;
+                }
+                Ok(parsed) if parsed.is_memory_op() => {
+                    // Handled in Stage C below.
+                    continue;
+                }
                 Ok(parsed) => all_candidates.push(CandidateOp {
                     op_id: p.op_id,
                     island_id: p.island_id,
@@ -399,7 +513,29 @@ pub fn ingest_remote_blobs(
                 }
             }
         }
-        all_candidates.extend(decoded_ops);
+        all_candidates.extend(business_decoded);
+
+        // Stage future unknown op_kinds in `sync_pending_ops` without marking `sync_applied_ops`.
+        for op in unknown_decoded {
+            if tx.is_op_applied(&op.op_id)? {
+                report.skipped_duplicate_ops_count += 1;
+                continue;
+            }
+            report.warnings.push(format!(
+                "deferred unknown op_kind '{}' ({}) to sync_pending_ops for forward compatibility",
+                op.op_kind, op.op_id
+            ));
+            tx.upsert_pending_op(&PendingOp {
+                op_id: op.op_id,
+                island_id: op.island_id,
+                device_id: op.device_id,
+                hlc_ts: op.hlc_ts,
+                op_kind: op.op_kind,
+                payload_json: op.payload_json,
+                reason: "unknown_op_kind".to_string(),
+                received_at: op.received_at,
+            })?;
+        }
 
         // Deduplicate within this batch & skip ops already in `sync_applied_ops` or `oplog`.
         let mut seen_in_batch = HashSet::new();
@@ -527,8 +663,271 @@ pub fn ingest_remote_blobs(
         Ok(report)
     })?;
 
+    // Stage C: Apply global Shaper Memory ops atomically using HLC LWW + revivable soft delete.
+    if !memory_decoded.is_empty() {
+        apply_memory_batch(storage, memory_decoded, now_ms, &mut report)?;
+    }
+
     let _ = blob_status::INGESTED; // reference constant for parity
     Ok(report)
+}
+
+fn apply_memory_batch(
+    storage: &HolmStorage,
+    mut ops: Vec<CandidateOp>,
+    now_ms: i64,
+    report: &mut SyncApplyReport,
+) -> Result<()> {
+    ops.sort_by(|a, b| {
+        compare_hlc(&a.hlc_ts, &b.hlc_ts)
+            .then_with(|| a.device_id.cmp(&b.device_id))
+            .then_with(|| a.op_id.cmp(&b.op_id))
+    });
+
+    let (applied, skipped, warnings, affected) = storage
+        .memory_sync_transaction::<_, SyncError, _>(|mtx| {
+            let mut seen = HashSet::new();
+            let mut applied = 0u64;
+            let mut skipped = 0u64;
+            let mut warnings = Vec::new();
+            let mut touched_global = false;
+
+            for op in ops {
+                if !seen.insert(op.op_id.clone()) || mtx.is_op_applied(&op.op_id)? {
+                    if op.was_pending {
+                        mtx.delete_pending_op(&op.op_id)?;
+                    }
+                    skipped += 1;
+                    continue;
+                }
+
+                let ok = match &op.parsed {
+                    ParsedOpPayload::MemoryUpsert(payload) => {
+                        apply_memory_upsert(mtx, &op, payload, &mut warnings)?
+                    }
+                    ParsedOpPayload::MemoryDelete(payload) => {
+                        apply_memory_delete(mtx, &op, payload)?
+                    }
+                    _ => false,
+                };
+
+                mtx.mark_op_applied(&op.op_id, &op.island_id, &op.device_id, &op.hlc_ts, now_ms)?;
+                if op.was_pending {
+                    mtx.delete_pending_op(&op.op_id)?;
+                }
+                mtx.observe_hlc(&op.hlc_ts);
+                if ok {
+                    applied += 1;
+                    touched_global = true;
+                } else {
+                    skipped += 1;
+                }
+            }
+
+            Ok((applied, skipped, warnings, touched_global))
+        })?;
+
+    report.applied_ops_count += applied;
+    report.skipped_duplicate_ops_count += skipped;
+    report.warnings.extend(warnings);
+    if affected
+        && !report
+            .affected_island_ids
+            .iter()
+            .any(|id| id == GLOBAL_PREFS_ISLAND_ID)
+    {
+        report
+            .affected_island_ids
+            .push(GLOBAL_PREFS_ISLAND_ID.to_string());
+        report.affected_island_ids.sort();
+    }
+    Ok(())
+}
+
+fn hlc_wins(remote_hlc: &str, remote_device: &str, local_hlc: &str) -> bool {
+    match compare_hlc(remote_hlc, local_hlc) {
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Equal => {
+            let local_dev = HlcClock::parse(local_hlc)
+                .map(|(_, _, dev)| dev)
+                .unwrap_or("");
+            remote_device > local_dev
+        }
+    }
+}
+
+fn max_active_memory_hlc(mem: &ShaperMemory) -> String {
+    mem.field_hlcs
+        .values()
+        .fold(None::<&String>, |best, cur| match best {
+            Some(b) if compare_hlc(b, cur).is_ge() => Some(b),
+            _ => Some(cur),
+        })
+        .cloned()
+        .unwrap_or_else(|| mem.hlc_ts.clone())
+}
+
+fn apply_memory_upsert(
+    mtx: &mut MemorySyncTx<'_>,
+    op: &CandidateOp,
+    payload: &MemoryUpsertPayload,
+    warnings: &mut Vec<String>,
+) -> Result<bool> {
+    if let Err(err) = validate_memory_input(&payload.key_slug, &payload.content) {
+        warnings.push(format!(
+            "rejected remote memory_upsert '{}' failing privacy guard: {err}",
+            op.op_id
+        ));
+        return Ok(false);
+    }
+
+    let remote_field_hlc = |field: &str| -> &str {
+        payload
+            .field_hlcs
+            .get(field)
+            .map(String::as_str)
+            .unwrap_or(&payload.hlc_ts)
+    };
+    let remote_effective_hlc = ["category", "key_slug", "content", "enabled"]
+        .into_iter()
+        .map(remote_field_hlc)
+        .fold(payload.hlc_ts.as_str(), |best, cur| {
+            if compare_hlc(cur, best).is_gt() {
+                cur
+            } else {
+                best
+            }
+        });
+
+    let merged = match mtx.get_shaper_memory_raw(&payload.memory_id)? {
+        None => {
+            let field_hlcs = BTreeMap::from([
+                (
+                    "category".to_string(),
+                    remote_field_hlc("category").to_string(),
+                ),
+                (
+                    "key_slug".to_string(),
+                    remote_field_hlc("key_slug").to_string(),
+                ),
+                (
+                    "content".to_string(),
+                    remote_field_hlc("content").to_string(),
+                ),
+                (
+                    "enabled".to_string(),
+                    remote_field_hlc("enabled").to_string(),
+                ),
+            ]);
+            ShaperMemory {
+                memory_id: payload.memory_id.clone(),
+                category: payload.category,
+                key_slug: payload.key_slug.trim().to_string(),
+                content: payload.content.trim().to_string(),
+                enabled: payload.enabled,
+                hlc_ts: remote_effective_hlc.to_string(),
+                field_hlcs,
+                created_at: payload.created_at.unwrap_or(payload.updated_at),
+                updated_at: payload.updated_at,
+                deleted_at: None,
+                deleted_hlc: None,
+            }
+        }
+        Some(mut local) => {
+            // Field-level HLC LWW with deterministic device_id tie-break.
+            for field in ["category", "key_slug", "content", "enabled"] {
+                let r_hlc = remote_field_hlc(field);
+                let wins = match local.field_hlcs.get(field) {
+                    Some(l_hlc) => hlc_wins(r_hlc, &op.device_id, l_hlc),
+                    None => true,
+                };
+                if wins {
+                    match field {
+                        "category" => local.category = payload.category,
+                        "key_slug" => local.key_slug = payload.key_slug.trim().to_string(),
+                        "content" => local.content = payload.content.trim().to_string(),
+                        "enabled" => local.enabled = payload.enabled,
+                        _ => {}
+                    }
+                    local
+                        .field_hlcs
+                        .insert(field.to_string(), r_hlc.to_string());
+                }
+            }
+
+            // Explicit HLC LWW delete/revive semantics (intentionally distinct from records
+            // Delete-Wins): a strictly later memory_upsert clears the soft-delete tombstone.
+            if let Some(ref d_hlc) = local.deleted_hlc {
+                if compare_hlc(remote_effective_hlc, d_hlc).is_gt() {
+                    local.deleted_at = None;
+                    local.deleted_hlc = None;
+                }
+            }
+
+            if compare_hlc(remote_effective_hlc, &local.hlc_ts).is_gt() {
+                local.hlc_ts = remote_effective_hlc.to_string();
+            }
+            if local.created_at == 0 {
+                if let Some(c) = payload.created_at {
+                    local.created_at = c;
+                }
+            }
+            local.updated_at = local.updated_at.max(payload.updated_at);
+            local
+        }
+    };
+
+    mtx.put_shaper_memory(&merged)?;
+    Ok(true)
+}
+
+fn apply_memory_delete(
+    mtx: &mut MemorySyncTx<'_>,
+    op: &CandidateOp,
+    payload: &MemoryDeletePayload,
+) -> Result<bool> {
+    let updated = match mtx.get_shaper_memory_raw(&payload.memory_id)? {
+        None => ShaperMemory {
+            memory_id: payload.memory_id.clone(),
+            category: MemoryCategory::StyleLayout,
+            key_slug: String::new(),
+            content: String::new(),
+            enabled: false,
+            hlc_ts: payload.hlc_ts.clone(),
+            field_hlcs: BTreeMap::new(),
+            created_at: 0,
+            updated_at: payload.deleted_at,
+            deleted_at: Some(payload.deleted_at),
+            deleted_hlc: Some(payload.hlc_ts.clone()),
+        },
+        Some(mut local) => {
+            let max_active = max_active_memory_hlc(&local);
+            let delete_wins_over_active = compare_hlc(&payload.hlc_ts, &max_active).is_ge();
+            if delete_wins_over_active {
+                let advance_tombstone = match &local.deleted_hlc {
+                    Some(d) => hlc_wins(&payload.hlc_ts, &op.device_id, d),
+                    None => true,
+                };
+                if advance_tombstone {
+                    local.deleted_at = Some(
+                        local
+                            .deleted_at
+                            .map_or(payload.deleted_at, |d| d.max(payload.deleted_at)),
+                    );
+                    local.deleted_hlc = Some(payload.hlc_ts.clone());
+                }
+            }
+            if compare_hlc(&payload.hlc_ts, &local.hlc_ts).is_gt() {
+                local.hlc_ts = payload.hlc_ts.clone();
+            }
+            local.updated_at = local.updated_at.max(payload.deleted_at);
+            local
+        }
+    };
+
+    mtx.put_shaper_memory(&updated)?;
+    Ok(true)
 }
 
 struct ReplayContext {
@@ -567,6 +966,9 @@ fn apply_single_op(
         ParsedOpPayload::RevisionCommit(payload) => apply_revision_commit(tx, op, payload, ctx),
         ParsedOpPayload::RecordUpsert(payload) => apply_record_upsert(tx, op, payload, ctx),
         ParsedOpPayload::RecordDelete(payload) => apply_record_delete(tx, op, payload, ctx),
+        ParsedOpPayload::MemoryUpsert(_)
+        | ParsedOpPayload::MemoryDelete(_)
+        | ParsedOpPayload::Unknown => Ok(OpStepOutcome::Park("deferred_non_business_op")),
     }
 }
 
