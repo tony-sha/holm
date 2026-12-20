@@ -1,0 +1,530 @@
+use holm_ir::{ChartType, ThresholdLine, Tone};
+use holm_runtime::ChartPoint;
+
+use crate::security::{escape_html, sanitize_finite, tone_class};
+
+/// Renders a pure inline SVG chart for any of the 5 Holm chart types (`bar`, `line`, `area`, `pie`, `horizontal_bar`).
+///
+/// Guarantees finite coordinates, escaped labels, `tabular-nums`, generous margins preventing
+/// tick/legend overlap, and native `<title>` hover tooltips.
+#[must_use]
+pub fn render_chart_html(
+    chart_type: ChartType,
+    title: Option<&str>,
+    y_label: Option<&str>,
+    threshold_line: Option<&ThresholdLine>,
+    tone: Option<Tone>,
+    points: &[ChartPoint],
+    empty_label: &str,
+) -> String {
+    let mut out = String::new();
+    let t_class = tone_class(tone);
+    out.push_str(&format!("<div class=\"holm-chart-card {t_class}\">"));
+
+    if title.is_some() || y_label.is_some() {
+        out.push_str("<div class=\"holm-chart-head\">");
+        if let Some(t) = title {
+            out.push_str(&format!(
+                "<span class=\"holm-chart-title\">{}</span>",
+                escape_html(t)
+            ));
+        } else {
+            out.push_str("<span></span>");
+        }
+        if let Some(u) = y_label {
+            out.push_str(&format!(
+                "<span class=\"holm-chart-unit\">{}</span>",
+                escape_html(u)
+            ));
+        }
+        out.push_str("</div>");
+    }
+
+    if points.is_empty() {
+        out.push_str(&format!(
+            "<div class=\"holm-empty\"><div class=\"holm-empty-subtitle\">{}</div></div>",
+            escape_html(empty_label)
+        ));
+        out.push_str("</div>");
+        return out;
+    }
+
+    let svg = match chart_type {
+        ChartType::Bar => render_bar_svg(points, threshold_line, y_label),
+        ChartType::Line => render_line_or_area_svg(points, threshold_line, false, y_label),
+        ChartType::Area => render_line_or_area_svg(points, threshold_line, true, y_label),
+        ChartType::Pie => render_pie_html(points, y_label),
+        ChartType::HorizontalBar => render_horizontal_bar_svg(points, threshold_line, y_label),
+    };
+    out.push_str(&svg);
+    out.push_str("</div>");
+    out
+}
+
+fn format_number(val: f64) -> String {
+    let v = sanitize_finite(val);
+    if v.abs() >= 100.0 || (v - v.round()).abs() < 1e-6 {
+        format!("{v:.0}")
+    } else if (v * 10.0 - (v * 10.0).round()).abs() < 1e-6 {
+        format!("{v:.1}")
+    } else {
+        format!("{v:.2}")
+    }
+}
+
+fn compute_nice_max(max_val: f64) -> f64 {
+    let safe = sanitize_finite(max_val).max(0.0);
+    if safe <= 0.0 {
+        return 10.0;
+    }
+    let exp = safe.log10().floor();
+    let base = 10f64.powf(exp);
+    let frac = safe / base;
+    let nice = if frac <= 1.0 {
+        1.0
+    } else if frac <= 2.0 {
+        2.0
+    } else if frac <= 2.5 {
+        2.5
+    } else if frac <= 5.0 {
+        5.0
+    } else {
+        10.0
+    };
+    nice * base
+}
+
+fn x_label_stride(count: usize, plot_width: f64) -> usize {
+    if count == 0 {
+        return 1;
+    }
+    let max_labels = (plot_width / 62.0).floor().max(2.0) as usize;
+    count.div_ceil(max_labels).max(1)
+}
+
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    let count = text.chars().count();
+    if count <= max_chars {
+        return text.to_string();
+    }
+    let mut s: String = text.chars().take(max_chars.saturating_sub(1)).collect();
+    s.push('…');
+    s
+}
+
+fn chart_max_y(points: &[ChartPoint], threshold: Option<&ThresholdLine>) -> f64 {
+    let mut m = 0.0f64;
+    for p in points {
+        let v = sanitize_finite(p.y);
+        if v > m {
+            m = v;
+        }
+    }
+    if let Some(th) = threshold {
+        let tv = sanitize_finite(th.value);
+        if tv > m {
+            m = tv;
+        }
+    }
+    compute_nice_max(m * 1.08)
+}
+
+fn render_y_grid_and_ticks(left: f64, top: f64, plot_w: f64, plot_h: f64, max_y: f64) -> String {
+    let mut s = String::new();
+    let ticks = 4usize;
+    for i in 0..=ticks {
+        let ratio = i as f64 / ticks as f64;
+        let y = sanitize_finite(top + plot_h * (1.0 - ratio));
+        let val = max_y * ratio;
+        let dash = if i == 0 {
+            ""
+        } else {
+            " stroke-dasharray=\"3 3\""
+        };
+        s.push_str(&format!(
+            "<line x1=\"{left:.1}\" y1=\"{y:.1}\" x2=\"{x2:.1}\" y2=\"{y:.1}\" stroke=\"var(--grid-line)\" stroke-width=\"1\"{dash}/>",
+            x2 = left + plot_w
+        ));
+        s.push_str(&format!(
+            "<text x=\"{tx:.1}\" y=\"{ty:.1}\" text-anchor=\"end\" font-size=\"10\" fill=\"var(--text-tertiary)\">{lbl}</text>",
+            tx = left - 8.0,
+            ty = y + 3.5,
+            lbl = escape_html(&format_number(val))
+        ));
+    }
+    s
+}
+
+fn render_horizontal_threshold(
+    left: f64,
+    top: f64,
+    plot_w: f64,
+    plot_h: f64,
+    max_y: f64,
+    threshold: &ThresholdLine,
+) -> String {
+    let val = sanitize_finite(threshold.value);
+    if max_y <= 0.0 || val < 0.0 {
+        return String::new();
+    }
+    let ratio = (val / max_y).clamp(0.0, 1.0);
+    let y = sanitize_finite(top + plot_h * (1.0 - ratio));
+    let color = match threshold.tone {
+        Some(Tone::Danger) => "var(--tone-danger)",
+        Some(Tone::Positive) => "var(--tone-positive)",
+        Some(Tone::Accent) => "var(--accent)",
+        _ => "var(--tone-warning)",
+    };
+    let mut s = format!(
+        "<line x1=\"{left:.1}\" y1=\"{y:.1}\" x2=\"{x2:.1}\" y2=\"{y:.1}\" stroke=\"{color}\" stroke-width=\"1.4\" stroke-dasharray=\"5 4\"/>",
+        x2 = left + plot_w
+    );
+    if let Some(label) = threshold.label.as_deref().filter(|l| !l.is_empty()) {
+        let label_y = if y - 6.0 < top + 10.0 {
+            y + 13.0
+        } else {
+            y - 5.0
+        };
+        s.push_str(&format!(
+            "<text x=\"{x:.1}\" y=\"{label_y:.1}\" text-anchor=\"end\" font-size=\"10\" font-weight=\"600\" fill=\"{color}\">{text}</text>",
+            x = left + plot_w,
+            text = escape_html(&truncate_chars(label, 24))
+        ));
+    }
+    s
+}
+
+fn render_bar_svg(
+    points: &[ChartPoint],
+    threshold: Option<&ThresholdLine>,
+    y_label: Option<&str>,
+) -> String {
+    let width = 560.0;
+    let height = 220.0;
+    let left = 46.0;
+    let right = 18.0;
+    let top = 18.0;
+    let bottom = 36.0;
+    let plot_w = width - left - right;
+    let plot_h = height - top - bottom;
+    let max_y = chart_max_y(points, threshold);
+    let count = points.len();
+    let step = plot_w / count as f64;
+    let bar_w = (step * 0.62).clamp(6.0, 44.0);
+    let stride = x_label_stride(count, plot_w);
+    let unit = y_label.unwrap_or("");
+
+    let mut s = format!(
+        "<svg class=\"holm-chart-svg\" viewBox=\"0 0 {width:.0} {height:.0}\" role=\"img\" aria-label=\"Bar chart\">"
+    );
+    s.push_str(&render_y_grid_and_ticks(left, top, plot_w, plot_h, max_y));
+
+    for (i, pt) in points.iter().enumerate() {
+        let v = sanitize_finite(pt.y).max(0.0);
+        let h = sanitize_finite((v / max_y) * plot_h).clamp(0.0, plot_h);
+        let cx = left + step * (i as f64 + 0.5);
+        let x = sanitize_finite(cx - bar_w / 2.0);
+        let y = sanitize_finite(top + plot_h - h);
+        let tip = if unit.is_empty() {
+            format!("{}: {}", pt.x_label, format_number(v))
+        } else {
+            format!("{}: {} {}", pt.x_label, format_number(v), unit)
+        };
+        s.push_str(&format!(
+            "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{bar_w:.1}\" height=\"{h:.1}\" rx=\"4\" ry=\"4\" fill=\"var(--tone-fg, var(--accent))\"><title>{}</title></rect>",
+            escape_html(&tip)
+        ));
+
+        if i % stride == 0 || i == count - 1 {
+            s.push_str(&format!(
+                "<text x=\"{cx:.1}\" y=\"{ty:.1}\" text-anchor=\"middle\" font-size=\"10\" fill=\"var(--text-tertiary)\">{lbl}</text>",
+                ty = height - 12.0,
+                lbl = escape_html(&truncate_chars(&pt.x_label, 10))
+            ));
+        }
+    }
+
+    if let Some(th) = threshold {
+        s.push_str(&render_horizontal_threshold(
+            left, top, plot_w, plot_h, max_y, th,
+        ));
+    }
+    s.push_str("</svg>");
+    s
+}
+
+fn render_line_or_area_svg(
+    points: &[ChartPoint],
+    threshold: Option<&ThresholdLine>,
+    is_area: bool,
+    y_label: Option<&str>,
+) -> String {
+    let width = 560.0;
+    let height = 220.0;
+    let left = 46.0;
+    let right = 18.0;
+    let top = 18.0;
+    let bottom = 36.0;
+    let plot_w = width - left - right;
+    let plot_h = height - top - bottom;
+    let max_y = chart_max_y(points, threshold);
+    let count = points.len();
+    let stride = x_label_stride(count, plot_w);
+    let unit = y_label.unwrap_or("");
+    let aria = if is_area { "Area chart" } else { "Line chart" };
+
+    let mut coords: Vec<(f64, f64, f64, &str)> = Vec::with_capacity(count);
+    for (i, pt) in points.iter().enumerate() {
+        let v = sanitize_finite(pt.y).max(0.0);
+        let x = if count == 1 {
+            left + plot_w / 2.0
+        } else {
+            left + plot_w * (i as f64 / (count - 1) as f64)
+        };
+        let y = sanitize_finite(top + plot_h - (v / max_y).clamp(0.0, 1.0) * plot_h);
+        coords.push((x, y, v, pt.x_label.as_str()));
+    }
+
+    let mut s = format!(
+        "<svg class=\"holm-chart-svg\" viewBox=\"0 0 {width:.0} {height:.0}\" role=\"img\" aria-label=\"{aria}\">"
+    );
+    s.push_str(&render_y_grid_and_ticks(left, top, plot_w, plot_h, max_y));
+
+    if coords.len() >= 2 {
+        let line_pts: String = coords
+            .iter()
+            .map(|(x, y, _, _)| format!("{x:.1},{y:.1}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        if is_area {
+            let baseline_y = top + plot_h;
+            let first_x = coords[0].0;
+            let last_x = coords[coords.len() - 1].0;
+            s.push_str(&format!(
+                "<polygon points=\"{first_x:.1},{baseline_y:.1} {line_pts} {last_x:.1},{baseline_y:.1}\" fill=\"var(--tone-fg, var(--accent))\" fill-opacity=\"0.14\"/>"
+            ));
+        }
+
+        s.push_str(&format!(
+            "<polyline points=\"{line_pts}\" fill=\"none\" stroke=\"var(--tone-fg, var(--accent))\" stroke-width=\"2.2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>"
+        ));
+    }
+
+    for (i, (x, y, v, lbl)) in coords.iter().enumerate() {
+        let tip = if unit.is_empty() {
+            format!("{lbl}: {}", format_number(*v))
+        } else {
+            format!("{lbl}: {} {}", format_number(*v), unit)
+        };
+        s.push_str(&format!(
+            "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"3.8\" fill=\"var(--bg-card)\" stroke=\"var(--tone-fg, var(--accent))\" stroke-width=\"2\"><title>{}</title></circle>",
+            escape_html(&tip)
+        ));
+        if i % stride == 0 || i == count - 1 {
+            s.push_str(&format!(
+                "<text x=\"{x:.1}\" y=\"{ty:.1}\" text-anchor=\"middle\" font-size=\"10\" fill=\"var(--text-tertiary)\">{text}</text>",
+                ty = height - 12.0,
+                text = escape_html(&truncate_chars(lbl, 10))
+            ));
+        }
+    }
+
+    if let Some(th) = threshold {
+        s.push_str(&render_horizontal_threshold(
+            left, top, plot_w, plot_h, max_y, th,
+        ));
+    }
+    s.push_str("</svg>");
+    s
+}
+
+fn render_pie_html(points: &[ChartPoint], y_label: Option<&str>) -> String {
+    const COLORS: [&str; 7] = [
+        "var(--pie-1)",
+        "var(--pie-2)",
+        "var(--pie-3)",
+        "var(--pie-4)",
+        "var(--pie-5)",
+        "var(--pie-6)",
+        "var(--pie-7)",
+    ];
+    let positive: Vec<(&ChartPoint, f64)> = points
+        .iter()
+        .map(|p| (p, sanitize_finite(p.y).max(0.0)))
+        .filter(|(_, v)| *v > 0.0)
+        .collect();
+    let total: f64 = positive.iter().map(|(_, v)| *v).sum();
+    let unit = y_label.unwrap_or("");
+
+    let mut out = String::from("<div class=\"holm-pie-wrap\">");
+    out.push_str("<svg class=\"holm-chart-svg\" viewBox=\"0 0 200 200\" role=\"img\" aria-label=\"Pie chart\">");
+
+    let cx = 100.0;
+    let cy = 100.0;
+    let r = 82.0;
+    let inner_r = 46.0;
+
+    if total <= 0.0 || positive.is_empty() {
+        out.push_str(&format!(
+            "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{r:.1}\" fill=\"var(--bg-subtle)\"/>"
+        ));
+    } else if positive.len() == 1 {
+        let (pt, v) = positive[0];
+        let tip = if unit.is_empty() {
+            format!("{}: {} (100%)", pt.x_label, format_number(v))
+        } else {
+            format!("{}: {} {} (100%)", pt.x_label, format_number(v), unit)
+        };
+        out.push_str(&format!(
+            "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{r:.1}\" fill=\"{}\"><title>{}</title></circle>",
+            COLORS[0],
+            escape_html(&tip)
+        ));
+    } else {
+        let mut start_angle = -std::f64::consts::FRAC_PI_2;
+        for (idx, (pt, v)) in positive.iter().enumerate() {
+            let frac = v / total;
+            let sweep = frac * std::f64::consts::TAU;
+            let end_angle = start_angle + sweep;
+            let large_arc = if sweep > std::f64::consts::PI { 1 } else { 0 };
+            let x1 = sanitize_finite(cx + r * start_angle.cos());
+            let y1 = sanitize_finite(cy + r * start_angle.sin());
+            let x2 = sanitize_finite(cx + r * end_angle.cos());
+            let y2 = sanitize_finite(cy + r * end_angle.sin());
+            let color = COLORS[idx % COLORS.len()];
+            let pct = frac * 100.0;
+            let tip = if unit.is_empty() {
+                format!("{}: {} ({pct:.1}%)", pt.x_label, format_number(*v))
+            } else {
+                format!("{}: {} {} ({pct:.1}%)", pt.x_label, format_number(*v), unit)
+            };
+            out.push_str(&format!(
+                "<path d=\"M {cx:.1} {cy:.1} L {x1:.2} {y1:.2} A {r:.1} {r:.1} 0 {large_arc} 1 {x2:.2} {y2:.2} Z\" fill=\"{color}\" stroke=\"var(--bg-card)\" stroke-width=\"1.5\"><title>{}</title></path>",
+                escape_html(&tip)
+            ));
+            start_angle = end_angle;
+        }
+    }
+
+    out.push_str(&format!(
+        "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{inner_r:.1}\" fill=\"var(--bg-card)\"/>"
+    ));
+    out.push_str(&format!(
+        "<text x=\"{cx:.1}\" y=\"{ty:.1}\" text-anchor=\"middle\" font-size=\"18\" font-weight=\"650\" fill=\"var(--text-primary)\">{tot}</text>",
+        ty = cy + 4.0,
+        tot = escape_html(&format_number(total))
+    ));
+    if !unit.is_empty() {
+        out.push_str(&format!(
+            "<text x=\"{cx:.1}\" y=\"{ty:.1}\" text-anchor=\"middle\" font-size=\"10\" fill=\"var(--text-tertiary)\">{u}</text>",
+            ty = cy + 19.0,
+            u = escape_html(&truncate_chars(unit, 10))
+        ));
+    }
+    out.push_str("</svg>");
+
+    out.push_str("<ul class=\"holm-pie-legend\">");
+    for (idx, (pt, v)) in positive.iter().enumerate() {
+        let swatch_idx = idx % COLORS.len();
+        let pct = if total > 0.0 {
+            (*v / total) * 100.0
+        } else {
+            0.0
+        };
+        let val_str = if unit.is_empty() {
+            format!("{} · {pct:.1}%", format_number(*v))
+        } else {
+            format!("{} {unit} · {pct:.1}%", format_number(*v))
+        };
+        out.push_str(&format!(
+            "<li class=\"holm-pie-legend-item\"><span class=\"holm-pie-swatch pie-swatch-{swatch_idx}\"></span><span class=\"holm-pie-name\">{}</span><span class=\"holm-pie-val\">{}</span></li>",
+            escape_html(&pt.x_label),
+            escape_html(&val_str)
+        ));
+    }
+    out.push_str("</ul></div>");
+    out
+}
+
+fn render_horizontal_bar_svg(
+    points: &[ChartPoint],
+    threshold: Option<&ThresholdLine>,
+    y_label: Option<&str>,
+) -> String {
+    let width = 560.0;
+    let row_h = 34.0;
+    let top = 16.0;
+    let bottom = 26.0;
+    let height = top + bottom + (points.len() as f64) * row_h;
+    let left = 112.0;
+    let right = 68.0;
+    let plot_w = width - left - right;
+    let plot_h = height - top - bottom;
+    let max_val = chart_max_y(points, threshold);
+    let unit = y_label.unwrap_or("");
+
+    let mut s = format!(
+        "<svg class=\"holm-chart-svg\" viewBox=\"0 0 {width:.0} {height:.0}\" role=\"img\" aria-label=\"Horizontal bar chart\">"
+    );
+
+    for (i, pt) in points.iter().enumerate() {
+        let v = sanitize_finite(pt.y).max(0.0);
+        let y_mid = top + (i as f64 + 0.5) * row_h;
+        let bar_h = 18.0;
+        let bar_y = y_mid - bar_h / 2.0;
+        let bar_w = sanitize_finite((v / max_val) * plot_w).clamp(0.0, plot_w);
+        let tip = if unit.is_empty() {
+            format!("{}: {}", pt.x_label, format_number(v))
+        } else {
+            format!("{}: {} {}", pt.x_label, format_number(v), unit)
+        };
+
+        s.push_str(&format!(
+            "<text x=\"{lx:.1}\" y=\"{ty:.1}\" text-anchor=\"end\" font-size=\"12\" fill=\"var(--text-secondary)\">{lbl}</text>",
+            lx = left - 10.0,
+            ty = y_mid + 4.0,
+            lbl = escape_html(&truncate_chars(&pt.x_label, 14))
+        ));
+        s.push_str(&format!(
+            "<rect x=\"{left:.1}\" y=\"{bar_y:.1}\" width=\"{plot_w:.1}\" height=\"{bar_h:.1}\" rx=\"5\" fill=\"var(--bg-subtle)\"/>"
+        ));
+        s.push_str(&format!(
+            "<rect x=\"{left:.1}\" y=\"{bar_y:.1}\" width=\"{bar_w:.1}\" height=\"{bar_h:.1}\" rx=\"5\" fill=\"var(--tone-fg, var(--accent))\"><title>{}</title></rect>",
+            escape_html(&tip)
+        ));
+        s.push_str(&format!(
+            "<text x=\"{vx:.1}\" y=\"{ty:.1}\" text-anchor=\"start\" font-size=\"11\" font-weight=\"600\" fill=\"var(--text-primary)\">{val}</text>",
+            vx = left + plot_w + 8.0,
+            ty = y_mid + 4.0,
+            val = escape_html(&format_number(v))
+        ));
+    }
+
+    if let Some(th) = threshold {
+        let tv = sanitize_finite(th.value);
+        if max_val > 0.0 && tv >= 0.0 {
+            let tx = sanitize_finite(left + (tv / max_val).clamp(0.0, 1.0) * plot_w);
+            let color = match th.tone {
+                Some(Tone::Danger) => "var(--tone-danger)",
+                Some(Tone::Positive) => "var(--tone-positive)",
+                Some(Tone::Accent) => "var(--accent)",
+                _ => "var(--tone-warning)",
+            };
+            s.push_str(&format!(
+                "<line x1=\"{tx:.1}\" y1=\"{top:.1}\" x2=\"{tx:.1}\" y2=\"{y2:.1}\" stroke=\"{color}\" stroke-width=\"1.4\" stroke-dasharray=\"5 4\"/>",
+                y2 = top + plot_h
+            ));
+            if let Some(label) = th.label.as_deref().filter(|l| !l.is_empty()) {
+                s.push_str(&format!(
+                    "<text x=\"{tx:.1}\" y=\"{ly:.1}\" text-anchor=\"middle\" font-size=\"10\" font-weight=\"600\" fill=\"{color}\">{text}</text>",
+                    ly = height - 8.0,
+                    text = escape_html(&truncate_chars(label, 18))
+                ));
+            }
+        }
+    }
+
+    s.push_str("</svg>");
+    s
+}
