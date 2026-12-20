@@ -340,4 +340,36 @@ struct HolmMacAppSidebarTests {
         await appModel.store.performActiveToastAction()
         #expect(appModel.store.currentIslandSummary?.headRevId != appliedRev.revId)
     }
+
+    @Test("Confirmation dialog race (cancel clears pending before task runs) still deletes captured target on file-backed DB")
+    func testConfirmDeleteIslandCapturesTargetAcrossDialogDismissal() async throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("holm_del_dialog_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let dbPath = tmpDir.appendingPathComponent("holm.sqlite").path
+
+        let engine = try LiveHolmEngineClient(dbPath: dbPath)
+        _ = try await engine.installBundledSeedsIfEmpty()
+        let appModel = HolmAppModel(engineClient: engine)
+        await appModel.store.loadIslands()
+        #expect(appModel.store.islands.count == 3)
+
+        let target = appModel.store.islands[0]
+        appModel.requestDeleteIsland(target)
+        #expect(appModel.pendingDeleteIsland?.islandId == target.islandId)
+        #expect(!appModel.lastPendingDeleteIslandName.isEmpty)
+
+        // Simulate SwiftUI synchronously dismissing the confirmationDialog (`set(false)` -> `cancelDeleteIsland()`)
+        // before the destructive button's `Task` body executes on @MainActor.
+        let captured = try #require(appModel.pendingDeleteIsland)
+        appModel.cancelDeleteIsland()
+        #expect(appModel.pendingDeleteIsland == nil)
+
+        await appModel.confirmDeleteIsland(captured)
+        #expect(!appModel.store.islands.contains(where: { $0.islandId == target.islandId }))
+        #expect(appModel.store.islands.count == 2)
+        #expect(appModel.store.activeToast?.tone != .critical)
+        #expect(appModel.store.errorMessage == nil)
+    }
 }

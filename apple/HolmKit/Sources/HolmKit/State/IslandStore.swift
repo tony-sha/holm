@@ -195,7 +195,10 @@ public final class IslandStore {
 
     // MARK: - Lifecycle & Navigation
 
-    public func loadIslands(selectFirstIfNeeded: Bool = true) async {
+    public func loadIslands(
+        selectFirstIfNeeded: Bool = true,
+        reconcileSelection: Bool = true
+    ) async {
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
@@ -205,7 +208,9 @@ public final class IslandStore {
             islands = list
             if selectFirstIfNeeded, currentIslandId == nil, let first = list.first {
                 await selectIsland(first.islandId)
-            } else if let current = currentIslandId, !list.contains(where: { $0.islandId == current }) {
+            } else if reconcileSelection,
+                      let current = currentIslandId,
+                      !list.contains(where: { $0.islandId == current }) {
                 if let first = list.first {
                     await selectIsland(first.islandId)
                 } else {

@@ -837,3 +837,166 @@ fn delete_island_cleans_children_writes_tombstone_and_allows_seed_restore() {
         .unwrap();
     assert!(second.is_none());
 }
+
+#[test]
+fn delete_island_on_migrated_v1_to_v3_db_with_full_relations_passes_fk_check() {
+    let dir = std::env::temp_dir().join(format!(
+        "holm_del_mig_test_{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("holm.sqlite");
+
+    // 1. Create a legacy schema v1 DB with multi-gen revisions, records, and oplog rows.
+    let seed_ir = include_str!("../../../seeds/caffeine_tracker.json");
+    let ledger_ir = include_str!("../../../seeds/daily_ledger.json");
+    let habit_ir = include_str!("../../../seeds/habit_pulse.json");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        conn.execute_batch(holm_storage::SCHEMA_DDL).unwrap();
+        conn.execute(
+            "INSERT INTO islands (island_id, name, head_rev_id, created_at, updated_at, archived_at)
+             VALUES ('caffeine_tracker', 'Caffeine', 'rev_3', 100, 300, NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO revisions (rev_id, island_id, parent_rev_id, schema_rev, ir_json, patch_json, summary, created_at)
+             VALUES ('rev_1', 'caffeine_tracker', NULL, 1, ?1, NULL, 'v1', 100)",
+            [seed_ir],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO revisions (rev_id, island_id, parent_rev_id, schema_rev, ir_json, patch_json, summary, created_at)
+             VALUES ('rev_2', 'caffeine_tracker', 'rev_1', 2, ?1, NULL, 'v2', 200)",
+            [seed_ir],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO revisions (rev_id, island_id, parent_rev_id, schema_rev, ir_json, patch_json, summary, created_at)
+             VALUES ('rev_3', 'caffeine_tracker', 'rev_2', 3, ?1, NULL, 'v3', 300)",
+            [seed_ir],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO records (island_id, entity, record_id, schema_rev, payload_json, field_hlcs_json, hlc_ts, created_at, updated_at, deleted_at)
+             VALUES ('caffeine_tracker', 'entry', 'r_active', 3, '{\"drink\":\"Latte\",\"mg\":100}', '{}', '0000000000000300-0000-old', 300, 300, NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO records (island_id, entity, record_id, schema_rev, payload_json, field_hlcs_json, hlc_ts, created_at, updated_at, deleted_at)
+             VALUES ('caffeine_tracker', 'entry', 'r_tomb', 3, '{\"drink\":\"Tea\",\"mg\":50}', '{}', '0000000000000310-0000-old', 300, 310, 310)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO oplog (op_id, island_id, hlc_ts, op_kind, payload_json, synced_at)
+             VALUES ('op_old_1', 'caffeine_tracker', '0000000000000100-0000-old', 'revision_commit', '{\"rev_id\":\"rev_1\"}', 150)",
+            [],
+        )
+        .unwrap();
+    }
+
+    // 2. Open via HolmStorage (runs v1 -> v2 -> v3 migration + PRAGMA foreign_keys = ON).
+    let storage = HolmStorage::open_with_node_id(&db_path, Some("dev_mig")).unwrap();
+    assert!(storage.foreign_keys_enabled().unwrap());
+
+    // Add remaining two seeds, a rollback revision, shaper memory, revision_branches, and sync rows.
+    storage
+        .install_deterministic_seed("daily_ledger", "Ledger", ledger_ir, "seed", 400)
+        .unwrap();
+    storage
+        .install_deterministic_seed("habit_pulse", "Habit", habit_ir, "seed", 400)
+        .unwrap();
+    let rollback = storage
+        .append_rollback_revision("caffeine_tracker", "rev_1", 450)
+        .unwrap();
+    assert_eq!(rollback.schema_rev, 4);
+    storage
+        .upsert_shaper_memory(
+            None,
+            holm_storage::MemoryCategory::StyleLayout,
+            "compact_cards",
+            "Prefer compact cards",
+            true,
+            460,
+        )
+        .unwrap();
+    storage
+        .sync_transaction::<(), StorageError, _>(|tx| {
+            tx.upsert_branch(&holm_storage::RevisionBranch {
+                branch_rev_id: "rev_2".to_string(),
+                island_id: "caffeine_tracker".to_string(),
+                base_rev_id: Some("rev_1".to_string()),
+                hlc_ts: "0000000000000200-0000-old".to_string(),
+                device_id: "old".to_string(),
+                summary: "fork".to_string(),
+                status: holm_storage::branch_status::ACTIVE_FORK.to_string(),
+                diagnostic_json: None,
+                detected_at: 470,
+            })?;
+            tx.upsert_pending_op(&holm_storage::PendingOp {
+                op_id: "op_pend_1".to_string(),
+                island_id: "caffeine_tracker".to_string(),
+                device_id: "peer".to_string(),
+                hlc_ts: "0000000000000480-0000-peer".to_string(),
+                op_kind: "record_upsert".to_string(),
+                payload_json: "{}".to_string(),
+                reason: "missing_parent".to_string(),
+                received_at: 480,
+            })?;
+            tx.mark_op_applied(
+                "op_app_1",
+                "caffeine_tracker",
+                "peer",
+                "0000000000000490-0000-peer",
+                490,
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    // 3. Delete all 3 islands to 0, verify PRAGMA foreign_key_check is empty.
+    storage.delete_island("caffeine_tracker", 500).unwrap();
+    storage.delete_island("daily_ledger", 501).unwrap();
+    storage.delete_island("habit_pulse", 502).unwrap();
+    assert!(storage.list_islands().unwrap().is_empty());
+    assert_eq!(storage.list_shaper_memories(true).unwrap().len(), 1);
+
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        let fk_violations: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(fk_violations, 0, "expected zero FK violations after delete");
+    }
+
+    // 4. Restore 3 built-in seeds and delete all again cleanly.
+    assert!(storage
+        .install_deterministic_seed("caffeine_tracker", "Caffeine", seed_ir, "restore", 600)
+        .unwrap()
+        .is_some());
+    assert!(storage
+        .install_deterministic_seed("daily_ledger", "Ledger", ledger_ir, "restore", 601)
+        .unwrap()
+        .is_some());
+    assert!(storage
+        .install_deterministic_seed("habit_pulse", "Habit", habit_ir, "restore", 602)
+        .unwrap()
+        .is_some());
+    assert_eq!(storage.list_islands().unwrap().len(), 3);
+
+    storage.delete_island("caffeine_tracker", 700).unwrap();
+    storage.delete_island("daily_ledger", 701).unwrap();
+    storage.delete_island("habit_pulse", 702).unwrap();
+    assert!(storage.list_islands().unwrap().is_empty());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -366,7 +366,9 @@ impl SyncTx<'_> {
             return Ok(false);
         }
         self.conn().execute(
-            "DELETE FROM revision_branches WHERE island_id = ?1",
+            "DELETE FROM revision_branches
+             WHERE island_id = ?1
+                OR branch_rev_id IN (SELECT rev_id FROM revisions WHERE island_id = ?1)",
             params![island_id],
         )?;
         self.conn().execute(

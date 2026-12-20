@@ -240,7 +240,8 @@ public struct HolmMacRootView: View {
             presenting: appModel.pendingDeleteIsland
         ) { target in
             Button(appModel.appLanguage.isEnglish() ? "Delete" : "删除", role: .destructive) {
-                Task { await appModel.confirmDeleteIsland() }
+                let doomed = target
+                Task { await appModel.confirmDeleteIsland(doomed) }
             }
             Button(appModel.appLanguage.isEnglish() ? "Cancel" : "取消", role: .cancel) {
                 appModel.cancelDeleteIsland()
@@ -256,11 +257,15 @@ public struct HolmMacRootView: View {
     }
 
     private var deleteIslandDialogTitle: String {
-        guard let target = appModel.pendingDeleteIsland else { return "" }
-        let localized = SeedLocalizationOverlay.localizedSummary(target, language: appModel.appLanguage)
+        let name: String = {
+            if let target = appModel.pendingDeleteIsland {
+                return SeedLocalizationOverlay.localizedSummary(target, language: appModel.appLanguage).name
+            }
+            return appModel.lastPendingDeleteIslandName
+        }()
         return appModel.appLanguage.isEnglish()
-            ? "Delete \"\(localized.name)\"?"
-            : "确认删除「\(localized.name)」？"
+            ? "Delete \"\(name)\"?"
+            : "确认删除「\(name)」？"
     }
 
     private func handleRouteIntent(_ intent: CommandPaletteRouteIntent) {

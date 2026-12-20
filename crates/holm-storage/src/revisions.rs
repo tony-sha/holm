@@ -393,8 +393,11 @@ impl HolmStorage {
         }
 
         // Delete in FK-safe order (revision_branches -> revisions -> records -> sync_pending_ops -> islands).
+        // Also match any branch referencing a revision belonging to this island for defensive safety.
         tx.execute(
-            "DELETE FROM revision_branches WHERE island_id = ?1",
+            "DELETE FROM revision_branches
+             WHERE island_id = ?1
+                OR branch_rev_id IN (SELECT rev_id FROM revisions WHERE island_id = ?1)",
             params![island_id],
         )?;
         tx.execute(

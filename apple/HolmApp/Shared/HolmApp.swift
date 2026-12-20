@@ -54,7 +54,9 @@ public final class HolmAppModel {
         }
     }
     public var pendingDeleteIsland: IslandSummary?
+    public private(set) var lastPendingDeleteIslandName: String = ""
     public var isRestoringSeeds: Bool = false
+    private var isDeletingIsland: Bool = false
     public var isTimeMachinePresented: Bool = false
     public var isSettingsPresented: Bool = false
     public var isSyncSettingsPresented: Bool = false
@@ -355,6 +357,7 @@ public final class HolmAppModel {
                 let watcher = ExternalDbChangeWatcher(databaseURL: URL(fileURLWithPath: dbPath)) { [weak self] in
                     guard let self else { return }
                     Task { @MainActor in
+                        guard !self.isDeletingIsland else { return }
                         await self.store.loadIslands(selectFirstIfNeeded: false)
                         await self.store.reloadCurrentIsland()
                         self.syncCoordinator?.notifyLocalChange()
@@ -569,6 +572,8 @@ public final class HolmAppModel {
     // MARK: - Island Deletion & Seed Recovery
 
     public func requestDeleteIsland(_ island: IslandSummary) {
+        let localized = SeedLocalizationOverlay.localizedSummary(island, language: appLanguage)
+        lastPendingDeleteIslandName = localized.name
         pendingDeleteIsland = island
     }
 
@@ -576,16 +581,22 @@ public final class HolmAppModel {
         pendingDeleteIsland = nil
     }
 
-    public func confirmDeleteIsland() async {
-        guard let target = pendingDeleteIsland else { return }
+    public func confirmDeleteIsland(_ target: IslandSummary? = nil) async {
+        // Capture `target` from SwiftUI's `presenting:` closure because `.confirmationDialog`
+        // dismisses via `set(false)` -> `cancelDeleteIsland()` before an async `Task` body runs.
+        let resolved = target ?? pendingDeleteIsland
         pendingDeleteIsland = nil
-        await deleteIsland(target)
+        guard let resolved else { return }
+        await deleteIsland(resolved)
     }
 
     /// Safely cancels any background Shaper session for `target`, deletes it atomically,
     /// preserves current selection when deleting a different island, smoothly selects an adjacent
     /// neighbor when deleting the active island, and enters the 0-island empty state if none remain.
     public func deleteIsland(_ target: IslandSummary) async {
+        isDeletingIsland = true
+        defer { isDeletingIsland = false }
+
         let wasCurrent = (store.currentIslandId == target.islandId)
         let neighborIslandId: String? = {
             guard wasCurrent, let idx = store.islands.firstIndex(where: { $0.islandId == target.islandId }) else {
@@ -619,7 +630,15 @@ public final class HolmAppModel {
             try await engineService.deleteIsland(islandId: target.islandId)
             syncCoordinator?.notifyLocalChange()
         } catch {
-            store.showToast(ToastMessage(message: error.localizedDescription, tone: .critical))
+            store.showToast(
+                ToastMessage(
+                    message: appLanguage.isEnglish()
+                        ? "Delete failed: \(error.localizedDescription)"
+                        : "删除小岛失败：\(error.localizedDescription)",
+                    tone: .critical
+                ),
+                duration: .seconds(5)
+            )
             return
         }
 
@@ -627,7 +646,7 @@ public final class HolmAppModel {
             pinnedIslandId = nil
         }
 
-        await store.loadIslands(selectFirstIfNeeded: false)
+        await store.loadIslands(selectFirstIfNeeded: false, reconcileSelection: false)
 
         // 3. Reconcile selection with zero unintended jumps.
         if wasCurrent {
