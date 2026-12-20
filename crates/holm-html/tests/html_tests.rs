@@ -1026,3 +1026,69 @@ fn archive_export_1000_records_performance() {
         elapsed
     );
 }
+
+#[test]
+fn daily_ledger_filter_chips_emit_resolved_values_and_all_resets() {
+    let ir = load_seed_ir("daily_ledger.json");
+    let st = storage_with_ir(&ir);
+    let binding = ir_entity_binding(&ir, "transaction");
+    let mut exp = BTreeMap::new();
+    exp.insert("title".to_string(), json!("Lunch"));
+    exp.insert("amount".to_string(), json!(45));
+    exp.insert("kind".to_string(), json!("expense"));
+    exp.insert("category".to_string(), json!("Dining"));
+    exp.insert("spent_at".to_string(), json!(TEST_NOW_MS));
+    exp.insert("note".to_string(), json!(""));
+    st.insert_record(
+        &ir.meta.island_id,
+        "transaction",
+        1,
+        exp,
+        &binding,
+        TEST_NOW_MS,
+    )
+    .expect("insert expense");
+
+    let mut inc = BTreeMap::new();
+    inc.insert("title".to_string(), json!("Salary"));
+    inc.insert("amount".to_string(), json!(12000));
+    inc.insert("kind".to_string(), json!("income"));
+    inc.insert("category".to_string(), json!("Salary"));
+    inc.insert("spent_at".to_string(), json!(TEST_NOW_MS));
+    inc.insert("note".to_string(), json!(""));
+    st.insert_record(
+        &ir.meta.island_id,
+        "transaction",
+        1,
+        inc,
+        &binding,
+        TEST_NOW_MS,
+    )
+    .expect("insert income");
+
+    let res = export_island_html(
+        &st,
+        &ir.meta.island_id,
+        HtmlExportOptions {
+            mode: HtmlExportMode::FullArchive,
+            locale: HtmlLocale::En,
+            now_ms: TEST_NOW_MS,
+            tz_offset_secs: TEST_TZ_SECS,
+        },
+    )
+    .expect("export ledger html");
+
+    assert!(
+        !res.html_content
+            .contains("data-filter-chip-value=\"args.kind\""),
+        "filter chip must resolve args.kind instead of emitting literal args.kind"
+    );
+    assert!(res.html_content.contains("data-filter-chip-value=\"all\""));
+    assert!(res
+        .html_content
+        .contains("data-filter-chip-value=\"expense\""));
+    assert!(res
+        .html_content
+        .contains("data-filter-chip-value=\"income\""));
+    assert!(res.html_content.contains("val.toLowerCase()==='all'"));
+}

@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 /// Hard cap on the number of repairs recorded (and applied) in one normalize round.
-pub const MAX_REPAIRS_PER_ROUND: usize = 32;
+pub const MAX_REPAIRS_PER_ROUND: usize = 128;
 
 /// Maximum Unicode scalar values preserved for a 1-line `degradation_note`.
 pub const MAX_DEGRADATION_NOTE_CHARS: usize = 160;
@@ -1892,6 +1892,64 @@ const NUMBER_KEYS: &[&str] = &[
 const BOOL_KEYS: &[&str] = &["required", "destructive", "show_percentage"];
 const STRING_FROM_SCALAR_KEYS: &[&str] = &["current", "target", "progress", "disabled", "active"];
 
+fn tone_alias_value(raw: &str) -> Option<&'static str> {
+    match collapse(raw).as_str() {
+        "success" | "ok" | "good" | "green" | "emerald" | "mint" => Some("positive"),
+        "error" | "err" | "critical" | "fail" | "failed" | "red" | "pink" => Some("danger"),
+        "info" | "primary" | "indigo" | "blue" | "teal" | "cyan" | "purple" => Some("accent"),
+        "warn" | "caution" | "yellow" | "amber" | "orange" => Some("warning"),
+        "muted" | "default" | "gray" | "grey" | "brown" => Some("neutral"),
+        _ => None,
+    }
+}
+
+fn is_dynamic_tone_expr(raw: &str) -> bool {
+    raw.contains("{{")
+        || raw.contains("}}")
+        || raw.contains('?')
+        || raw.contains('>')
+        || raw.contains('<')
+        || raw.contains('(')
+        || raw.contains(')')
+}
+
+fn extract_static_tone_fallback(raw: &str) -> Option<&'static str> {
+    // Scan quoted literals right-to-left so ternary fallbacks like `cond ? 'danger' : 'neutral'`
+    // pick the default branch tone.
+    let chars: Vec<char> = raw.chars().collect();
+    let mut quoted: Vec<String> = Vec::new();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '\'' || ch == '"' {
+            let quote = ch;
+            i += 1;
+            let start = i;
+            while i < chars.len() && chars[i] != quote {
+                if chars[i] == '\\' && i + 1 < chars.len() {
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            if i < chars.len() {
+                quoted.push(chars[start..i].iter().collect());
+                i += 1;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    for candidate in quoted.into_iter().rev() {
+        if let Some(canon) =
+            canonical_enum_value(&candidate, TONE_VALUES).or_else(|| tone_alias_value(&candidate))
+        {
+            return Some(canon);
+        }
+    }
+    None
+}
+
 fn apply_scalar_rules(
     map: &mut Map<String, Value>,
     key: &str,
@@ -1899,39 +1957,40 @@ fn apply_scalar_rules(
     in_threshold_line: bool,
     log: &mut RepairLog,
 ) {
-    // Enum canonicalization (plus unambiguous tone aliases commonly emitted by LLMs).
+    // Enum canonicalization (plus unambiguous tone aliases and dynamic expression fallbacks).
     if let Some(candidates) = enum_candidates(key) {
         if let Some(Value::String(s)) = map.get(key) {
-            let canon = canonical_enum_value(s, candidates).or_else(|| {
-                if key == "tone" {
-                    match collapse(s).as_str() {
-                        "success" | "ok" | "good" | "green" | "emerald" | "mint" => {
-                            Some("positive")
-                        }
-                        "error" | "err" | "critical" | "fail" | "failed" | "red" | "pink" => {
-                            Some("danger")
-                        }
-                        "info" | "primary" | "indigo" | "blue" | "teal" | "cyan" | "purple" => {
-                            Some("accent")
-                        }
-                        "warn" | "caution" | "yellow" | "amber" | "orange" => Some("warning"),
-                        "muted" | "default" | "gray" | "grey" | "brown" => Some("neutral"),
-                        _ => None,
-                    }
-                } else {
-                    None
-                }
-            });
-            if let Some(canon) = canon {
-                if canon != s
+            if key == "tone" && is_dynamic_tone_expr(s) {
+                let fallback = extract_static_tone_fallback(s).unwrap_or("accent");
+                if fallback != s
                     && log.apply(
                         "normalize_enum_value",
                         key_path,
-                        "enum_variant",
+                        "dynamic_tone_expr",
                         "canonical_enum_variant",
                     )
                 {
-                    map.insert(key.to_string(), Value::String(canon.to_string()));
+                    map.insert(key.to_string(), Value::String(fallback.to_string()));
+                }
+            } else {
+                let canon = canonical_enum_value(s, candidates).or_else(|| {
+                    if key == "tone" {
+                        tone_alias_value(s)
+                    } else {
+                        None
+                    }
+                });
+                if let Some(canon) = canon {
+                    if canon != s
+                        && log.apply(
+                            "normalize_enum_value",
+                            key_path,
+                            "enum_variant",
+                            "canonical_enum_variant",
+                        )
+                    {
+                        map.insert(key.to_string(), Value::String(canon.to_string()));
+                    }
                 }
             }
         }
@@ -2401,6 +2460,24 @@ fn normalize_field_spec_json(spec: &mut Value, path: &str, log: &mut RepairLog) 
             obj.insert("field_type".to_string(), Value::String(mapped.to_string()));
         }
     }
+    if obj.get("field_type").and_then(Value::as_str) == Some("timestamp") {
+        let invalid_default = match obj.get("default") {
+            None => false,
+            Some(Value::Number(n)) => n.as_i64().is_none(),
+            Some(Value::Object(map)) => !(map.len() == 1 && map.contains_key("TimestampMs")),
+            Some(_) => true,
+        };
+        if invalid_default
+            && log.apply(
+                "repair_envelope_fields",
+                &join_key(path, "default"),
+                "invalid_timestamp_default",
+                "absent",
+            )
+        {
+            obj.remove("default");
+        }
+    }
 }
 
 fn unwrap_actions_value_maps(actions_val: &mut Value, path: &str, log: &mut RepairLog) {
@@ -2699,7 +2776,7 @@ fn normalize_action_step_json(step: &mut Value, path: &str, log: &mut RepairLog)
         }
         Some("navigate") => {
             normalize_action_step_string_map(obj, "params", &join_key(path, "params"), log);
-            normalize_expr_punctuation_map(obj, "params", &join_key(path, "params"), log);
+            normalize_bare_expr_map(obj, "params", &join_key(path, "params"), log);
         }
         _ => {}
     }
@@ -3301,7 +3378,7 @@ pub fn auto_repair_candidate_ir(
 }
 
 /// Same as [`auto_repair_candidate_ir`], but spends at most `max_repairs` from the enclosing
-/// Step Loop round's shared 32-repair budget.
+/// Step Loop round's shared repair budget.
 pub fn auto_repair_candidate_ir_with_budget(
     base_ir: Option<&IslandIr>,
     ir: &mut IslandIr,
@@ -3342,6 +3419,8 @@ pub(crate) fn repair_candidate_ir(
         }
     }
     clamp_segmented_defaults(base_ir, ir, &segmented_bindings, log);
+    sync_blank_segmented_filters(ir, &segmented_bindings, log);
+    repair_action_data_literals(ir, log);
     repair_validate_field_ids(ir, log);
     repair_item_record_id_aliases(ir, log);
 }
@@ -3350,6 +3429,7 @@ struct SegmentedBinding {
     state_key: String,
     first_value: Option<String>,
     values: Vec<String>,
+    replaced_blank_with_all: bool,
     path: String,
 }
 
@@ -3463,10 +3543,30 @@ impl IrRepairWalker<'_> {
                 idx += 1;
             }
         }
+        let mut replaced_blank_with_all = false;
+        let has_all = options
+            .iter()
+            .any(|o| o.value.trim().eq_ignore_ascii_case("all"));
+        for (idx, opt) in options.iter_mut().enumerate() {
+            if opt.value.trim().is_empty()
+                && !has_all
+                && !replaced_blank_with_all
+                && self.log.apply(
+                    "normalize_enum_value",
+                    &join_idx(&join_key(path, "options"), idx),
+                    "blank_option_value",
+                    "all_option_value",
+                )
+            {
+                opt.value = "all".to_string();
+                replaced_blank_with_all = true;
+            }
+        }
         self.segmented_bindings.push(SegmentedBinding {
             state_key: state_key.to_string(),
             first_value: options.first().map(|o| o.value.clone()),
             values: options.iter().map(|o| o.value.clone()).collect(),
+            replaced_blank_with_all,
             path: path.to_string(),
         });
     }
@@ -3892,9 +3992,24 @@ fn match_trivial_count_arg(chars: &[char], after_ident: usize) -> Option<usize> 
     if chars.get(j) != Some(&')') {
         return None;
     }
-    let arg: String = chars[arg_start..j].iter().collect();
-    let trimmed = arg.trim();
-    if matches!(trimmed, "*" | "1" | "_id" | "item._id") {
+    let mut count_arg_end = j;
+    while count_arg_end > arg_start && chars[count_arg_end - 1].is_whitespace() {
+        count_arg_end -= 1;
+    }
+    let mut count_arg_start = arg_start;
+    while count_arg_start < count_arg_end && chars[count_arg_start].is_whitespace() {
+        count_arg_start += 1;
+    }
+    if count_arg_start >= count_arg_end {
+        return None;
+    }
+    let arg: String = chars[count_arg_start..count_arg_end].iter().collect();
+    let is_simple_arg = arg == "*"
+        || arg == "1"
+        || arg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+    if is_simple_arg {
         Some(j + 1)
     } else {
         None
@@ -3983,41 +4098,442 @@ fn normalize_query_spec_exprs(spec: &mut Value, path: &str, log: &mut RepairLog)
     }
 }
 
-fn collect_view_ids_and_field_inputs(
-    node: &ViewNode,
-    all_node_ids: &mut BTreeSet<String>,
-    field_inputs_by_field: &mut BTreeMap<String, Vec<String>>,
+fn sync_blank_segmented_filters(
+    ir: &mut IslandIr,
+    bindings: &[SegmentedBinding],
+    log: &mut RepairLog,
 ) {
-    all_node_ids.insert(node.id.clone());
-    if let ViewNodeKind::FieldInput { field, .. } = &node.kind {
-        field_inputs_by_field
-            .entry(field.clone())
-            .or_default()
-            .push(node.id.clone());
+    let keys: BTreeSet<String> = bindings
+        .iter()
+        .filter(|b| b.replaced_blank_with_all)
+        .map(|b| b.state_key.clone())
+        .collect();
+    if keys.is_empty() {
+        return;
     }
-    for (_, child) in node.all_child_nodes() {
-        collect_view_ids_and_field_inputs(child, all_node_ids, field_inputs_by_field);
+    for key in &keys {
+        if let Some(spec) = ir.state.get(key) {
+            if matches!(&spec.default, HolmValue::Text(s) if s.trim().is_empty())
+                && log.apply(
+                    "clamp_segmented_default",
+                    &format!("state.{key}.default"),
+                    "blank_default",
+                    "all_default",
+                )
+            {
+                if let Some(spec) = ir.state.get_mut(key) {
+                    spec.default = HolmValue::Text("all".to_string());
+                }
+            }
+        }
+    }
+    let query_ids: Vec<String> = ir.queries.keys().cloned().collect();
+    for qid in query_ids {
+        if let Some(qspec) = ir.queries.get_mut(&qid) {
+            if let Some(filter) = qspec.filter.as_mut() {
+                rewrite_blank_state_eq_all(filter, &keys, &format!("queries.{qid}.filter"), log);
+            }
+            for (ak, expr) in &mut qspec.aggregate {
+                rewrite_blank_state_eq_all(
+                    expr,
+                    &keys,
+                    &format!("queries.{qid}.aggregate.{ak}"),
+                    log,
+                );
+            }
+            for (ck, expr) in &mut qspec.compute {
+                rewrite_blank_state_eq_all(
+                    expr,
+                    &keys,
+                    &format!("queries.{qid}.compute.{ck}"),
+                    log,
+                );
+            }
+        }
+    }
+    let view_ids: Vec<String> = ir.views.keys().cloned().collect();
+    for vid in view_ids {
+        if let Some(root) = ir.views.get_mut(&vid) {
+            rewrite_blank_state_eq_all_in_node(root, &keys, &join_key("views", &vid), log);
+        }
     }
 }
 
-/// L1 reversible repair: if `validate.field_id` is not an existing `ViewNode.id`,
-/// rewrite it to the matching `field_input.id` ONLY when exactly one `field_input`
-/// across the island binds that schema field name.
+fn rewrite_blank_state_eq_all_in_node(
+    node: &mut ViewNode,
+    keys: &BTreeSet<String>,
+    path: &str,
+    log: &mut RepairLog,
+) {
+    match &mut node.kind {
+        ViewNodeKind::ChipItem {
+            active: Some(expr), ..
+        } => {
+            rewrite_blank_state_eq_all(expr, keys, &join_key(path, "active"), log);
+        }
+        ViewNodeKind::Button {
+            disabled: Some(expr),
+            ..
+        }
+        | ViewNodeKind::IconButton {
+            disabled: Some(expr),
+            ..
+        } => {
+            rewrite_blank_state_eq_all(expr, keys, &join_key(path, "disabled"), log);
+        }
+        _ => {}
+    }
+    for (suffix, child) in child_nodes_mut(node) {
+        rewrite_blank_state_eq_all_in_node(child, keys, &format!("{path}.{suffix}"), log);
+    }
+}
+
+fn rewrite_blank_state_eq_all(
+    expr: &mut String,
+    keys: &BTreeSet<String>,
+    path: &str,
+    log: &mut RepairLog,
+) {
+    let mut updated = expr.clone();
+    let mut changed = false;
+    for key in keys {
+        let target = format!("state.{key}");
+        for op in ["==", "!="] {
+            for empty_lit in ["''", "\"\""] {
+                if let Some(replaced) =
+                    replace_state_blank_comparison(&updated, &target, op, empty_lit)
+                {
+                    updated = replaced;
+                    changed = true;
+                }
+            }
+        }
+    }
+    if changed
+        && log.apply(
+            "normalize_expr_punctuation",
+            path,
+            "blank_state_cmp",
+            "all_state_cmp",
+        )
+    {
+        *expr = updated;
+    }
+}
+
+fn replace_state_blank_comparison(
+    src: &str,
+    state_ref: &str,
+    op: &str,
+    empty_lit: &str,
+) -> Option<String> {
+    if !src.contains(state_ref) || !src.contains(empty_lit) {
+        return None;
+    }
+    let bytes = src.as_bytes();
+    let mut out = String::with_capacity(src.len() + 6);
+    let mut i = 0usize;
+    let mut changed = false;
+    while i < bytes.len() {
+        if src[i..].starts_with(state_ref) {
+            let before_ok = i == 0
+                || !(bytes[i - 1].is_ascii_alphanumeric()
+                    || bytes[i - 1] == b'_'
+                    || bytes[i - 1] == b'.');
+            let after_ref = i + state_ref.len();
+            let after_ref_ok = after_ref == bytes.len()
+                || !(bytes[after_ref].is_ascii_alphanumeric() || bytes[after_ref] == b'_');
+            if before_ok && after_ref_ok {
+                let mut j = after_ref;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if src[j..].starts_with(op) {
+                    let after_op = j + op.len();
+                    let mut k = after_op;
+                    while k < bytes.len() && bytes[k].is_ascii_whitespace() {
+                        k += 1;
+                    }
+                    if src[k..].starts_with(empty_lit) {
+                        let end = k + empty_lit.len();
+                        out.push_str(&src[i..k]);
+                        out.push_str("'all'");
+                        i = end;
+                        changed = true;
+                        continue;
+                    }
+                }
+            }
+        }
+        let ch = src[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    changed.then_some(out)
+}
+
+fn has_expr_value_prefix(trimmed: &str) -> bool {
+    const PREFIXES: &[&str] = &[
+        "form.", "args.", "state.", "item.", "queries.", "route.", "params.", "now(", "'", "\"",
+    ];
+    PREFIXES.iter().any(|p| trimmed.starts_with(p))
+}
+
+fn escape_single_quoted_expr_literal(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 4);
+    out.push('\'');
+    for ch in raw.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\'' => out.push_str("\\'"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\0' => out.push_str("\\0"),
+            c => out.push(c),
+        }
+    }
+    out.push('\'');
+    out
+}
+
+fn repair_action_data_literals(ir: &mut IslandIr, log: &mut RepairLog) {
+    let entity_text_fields: BTreeMap<String, BTreeSet<String>> = ir
+        .schema
+        .entities
+        .iter()
+        .map(|(eid, spec)| {
+            let fields = spec
+                .fields
+                .iter()
+                .filter(|(_, fs)| matches!(fs.field_type, FieldType::Text | FieldType::Enum))
+                .map(|(fname, _)| fname.clone())
+                .collect();
+            (eid.clone(), fields)
+        })
+        .collect();
+
+    let action_ids: Vec<String> = ir.actions.keys().cloned().collect();
+    for aid in action_ids {
+        if let Some(def) = ir.actions.get_mut(&aid) {
+            repair_action_data_literals_in_steps(
+                &mut def.steps,
+                &format!("actions.{aid}.steps"),
+                &entity_text_fields,
+                log,
+            );
+        }
+    }
+}
+
+fn repair_action_data_literals_in_steps(
+    steps: &mut [ActionStep],
+    path: &str,
+    entity_text_fields: &BTreeMap<String, BTreeSet<String>>,
+    log: &mut RepairLog,
+) {
+    for (idx, step) in steps.iter_mut().enumerate() {
+        let step_path = join_idx(path, idx);
+        match step {
+            ActionStep::InsertRecord { entity, data }
+            | ActionStep::UpdateRecord { entity, data, .. } => {
+                let Some(text_fields) = entity_text_fields.get(entity.as_str()) else {
+                    continue;
+                };
+                for (field_name, expr_str) in data.iter_mut() {
+                    if !text_fields.contains(field_name.as_str()) {
+                        continue;
+                    }
+                    let field_path = format!("{step_path}.data.{field_name}");
+                    // Safety net in case braces survived JSON normalization.
+                    if let Some(stripped) = normalize_expr_punctuation_str(expr_str, true) {
+                        if log.apply(
+                            "normalize_expr_punctuation",
+                            &field_path,
+                            "raw_expr",
+                            "clean_expr",
+                        ) {
+                            *expr_str = stripped;
+                        }
+                    }
+                    let trimmed = expr_str.trim();
+                    if trimmed.is_empty() {
+                        if log.apply(
+                            "normalize_expr_punctuation",
+                            &field_path,
+                            "empty_string_literal",
+                            "quoted_string_literal",
+                        ) {
+                            *expr_str = "''".to_string();
+                        }
+                        continue;
+                    }
+                    if has_expr_value_prefix(trimmed) {
+                        continue;
+                    }
+                    let parses = holm_expr::parse_prefixed_expr(trimmed)
+                        .and_then(|opt| match opt {
+                            Some(ast) => Ok(ast),
+                            None => holm_expr::parse_expr(trimmed),
+                        })
+                        .is_ok();
+                    if !parses
+                        && log.apply(
+                            "normalize_expr_punctuation",
+                            &field_path,
+                            "bare_string_literal",
+                            "quoted_string_literal",
+                        )
+                    {
+                        *expr_str = escape_single_quoted_expr_literal(trimmed);
+                    }
+                }
+            }
+            ActionStep::Branch {
+                then, else_steps, ..
+            } => {
+                repair_action_data_literals_in_steps(
+                    then,
+                    &join_key(&step_path, "then"),
+                    entity_text_fields,
+                    log,
+                );
+                repair_action_data_literals_in_steps(
+                    else_steps,
+                    &join_key(&step_path, "else_steps"),
+                    entity_text_fields,
+                    log,
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_view_ids_and_field_inputs(
+    node: &ViewNode,
+    all_field_input_ids: &mut BTreeSet<String>,
+    island_field_inputs: &mut BTreeMap<String, Vec<String>>,
+    view_field_inputs: &mut BTreeMap<String, Vec<String>>,
+    form_field_inputs_by_action: &mut BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    view_actions: &mut BTreeSet<String>,
+) {
+    match &node.kind {
+        ViewNodeKind::FieldInput { field, .. } => {
+            all_field_input_ids.insert(node.id.clone());
+            island_field_inputs
+                .entry(field.clone())
+                .or_default()
+                .push(node.id.clone());
+            view_field_inputs
+                .entry(field.clone())
+                .or_default()
+                .push(node.id.clone());
+        }
+        ViewNodeKind::Form {
+            submit_action,
+            children,
+            ..
+        } => {
+            view_actions.insert(submit_action.clone());
+            let entry = form_field_inputs_by_action
+                .entry(submit_action.clone())
+                .or_default();
+            for child in children {
+                collect_form_field_inputs(child, entry);
+            }
+        }
+        ViewNodeKind::Button { action, .. }
+        | ViewNodeKind::IconButton { action, .. }
+        | ViewNodeKind::ChipItem { action, .. } => {
+            view_actions.insert(action.action.clone());
+        }
+        ViewNodeKind::RecordRow {
+            on_tap: Some(binding),
+            ..
+        }
+        | ViewNodeKind::EmptyState {
+            action: Some(binding),
+            ..
+        } => {
+            view_actions.insert(binding.action.clone());
+        }
+        ViewNodeKind::List {
+            on_delete: Some(binding),
+            ..
+        } => {
+            view_actions.insert(binding.action.clone());
+        }
+        _ => {}
+    }
+    for (_, child) in node.all_child_nodes() {
+        collect_view_ids_and_field_inputs(
+            child,
+            all_field_input_ids,
+            island_field_inputs,
+            view_field_inputs,
+            form_field_inputs_by_action,
+            view_actions,
+        );
+    }
+}
+
+fn collect_form_field_inputs(node: &ViewNode, out: &mut BTreeMap<String, Vec<String>>) {
+    if let ViewNodeKind::FieldInput { field, .. } = &node.kind {
+        out.entry(field.clone()).or_default().push(node.id.clone());
+    }
+    for (_, child) in node.all_child_nodes() {
+        collect_form_field_inputs(child, out);
+    }
+}
+
+/// L1 reversible repair: if `validate.field_id` is not an existing `FieldInput` node id,
+/// rewrite it to the uniquely matching `field_input.id`, preferring the invoking Form's scope,
+/// then the invoking View's scope, then the whole island.
 fn repair_validate_field_ids(ir: &mut IslandIr, log: &mut RepairLog) {
-    let mut all_node_ids = BTreeSet::new();
-    let mut field_inputs_by_field: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut all_field_input_ids = BTreeSet::new();
+    let mut island_field_inputs: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut form_field_inputs_by_action: BTreeMap<String, BTreeMap<String, Vec<String>>> =
+        BTreeMap::new();
+    let mut view_field_inputs_by_action: BTreeMap<String, BTreeMap<String, Vec<String>>> =
+        BTreeMap::new();
+
     for root in ir.views.values() {
-        collect_view_ids_and_field_inputs(root, &mut all_node_ids, &mut field_inputs_by_field);
+        let mut view_field_inputs: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut view_actions: BTreeSet<String> = BTreeSet::new();
+        collect_view_ids_and_field_inputs(
+            root,
+            &mut all_field_input_ids,
+            &mut island_field_inputs,
+            &mut view_field_inputs,
+            &mut form_field_inputs_by_action,
+            &mut view_actions,
+        );
+        for aid in view_actions {
+            let target = view_field_inputs_by_action.entry(aid).or_default();
+            for (field, ids) in &view_field_inputs {
+                let entry = target.entry(field.clone()).or_default();
+                for id in ids {
+                    if !entry.contains(id) {
+                        entry.push(id.clone());
+                    }
+                }
+            }
+        }
     }
 
     let action_ids: Vec<String> = ir.actions.keys().cloned().collect();
     for aid in action_ids {
         if let Some(def) = ir.actions.get_mut(&aid) {
+            let form_map = form_field_inputs_by_action.get(&aid);
+            let view_map = view_field_inputs_by_action.get(&aid);
             repair_validate_steps(
                 &mut def.steps,
                 &format!("actions.{aid}.steps"),
-                &all_node_ids,
-                &field_inputs_by_field,
+                &all_field_input_ids,
+                form_map,
+                view_map,
+                &island_field_inputs,
                 log,
             );
         }
@@ -4027,8 +4543,10 @@ fn repair_validate_field_ids(ir: &mut IslandIr, log: &mut RepairLog) {
 fn repair_validate_steps(
     steps: &mut [ActionStep],
     path: &str,
-    all_node_ids: &BTreeSet<String>,
-    field_inputs_by_field: &BTreeMap<String, Vec<String>>,
+    all_field_input_ids: &BTreeSet<String>,
+    form_field_inputs: Option<&BTreeMap<String, Vec<String>>>,
+    view_field_inputs: Option<&BTreeMap<String, Vec<String>>>,
+    island_field_inputs: &BTreeMap<String, Vec<String>>,
     log: &mut RepairLog,
 ) {
     for (idx, step) in steps.iter_mut().enumerate() {
@@ -4038,17 +4556,29 @@ fn repair_validate_steps(
                 field_id: Some(fid),
                 ..
             } => {
-                if !all_node_ids.contains(fid.as_str()) {
-                    if let Some(matches) = field_inputs_by_field.get(fid.as_str()) {
-                        if matches.len() == 1
-                            && log.apply(
-                                "repair_validate_field_id_alias",
-                                &join_key(&step_path, "field_id"),
-                                "schema_field_name",
-                                "field_input_id",
-                            )
-                        {
-                            *fid = matches[0].clone();
+                if !all_field_input_ids.contains(fid.as_str()) {
+                    let unique_match = form_field_inputs
+                        .and_then(|m| m.get(fid.as_str()))
+                        .filter(|v| v.len() == 1)
+                        .or_else(|| {
+                            view_field_inputs
+                                .and_then(|m| m.get(fid.as_str()))
+                                .filter(|v| v.len() == 1)
+                        })
+                        .or_else(|| {
+                            island_field_inputs
+                                .get(fid.as_str())
+                                .filter(|v| v.len() == 1)
+                        })
+                        .map(|v| &v[0]);
+                    if let Some(target_id) = unique_match {
+                        if log.apply(
+                            "repair_validate_field_id_alias",
+                            &join_key(&step_path, "field_id"),
+                            "schema_field_name",
+                            "field_input_id",
+                        ) {
+                            *fid = target_id.clone();
                         }
                     }
                 }
@@ -4059,15 +4589,19 @@ fn repair_validate_steps(
                 repair_validate_steps(
                     then,
                     &join_key(&step_path, "then"),
-                    all_node_ids,
-                    field_inputs_by_field,
+                    all_field_input_ids,
+                    form_field_inputs,
+                    view_field_inputs,
+                    island_field_inputs,
                     log,
                 );
                 repair_validate_steps(
                     else_steps,
                     &join_key(&step_path, "else_steps"),
-                    all_node_ids,
-                    field_inputs_by_field,
+                    all_field_input_ids,
+                    form_field_inputs,
+                    view_field_inputs,
+                    island_field_inputs,
                     log,
                 );
             }
@@ -4177,7 +4711,7 @@ fn repair_row_action_id_params(
 ) {
     for (k, v) in &mut binding.params {
         let param_path = format!("{binding_path}.params.{k}");
-        if matches!(k.as_str(), "record_id" | "id") {
+        if k == "id" || k.ends_with("_id") {
             apply_list_row_id_param_repair(
                 v,
                 &param_path,
@@ -4191,9 +4725,173 @@ fn repair_row_action_id_params(
     }
 }
 
+fn collect_nav_params_by_view(steps: &[ActionStep], out: &mut BTreeMap<String, BTreeSet<String>>) {
+    for step in steps {
+        match step {
+            ActionStep::Navigate {
+                view_id, params, ..
+            } => {
+                let entry = out.entry(view_id.clone()).or_default();
+                for k in params.keys() {
+                    entry.insert(k.clone());
+                }
+            }
+            ActionStep::Branch {
+                then, else_steps, ..
+            } => {
+                collect_nav_params_by_view(then, out);
+                collect_nav_params_by_view(else_steps, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn preferred_view_record_param<'a>(
+    nav_params: Option<&'a BTreeSet<String>>,
+    param_key: Option<&str>,
+) -> &'a str {
+    if let Some(params) = nav_params {
+        if let Some(pk) = param_key {
+            if let Some(found) = params.get(pk) {
+                return found.as_str();
+            }
+        }
+        if params.contains("record_id") {
+            return "record_id";
+        }
+        let id_like: Vec<&String> = params
+            .iter()
+            .filter(|k| k.as_str() == "id" || k.ends_with("_id"))
+            .collect();
+        if id_like.len() == 1 {
+            return id_like[0].as_str();
+        }
+    }
+    "record_id"
+}
+
+fn is_bare_ns_key(raw: &str, ns: &str) -> Option<String> {
+    let rest = raw.strip_prefix(ns)?.strip_prefix('.')?;
+    if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        Some(rest.to_string())
+    } else {
+        None
+    }
+}
+
+fn repair_edit_form_record_id(
+    target: &mut String,
+    path: &str,
+    nav_params: Option<&BTreeSet<String>>,
+    log: &mut RepairLog,
+) {
+    let trimmed = target.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    // Wrap bare `params.<k>` or `state.<k>` into `{{...}}` so runtime eval_tmpl resolves it.
+    if !trimmed.contains("{{") {
+        if let Some(key) = is_bare_ns_key(trimmed, "params") {
+            if log.apply(
+                "repair_item_record_id_alias",
+                path,
+                "bare_param_ref",
+                "template_param_ref",
+            ) {
+                *target = format!("{{{{params.{key}}}}}");
+            }
+            return;
+        }
+        if let Some(key) = is_bare_ns_key(trimmed, "state") {
+            if log.apply(
+                "repair_item_record_id_alias",
+                path,
+                "bare_state_ref",
+                "template_state_ref",
+            ) {
+                *target = format!("{{{{state.{key}}}}}");
+            }
+            return;
+        }
+    }
+    let unwrapped = trimmed
+        .strip_prefix("{{")
+        .and_then(|s| s.strip_suffix("}}"))
+        .map(str::trim)
+        .unwrap_or(trimmed);
+    let target_param = match unwrapped {
+        "record_id" | "id" | "_id" | "route.record_id" | "args.record_id" => {
+            Some(preferred_view_record_param(nav_params, None).to_string())
+        }
+        other => is_bare_ns_key(other, "route")
+            .or_else(|| is_bare_ns_key(other, "args"))
+            .map(|k| {
+                if nav_params.is_some_and(|p| p.contains(&k)) {
+                    k
+                } else {
+                    preferred_view_record_param(nav_params, Some(&k)).to_string()
+                }
+            }),
+    };
+    if let Some(pk) = target_param {
+        let canonical = format!("{{{{params.{pk}}}}}");
+        if *target != canonical
+            && log.apply(
+                "repair_item_record_id_alias",
+                path,
+                "edit_view_record_id_alias",
+                "template_param_ref",
+            )
+        {
+            *target = canonical;
+        }
+    }
+}
+
+fn repair_secondary_view_action_id_params(
+    binding: &mut holm_ir::ActionBinding,
+    binding_path: &str,
+    nav_params: Option<&BTreeSet<String>>,
+    log: &mut RepairLog,
+) {
+    for (k, v) in &mut binding.params {
+        if !(k == "id" || k.ends_with("_id")) {
+            continue;
+        }
+        let trimmed = v.trim();
+        let unwrapped = trimmed
+            .strip_prefix("{{")
+            .and_then(|s| s.strip_suffix("}}"))
+            .map(str::trim)
+            .unwrap_or(trimmed);
+        let mapped_key = match unwrapped {
+            "record_id" | "id" | "_id" | "route.record_id" | "args.record_id" => {
+                Some(preferred_view_record_param(nav_params, Some(k)).to_string())
+            }
+            other => is_bare_ns_key(other, "route").or_else(|| is_bare_ns_key(other, "args")),
+        };
+        if let Some(pk) = mapped_key {
+            let param_path = format!("{binding_path}.params.{k}");
+            let canonical = format!("params.{pk}");
+            if *v != canonical
+                && log.apply(
+                    "repair_item_record_id_alias",
+                    &param_path,
+                    "edit_view_record_id_alias",
+                    "param_ref",
+                )
+            {
+                *v = canonical;
+            }
+        }
+    }
+}
+
 /// L1 reversible repair: rewrites `item.record_id` (and common list-row ID aliases inside
-/// `on_delete` / `on_tap` / row action `params.record_id` / `params.id`) to `item._id`
+/// `on_delete` / `on_tap` / row action `params.record_id` / `params.id` / `params.*_id`) to `item._id`
 /// only when the target entity does NOT declare the corresponding persistent field.
+/// Also normalizes edit-view `form.record_id` and secondary-view button `params.*_id` aliases to `params.<key>`.
 fn repair_item_record_id_aliases(ir: &mut IslandIr, log: &mut RepairLog) {
     let entities_with_record_id: BTreeSet<String> = ir
         .schema
@@ -4216,6 +4914,11 @@ fn repair_item_record_id_aliases(ir: &mut IslandIr, log: &mut RepairLog) {
         .map(|(qid, spec)| (qid.clone(), spec.entity.clone()))
         .collect();
 
+    let mut nav_params_by_view: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for def in ir.actions.values() {
+        collect_nav_params_by_view(&def.steps, &mut nav_params_by_view);
+    }
+
     let action_ids: Vec<String> = ir.actions.keys().cloned().collect();
     for aid in action_ids {
         if let Some(def) = ir.actions.get_mut(&aid) {
@@ -4230,11 +4933,13 @@ fn repair_item_record_id_aliases(ir: &mut IslandIr, log: &mut RepairLog) {
 
     let view_ids: Vec<String> = ir.views.keys().cloned().collect();
     for view_id in view_ids {
+        let nav_params = nav_params_by_view.get(&view_id);
         if let Some(root) = ir.views.get_mut(&view_id) {
             repair_item_record_id_in_node(
                 root,
                 &join_key("views", &view_id),
                 None,
+                nav_params,
                 &entities_with_record_id,
                 &entities_with_id,
                 &query_entities,
@@ -4284,10 +4989,12 @@ fn repair_item_record_id_in_steps(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn repair_item_record_id_in_node(
     node: &mut ViewNode,
     path: &str,
     row_entity: Option<&str>,
+    nav_params: Option<&BTreeSet<String>>,
     entities_with_record_id: &BTreeSet<String>,
     entities_with_id: &BTreeSet<String>,
     query_entities: &BTreeMap<String, String>,
@@ -4301,11 +5008,20 @@ fn repair_item_record_id_in_node(
     match &mut node.kind {
         ViewNodeKind::Form {
             entity,
+            mode,
             record_id: Some(record_id),
             ..
         } => {
             if !entities_with_record_id.contains(entity.as_str()) {
                 apply_item_record_id_repair(record_id, &join_key(path, "record_id"), log);
+            }
+            if *mode == holm_ir::FormMode::Edit && row_entity.is_none() {
+                repair_edit_form_record_id(
+                    record_id,
+                    &join_key(path, "record_id"),
+                    nav_params,
+                    log,
+                );
             }
         }
         ViewNodeKind::List {
@@ -4334,6 +5050,7 @@ fn repair_item_record_id_in_node(
                 item_template,
                 &join_key(path, "item_template"),
                 list_entity,
+                nav_params,
                 entities_with_record_id,
                 entities_with_id,
                 query_entities,
@@ -4343,6 +5060,7 @@ fn repair_item_record_id_in_node(
                 empty_state,
                 &join_key(path, "empty_state"),
                 row_entity,
+                nav_params,
                 entities_with_record_id,
                 entities_with_id,
                 query_entities,
@@ -4397,6 +5115,13 @@ fn repair_item_record_id_in_node(
                     entity_has_id,
                     log,
                 );
+            } else {
+                repair_secondary_view_action_id_params(
+                    action,
+                    &join_key(path, "action"),
+                    nav_params,
+                    log,
+                );
             }
         }
         ViewNodeKind::Text { content, .. } if allow_in_row => {
@@ -4410,6 +5135,7 @@ fn repair_item_record_id_in_node(
             child,
             &format!("{path}.{suffix}"),
             row_entity,
+            nav_params,
             entities_with_record_id,
             entities_with_id,
             query_entities,

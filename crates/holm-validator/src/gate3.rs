@@ -207,14 +207,31 @@ fn synthesize_shadow_record(entity_spec: &EntitySpec, now_ms: i64) -> BTreeMap<S
     let mut payload = BTreeMap::new();
     for (field_name, field_spec) in &entity_spec.fields {
         let holm_val = match &field_spec.default {
-            Some(default_val) => default_val.clone(),
-            None => default_synthetic_value(field_name, field_spec, now_ms),
+            Some(default_val) if is_shadow_default_compatible(default_val, field_spec) => {
+                default_val.clone()
+            }
+            _ => default_synthetic_value(field_name, field_spec, now_ms),
         };
         if let Ok(json_val) = holm_to_storage_json(&holm_val) {
             payload.insert(field_name.clone(), json_val);
         }
     }
     payload
+}
+
+fn is_shadow_default_compatible(val: &HolmValue, field_spec: &FieldSpec) -> bool {
+    match (field_spec.field_type, val) {
+        (FieldType::Text, HolmValue::Text(_)) => true,
+        (FieldType::Enum, HolmValue::Text(s)) => field_spec
+            .enum_values
+            .as_ref()
+            .is_none_or(|vals| vals.iter().any(|v| v == s)),
+        (FieldType::Number, HolmValue::Int(_)) => true,
+        (FieldType::Number, HolmValue::Float(f)) => f.is_finite(),
+        (FieldType::Bool, HolmValue::Bool(_)) => true,
+        (FieldType::Timestamp, HolmValue::TimestampMs(_) | HolmValue::Int(_)) => true,
+        _ => false,
+    }
 }
 
 fn default_synthetic_value(field_name: &str, field_spec: &FieldSpec, now_ms: i64) -> HolmValue {
@@ -257,9 +274,17 @@ fn bind_edit_form_shadow_samples(
                 .entry("record_id".to_string())
                 .or_insert_with(|| holm_ir::HolmValue::Text(sample_id.clone()));
             if let Some(tmpl) = record_id.as_deref() {
+                if let Ok(analysis) = holm_expr::analyze_template(tmpl, holm_expr::EvalLevel::Row) {
+                    for pk in analysis.param_keys {
+                        route_params.insert(pk, holm_ir::HolmValue::Text(sample_id.clone()));
+                    }
+                    for sk in analysis.state_keys {
+                        view_state.insert(sk, holm_ir::HolmValue::Text(sample_id.clone()));
+                    }
+                }
                 if let Some((ns, key)) = extract_simple_binding_path(tmpl) {
                     match ns {
-                        "params" => {
+                        "params" | "route" | "args" => {
                             route_params.insert(
                                 key.to_string(),
                                 holm_ir::HolmValue::Text(sample_id.clone()),

@@ -1053,7 +1053,7 @@ pub const STATIC_INLINE_JS: &str = r#"(function(){
           peers[p].setAttribute('aria-pressed',peers[p]===btn?'true':'false');
         }
       }
-      if(val==='all'||val===''){delete activeSeg[group];}
+      if(val.toLowerCase()==='all'||val===''){delete activeSeg[group];}
       else{activeSeg[group]=btn.getAttribute('data-seg-label')||val;}
       applyFilters();
     });
@@ -1072,7 +1072,7 @@ pub const STATIC_INLINE_JS: &str = r#"(function(){
           peers[p].classList.toggle('active',isSel);
         }
       }
-      if(val==='all'||val===''){delete activeSeg[group];}
+      if(val.toLowerCase()==='all'||val===''){delete activeSeg[group];}
       else{activeSeg[group]=btn.getAttribute('data-filter-chip-label')||val;}
       applyFilters();
     });
@@ -1089,4 +1089,4 @@ pub const STATIC_INLINE_JS: &str = r#"(function(){
 
 /// Pinned Base64 SHA-256 hash of `STATIC_INLINE_JS` bytes for strict CSP `script-src 'sha256-...'`.
 /// Verified by unit tests so any JS modification without updating this pin fails immediately.
-pub const STATIC_INLINE_JS_SHA256: &str = "duPx0H9W5WdFSNHWFIIUU9SJSTrvXqffVIxj4SPXs+E=";
+pub const STATIC_INLINE_JS_SHA256: &str = "h4qhD+NMwIm21l29XtTeJu6p0UCFqiplRQIecLTeTkA=";

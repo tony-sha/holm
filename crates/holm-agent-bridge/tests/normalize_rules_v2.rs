@@ -488,8 +488,8 @@ fn applied_repair_audit_never_contains_values() {
 
 #[test]
 fn repairs_per_round_are_capped() {
-    // 40 text nodes missing ids -> at most MAX_REPAIRS_PER_ROUND audit entries.
-    let children: Vec<Value> = (0..40)
+    // 140 text nodes missing ids -> at most MAX_REPAIRS_PER_ROUND audit entries.
+    let children: Vec<Value> = (0..140)
         .map(|i| json!({"type":"text","content": format!("x{i}")}))
         .collect();
     let raw = json!({
@@ -501,7 +501,7 @@ fn repairs_per_round_are_capped() {
     });
     let out = normalize_value(raw, &NormalizeContext::default());
     assert!(out.repairs.len() <= MAX_REPAIRS_PER_ROUND);
-    assert_eq!(MAX_REPAIRS_PER_ROUND, 32);
+    assert_eq!(MAX_REPAIRS_PER_ROUND, 128);
 }
 
 #[test]
@@ -525,7 +525,7 @@ fn complete_step_shares_one_budget_between_json_and_ir_repairs() {
         serde_json::from_str(include_str!("../../../seeds/caffeine_tracker.json")).unwrap();
     output["kind"] = json!("create_island");
     let children = output["views"]["home"]["children"].as_array_mut().unwrap();
-    for idx in 0..24 {
+    for idx in 0..120 {
         children.push(json!({"id":format!("tone_{idx}"),"type":"text","content":"synthetic","tone":"Positive"}));
     }
     for idx in 0..12 {
@@ -548,7 +548,7 @@ fn complete_step_shares_one_budget_between_json_and_ir_repairs() {
             .iter()
             .filter(|repair| repair.code == "normalize_enum_value")
             .count(),
-        24
+        120
     );
     assert_eq!(
         trace
@@ -1298,5 +1298,318 @@ fn unwraps_action_step_map_wrappers_before_serde_parse() {
             }
         }
         other => panic!("expected CreateIsland, got {other:?}"),
+    }
+}
+
+#[test]
+fn l3_hardening_strips_braces_quotes_literals_and_normalizes_enums_and_ids() {
+    use holm_agent_bridge::auto_repair_candidate_ir;
+    use holm_ir::ShapeOutput;
+
+    let payload = json!({
+        "kind": "create_island",
+        "ir_version": "0.5",
+        "meta": {
+            "island_id": "workout_hardened",
+            "name": "训练追踪",
+            "icon": "list.bullet",
+            "accent": "blue"
+        },
+        "schema": {
+            "entities": {
+                "workout": {
+                    "label": "训练",
+                    "fields": {
+                        "action_name": { "field_type": "string", "required": true },
+                        "muscle": { "field_type": "enum", "required": true, "enum_values": ["背", "胸"] },
+                        "note": { "field_type": "text", "required": false },
+                        "sets": { "field_type": "number", "required": true, "min": 1 },
+                        "done_at": { "field_type": "date", "required": false, "default": "now()" }
+                    }
+                }
+            }
+        },
+        "state": {
+            "muscle_filter": { "field_type": "text", "default": "" }
+        },
+        "queries": {
+            "list_all": {
+                "entity": "workout",
+                "filter": "state.muscle_filter == '' || muscle == state.muscle_filter",
+                "aggregate": {},
+                "compute": {}
+            },
+            "week_summary": {
+                "entity": "workout",
+                "aggregate": {
+                    "training_days": "count(done_at)",
+                    "star_count": "count(*)"
+                },
+                "compute": {}
+            }
+        },
+        "views": {
+            "home": {
+                "id": "home_page",
+                "type": "page",
+                "title": "训练",
+                "children": [
+                    {
+                        "id": "kpi_1",
+                        "type": "metric_card",
+                        "label": "天数",
+                        "value": "{{queries.week_summary.training_days}}",
+                        "tone": "{{coalesce(queries.week_summary.training_days, 0) > 5 ? 'danger' : 'positive'}}"
+                    },
+                    {
+                        "id": "kpi_2",
+                        "type": "metric_card",
+                        "label": "未知动态tone",
+                        "value": "1",
+                        "tone": "{{x > 1 ? 'bogus' : 'nope'}}"
+                    },
+                    {
+                        "id": "seg_muscle",
+                        "type": "segmented_control",
+                        "state_key": "muscle_filter",
+                        "options": [
+                            { "value": "", "label": "全部" },
+                            { "value": "背", "label": "背" },
+                            { "value": "胸", "label": "胸" }
+                        ]
+                    },
+                    {
+                        "id": "list_workouts",
+                        "type": "list",
+                        "data": "queries.list_all",
+                        "on_delete": { "action": "delete_workout", "params": { "record_id": "_id" } },
+                        "item_template": {
+                            "id": "row_workout",
+                            "type": "record_row",
+                            "title": "{{item.action_name}}",
+                            "on_tap": { "action": "open_edit", "params": { "workout_id": "item.record_id" } }
+                        },
+                        "empty_state": { "id": "empty_w", "type": "empty_state", "title": "空" }
+                    }
+                ]
+            },
+            "create_view": {
+                "id": "create_page",
+                "type": "page",
+                "title": "新增",
+                "children": [
+                    {
+                        "id": "form_create",
+                        "type": "form",
+                        "entity": "workout",
+                        "mode": "create",
+                        "submit_action": "create_workout",
+                        "children": [
+                            { "id": "create_action_input", "type": "field_input", "field": "action_name", "label": "动作" }
+                        ]
+                    }
+                ]
+            },
+            "edit_view": {
+                "id": "edit_page",
+                "type": "page",
+                "title": "编辑",
+                "children": [
+                    {
+                        "id": "form_edit",
+                        "type": "form",
+                        "entity": "workout",
+                        "mode": "edit",
+                        "record_id": "record_id",
+                        "submit_action": "update_workout",
+                        "children": [
+                            { "id": "edit_action_input", "type": "field_input", "field": "action_name", "label": "动作" }
+                        ]
+                    },
+                    {
+                        "id": "btn_del",
+                        "type": "button",
+                        "label": "删除",
+                        "action": { "action": "delete_workout", "params": { "record_id": "record_id" } }
+                    }
+                ]
+            }
+        },
+        "actions": {
+            "open_edit": {
+                "steps": [
+                    {
+                        "op": "navigate",
+                        "view_id": "edit_view",
+                        "presentation": "sheet",
+                        "params": { "workout_id": "{{args.workout_id}}" }
+                    }
+                ]
+            },
+            "create_workout": {
+                "steps": [
+                    { "op": "validate", "condition": "{{len(form.action_name) > 0}}", "field_id": "action_name", "message": "必填" },
+                    {
+                        "op": "insert_record",
+                        "entity": "workout",
+                        "data": {
+                            "action_name": "引体向上",
+                            "muscle": "背",
+                            "note": "",
+                            "sets": "{{form.sets}}"
+                        }
+                    }
+                ]
+            },
+            "update_workout": {
+                "steps": [
+                    { "op": "validate", "condition": "{{len(form.action_name) > 0}}", "field_id": "action_name", "message": "必填" },
+                    {
+                        "op": "update_record",
+                        "entity": "workout",
+                        "record_id": "{{params.workout_id}}",
+                        "data": {
+                            "action_name": "{{form.action_name}}",
+                            "note": "深度工作 备注"
+                        }
+                    }
+                ]
+            },
+            "quick_add": {
+                "steps": [
+                    {
+                        "op": "insert_record",
+                        "entity": "workout",
+                        "data": {
+                            "action_name": "引体向上",
+                            "muscle": "背",
+                            "note": "咖啡 加练",
+                            "sets": "4"
+                        }
+                    }
+                ]
+            },
+            "delete_workout": {
+                "steps": [
+                    { "op": "delete_record", "entity": "workout", "record_id": "{{args.record_id}}" }
+                ]
+            }
+        }
+    });
+
+    let normalized = normalize_value(payload, &NormalizeContext::default());
+    // 1. Dynamic tones resolved cleanly before Gate 1 deserialization.
+    assert_eq!(
+        normalized.value["views"]["home"]["children"][0]["tone"],
+        "positive"
+    );
+    assert_eq!(
+        normalized.value["views"]["home"]["children"][1]["tone"],
+        "accent"
+    );
+    // 2. Invalid timestamp default removed.
+    assert!(
+        normalized.value["schema"]["entities"]["workout"]["fields"]["done_at"]
+            .get("default")
+            .is_none()
+    );
+    // 3. count(field) and count(*) folded to count().
+    assert_eq!(
+        normalized.value["queries"]["week_summary"]["aggregate"]["training_days"],
+        "count()"
+    );
+    assert_eq!(
+        normalized.value["queries"]["week_summary"]["aggregate"]["star_count"],
+        "count()"
+    );
+    // 4. Outer {{...}} stripped in action steps including navigate.params.
+    assert_eq!(
+        normalized.value["actions"]["open_edit"]["steps"][0]["params"]["workout_id"],
+        "args.workout_id"
+    );
+    assert_eq!(
+        normalized.value["actions"]["create_workout"]["steps"][0]["condition"],
+        "len(form.action_name) > 0"
+    );
+
+    let ShapeOutput::CreateIsland(mut ir) =
+        serde_json::from_value(normalized.value).expect("must deserialize ShapeOutput")
+    else {
+        panic!("expected CreateIsland");
+    };
+    auto_repair_candidate_ir(None, &mut ir);
+
+    // 5. Bare Chinese strings and empty string quoted safely in insert/update data.
+    match &ir.actions["create_workout"].steps[1] {
+        holm_ir::ActionStep::InsertRecord { data, .. } => {
+            assert_eq!(data["action_name"], "'引体向上'");
+            assert_eq!(data["muscle"], "'背'");
+            assert_eq!(data["note"], "''");
+            assert_eq!(data["sets"], "form.sets");
+        }
+        other => panic!("expected InsertRecord, got {other:?}"),
+    }
+    match &ir.actions["update_workout"].steps[1] {
+        holm_ir::ActionStep::UpdateRecord {
+            record_id, data, ..
+        } => {
+            assert_eq!(record_id, "params.workout_id");
+            assert_eq!(data["action_name"], "form.action_name");
+            assert_eq!(data["note"], "'深度工作 备注'");
+        }
+        other => panic!("expected UpdateRecord, got {other:?}"),
+    }
+    match &ir.actions["quick_add"].steps[0] {
+        holm_ir::ActionStep::InsertRecord { data, .. } => {
+            assert_eq!(data["note"], "'咖啡 加练'");
+        }
+        other => panic!("expected InsertRecord, got {other:?}"),
+    }
+
+    // 6. Dual-form validate.field_id mapped precisely per Form submit_action.
+    match &ir.actions["create_workout"].steps[0] {
+        holm_ir::ActionStep::Validate { field_id, .. } => {
+            assert_eq!(field_id.as_deref(), Some("create_action_input"));
+        }
+        other => panic!("expected Validate, got {other:?}"),
+    }
+    match &ir.actions["update_workout"].steps[0] {
+        holm_ir::ActionStep::Validate { field_id, .. } => {
+            assert_eq!(field_id.as_deref(), Some("edit_action_input"));
+        }
+        other => panic!("expected Validate, got {other:?}"),
+    }
+
+    // 7. Blank segmented option normalized to "all" with state default & filter synced.
+    assert_eq!(
+        ir.state["muscle_filter"].default,
+        holm_ir::HolmValue::Text("all".to_string())
+    );
+    assert_eq!(
+        ir.queries["list_all"].filter.as_deref(),
+        Some("state.muscle_filter == 'all' || muscle == state.muscle_filter")
+    );
+
+    // 8. Row params & edit-view form/button params normalized.
+    if let holm_ir::ViewNodeKind::Page { children, .. } = &ir.views["home"].kind {
+        if let holm_ir::ViewNodeKind::List {
+            on_delete,
+            item_template,
+            ..
+        } = &children[3].kind
+        {
+            assert_eq!(on_delete.as_ref().unwrap().params["record_id"], "item._id");
+            if let holm_ir::ViewNodeKind::RecordRow { on_tap, .. } = &item_template.kind {
+                assert_eq!(on_tap.as_ref().unwrap().params["workout_id"], "item._id");
+            }
+        }
+    }
+    if let holm_ir::ViewNodeKind::Page { children, .. } = &ir.views["edit_view"].kind {
+        if let holm_ir::ViewNodeKind::Form { record_id, .. } = &children[0].kind {
+            assert_eq!(record_id.as_deref(), Some("{{params.workout_id}}"));
+        }
+        if let holm_ir::ViewNodeKind::Button { action, .. } = &children[1].kind {
+            assert_eq!(action.params["record_id"], "params.workout_id");
+        }
     }
 }

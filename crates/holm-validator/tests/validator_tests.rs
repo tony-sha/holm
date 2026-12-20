@@ -663,3 +663,91 @@ fn gate3_empty_new_finance_island_with_edit_form_seeds_shadow_record_and_passes(
         "Gate 3 must never pollute caller storage"
     );
 }
+
+#[test]
+fn gate3_edit_form_handles_coalesce_state_and_custom_param_keys() {
+    for record_id_expr in [
+        "{{params.book_id}}",
+        "{{coalesce(params.book_id, '')}}",
+        "{{state.editing_book_id}}",
+        "{{coalesce(state.editing_book_id, '')}}",
+    ] {
+        let ir: IslandIr = serde_json::from_value(serde_json::json!({
+            "ir_version": "0.5",
+            "meta": {
+                "island_id": "book_shelf_shadow",
+                "name": "书架",
+                "icon": "book.fill",
+                "accent": "indigo"
+            },
+            "schema": {
+                "entities": {
+                    "book": {
+                        "label": "书籍",
+                        "fields": {
+                            "title": { "field_type": "text", "required": true },
+                            "status": { "field_type": "enum", "required": true, "enum_values": ["reading", "done"] },
+                            "progress": { "field_type": "number", "required": true, "min": 0, "max": 100 }
+                        }
+                    }
+                }
+            },
+            "state": {
+                "editing_book_id": { "field_type": "text", "default": "" }
+            },
+            "queries": {},
+            "views": {
+                "home": {
+                    "id": "home_page",
+                    "type": "page",
+                    "title": "书架",
+                    "children": []
+                },
+                "book_edit": {
+                    "id": "book_edit_page",
+                    "type": "page",
+                    "title": "编辑书籍",
+                    "children": [
+                        {
+                            "id": "edit_form",
+                            "type": "form",
+                            "entity": "book",
+                            "mode": "edit",
+                            "record_id": record_id_expr,
+                            "submit_action": "save_book",
+                            "children": [
+                                { "id": "in_title", "type": "field_input", "field": "title", "label": "书名" }
+                            ]
+                        }
+                    ]
+                }
+            },
+            "actions": {
+                "open_edit": {
+                    "steps": [
+                        {
+                            "op": "navigate",
+                            "view_id": "book_edit",
+                            "presentation": "sheet",
+                            "params": { "book_id": "params.book_id" }
+                        }
+                    ]
+                },
+                "save_book": {
+                    "steps": [
+                        { "op": "dismiss" }
+                    ]
+                }
+            }
+        }))
+        .expect("valid book IR");
+
+        let storage = holm_storage::HolmStorage::open_in_memory().expect("in-memory storage");
+        let report = validate_candidate(None, &ir, Some(&storage), NOW_MS, TZ_OFFSET_SECS);
+        assert!(
+            report.is_valid(),
+            "record_id={record_id_expr} should pass Gate 3 without form_record_not_found; got: {:?}",
+            report.errors
+        );
+    }
+}

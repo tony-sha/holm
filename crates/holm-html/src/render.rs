@@ -1361,8 +1361,16 @@ fn extract_filter_chip_binding(
     let action_def = ir.actions.get(action_id)?;
     for step in &action_def.steps {
         if let holm_ir::ActionStep::SetState { key, value } = step {
-            let trimmed = value.trim();
-            let resolved = if let Some(param_key) = trimmed.strip_prefix("params.") {
+            let trimmed = value
+                .trim()
+                .strip_prefix("{{")
+                .and_then(|s| s.strip_suffix("}}"))
+                .map(str::trim)
+                .unwrap_or_else(|| value.trim());
+            let resolved_raw = if let Some(param_key) = trimmed
+                .strip_prefix("params.")
+                .or_else(|| trimmed.strip_prefix("args."))
+            {
                 match params.get(param_key) {
                     Some(HolmValue::Text(s)) => s.clone(),
                     Some(HolmValue::Int(n)) => n.to_string(),
@@ -1371,13 +1379,20 @@ fn extract_filter_chip_binding(
                     _ => String::new(),
                 }
             } else {
-                trimmed
-                    .strip_prefix('\'')
-                    .and_then(|s| s.strip_suffix('\''))
-                    .or_else(|| trimmed.strip_prefix('"').and_then(|s| s.strip_suffix('"')))
-                    .unwrap_or(trimmed)
-                    .to_string()
+                trimmed.to_string()
             };
+            let resolved = resolved_raw
+                .trim()
+                .strip_prefix('\'')
+                .and_then(|s| s.strip_suffix('\''))
+                .or_else(|| {
+                    resolved_raw
+                        .trim()
+                        .strip_prefix('"')
+                        .and_then(|s| s.strip_suffix('"'))
+                })
+                .unwrap_or_else(|| resolved_raw.trim())
+                .to_string();
             if !key.is_empty() && !resolved.is_empty() {
                 return Some((key.clone(), resolved));
             }
