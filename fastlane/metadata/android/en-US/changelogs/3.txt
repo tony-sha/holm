@@ -1,0 +1,3 @@
+- Holm 0.3.0 Android release baseline with local SQLite core, offline QR scanning (ZXing + CameraX), local reminders (WorkManager), and optional E2EE sync.
+- Zero Google Play Services dependencies.
+- Resolved lintDebug permission and minSdk compatibility checks.

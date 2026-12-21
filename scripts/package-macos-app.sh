@@ -20,6 +20,14 @@ while [ "$#" -gt 0 ]; do
 Usage: ./scripts/package-macos-app.sh [--debug|--release]
 
 Builds HolmMacApp and packages a runnable macOS application bundle at build/Holm.app.
+
+Optional environment variables:
+  HOLM_VERSION               Override CFBundleShortVersionString (defaults to apple/Config/Base.xcconfig).
+  HOLM_BUILD_NUMBER          Override CFBundleVersion (defaults to apple/Config/Base.xcconfig).
+  APPLE_SIGNING_IDENTITY     Developer ID signing identity for hardened-runtime codesigning.
+                             (DEVELOPER_ID_APPLICATION is accepted as a fallback alias.)
+                             When unset, falls back honestly to ad-hoc signing (`codesign --sign -`).
+  APPLE_ENTITLEMENTS_PATH    Optional entitlements plist passed to codesign when using Developer ID.
 EOF
       exit 0
       ;;
@@ -30,6 +38,36 @@ EOF
   esac
 done
 
+read_xcconfig_value() {
+  local key="$1"
+  local file="$ROOT_DIR/apple/Config/Base.xcconfig"
+  if [ -f "$file" ]; then
+    awk -F= -v k="$key" '
+      $1 ~ "^[[:space:]]*" k "[[:space:]]*$" {
+        val=$2
+        sub(/^[[:space:]]+/, "", val)
+        sub(/[[:space:]]+$/, "", val)
+        print val
+        exit
+      }
+    ' "$file"
+  fi
+}
+
+APP_VERSION="${HOLM_VERSION:-$(read_xcconfig_value MARKETING_VERSION)}"
+APP_VERSION="${APP_VERSION:-0.3.0}"
+APP_BUILD="${HOLM_BUILD_NUMBER:-$(read_xcconfig_value CURRENT_PROJECT_VERSION)}"
+APP_BUILD="${APP_BUILD:-3}"
+
+if ! [[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "ERROR: HOLM_VERSION must match X.Y.Z (got '$APP_VERSION')" >&2
+  exit 1
+fi
+if ! [[ "$APP_BUILD" =~ ^[0-9]+$ ]]; then
+  echo "ERROR: HOLM_BUILD_NUMBER must be a positive integer (got '$APP_BUILD')" >&2
+  exit 1
+fi
+
 XCFRAMEWORK_PATH="$ROOT_DIR/apple/Frameworks/HolmCore.xcframework"
 FFI_SWIFT_PATH="$ROOT_DIR/apple/HolmKit/Sources/HolmCoreFFI/holm_ffi.swift"
 if [ ! -d "$XCFRAMEWORK_PATH" ] || [ ! -f "$FFI_SWIFT_PATH" ]; then
@@ -37,7 +75,7 @@ if [ ! -d "$XCFRAMEWORK_PATH" ] || [ ! -f "$FFI_SWIFT_PATH" ]; then
   "$ROOT_DIR/scripts/build-xcframework.sh"
 fi
 
-echo "==> Building HolmMacApp ($CONFIGURATION, Swift 6 + warnings-as-errors)..."
+echo "==> Building HolmMacApp ($CONFIGURATION, v$APP_VERSION build $APP_BUILD, Swift 6 + warnings-as-errors)..."
 swift build --package-path "$ROOT_DIR/apple" \
   -c "$CONFIGURATION" \
   --product HolmMacApp \
@@ -82,7 +120,7 @@ if [ ! -f "$APP_ICON_SRC" ]; then
 fi
 cp "$APP_ICON_SRC" "$RESOURCES_DIR/AppIcon.icns"
 
-cat > "$CONTENTS_DIR/Info.plist" <<'EOF'
+cat > "$CONTENTS_DIR/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -106,7 +144,7 @@ cat > "$CONTENTS_DIR/Info.plist" <<'EOF'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.3.0</string>
+  <string>${APP_VERSION}</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
@@ -121,7 +159,7 @@ cat > "$CONTENTS_DIR/Info.plist" <<'EOF'
     </dict>
   </array>
   <key>CFBundleVersion</key>
-  <string>3</string>
+  <string>${APP_BUILD}</string>
   <key>LSMinimumSystemVersion</key>
   <string>15.0</string>
   <key>NSAppTransportSecurity</key>
@@ -183,11 +221,37 @@ PY
   fi
 fi
 
-echo "==> Ad-hoc signing $APP_DIR..."
-codesign --force --deep --sign - "$APP_DIR"
+SIGNING_IDENTITY="${APPLE_SIGNING_IDENTITY:-${DEVELOPER_ID_APPLICATION:-}}"
+if [ -n "$SIGNING_IDENTITY" ]; then
+  echo "==> Signing $APP_DIR with hardened runtime using APPLE_SIGNING_IDENTITY..."
+  CODESIGN_ARGS=(--force --options runtime --timestamp --sign "$SIGNING_IDENTITY")
+  if [ -n "${APPLE_ENTITLEMENTS_PATH:-}" ]; then
+    if [ ! -f "$APPLE_ENTITLEMENTS_PATH" ]; then
+      echo "ERROR: APPLE_ENTITLEMENTS_PATH does not exist: $APPLE_ENTITLEMENTS_PATH" >&2
+      exit 1
+    fi
+    CODESIGN_ARGS+=(--entitlements "$APPLE_ENTITLEMENTS_PATH")
+  fi
+  # Sign nested executable bundles/frameworks/dylibs inside-out before signing the app bundle.
+  find "$CONTENTS_DIR" \( -name "*.dylib" -o -name "*.framework" -o -name "*.appex" -o -name "*.xpc" \) -print0 \
+    | while IFS= read -r -d '' item; do
+        codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$item"
+      done
+  codesign "${CODESIGN_ARGS[@]}" "$MACOS_DIR/Holm"
+  codesign "${CODESIGN_ARGS[@]}" "$APP_DIR"
+  SIGNING_MODE="developer-id"
+else
+  echo "==> No APPLE_SIGNING_IDENTITY set; ad-hoc signing $APP_DIR (not notarized)..."
+  codesign --force --deep --sign - "$APP_DIR"
+  SIGNING_MODE="adhoc"
+fi
+
+codesign --verify --deep --strict "$APP_DIR"
 touch "$APP_DIR"
 
 echo "==> Packaged Holm.app successfully!"
-echo "    App Bundle: $APP_DIR"
-echo "    Launch via: open \"$APP_DIR\""
-echo "    Or run:     ./scripts/run-macos.sh"
+echo "    App Bundle:   $APP_DIR"
+echo "    Version:      $APP_VERSION ($APP_BUILD)"
+echo "    Signing Mode: $SIGNING_MODE"
+echo "    Launch via:   open \"$APP_DIR\""
+echo "    Or run:       ./scripts/run-macos.sh"

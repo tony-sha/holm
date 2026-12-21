@@ -1,0 +1,10 @@
+Holm turns everyday routines into small, calm native mini-apps ("islands") that live on your device.
+
+Start tracking right away without an account or API key using the built-in islands (Caffeine Tracker, Daily Ledger, and Habit Pulse). Your records stay in local storage on your device.
+
+Highlights:
+- Local-first and offline: everyday tracking, expressions, charts, forms, reminders, and revision history work with zero network access.
+- Point-to-Edit shaping: describe a small tweak with a model provider you explicitly choose (local Ollama/LM Studio or your own API key) and preview changes before applying.
+- Optional end-to-end encrypted sync: synchronize deltas across devices through your own folder, WebDAV, or S3-compatible storage using client-side encryption.
+- Portable offline export and import: share template-only HTML/JSON blueprints or scan QR codes without Google Play Services.
+- Open source under the MIT License with zero ads and zero tracking.

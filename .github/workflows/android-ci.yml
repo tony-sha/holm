@@ -79,9 +79,9 @@ jobs:
             exit 1
           fi
 
-      - name: Run Gradle unit tests, lint, and assembleDebug
+      - name: Run Gradle unit tests, lint, assembleDebug, and unsigned minified assembleRelease
         working-directory: android
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:assembleRelease
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4

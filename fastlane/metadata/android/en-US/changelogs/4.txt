@@ -1,0 +1,3 @@
+- Release packaging hardening: conditional release signing via environment variables, expanded R8/ProGuard keep rules, and unsigned minified CI verification.
+- Added F-Droid/IzzyOnDroid metadata and offline third-party license inventory.
+- Preparation for v0.4.0 widgets, 12 curated themes, and 9 new creative primitives.
