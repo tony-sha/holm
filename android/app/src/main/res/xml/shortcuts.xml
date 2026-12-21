@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_log_home"
+        android:enabled="true"
+        android:icon="@drawable/ic_holm_logo"
+        android:shortcutShortLabel="@string/shortcut_quick_log_short"
+        android:shortcutLongLabel="@string/shortcut_quick_log_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="holm://island/home/quick-log"
+            android:targetPackage="app.holm"
+            android:targetClass="app.holm.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_holm_home"
+        android:enabled="true"
+        android:icon="@drawable/ic_holm_logo"
+        android:shortcutShortLabel="@string/shortcut_open_short"
+        android:shortcutLongLabel="@string/shortcut_open_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="holm://island/home"
+            android:targetPackage="app.holm"
+            android:targetClass="app.holm.MainActivity" />
+    </shortcut>
+</shortcuts>

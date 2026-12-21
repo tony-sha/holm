@@ -160,4 +160,20 @@
     <string name="history_title">Version History</string>
     <string name="history_rollback">Rollback</string>
     <string name="history_rolled_back">Rolled back to %1$s</string>
+
+    <!-- Widgets, Shortcuts & Reordering -->
+    <string name="widget_title_small">Holm Mini</string>
+    <string name="widget_title_medium">Holm Summary</string>
+    <string name="widget_desc_small">View your pinned island metric at a glance.</string>
+    <string name="widget_desc_medium">View pinned island metrics, progress, and quick log.</string>
+    <string name="widget_empty_hint">Open Holm and pin an island to display it here.</string>
+    <string name="widget_quick_log_button">Quick Log</string>
+    <string name="shortcut_quick_log_short">Quick Log</string>
+    <string name="shortcut_quick_log_long">Open Holm to log a quick entry</string>
+    <string name="shortcut_open_short">Open Holm</string>
+    <string name="shortcut_open_long">Open your Holm islands</string>
+    <string name="hub_reorder_menu">Reorder islands</string>
+    <string name="hub_move_to_top">Move to top</string>
+    <string name="hub_move_up">Move up</string>
+    <string name="hub_move_down">Move down</string>
 </resources>

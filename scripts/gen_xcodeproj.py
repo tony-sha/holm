@@ -2,15 +2,19 @@
 """Generate apple/Holm.xcodeproj/project.pbxproj (pure standard library, no xcodegen).
 
 The project uses Xcode 16+ `PBXFileSystemSynchronizedRootGroup` (objectVersion 77), so adding or
-removing source files under apple/HolmApp/ never requires touching the project file again.
+removing source files under apple/HolmApp/ or apple/HolmWidgetExtension/ never requires touching
+the project file again.
 
 Layout produced
-  * target `Holm`     - iOS 18+ app   (iphoneos / iphonesimulator)
-  * target `HolmMac`  - macOS 15+ app (macosx), PRODUCT_NAME is also "Holm"
-  * both depend on the local Swift package at apple/Package.swift (product `HolmKit`), which
-    statically links HolmCore.xcframework and bundles the seed resources (HolmKit_HolmKit.bundle)
+  * target `Holm`                - iOS 18+ app   (iphoneos / iphonesimulator), embeds HolmWidgetExtension.appex
+  * target `HolmMac`             - macOS 15+ app (macosx), PRODUCT_NAME is also "Holm"
+  * target `HolmWidgetExtension` - iOS 18+ WidgetKit extension (dev.holm.app.widget), depends ONLY on
+                                   zero-Rust pure-Swift `HolmWidgetShared`
   * build settings come from apple/Config/Base.xcconfig, which `#include?`s the gitignored
-    apple/Config/LocalSigning.xcconfig. No team id or personal data lives in the project file.
+    apple/Config/LocalSigning.xcconfig. Conditional App Group entitlements stay empty (`""`) by
+    default so Personal Team / Simulator / `CODE_SIGNING_ALLOWED=NO` builds succeed out of the box.
+  * PrivacyInfo.xcprivacy under apple/HolmApp/Resources/ is automatically picked up by the
+    synchronized root group for both Holm and HolmMac when present.
 
 Usage:
   python3 scripts/gen_xcodeproj.py            # (re)write apple/Holm.xcodeproj/project.pbxproj
@@ -68,6 +72,7 @@ MAIN_GROUP = oid("group.main")
 PRODUCTS_GROUP = oid("group.products")
 CONFIG_GROUP = oid("group.config")
 SYNC_GROUP = oid("syncgroup.HolmApp")
+WIDGET_SYNC_GROUP = oid("syncgroup.HolmWidgetExtension")
 BASE_XCCONFIG = oid("file.Base.xcconfig")
 LOCAL_EXAMPLE = oid("file.LocalSigning.xcconfig.example")
 PKG_REF = oid("package.local")
@@ -75,11 +80,25 @@ PROJECT_CONFIG_LIST = oid("configlist.project")
 PROJECT_DEBUG = oid("config.project.debug")
 PROJECT_RELEASE = oid("config.project.release")
 
+# Embedding HolmWidgetExtension into iOS Holm target
+WIDGET_PROXY = oid("proxy.ios.widget")
+WIDGET_TARGET_DEP = oid("targetdep.ios.widget")
+WIDGET_EMBED_BUILD_FILE = oid("buildfile.embed.widget")
+IOS_EMBED_PHASE = oid("phase.embed.extensions.ios")
+
 TARGETS = [
     {
         "key": "ios",
         "name": "Holm",
         "comment": "Holm (iOS)",
+        "product_name": "Holm",
+        "product_path": "Holm.app",
+        "explicit_file_type": "wrapper.application",
+        "product_type": "com.apple.product-type.application",
+        "sync_group": SYNC_GROUP,
+        "sync_group_name": "HolmApp",
+        "pkg_product": "HolmKit",
+        "embed_widget": True,
         "settings": {
             "SDKROOT": "iphoneos",
             "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
@@ -87,10 +106,12 @@ TARGETS = [
             "INFOPLIST_FILE": "HolmApp/Resources/Info-iOS.plist",
             "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks"],
             "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
+            "CODE_SIGN_ENTITLEMENTS": "$(HOLM_APP_ENTITLEMENTS)",
         },
         # Paths (relative to the synchronized root group) NOT built into this target.
         "exceptions": [
             "macOS/HolmMacRootView.swift",
+            "macOS/HolmMenuBarExtraView.swift",
             "Resources/AppIcon.icns",
             "Resources/Info-iOS.plist",
             "Resources/Info-macOS.plist",
@@ -100,6 +121,14 @@ TARGETS = [
         "key": "mac",
         "name": "HolmMac",
         "comment": "HolmMac (macOS)",
+        "product_name": "Holm",
+        "product_path": "Holm.app",
+        "explicit_file_type": "wrapper.application",
+        "product_type": "com.apple.product-type.application",
+        "sync_group": SYNC_GROUP,
+        "sync_group_name": "HolmApp",
+        "pkg_product": "HolmKit",
+        "embed_widget": False,
         "settings": {
             "SDKROOT": "macosx",
             "SUPPORTED_PLATFORMS": "macosx",
@@ -119,6 +148,40 @@ TARGETS = [
             "Resources/Info-macOS.plist",
         ],
     },
+    {
+        "key": "widget",
+        "name": "HolmWidgetExtension",
+        "comment": "HolmWidgetExtension (iOS)",
+        "product_name": "HolmWidgetExtension",
+        "product_path": "HolmWidgetExtension.appex",
+        "explicit_file_type": "wrapper.app-extension",
+        "product_type": "com.apple.product-type.app-extension",
+        "sync_group": WIDGET_SYNC_GROUP,
+        "sync_group_name": "HolmWidgetExtension",
+        "pkg_product": "HolmWidgetShared",
+        "embed_widget": False,
+        "settings": {
+            "SDKROOT": "iphoneos",
+            "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
+            "TARGETED_DEVICE_FAMILY": "1,2",
+            "PRODUCT_NAME": "HolmWidgetExtension",
+            "PRODUCT_BUNDLE_IDENTIFIER": "$(HOLM_BUNDLE_ID_PREFIX).app.widget",
+            "INFOPLIST_FILE": "HolmWidgetExtension/Info.plist",
+            "SKIP_INSTALL": "YES",
+            "APPLICATION_EXTENSION_API_ONLY": "YES",
+            "CODE_SIGN_ENTITLEMENTS": "$(HOLM_WIDGET_ENTITLEMENTS)",
+            "LD_RUNPATH_SEARCH_PATHS": [
+                "$(inherited)",
+                "@executable_path/Frameworks",
+                "@executable_path/../../Frameworks",
+            ],
+            "ASSETCATALOG_COMPILER_APPICON_NAME": "",
+            "SWIFT_EMIT_LOC_STRINGS": "YES",
+        },
+        "exceptions": [
+            "Info.plist",
+        ],
+    },
 ]
 
 for t in TARGETS:
@@ -131,9 +194,11 @@ for t in TARGETS:
     t["config_list"] = oid(f"configlist.{k}")
     t["debug"] = oid(f"config.{k}.debug")
     t["release"] = oid(f"config.{k}.release")
-    t["pkg_dep"] = oid(f"pkgdep.HolmKit.{k}")
-    t["pkg_build_file"] = oid(f"buildfile.HolmKit.{k}")
+    t["pkg_dep"] = oid(f"pkgdep.{t['pkg_product']}.{k}")
+    t["pkg_build_file"] = oid(f"buildfile.{t['pkg_product']}.{k}")
     t["exception_set"] = oid(f"exceptionset.{k}")
+
+TARGET_BY_KEY = {t["key"]: t for t in TARGETS}
 
 PROJECT_COMMON = {
     "ALWAYS_SEARCH_USER_PATHS": "NO",
@@ -142,6 +207,9 @@ PROJECT_COMMON = {
     "COPY_PHASE_STRIP": "NO",
     "ENABLE_STRICT_OBJC_MSGSEND": "YES",
     "GCC_NO_COMMON_BLOCKS": "YES",
+    "HOLM_APP_ENTITLEMENTS": "",
+    "HOLM_APP_GROUP_ID": "",
+    "HOLM_WIDGET_ENTITLEMENTS": "",
     "LOCALIZATION_PREFERS_STRING_CATALOGS": "YES",
     "SWIFT_ENABLE_EXPLICIT_MODULES": "NO",
 }
@@ -171,6 +239,8 @@ def render() -> str:
     out: list[str] = []
     w = out.append
 
+    widget_target = TARGET_BY_KEY["widget"]
+
     w("// !$*UTF8*$!")
     w("{")
     w("\tarchiveVersion = 1;")
@@ -184,19 +254,54 @@ def render() -> str:
     w("/* Begin PBXBuildFile section */")
     for t in TARGETS:
         w(
-            f"\t\t{t['pkg_build_file']} /* HolmKit in Frameworks */ = "
-            f"{{isa = PBXBuildFile; productRef = {t['pkg_dep']} /* HolmKit */; }};"
+            f"\t\t{t['pkg_build_file']} /* {t['pkg_product']} in Frameworks */ = "
+            f"{{isa = PBXBuildFile; productRef = {t['pkg_dep']} /* {t['pkg_product']} */; }};"
         )
+    w(
+        f"\t\t{WIDGET_EMBED_BUILD_FILE} /* {widget_target['product_path']} in Embed Foundation Extensions */ = "
+        f"{{isa = PBXBuildFile; fileRef = {widget_target['product_ref']} /* {widget_target['product_path']} */; "
+        f"settings = {{ATTRIBUTES = (RemoveHeadersOnCopy, ); }}; }};"
+    )
     w("/* End PBXBuildFile section */")
+    w("")
+
+    # PBXContainerItemProxy
+    w("/* Begin PBXContainerItemProxy section */")
+    w(f"\t\t{WIDGET_PROXY} /* PBXContainerItemProxy */ = {{")
+    w("\t\t\tisa = PBXContainerItemProxy;")
+    w(f"\t\t\tcontainerPortal = {PROJECT} /* Project object */;")
+    w("\t\t\tproxyType = 1;")
+    w(f"\t\t\tremoteGlobalIDString = {widget_target['id']};")
+    w(f"\t\t\tremoteInfo = {widget_target['name']};")
+    w("\t\t};")
+    w("/* End PBXContainerItemProxy section */")
+    w("")
+
+    # PBXCopyFilesBuildPhase
+    w("/* Begin PBXCopyFilesBuildPhase section */")
+    w(f"\t\t{IOS_EMBED_PHASE} /* Embed Foundation Extensions */ = {{")
+    w("\t\t\tisa = PBXCopyFilesBuildPhase;")
+    w("\t\t\tbuildActionMask = 2147483647;")
+    w('\t\t\tdstPath = "";')
+    w("\t\t\tdstSubfolderSpec = 13;")
+    w("\t\t\tfiles = (")
+    w(
+        f"\t\t\t\t{WIDGET_EMBED_BUILD_FILE} /* {widget_target['product_path']} in Embed Foundation Extensions */,"
+    )
+    w("\t\t\t);")
+    w('\t\t\tname = "Embed Foundation Extensions";')
+    w("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
+    w("\t\t};")
+    w("/* End PBXCopyFilesBuildPhase section */")
     w("")
 
     # PBXFileReference
     w("/* Begin PBXFileReference section */")
     for t in TARGETS:
         w(
-            f"\t\t{t['product_ref']} /* Holm.app ({t['key']}) */ = {{isa = PBXFileReference; "
-            f"explicitFileType = wrapper.application; includeInIndex = 0; path = Holm.app; "
-            f"sourceTree = BUILT_PRODUCTS_DIR; }};"
+            f"\t\t{t['product_ref']} /* {t['product_path']} ({t['key']}) */ = {{isa = PBXFileReference; "
+            f"explicitFileType = {q(t['explicit_file_type'])}; includeInIndex = 0; "
+            f"path = {q(t['product_path'])}; sourceTree = BUILT_PRODUCTS_DIR; }};"
         )
     w(
         f"\t\t{BASE_XCCONFIG} /* Base.xcconfig */ = {{isa = PBXFileReference; "
@@ -212,7 +317,9 @@ def render() -> str:
     # Exception sets
     w("/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */")
     for t in TARGETS:
-        w(f"\t\t{t['exception_set']} /* Exceptions for \"HolmApp\" folder in \"{t['name']}\" target */ = {{")
+        w(
+            f"\t\t{t['exception_set']} /* Exceptions for \"{t['sync_group_name']}\" folder in \"{t['name']}\" target */ = {{"
+        )
         w("\t\t\tisa = PBXFileSystemSynchronizedBuildFileExceptionSet;")
         w("\t\t\tmembershipExceptions = (")
         for e in t["exceptions"]:
@@ -223,15 +330,28 @@ def render() -> str:
     w("/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */")
     w("")
 
-    # Synchronized root group
+    # Synchronized root groups
     w("/* Begin PBXFileSystemSynchronizedRootGroup section */")
     w(f"\t\t{SYNC_GROUP} /* HolmApp */ = {{")
     w("\t\t\tisa = PBXFileSystemSynchronizedRootGroup;")
     w("\t\t\texceptions = (")
     for t in TARGETS:
-        w(f"\t\t\t\t{t['exception_set']} /* Exceptions for \"HolmApp\" folder in \"{t['name']}\" target */,")
+        if t["sync_group"] == SYNC_GROUP:
+            w(
+                f"\t\t\t\t{t['exception_set']} /* Exceptions for \"HolmApp\" folder in \"{t['name']}\" target */,"
+            )
     w("\t\t\t);")
     w("\t\t\tpath = HolmApp;")
+    w('\t\t\tsourceTree = "<group>";')
+    w("\t\t};")
+    w(f"\t\t{WIDGET_SYNC_GROUP} /* HolmWidgetExtension */ = {{")
+    w("\t\t\tisa = PBXFileSystemSynchronizedRootGroup;")
+    w("\t\t\texceptions = (")
+    w(
+        f"\t\t\t\t{widget_target['exception_set']} /* Exceptions for \"HolmWidgetExtension\" folder in \"HolmWidgetExtension\" target */,"
+    )
+    w("\t\t\t);")
+    w("\t\t\tpath = HolmWidgetExtension;")
     w('\t\t\tsourceTree = "<group>";')
     w("\t\t};")
     w("/* End PBXFileSystemSynchronizedRootGroup section */")
@@ -244,7 +364,7 @@ def render() -> str:
         w("\t\t\tisa = PBXFrameworksBuildPhase;")
         w("\t\t\tbuildActionMask = 2147483647;")
         w("\t\t\tfiles = (")
-        w(f"\t\t\t\t{t['pkg_build_file']} /* HolmKit in Frameworks */,")
+        w(f"\t\t\t\t{t['pkg_build_file']} /* {t['pkg_product']} in Frameworks */,")
         w("\t\t\t);")
         w("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
         w("\t\t};")
@@ -257,6 +377,7 @@ def render() -> str:
     w("\t\t\tisa = PBXGroup;")
     w("\t\t\tchildren = (")
     w(f"\t\t\t\t{SYNC_GROUP} /* HolmApp */,")
+    w(f"\t\t\t\t{WIDGET_SYNC_GROUP} /* HolmWidgetExtension */,")
     w(f"\t\t\t\t{CONFIG_GROUP} /* Config */,")
     w(f"\t\t\t\t{PRODUCTS_GROUP} /* Products */,")
     w("\t\t\t);")
@@ -275,7 +396,7 @@ def render() -> str:
     w("\t\t\tisa = PBXGroup;")
     w("\t\t\tchildren = (")
     for t in TARGETS:
-        w(f"\t\t\t\t{t['product_ref']} /* Holm.app ({t['key']}) */,")
+        w(f"\t\t\t\t{t['product_ref']} /* {t['product_path']} ({t['key']}) */,")
     w("\t\t\t);")
     w("\t\t\tname = Products;")
     w('\t\t\tsourceTree = "<group>";')
@@ -288,26 +409,32 @@ def render() -> str:
     for t in TARGETS:
         w(f"\t\t{t['id']} /* {t['name']} */ = {{")
         w("\t\t\tisa = PBXNativeTarget;")
-        w(f"\t\t\tbuildConfigurationList = {t['config_list']} /* Build configuration list for PBXNativeTarget \"{t['name']}\" */;")
+        w(
+            f"\t\t\tbuildConfigurationList = {t['config_list']} /* Build configuration list for PBXNativeTarget \"{t['name']}\" */;"
+        )
         w("\t\t\tbuildPhases = (")
         w(f"\t\t\t\t{t['sources_phase']} /* Sources */,")
         w(f"\t\t\t\t{t['frameworks_phase']} /* Frameworks */,")
         w(f"\t\t\t\t{t['resources_phase']} /* Resources */,")
+        if t["embed_widget"]:
+            w(f"\t\t\t\t{IOS_EMBED_PHASE} /* Embed Foundation Extensions */,")
         w("\t\t\t);")
         w("\t\t\tbuildRules = (")
         w("\t\t\t);")
         w("\t\t\tdependencies = (")
+        if t["embed_widget"]:
+            w(f"\t\t\t\t{WIDGET_TARGET_DEP} /* PBXTargetDependency */,")
         w("\t\t\t);")
         w("\t\t\tfileSystemSynchronizedGroups = (")
-        w(f"\t\t\t\t{SYNC_GROUP} /* HolmApp */,")
+        w(f"\t\t\t\t{t['sync_group']} /* {t['sync_group_name']} */,")
         w("\t\t\t);")
         w(f"\t\t\tname = {t['name']};")
         w("\t\t\tpackageProductDependencies = (")
-        w(f"\t\t\t\t{t['pkg_dep']} /* HolmKit */,")
+        w(f"\t\t\t\t{t['pkg_dep']} /* {t['pkg_product']} */,")
         w("\t\t\t);")
-        w("\t\t\tproductName = Holm;")
-        w(f"\t\t\tproductReference = {t['product_ref']} /* Holm.app ({t['key']}) */;")
-        w('\t\t\tproductType = "com.apple.product-type.application";')
+        w(f"\t\t\tproductName = {q(t['product_name'])};")
+        w(f"\t\t\tproductReference = {t['product_ref']} /* {t['product_path']} ({t['key']}) */;")
+        w(f"\t\t\tproductType = {q(t['product_type'])};")
         w("\t\t};")
     w("/* End PBXNativeTarget section */")
     w("")
@@ -379,6 +506,16 @@ def render() -> str:
     w("/* End PBXSourcesBuildPhase section */")
     w("")
 
+    # Target dependencies
+    w("/* Begin PBXTargetDependency section */")
+    w(f"\t\t{WIDGET_TARGET_DEP} /* PBXTargetDependency */ = {{")
+    w("\t\t\tisa = PBXTargetDependency;")
+    w(f"\t\t\ttarget = {widget_target['id']} /* {widget_target['name']} */;")
+    w(f"\t\t\ttargetProxy = {WIDGET_PROXY} /* PBXContainerItemProxy */;")
+    w("\t\t};")
+    w("/* End PBXTargetDependency section */")
+    w("")
+
     # Build configurations
     w("/* Begin XCBuildConfiguration section */")
     w(f"\t\t{PROJECT_DEBUG} /* Debug */ = {{")
@@ -421,7 +558,9 @@ def render() -> str:
     w("\t\t\tdefaultConfigurationName = Release;")
     w("\t\t};")
     for t in TARGETS:
-        w(f"\t\t{t['config_list']} /* Build configuration list for PBXNativeTarget \"{t['name']}\" */ = {{")
+        w(
+            f"\t\t{t['config_list']} /* Build configuration list for PBXNativeTarget \"{t['name']}\" */ = {{"
+        )
         w("\t\t\tisa = XCConfigurationList;")
         w("\t\t\tbuildConfigurations = (")
         w(f"\t\t\t\t{t['debug']} /* Debug */,")
@@ -444,9 +583,9 @@ def render() -> str:
 
     w("/* Begin XCSwiftPackageProductDependency section */")
     for t in TARGETS:
-        w(f"\t\t{t['pkg_dep']} /* HolmKit */ = {{")
+        w(f"\t\t{t['pkg_dep']} /* {t['pkg_product']} */ = {{")
         w("\t\t\tisa = XCSwiftPackageProductDependency;")
-        w("\t\t\tproductName = HolmKit;")
+        w(f"\t\t\tproductName = {q(t['pkg_product'])};")
         w("\t\t};")
     w("/* End XCSwiftPackageProductDependency section */")
 
@@ -457,7 +596,10 @@ def render() -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--check", action="store_true", help="fail if the on-disk project differs")
     args = parser.parse_args()

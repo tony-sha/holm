@@ -14,6 +14,9 @@ import app.holm.network.LlmHttpClient
 import app.holm.shaper.ShaperController
 import app.holm.sync.SyncCoordinator
 import app.holm.theme.HolmThemeSpec
+import app.holm.widget.IslandOrderHelper
+import app.holm.widget.WidgetIslandSummary
+import app.holm.widget.WidgetSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -251,6 +254,63 @@ class HolmViewModel(
                 _state.update { it.copy(errorMessage = err.message, loading = false) }
             }
         }
+    }
+
+    fun moveIslandToTop(islandId: String) {
+        val currentIds = _state.value.islands.map { it.islandId }
+        val nextIds = IslandOrderHelper.moveToTop(currentIds, islandId)
+        if (nextIds != currentIds) {
+            reorderIslands(nextIds)
+        }
+    }
+
+    fun moveIslandBy(islandId: String, delta: Int) {
+        val currentIds = _state.value.islands.map { it.islandId }
+        val nextIds = IslandOrderHelper.moveBy(currentIds, islandId, delta)
+        if (nextIds != currentIds) {
+            reorderIslands(nextIds)
+        }
+    }
+
+    fun reorderIslands(orderedIslandIds: List<String>) {
+        val previous = _state.value.islands
+        val reordered = IslandOrderHelper.applyOrder(previous, orderedIslandIds) { it.islandId }
+        if (reordered == previous) return
+        _state.update { it.copy(islands = reordered) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { engine.reorderIslands(reordered.map { it.islandId }) }
+            }.onFailure { err ->
+                _state.update { it.copy(islands = previous, errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun buildWidgetSnapshot(): WidgetSnapshot {
+        val ordered = _state.value.islands
+        val pinned = ordered.firstOrNull { it.islandId == _state.value.activeIslandId } ?: ordered.firstOrNull()
+        val pinnedSummary = pinned?.let { island ->
+            WidgetIslandSummary(
+                id = island.islandId,
+                name = island.name,
+                pillText = "${island.recordCount} 条记录",
+            )
+        }
+        val recent = ordered
+            .filter { it.islandId != pinned?.islandId }
+            .take(WidgetSnapshot.MAX_RECENT_ISLANDS)
+            .map { island ->
+                WidgetIslandSummary(
+                    id = island.islandId,
+                    name = island.name,
+                    pillText = "${island.recordCount} 条记录",
+                )
+            }
+        return WidgetSnapshot(
+            updatedAtMs = System.currentTimeMillis(),
+            pinnedIsland = pinnedSummary,
+            recentIslands = recent,
+        )
     }
 
     fun selectIsland(islandId: String, viewId: String = "home") {
@@ -662,8 +722,17 @@ class HolmViewModel(
     fun handleIncomingLink(raw: String) {
         when (val link = DeepLinkParser.parse(raw)) {
             is HolmDeepLink.OpenIsland -> {
-                if (_state.value.islands.any { it.islandId == link.islandId }) {
-                    selectIsland(link.islandId, link.viewId ?: "home")
+                val targetId = if (link.islandId == "home") {
+                    _state.value.activeIslandId ?: _state.value.islands.firstOrNull()?.islandId
+                } else {
+                    link.islandId.takeIf { id -> _state.value.islands.any { it.islandId == id } }
+                }
+                if (targetId != null) {
+                    selectIsland(targetId, link.viewId ?: "home")
+                    if (link.isQuickLog) {
+                        val notice = link.quickNote?.takeIf { it.isNotBlank() }?.let { "快速记录：$it" } ?: "已打开快速记录"
+                        _state.update { it.copy(bannerMessage = notice) }
+                    }
                 } else {
                     _state.update { it.copy(bannerMessage = "Island '${link.islandId}' not found locally") }
                 }
