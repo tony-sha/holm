@@ -72,6 +72,8 @@ public final class HolmAppModel {
     }
     public let secretStore: any SecretStore
     public let modelHub: ModelHubStore
+    /// Shared native Pi-style conversation controller powering Talk Bar, `✨ 塑岛` drawer, `⌘⇧K`, and MenuBar.
+    public let agentController: AgentTalkController
     /// Shared Point-to-Edit state consumed by every `PointToEditHost` (Page / Push / Sheet).
     public let pointToEdit: PointToEditController
     /// E2EE cross-device sync coordinator; `nil` when running on a non-persistent / mock engine.
@@ -99,6 +101,8 @@ public final class HolmAppModel {
     public var isPreferencesPresented: Bool = false
     public var isSyncSettingsPresented: Bool = false
     public var isCommandPalettePresented: Bool = false
+    /// Controls the macOS `⌘⇧K` global quick-talk floating overlay reusing `AgentTalkBarView(style: .compact)`.
+    public var isQuickTalkOverlayPresented: Bool = false
     public var exportedJsonContent: String?
     public var isShareExportPresented: Bool = false
     public var shareExportInitialFormat: IslandShareFormat = .defaultFormat
@@ -415,6 +419,19 @@ public final class HolmAppModel {
         self.reminderScheduler = scheduler
         let islandStore = IslandStore(engine: service)
         self.store = islandStore
+        let agentTransport = LiveAgentSseTransport(
+            snapshotProvider: { [snapshotBox] in snapshotBox.current() },
+            secretStore: resolvedSecretStore
+        )
+        let agentSession = HolmAgentSession(
+            engine: resolvedClient,
+            transport: agentTransport
+        )
+        let talkController = AgentTalkController(
+            session: agentSession,
+            engine: resolvedClient
+        )
+        self.agentController = talkController
         #if os(macOS)
         self.globalHotkey = GlobalHotkeyManager {
             NSApplication.shared.activate()
@@ -497,6 +514,107 @@ public final class HolmAppModel {
                     await self?.store.pushDestination(RouteDestination(viewId: deepLink.viewId, params: [:]))
                 }
             }
+        }
+        self.configureAgentController()
+    }
+
+    private func configureAgentController() {
+        agentController.attachmentsRootProvider = {
+            guard let dbPath = try? Self.defaultDatabasePath() else { return nil }
+            let dir = URL(fileURLWithPath: dbPath).deletingLastPathComponent()
+                .appendingPathComponent("attachments", isDirectory: true)
+            return dir.path
+        }
+        agentController.isModelReadyProvider = { [weak self] in
+            guard let self else { return false }
+            guard let profile = self.modelHub.activeProfile else { return false }
+            let trimmed = profile.modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return false }
+            return self.modelHub.evaluateReadiness(for: profile).isReady
+        }
+        agentController.allowedExportRootsProvider = {
+            let fm = FileManager.default
+            var roots: [String] = []
+            if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first?.path {
+                roots.append(docs)
+            }
+            if let downloads = fm.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path {
+                roots.append(downloads)
+            }
+            return roots
+        }
+        agentController.onOpenShaperDrawer = { [weak self] _ in
+            guard let self else { return }
+            if let islandId = self.store.currentIslandId {
+                self.activeShaperScope = .island(islandId)
+            }
+            self.isShaperPresented = true
+        }
+        agentController.onUndoNotice = { [weak self] notice in
+            guard let self else { return }
+            let isEn = self.appLanguage.isEnglish()
+            let targetId = notice.islandId ?? self.store.currentIslandId
+            let targetName = targetId.flatMap { id in
+                self.store.islands.first(where: { $0.islandId == id }).map {
+                    SeedLocalizationOverlay.localizedSummary($0, language: self.appLanguage).name
+                }
+            }
+            let message: String
+            if let targetName, notice.routedFromOtherIsland {
+                message = isEn
+                    ? "✓ Saved to “\(targetName)”"
+                    : "✓ 已记入「\(targetName)」"
+            } else if let targetName, notice.expiresAfterSecs <= 4.1 {
+                message = isEn
+                    ? "✓ Saved to “\(targetName)”"
+                    : "✓ 已记入「\(targetName)」"
+            } else {
+                message = "✓ \(notice.label)"
+            }
+            let undoLabel = isEn ? "Undo" : "撤销"
+            let token = notice.undoToken
+            self.store.showToast(
+                ToastMessage(message: message, tone: .positive),
+                actionLabel: undoLabel,
+                duration: .seconds(notice.expiresAfterSecs)
+            ) { [weak self] in
+                guard let self else { return }
+                let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                if (try? await self.engineService.undoAgentAction(undoToken: token, nowMs: nowMs)) == true {
+                    await self.store.reloadCurrentIsland()
+                    await self.store.refreshIslandsSummaryOnly()
+                    if let targetId {
+                        await self.refreshActiveTheme(for: targetId)
+                    }
+                    self.syncCoordinator?.notifyLocalChange()
+                    if self.isMenuBarEnabled {
+                        await self.refreshMenuBarSnapshot()
+                    }
+                }
+            }
+        }
+        agentController.onDataMutated = { [weak self] changedIslandId in
+            guard let self else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                await self.store.refreshIslandsSummaryOnly()
+                if changedIslandId == nil || changedIslandId == self.store.currentIslandId {
+                    await self.store.reloadCurrentIsland()
+                }
+                self.syncCoordinator?.notifyLocalChange()
+                if self.isMenuBarEnabled {
+                    await self.refreshMenuBarSnapshot()
+                }
+            }
+        }
+        agentController.onRefreshTheme = { [weak self] islandId in
+            guard let self else { return }
+            Task { @MainActor [weak self] in
+                await self?.refreshActiveTheme(for: islandId)
+            }
+        }
+        agentController.onOpenModelSettings = { [weak self] in
+            self?.isSettingsPresented = true
         }
     }
 
@@ -593,12 +711,18 @@ public final class HolmAppModel {
     }
 
     public func toggleCommandPalette() {
+        isQuickTalkOverlayPresented = false
         isCommandPalettePresented.toggle()
         if isCommandPalettePresented, let islandId = store.currentIslandId {
             Task { @MainActor [weak self] in
                 await self?.refreshCreateFormViewId(for: islandId)
             }
         }
+    }
+
+    public func toggleQuickTalkOverlay() {
+        isCommandPalettePresented = false
+        isQuickTalkOverlayPresented.toggle()
     }
 
     public func resolveCreateFormViewId(for islandId: String) async -> String? {
@@ -821,6 +945,7 @@ public final class HolmAppModel {
         }
         await refreshCreateFormViewId(for: islandId)
         await refreshActiveTheme(for: islandId)
+        await agentController.switchIsland(islandId)
     }
 
     /// Commits the staged Shaper preview for `activeShaperScope`, refreshes island metadata and active Arena,
@@ -2256,7 +2381,13 @@ public struct HolmApp: App {
                 .keyboardShortcut("k", modifiers: .command)
                 .disabled(appModel.isSyncOverlayPresented)
 
-                Button("切换 Shaper 面板") {
+                Button("快速对话浮窗") {
+                    appModel.toggleQuickTalkOverlay()
+                }
+                .keyboardShortcut("k", modifiers: [.command, .shift])
+                .disabled(appModel.isSyncOverlayPresented)
+
+                Button("打开或收起塑岛") {
                     Task { await appModel.toggleShaperForCurrentIsland() }
                 }
                 .keyboardShortcut("j", modifiers: .command)

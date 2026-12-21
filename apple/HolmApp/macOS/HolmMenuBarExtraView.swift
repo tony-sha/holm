@@ -8,8 +8,6 @@ import SwiftUI
 public struct HolmMenuBarExtraView: View {
     @Bindable public var appModel: HolmAppModel
     @Environment(\.openWindow) private var openWindow
-    @State private var quickNoteText: String = ""
-    @FocusState private var isQuickNoteFocused: Bool
 
     public init(appModel: HolmAppModel) {
         self.appModel = appModel
@@ -100,14 +98,6 @@ public struct HolmMenuBarExtraView: View {
                 }
             }
         }
-        .onChange(of: isQuickNoteFocused) { _, focused in
-            appModel.globalHotkey.isTemporarilySuspended = focused
-        }
-        .onDisappear {
-            if isQuickNoteFocused {
-                appModel.globalHotkey.isTemporarilySuspended = false
-            }
-        }
     }
 
     @ViewBuilder
@@ -161,33 +151,13 @@ public struct HolmMenuBarExtraView: View {
 
     @ViewBuilder
     private func quickNoteBar(snapshot: MenuBarSnapshot, accent: Color) -> some View {
-        HStack(spacing: DesignTokens.Spacing.xs) {
-            TextField(
-                isEnglish ? "Quick note…" : "快速记一笔…",
-                text: $quickNoteText
-            )
-            .textFieldStyle(.roundedBorder)
-            .font(.caption)
-            .focused($isQuickNoteFocused)
-            .onSubmit {
-                submitQuickNote(islandId: snapshot.islandId)
-            }
-
-            Button {
-                submitQuickNote(islandId: snapshot.islandId)
-            } label: {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(
-                        quickNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            ? Color.secondary.opacity(0.45)
-                            : accent
-                    )
-            }
-            .buttonStyle(.plain)
-            .disabled(quickNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .help(isEnglish ? "Open quick log with this note" : "携带这段文字快速记录")
-        }
+        AgentTalkBarView(
+            controller: appModel.agentController,
+            islandId: snapshot.islandId,
+            islandName: snapshot.islandName,
+            accentColor: accent,
+            style: .compact
+        )
     }
 
     @ViewBuilder
@@ -249,18 +219,6 @@ public struct HolmMenuBarExtraView: View {
                     ? "Hide menu bar icon (re-enable anytime in ⌘, Preferences)"
                     : "隐藏菜单栏图标（可随时在主窗口 ⌘, 偏好设置中重新开启）"
             )
-        }
-    }
-
-    private func submitQuickNote(islandId: String) {
-        let note = quickNoteText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !note.isEmpty else { return }
-        quickNoteText = ""
-        isQuickNoteFocused = false
-        Task {
-            await appModel.submitMenuBarQuickNote(note, for: islandId) {
-                HolmMacWindowController.bringMainWindowToFront(openWindow: openWindow)
-            }
         }
     }
 

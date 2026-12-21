@@ -48,9 +48,9 @@ public struct HolmIOSRootView: View {
                                 Button {
                                     Task { await appModel.openShaperForCurrentIsland() }
                                 } label: {
-                                    Label(isEnglish ? "AI Shaper" : "AI 塑形", systemImage: "sparkles")
+                                    Label(isEnglish ? "Shape" : "塑岛", systemImage: "sparkles")
                                 }
-                                .accessibilityLabel(isEnglish ? "AI Shaper" : "AI 塑形")
+                                .accessibilityLabel(isEnglish ? "Shape" : "塑岛")
 
                                 Menu {
                                     if let createFormViewId = appModel.currentIslandCreateFormViewId, hasIsland {
@@ -270,6 +270,18 @@ public struct HolmIOSRootView: View {
                 targetDisplayLabel: req?.targetDisplayLabel,
                 isSelectionMode: appModel.pointToEdit.isSelectionMode,
                 isShortcutSuppressed: appModel.isSyncOverlayPresented,
+                agentController: appModel.agentController,
+                onOpenHistoryRollback: {
+                    appModel.isShaperPresented = false
+                    appModel.isTimeMachinePresented = true
+                },
+                onNewConversation: {
+                    Task {
+                        await appModel.agentController.startNewConversation(
+                            for: appModel.activeShaperScope.islandId
+                        )
+                    }
+                },
                 onOpenModelSettings: {
                     appModel.shaper.returnToShaperAfterSettings = true
                     pendingOpenSettings = true
