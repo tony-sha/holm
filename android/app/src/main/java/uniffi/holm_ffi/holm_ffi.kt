@@ -932,6 +932,42 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -981,6 +1017,10 @@ fun uniffi_holm_ffi_checksum_func_sync_import_key_material(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_answer_local_data_question(
 ): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_apply_layout_tweak(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_apply_theme_pack_to_island(
+): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_auto_memory_key_slug(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_begin_shape(
@@ -989,6 +1029,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_bind_media_attachment(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_build_batch_extract_prompt(
 ): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_build_evolution_frames(
+): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_build_repair_rows_prompt(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_build_smart_column_mapping_prompt(
@@ -996,6 +1038,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_build_smart_column_mapping_prompt
 fun uniffi_holm_ffi_checksum_method_holmengine_cancel_refine(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_classify_talk_intent(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_clear_island_theme_pack(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_commit_batch_records(
 ): Short
@@ -1006,6 +1050,10 @@ fun uniffi_holm_ffi_checksum_method_holmengine_commit_import_island_file(
 fun uniffi_holm_ffi_checksum_method_holmengine_commit_shape(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_compute_reminder_schedule(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_create_island_from_data(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_create_island_from_markdown_folder(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_delete_island(
 ): Short
@@ -1031,6 +1079,10 @@ fun uniffi_holm_ffi_checksum_method_holmengine_export_island_json(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_export_island_package_json(
 ): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_export_island_to_markdown_folder(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_export_theme_pack_json(
+): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_extract_all_offline_memory_candidates(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_extract_dominant_color(
@@ -1038,6 +1090,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_extract_dominant_color(
 fun uniffi_holm_ffi_checksum_method_holmengine_extract_memory_candidates_from_prompt(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_extract_offline_memory_candidates(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_fork_island_from_revision(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_gc_expired_attachments(
 ): Short
@@ -1071,7 +1125,11 @@ fun uniffi_holm_ffi_checksum_method_holmengine_list_island_schema_summary(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_list_islands(
 ): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_list_mcp_admin_islands(
+): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_list_mcp_audit_logs(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_list_mcp_audit_logs_paged(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_list_mcp_island_permissions(
 ): Short
@@ -1099,9 +1157,15 @@ fun uniffi_holm_ffi_checksum_method_holmengine_parse_repair_rows_response(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_parse_smart_column_mapping_response(
 ): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_preview_data_to_island(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_preview_data_to_island_with_rows(
+): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_preview_import_blueprint(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_preview_import_island_file(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_preview_markdown_folder_to_island(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_read_media_attachment(
 ): Short
@@ -1111,7 +1175,13 @@ fun uniffi_holm_ffi_checksum_method_holmengine_refine_shape(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_reorder_islands(
 ): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_reset_mcp_island_permissions(
+): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_restore_deleted_record(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_restore_mcp_audit_record(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_rollback_mcp_audit_revision(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_rollback_to_revision(
 ): Short
@@ -1130,6 +1200,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_step_shape(
 fun uniffi_holm_ffi_checksum_method_holmengine_sync_has_pushed_oplog(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_sync_ingest_remote_blobs(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_sync_island_with_markdown_folder(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_sync_list_downloaded_blobs(
 ): Short
@@ -1226,6 +1298,10 @@ fun uniffi_holm_ffi_fn_constructor_holmengine_open_with_device_id(`dbPath`: Rust
 ): Pointer
 fun uniffi_holm_ffi_fn_method_holmengine_answer_local_data_question(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`rawQuestion`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_apply_layout_tweak(`ptr`: Pointer,`req`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_apply_theme_pack_to_island(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`packId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_auto_memory_key_slug(`ptr`: Pointer,`category`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_begin_shape(`ptr`: Pointer,`req`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1234,6 +1310,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_bind_media_attachment(`ptr`: Pointer,`i
 ): Unit
 fun uniffi_holm_ffi_fn_method_holmengine_build_batch_extract_prompt(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`entity`: RustBuffer.ByValue,`rawText`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_build_evolution_frames(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_build_repair_rows_prompt(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`entity`: RustBuffer.ByValue,`errorRowsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_build_smart_column_mapping_prompt(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`entity`: RustBuffer.ByValue,`rawInput`: RustBuffer.ByValue,`format`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1241,6 +1319,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_build_smart_column_mapping_prompt(`ptr`
 fun uniffi_holm_ffi_fn_method_holmengine_cancel_refine(`ptr`: Pointer,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_holm_ffi_fn_method_holmengine_classify_talk_intent(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`rawInput`: RustBuffer.ByValue,`lockedMode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_clear_island_theme_pack(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_commit_batch_records(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`entity`: RustBuffer.ByValue,`approvedRowsJson`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -1251,6 +1331,10 @@ fun uniffi_holm_ffi_fn_method_holmengine_commit_import_island_file(`ptr`: Pointe
 fun uniffi_holm_ffi_fn_method_holmengine_commit_shape(`ptr`: Pointer,`sessionId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_compute_reminder_schedule(`ptr`: Pointer,`nowMs`: Long,`tzOffsetSecs`: Int,`horizonDays`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_create_island_from_data(`ptr`: Pointer,`rawBytes`: RustBuffer.ByValue,`format`: RustBuffer.ByValue,`titleHint`: RustBuffer.ByValue,`themeOverride`: RustBuffer.ByValue,`primitiveOverride`: RustBuffer.ByValue,`islandNameOverride`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_create_island_from_markdown_folder(`ptr`: Pointer,`folderPath`: RustBuffer.ByValue,`themeOverride`: RustBuffer.ByValue,`primitiveOverride`: RustBuffer.ByValue,`islandNameOverride`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_delete_island(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
@@ -1276,6 +1360,10 @@ fun uniffi_holm_ffi_fn_method_holmengine_export_island_json(`ptr`: Pointer,`isla
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_export_island_package_json(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_export_island_to_markdown_folder(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`entity`: RustBuffer.ByValue,`folderPath`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_export_theme_pack_json(`ptr`: Pointer,`packId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_extract_all_offline_memory_candidates(`ptr`: Pointer,`limit`: Int,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_extract_dominant_color(`ptr`: Pointer,`rgba32x32`: RustBuffer.ByValue,`defaultAccentHex`: RustBuffer.ByValue,`einkMode`: Byte,uniffi_out_err: UniffiRustCallStatus, 
@@ -1283,6 +1371,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_extract_dominant_color(`ptr`: Pointer,`
 fun uniffi_holm_ffi_fn_method_holmengine_extract_memory_candidates_from_prompt(`ptr`: Pointer,`prompt`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_extract_offline_memory_candidates(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`limit`: Int,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_fork_island_from_revision(`ptr`: Pointer,`req`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_gc_expired_attachments(`ptr`: Pointer,`attachmentsRoot`: RustBuffer.ByValue,`nowMs`: Long,`graceMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1316,7 +1406,11 @@ fun uniffi_holm_ffi_fn_method_holmengine_list_island_schema_summary(`ptr`: Point
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_list_islands(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_list_mcp_admin_islands(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_list_mcp_audit_logs(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_list_mcp_audit_logs_paged(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`offset`: Int,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_list_mcp_island_permissions(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1344,9 +1438,15 @@ fun uniffi_holm_ffi_fn_method_holmengine_parse_repair_rows_response(`ptr`: Point
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_parse_smart_column_mapping_response(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`entity`: RustBuffer.ByValue,`llmRawResponse`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_preview_data_to_island(`ptr`: Pointer,`rawBytes`: RustBuffer.ByValue,`format`: RustBuffer.ByValue,`titleHint`: RustBuffer.ByValue,`themeOverride`: RustBuffer.ByValue,`primitiveOverride`: RustBuffer.ByValue,`islandNameOverride`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_preview_data_to_island_with_rows(`ptr`: Pointer,`rawBytes`: RustBuffer.ByValue,`format`: RustBuffer.ByValue,`titleHint`: RustBuffer.ByValue,`themeOverride`: RustBuffer.ByValue,`primitiveOverride`: RustBuffer.ByValue,`islandNameOverride`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_preview_import_blueprint(`ptr`: Pointer,`payload`: RustBuffer.ByValue,`locale`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_preview_import_island_file(`ptr`: Pointer,`fileContent`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_preview_markdown_folder_to_island(`ptr`: Pointer,`folderPath`: RustBuffer.ByValue,`themeOverride`: RustBuffer.ByValue,`primitiveOverride`: RustBuffer.ByValue,`islandNameOverride`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_read_media_attachment(`ptr`: Pointer,`attachmentsRoot`: RustBuffer.ByValue,`attachmentId`: RustBuffer.ByValue,`thumb`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1356,8 +1456,14 @@ fun uniffi_holm_ffi_fn_method_holmengine_refine_shape(`ptr`: Pointer,`sessionId`
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_reorder_islands(`ptr`: Pointer,`orderedIslandIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+fun uniffi_holm_ffi_fn_method_holmengine_reset_mcp_island_permissions(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_restore_deleted_record(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`entityId`: RustBuffer.ByValue,`recordId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+fun uniffi_holm_ffi_fn_method_holmengine_restore_mcp_audit_record(`ptr`: Pointer,`auditId`: RustBuffer.ByValue,`islandId`: RustBuffer.ByValue,`entityId`: RustBuffer.ByValue,`recordId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_rollback_mcp_audit_revision(`ptr`: Pointer,`auditId`: RustBuffer.ByValue,`islandId`: RustBuffer.ByValue,`beforeRevId`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_rollback_to_revision(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`targetRevId`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_save_media_attachment(`ptr`: Pointer,`attachmentsRoot`: RustBuffer.ByValue,`mainBytes`: RustBuffer.ByValue,`thumbBytes`: RustBuffer.ByValue,`width`: Int,`height`: Int,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1375,6 +1481,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_step_shape(`ptr`: Pointer,`sessionId`: 
 fun uniffi_holm_ffi_fn_method_holmengine_sync_has_pushed_oplog(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
 fun uniffi_holm_ffi_fn_method_holmengine_sync_ingest_remote_blobs(`ptr`: Pointer,`blobs`: RustBuffer.ByValue,`masterKey`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_sync_island_with_markdown_folder(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`entity`: RustBuffer.ByValue,`folderPath`: RustBuffer.ByValue,`policy`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_sync_list_downloaded_blobs(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1610,7 +1718,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_func_sync_import_key_material() != 44127.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_holm_ffi_checksum_method_holmengine_answer_local_data_question() != 20926.toShort()) {
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_answer_local_data_question() != 20128.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_apply_layout_tweak() != 12817.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_apply_theme_pack_to_island() != 17352.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_auto_memory_key_slug() != 53798.toShort()) {
@@ -1625,6 +1739,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_build_batch_extract_prompt() != 7594.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_build_evolution_frames() != 24177.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_build_repair_rows_prompt() != 44345.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1634,7 +1751,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_cancel_refine() != 39387.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_holm_ffi_checksum_method_holmengine_classify_talk_intent() != 14031.toShort()) {
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_classify_talk_intent() != 34830.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_clear_island_theme_pack() != 59050.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_commit_batch_records() != 63488.toShort()) {
@@ -1650,6 +1770,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_compute_reminder_schedule() != 20286.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_create_island_from_data() != 52976.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_create_island_from_markdown_folder() != 40004.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_delete_island() != 38040.toShort()) {
@@ -1688,16 +1814,25 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_export_island_package_json() != 20295.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_export_island_to_markdown_folder() != 13762.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_export_theme_pack_json() != 7570.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_extract_all_offline_memory_candidates() != 54773.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_holm_ffi_checksum_method_holmengine_extract_dominant_color() != 65266.toShort()) {
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_extract_dominant_color() != 45799.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_extract_memory_candidates_from_prompt() != 56220.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_extract_offline_memory_candidates() != 51082.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_fork_island_from_revision() != 34369.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_gc_expired_attachments() != 39597.toShort()) {
@@ -1733,7 +1868,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_cross_island_grants() != 50631.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_evolution_frames() != 27972.toShort()) {
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_evolution_frames() != 52614.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_gallery_templates() != 39553.toShort()) {
@@ -1748,7 +1883,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_islands() != 41128.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_mcp_admin_islands() != 54116.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_mcp_audit_logs() != 34640.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_mcp_audit_logs_paged() != 53102.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_mcp_island_permissions() != 25516.toShort()) {
@@ -1790,10 +1931,19 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_parse_smart_column_mapping_response() != 40703.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_preview_data_to_island() != 51096.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_preview_data_to_island_with_rows() != 4494.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_preview_import_blueprint() != 7920.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_preview_import_island_file() != 890.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_preview_markdown_folder_to_island() != 14703.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_read_media_attachment() != 30229.toShort()) {
@@ -1808,7 +1958,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_reorder_islands() != 3851.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_reset_mcp_island_permissions() != 63294.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_restore_deleted_record() != 19958.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_restore_mcp_audit_record() != 25491.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_rollback_mcp_audit_revision() != 5821.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_rollback_to_revision() != 36915.toShort()) {
@@ -1836,6 +1995,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_sync_ingest_remote_blobs() != 18368.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_sync_island_with_markdown_folder() != 49540.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_sync_list_downloaded_blobs() != 3183.toShort()) {
@@ -2373,9 +2535,21 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 public interface HolmEngineInterface {
     
     /**
-     * Offline local data QA stub (completed by WS-A).
+     * Offline local data QA backed by `holm_runtime::qa_engine`.
      */
     fun `answerLocalDataQuestion`(`islandId`: kotlin.String, `rawQuestion`: kotlin.String, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiLocalQaAnswer
+    
+    /**
+     * Applies a 0-second deterministic layout tweak (zero LLM calls), verifies Gate 1–4 +
+     * Shadow Dry-Run, and commits a new formal `RevisionRow` with a 5.0s undo duration contract.
+     */
+    fun `applyLayoutTweak`(`req`: FfiLayoutTweakRequest): FfiLayoutTweakResult
+    
+    /**
+     * Applies a locally stored theme pack's validated 6×2 `pack_palette` to an island's
+     * `ThemeSpec`, running Gate 1–4 validation and committing a new immutable `RevisionRow`.
+     */
+    fun `applyThemePackToIsland`(`islandId`: kotlin.String, `packId`: kotlin.String, `nowMs`: kotlin.Long): FfiRevisionInfo
     
     /**
      * Deterministic stable ASCII `key_slug` generated from category + natural-language content.
@@ -2398,6 +2572,11 @@ public interface HolmEngineInterface {
     fun `buildBatchExtractPrompt`(`islandId`: kotlin.String, `entity`: kotlin.String, `rawText`: kotlin.String): kotlin.String
     
     /**
+     * Returns chronological, human-readable evolution story frames for the horizontal timeline slider.
+     */
+    fun `buildEvolutionFrames`(`islandId`: kotlin.String): List<FfiEvolutionFrame>
+    
+    /**
      * Channel 2C: builds a repair prompt containing ONLY schema + invalid rows and their field errors.
      */
     fun `buildRepairRowsPrompt`(`islandId`: kotlin.String, `entity`: kotlin.String, `errorRowsJson`: kotlin.String): kotlin.String
@@ -2413,9 +2592,14 @@ public interface HolmEngineInterface {
     fun `cancelRefine`(`sessionId`: kotlin.String)
     
     /**
-     * Offline Talk intent classifier stub (completed by WS-A).
+     * Offline Talk intent classifier backed by `holm_runtime::talk_intent`.
      */
     fun `classifyTalkIntent`(`islandId`: kotlin.String, `rawInput`: kotlin.String, `lockedMode`: FfiTalkMode?): FfiTalkIntentResult
+    
+    /**
+     * Clears any custom `pack_palette` from an island's `ThemeSpec`, reverting to built-in style colors.
+     */
+    fun `clearIslandThemePack`(`islandId`: kotlin.String, `nowMs`: kotlin.Long): FfiRevisionInfo
     
     /**
      * Revalidates every approved row and commits them in one atomic SQLite transaction.
@@ -2442,6 +2626,16 @@ public interface HolmEngineInterface {
      * Computes upcoming recurring and date lead-time reminders across all enabled islands.
      */
     fun `computeReminderSchedule`(`nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int, `horizonDays`: kotlin.UInt): List<FfiScheduledReminder>
+    
+    /**
+     * Validate Gate 1–4 and atomically create a new island + insert up to 500 records.
+     */
+    fun `createIslandFromData`(`rawBytes`: kotlin.ByteArray, `format`: FfiDropDataFormat, `titleHint`: kotlin.String?, `themeOverride`: kotlin.String?, `primitiveOverride`: kotlin.String?, `islandNameOverride`: kotlin.String?, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiDataToIslandCommitResult
+    
+    /**
+     * Validate Gate 1–4 and atomically create a new island from a Markdown / Obsidian folder.
+     */
+    fun `createIslandFromMarkdownFolder`(`folderPath`: kotlin.String, `themeOverride`: kotlin.String?, `primitiveOverride`: kotlin.String?, `islandNameOverride`: kotlin.String?, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiDataToIslandCommitResult
     
     /**
      * Permanently deletes an island and all dependent rows in a single atomic transaction,
@@ -2508,13 +2702,23 @@ public interface HolmEngineInterface {
     fun `exportIslandPackageJson`(`islandId`: kotlin.String): kotlin.String
     
     /**
+     * Export an island entity's active records into a local Markdown/Obsidian folder.
+     */
+    fun `exportIslandToMarkdownFolder`(`islandId`: kotlin.String, `entity`: kotlin.String, `folderPath`: kotlin.String, `nowMs`: kotlin.Long): FfiMarkdownSyncReport
+    
+    /**
+     * Exports the raw validated `holm.theme-pack/v1` JSON for a locally saved theme pack.
+     */
+    fun `exportThemePackJson`(`packId`: kotlin.String): kotlin.String
+    
+    /**
      * Scans all local islands (recent records + repeated theme/density choices) for offline
      * preference memory candidates, deduplicating and filtering already-saved memories.
      */
     fun `extractAllOfflineMemoryCandidates`(`limit`: kotlin.UInt, `tzOffsetSecs`: kotlin.Int): List<FfiOfflineMemoryCandidate>
     
     /**
-     * Dominant color extraction stub (completed by WS-E).
+     * Extracts a deterministic, WCAG-AA-compliant dominant palette from a 32x32 RGBA buffer.
      */
     fun `extractDominantColor`(`rgba32x32`: kotlin.ByteArray, `defaultAccentHex`: kotlin.String, `einkMode`: kotlin.Boolean): FfiExtractedPalette
     
@@ -2528,6 +2732,12 @@ public interface HolmEngineInterface {
      * Read-only: never writes into `shaper_memories` without explicit user confirmation.
      */
     fun `extractOfflineMemoryCandidates`(`islandId`: kotlin.String, `limit`: kotlin.UInt, `tzOffsetSecs`: kotlin.Int): List<FfiOfflineMemoryCandidate>
+    
+    /**
+     * Forks a historical revision into an independent new island (defaults to 0 real records;
+     * source island is never modified).
+     */
+    fun `forkIslandFromRevision`(`req`: FfiForkIslandRequest): FfiForkIslandResult
     
     /**
      * Runs delayed tombstone GC for soft-deleted and unreferenced local media attachments
@@ -2589,7 +2799,7 @@ public interface HolmEngineInterface {
     fun `listCrossIslandGrants`(`sourceIslandId`: kotlin.String?): List<FfiCrossIslandGrant>
     
     /**
-     * Evolution filmstrip frames stub (completed by WS-D with `ir::diff` summaries).
+     * Computes chronological, human-readable evolution filmstrip frames using `holm-ir::diff`.
      */
     fun `listEvolutionFrames`(`islandId`: kotlin.String): List<FfiEvolutionFrame>
     
@@ -2614,9 +2824,20 @@ public interface HolmEngineInterface {
     fun `listIslands`(): List<FfiIslandSummary>
     
     /**
+     * Lists all active islands joined with their effective local MCP permissions
+     * (defaulting to `(can_read=true, can_write_data=false, can_shape_island=false)`).
+     */
+    fun `listMcpAdminIslands`(): List<FfiMcpAdminIslandRow>
+    
+    /**
      * Lists recent local MCP audit log entries (newest first).
      */
     fun `listMcpAuditLogs`(`islandId`: kotlin.String?, `limit`: kotlin.UInt): List<FfiMcpAuditLogEntry>
+    
+    /**
+     * Queries `mcp_audit_log` newest-first with deterministic pagination.
+     */
+    fun `listMcpAuditLogsPaged`(`islandId`: kotlin.String?, `offset`: kotlin.UInt, `limit`: kotlin.UInt): FfiMcpAuditPage
     
     /**
      * Lists all explicitly stored local MCP permission rows.
@@ -2685,6 +2906,16 @@ public interface HolmEngineInterface {
     fun `parseSmartColumnMappingResponse`(`islandId`: kotlin.String, `entity`: kotlin.String, `llmRawResponse`: kotlin.String): Map<kotlin.String, kotlin.String>
     
     /**
+     * Deterministically infer schema and return a Gate 1–4 validated preview (0 DB writes).
+     */
+    fun `previewDataToIsland`(`rawBytes`: kotlin.ByteArray, `format`: FfiDropDataFormat, `titleHint`: kotlin.String?, `themeOverride`: kotlin.String?, `primitiveOverride`: kotlin.String?, `islandNameOverride`: kotlin.String?, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiDataToIslandPreview
+    
+    /**
+     * Detailed preview including first 20 human-labeled rows for Apple/Android sheets (0 DB writes).
+     */
+    fun `previewDataToIslandWithRows`(`rawBytes`: kotlin.ByteArray, `format`: FfiDropDataFormat, `titleHint`: kotlin.String?, `themeOverride`: kotlin.String?, `primitiveOverride`: kotlin.String?, `islandNameOverride`: kotlin.String?, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiDataToIslandDetailedPreview
+    
+    /**
      * Parses, strips embedded grant state, and validates an external blueprint payload (Gate 1–3+4)
      * without mutating local storage.
      */
@@ -2694,6 +2925,11 @@ public interface HolmEngineInterface {
      * Parses and validates an `.html` or `.holm.json` island package without mutating storage.
      */
     fun `previewImportIslandFile`(`fileContent`: kotlin.String, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiImportPreview
+    
+    /**
+     * Detailed preview generated from a local Markdown / Obsidian folder (0 DB writes).
+     */
+    fun `previewMarkdownFolderToIsland`(`folderPath`: kotlin.String, `themeOverride`: kotlin.String?, `primitiveOverride`: kotlin.String?, `islandNameOverride`: kotlin.String?, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiDataToIslandDetailedPreview
     
     /**
      * Reads verified attachment bytes (main image or JPEG thumbnail) from `attachments_root`,
@@ -2718,10 +2954,30 @@ public interface HolmEngineInterface {
     fun `reorderIslands`(`orderedIslandIds`: List<kotlin.String>)
     
     /**
+     * Resets an island's local MCP permissions to strict least-privilege `(1, 0, 0)`.
+     * Never writes to `oplog`.
+     */
+    fun `resetMcpIslandPermissions`(`islandId`: kotlin.String, `nowMs`: kotlin.Long): FfiMcpIslandPermission
+    
+    /**
      * Restores a previously soft-deleted record by clearing `deleted_at`/`deleted_hlc`
      * and emitting a `record_upsert` sync entry in `oplog`.
      */
     fun `restoreDeletedRecord`(`islandId`: kotlin.String, `entityId`: kotlin.String, `recordId`: kotlin.String, `nowMs`: kotlin.Long)
+    
+    /**
+     * One-click restores a soft-deleted record referenced by an audit entry via
+     * `HolmStorage::restore_record`, resolving `entity_id` from the caller, the audit summary,
+     * or by scanning the island's declared entities. Marks the audit entry `'restored'`.
+     * Returns the resolved `entity_id`.
+     */
+    fun `restoreMcpAuditRecord`(`auditId`: kotlin.String, `islandId`: kotlin.String, `entityId`: kotlin.String?, `recordId`: kotlin.String, `nowMs`: kotlin.Long): kotlin.String
+    
+    /**
+     * Rolls back an island to `before_rev_id` after Gate 2 + Gate 3 validation,
+     * and marks the originating `mcp_audit_log` entry as `'rolled_back'`.
+     */
+    fun `rollbackMcpAuditRevision`(`auditId`: kotlin.String, `islandId`: kotlin.String, `beforeRevId`: kotlin.String, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiRevisionInfo
     
     /**
      * Losslessly rolls back an island to `target_rev_id` after verifying Gate 2 + Gate 3 Shadow Dry-Run.
@@ -2770,6 +3026,11 @@ public interface HolmEngineInterface {
      * Decrypts, validates, globally orders, and applies remote `.holmblob` frames inside one SQLite tx.
      */
     fun `syncIngestRemoteBlobs`(`blobs`: List<FfiRemoteSyncBlob>, `masterKey`: kotlin.ByteArray, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiSyncApplyReport
+    
+    /**
+     * Perform 3-way bidirectional sync between an island entity and a Markdown/Obsidian folder.
+     */
+    fun `syncIslandWithMarkdownFolder`(`islandId`: kotlin.String, `entity`: kotlin.String, `folderPath`: kotlin.String, `policy`: FfiMarkdownConflictPolicy, `nowMs`: kotlin.Long): FfiMarkdownSyncReport
     
     /**
      * Lists blob names already recorded in `sync_downloaded_blobs`.
@@ -2933,7 +3194,7 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 
     
     /**
-     * Offline local data QA stub (completed by WS-A).
+     * Offline local data QA backed by `holm_runtime::qa_engine`.
      */
     @Throws(HolmFfiException::class)override fun `answerLocalDataQuestion`(`islandId`: kotlin.String, `rawQuestion`: kotlin.String, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiLocalQaAnswer {
             return FfiConverterTypeFfiLocalQaAnswer.lift(
@@ -2941,6 +3202,40 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_answer_local_data_question(
         it, FfiConverterString.lower(`islandId`),FfiConverterString.lower(`rawQuestion`),FfiConverterLong.lower(`nowMs`),FfiConverterInt.lower(`tzOffsetSecs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Applies a 0-second deterministic layout tweak (zero LLM calls), verifies Gate 1–4 +
+     * Shadow Dry-Run, and commits a new formal `RevisionRow` with a 5.0s undo duration contract.
+     */
+    @Throws(HolmFfiException::class)override fun `applyLayoutTweak`(`req`: FfiLayoutTweakRequest): FfiLayoutTweakResult {
+            return FfiConverterTypeFfiLayoutTweakResult.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_apply_layout_tweak(
+        it, FfiConverterTypeFfiLayoutTweakRequest.lower(`req`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Applies a locally stored theme pack's validated 6×2 `pack_palette` to an island's
+     * `ThemeSpec`, running Gate 1–4 validation and committing a new immutable `RevisionRow`.
+     */
+    @Throws(HolmFfiException::class)override fun `applyThemePackToIsland`(`islandId`: kotlin.String, `packId`: kotlin.String, `nowMs`: kotlin.Long): FfiRevisionInfo {
+            return FfiConverterTypeFfiRevisionInfo.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_apply_theme_pack_to_island(
+        it, FfiConverterString.lower(`islandId`),FfiConverterString.lower(`packId`),FfiConverterLong.lower(`nowMs`),_status)
 }
     }
     )
@@ -3011,6 +3306,22 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 
     
     /**
+     * Returns chronological, human-readable evolution story frames for the horizontal timeline slider.
+     */
+    @Throws(HolmFfiException::class)override fun `buildEvolutionFrames`(`islandId`: kotlin.String): List<FfiEvolutionFrame> {
+            return FfiConverterSequenceTypeFfiEvolutionFrame.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_build_evolution_frames(
+        it, FfiConverterString.lower(`islandId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Channel 2C: builds a repair prompt containing ONLY schema + invalid rows and their field errors.
      */
     @Throws(HolmFfiException::class)override fun `buildRepairRowsPrompt`(`islandId`: kotlin.String, `entity`: kotlin.String, `errorRowsJson`: kotlin.String): kotlin.String {
@@ -3057,7 +3368,7 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 
     
     /**
-     * Offline Talk intent classifier stub (completed by WS-A).
+     * Offline Talk intent classifier backed by `holm_runtime::talk_intent`.
      */
     @Throws(HolmFfiException::class)override fun `classifyTalkIntent`(`islandId`: kotlin.String, `rawInput`: kotlin.String, `lockedMode`: FfiTalkMode?): FfiTalkIntentResult {
             return FfiConverterTypeFfiTalkIntentResult.lift(
@@ -3065,6 +3376,22 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_classify_talk_intent(
         it, FfiConverterString.lower(`islandId`),FfiConverterString.lower(`rawInput`),FfiConverterOptionalTypeFfiTalkMode.lower(`lockedMode`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Clears any custom `pack_palette` from an island's `ThemeSpec`, reverting to built-in style colors.
+     */
+    @Throws(HolmFfiException::class)override fun `clearIslandThemePack`(`islandId`: kotlin.String, `nowMs`: kotlin.Long): FfiRevisionInfo {
+            return FfiConverterTypeFfiRevisionInfo.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_clear_island_theme_pack(
+        it, FfiConverterString.lower(`islandId`),FfiConverterLong.lower(`nowMs`),_status)
 }
     }
     )
@@ -3146,6 +3473,38 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_compute_reminder_schedule(
         it, FfiConverterLong.lower(`nowMs`),FfiConverterInt.lower(`tzOffsetSecs`),FfiConverterUInt.lower(`horizonDays`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Validate Gate 1–4 and atomically create a new island + insert up to 500 records.
+     */
+    @Throws(HolmFfiException::class)override fun `createIslandFromData`(`rawBytes`: kotlin.ByteArray, `format`: FfiDropDataFormat, `titleHint`: kotlin.String?, `themeOverride`: kotlin.String?, `primitiveOverride`: kotlin.String?, `islandNameOverride`: kotlin.String?, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiDataToIslandCommitResult {
+            return FfiConverterTypeFfiDataToIslandCommitResult.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_create_island_from_data(
+        it, FfiConverterByteArray.lower(`rawBytes`),FfiConverterTypeFfiDropDataFormat.lower(`format`),FfiConverterOptionalString.lower(`titleHint`),FfiConverterOptionalString.lower(`themeOverride`),FfiConverterOptionalString.lower(`primitiveOverride`),FfiConverterOptionalString.lower(`islandNameOverride`),FfiConverterLong.lower(`nowMs`),FfiConverterInt.lower(`tzOffsetSecs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Validate Gate 1–4 and atomically create a new island from a Markdown / Obsidian folder.
+     */
+    @Throws(HolmFfiException::class)override fun `createIslandFromMarkdownFolder`(`folderPath`: kotlin.String, `themeOverride`: kotlin.String?, `primitiveOverride`: kotlin.String?, `islandNameOverride`: kotlin.String?, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiDataToIslandCommitResult {
+            return FfiConverterTypeFfiDataToIslandCommitResult.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_create_island_from_markdown_folder(
+        it, FfiConverterString.lower(`folderPath`),FfiConverterOptionalString.lower(`themeOverride`),FfiConverterOptionalString.lower(`primitiveOverride`),FfiConverterOptionalString.lower(`islandNameOverride`),FfiConverterLong.lower(`nowMs`),FfiConverterInt.lower(`tzOffsetSecs`),_status)
 }
     }
     )
@@ -3345,6 +3704,38 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 
     
     /**
+     * Export an island entity's active records into a local Markdown/Obsidian folder.
+     */
+    @Throws(HolmFfiException::class)override fun `exportIslandToMarkdownFolder`(`islandId`: kotlin.String, `entity`: kotlin.String, `folderPath`: kotlin.String, `nowMs`: kotlin.Long): FfiMarkdownSyncReport {
+            return FfiConverterTypeFfiMarkdownSyncReport.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_export_island_to_markdown_folder(
+        it, FfiConverterString.lower(`islandId`),FfiConverterString.lower(`entity`),FfiConverterString.lower(`folderPath`),FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Exports the raw validated `holm.theme-pack/v1` JSON for a locally saved theme pack.
+     */
+    @Throws(HolmFfiException::class)override fun `exportThemePackJson`(`packId`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_export_theme_pack_json(
+        it, FfiConverterString.lower(`packId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Scans all local islands (recent records + repeated theme/density choices) for offline
      * preference memory candidates, deduplicating and filtering already-saved memories.
      */
@@ -3362,7 +3753,7 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 
     
     /**
-     * Dominant color extraction stub (completed by WS-E).
+     * Extracts a deterministic, WCAG-AA-compliant dominant palette from a 32x32 RGBA buffer.
      */
     @Throws(HolmFfiException::class)override fun `extractDominantColor`(`rgba32x32`: kotlin.ByteArray, `defaultAccentHex`: kotlin.String, `einkMode`: kotlin.Boolean): FfiExtractedPalette {
             return FfiConverterTypeFfiExtractedPalette.lift(
@@ -3402,6 +3793,23 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_extract_offline_memory_candidates(
         it, FfiConverterString.lower(`islandId`),FfiConverterUInt.lower(`limit`),FfiConverterInt.lower(`tzOffsetSecs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Forks a historical revision into an independent new island (defaults to 0 real records;
+     * source island is never modified).
+     */
+    @Throws(HolmFfiException::class)override fun `forkIslandFromRevision`(`req`: FfiForkIslandRequest): FfiForkIslandResult {
+            return FfiConverterTypeFfiForkIslandResult.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_fork_island_from_revision(
+        it, FfiConverterTypeFfiForkIslandRequest.lower(`req`),_status)
 }
     }
     )
@@ -3590,7 +3998,7 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 
     
     /**
-     * Evolution filmstrip frames stub (completed by WS-D with `ir::diff` summaries).
+     * Computes chronological, human-readable evolution filmstrip frames using `holm-ir::diff`.
      */
     @Throws(HolmFfiException::class)override fun `listEvolutionFrames`(`islandId`: kotlin.String): List<FfiEvolutionFrame> {
             return FfiConverterSequenceTypeFfiEvolutionFrame.lift(
@@ -3669,6 +4077,23 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 
     
     /**
+     * Lists all active islands joined with their effective local MCP permissions
+     * (defaulting to `(can_read=true, can_write_data=false, can_shape_island=false)`).
+     */
+    @Throws(HolmFfiException::class)override fun `listMcpAdminIslands`(): List<FfiMcpAdminIslandRow> {
+            return FfiConverterSequenceTypeFfiMcpAdminIslandRow.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_list_mcp_admin_islands(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Lists recent local MCP audit log entries (newest first).
      */
     @Throws(HolmFfiException::class)override fun `listMcpAuditLogs`(`islandId`: kotlin.String?, `limit`: kotlin.UInt): List<FfiMcpAuditLogEntry> {
@@ -3677,6 +4102,22 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_list_mcp_audit_logs(
         it, FfiConverterOptionalString.lower(`islandId`),FfiConverterUInt.lower(`limit`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Queries `mcp_audit_log` newest-first with deterministic pagination.
+     */
+    @Throws(HolmFfiException::class)override fun `listMcpAuditLogsPaged`(`islandId`: kotlin.String?, `offset`: kotlin.UInt, `limit`: kotlin.UInt): FfiMcpAuditPage {
+            return FfiConverterTypeFfiMcpAuditPage.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_list_mcp_audit_logs_paged(
+        it, FfiConverterOptionalString.lower(`islandId`),FfiConverterUInt.lower(`offset`),FfiConverterUInt.lower(`limit`),_status)
 }
     }
     )
@@ -3894,6 +4335,38 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 
     
     /**
+     * Deterministically infer schema and return a Gate 1–4 validated preview (0 DB writes).
+     */
+    @Throws(HolmFfiException::class)override fun `previewDataToIsland`(`rawBytes`: kotlin.ByteArray, `format`: FfiDropDataFormat, `titleHint`: kotlin.String?, `themeOverride`: kotlin.String?, `primitiveOverride`: kotlin.String?, `islandNameOverride`: kotlin.String?, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiDataToIslandPreview {
+            return FfiConverterTypeFfiDataToIslandPreview.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_preview_data_to_island(
+        it, FfiConverterByteArray.lower(`rawBytes`),FfiConverterTypeFfiDropDataFormat.lower(`format`),FfiConverterOptionalString.lower(`titleHint`),FfiConverterOptionalString.lower(`themeOverride`),FfiConverterOptionalString.lower(`primitiveOverride`),FfiConverterOptionalString.lower(`islandNameOverride`),FfiConverterLong.lower(`nowMs`),FfiConverterInt.lower(`tzOffsetSecs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Detailed preview including first 20 human-labeled rows for Apple/Android sheets (0 DB writes).
+     */
+    @Throws(HolmFfiException::class)override fun `previewDataToIslandWithRows`(`rawBytes`: kotlin.ByteArray, `format`: FfiDropDataFormat, `titleHint`: kotlin.String?, `themeOverride`: kotlin.String?, `primitiveOverride`: kotlin.String?, `islandNameOverride`: kotlin.String?, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiDataToIslandDetailedPreview {
+            return FfiConverterTypeFfiDataToIslandDetailedPreview.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_preview_data_to_island_with_rows(
+        it, FfiConverterByteArray.lower(`rawBytes`),FfiConverterTypeFfiDropDataFormat.lower(`format`),FfiConverterOptionalString.lower(`titleHint`),FfiConverterOptionalString.lower(`themeOverride`),FfiConverterOptionalString.lower(`primitiveOverride`),FfiConverterOptionalString.lower(`islandNameOverride`),FfiConverterLong.lower(`nowMs`),FfiConverterInt.lower(`tzOffsetSecs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Parses, strips embedded grant state, and validates an external blueprint payload (Gate 1–3+4)
      * without mutating local storage.
      */
@@ -3919,6 +4392,22 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_preview_import_island_file(
         it, FfiConverterString.lower(`fileContent`),FfiConverterLong.lower(`nowMs`),FfiConverterInt.lower(`tzOffsetSecs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Detailed preview generated from a local Markdown / Obsidian folder (0 DB writes).
+     */
+    @Throws(HolmFfiException::class)override fun `previewMarkdownFolderToIsland`(`folderPath`: kotlin.String, `themeOverride`: kotlin.String?, `primitiveOverride`: kotlin.String?, `islandNameOverride`: kotlin.String?, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiDataToIslandDetailedPreview {
+            return FfiConverterTypeFfiDataToIslandDetailedPreview.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_preview_markdown_folder_to_island(
+        it, FfiConverterString.lower(`folderPath`),FfiConverterOptionalString.lower(`themeOverride`),FfiConverterOptionalString.lower(`primitiveOverride`),FfiConverterOptionalString.lower(`islandNameOverride`),FfiConverterLong.lower(`nowMs`),FfiConverterInt.lower(`tzOffsetSecs`),_status)
 }
     }
     )
@@ -3992,6 +4481,23 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 
     
     /**
+     * Resets an island's local MCP permissions to strict least-privilege `(1, 0, 0)`.
+     * Never writes to `oplog`.
+     */
+    @Throws(HolmFfiException::class)override fun `resetMcpIslandPermissions`(`islandId`: kotlin.String, `nowMs`: kotlin.Long): FfiMcpIslandPermission {
+            return FfiConverterTypeFfiMcpIslandPermission.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_reset_mcp_island_permissions(
+        it, FfiConverterString.lower(`islandId`),FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Restores a previously soft-deleted record by clearing `deleted_at`/`deleted_hlc`
      * and emitting a `record_upsert` sync entry in `oplog`.
      */
@@ -4004,6 +4510,42 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 }
     }
     
+    
+
+    
+    /**
+     * One-click restores a soft-deleted record referenced by an audit entry via
+     * `HolmStorage::restore_record`, resolving `entity_id` from the caller, the audit summary,
+     * or by scanning the island's declared entities. Marks the audit entry `'restored'`.
+     * Returns the resolved `entity_id`.
+     */
+    @Throws(HolmFfiException::class)override fun `restoreMcpAuditRecord`(`auditId`: kotlin.String, `islandId`: kotlin.String, `entityId`: kotlin.String?, `recordId`: kotlin.String, `nowMs`: kotlin.Long): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_restore_mcp_audit_record(
+        it, FfiConverterString.lower(`auditId`),FfiConverterString.lower(`islandId`),FfiConverterOptionalString.lower(`entityId`),FfiConverterString.lower(`recordId`),FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Rolls back an island to `before_rev_id` after Gate 2 + Gate 3 validation,
+     * and marks the originating `mcp_audit_log` entry as `'rolled_back'`.
+     */
+    @Throws(HolmFfiException::class)override fun `rollbackMcpAuditRevision`(`auditId`: kotlin.String, `islandId`: kotlin.String, `beforeRevId`: kotlin.String, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiRevisionInfo {
+            return FfiConverterTypeFfiRevisionInfo.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_rollback_mcp_audit_revision(
+        it, FfiConverterString.lower(`auditId`),FfiConverterString.lower(`islandId`),FfiConverterString.lower(`beforeRevId`),FfiConverterLong.lower(`nowMs`),FfiConverterInt.lower(`tzOffsetSecs`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -4145,6 +4687,22 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_sync_ingest_remote_blobs(
         it, FfiConverterSequenceTypeFfiRemoteSyncBlob.lower(`blobs`),FfiConverterByteArray.lower(`masterKey`),FfiConverterLong.lower(`nowMs`),FfiConverterInt.lower(`tzOffsetSecs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Perform 3-way bidirectional sync between an island entity and a Markdown/Obsidian folder.
+     */
+    @Throws(HolmFfiException::class)override fun `syncIslandWithMarkdownFolder`(`islandId`: kotlin.String, `entity`: kotlin.String, `folderPath`: kotlin.String, `policy`: FfiMarkdownConflictPolicy, `nowMs`: kotlin.Long): FfiMarkdownSyncReport {
+            return FfiConverterTypeFfiMarkdownSyncReport.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_sync_island_with_markdown_folder(
+        it, FfiConverterString.lower(`islandId`),FfiConverterString.lower(`entity`),FfiConverterString.lower(`folderPath`),FfiConverterTypeFfiMarkdownConflictPolicy.lower(`policy`),FfiConverterLong.lower(`nowMs`),_status)
 }
     }
     )
@@ -5363,6 +5921,120 @@ public object FfiConverterTypeFfiCuratedModelSpec: FfiConverterRustBuffer<FfiCur
 
 
 /**
+ * Result returned after atomically creating an island and inserting its records.
+ */
+data class FfiDataToIslandCommitResult (
+    var `islandId`: kotlin.String, 
+    var `islandName`: kotlin.String, 
+    var `headRevId`: kotlin.String, 
+    var `insertedCount`: kotlin.UInt, 
+    var `warnings`: List<kotlin.String>
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiDataToIslandCommitResult: FfiConverterRustBuffer<FfiDataToIslandCommitResult> {
+    override fun read(buf: ByteBuffer): FfiDataToIslandCommitResult {
+        return FfiDataToIslandCommitResult(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiDataToIslandCommitResult) = (
+            FfiConverterString.allocationSize(value.`islandId`) +
+            FfiConverterString.allocationSize(value.`islandName`) +
+            FfiConverterString.allocationSize(value.`headRevId`) +
+            FfiConverterUInt.allocationSize(value.`insertedCount`) +
+            FfiConverterSequenceString.allocationSize(value.`warnings`)
+    )
+
+    override fun write(value: FfiDataToIslandCommitResult, buf: ByteBuffer) {
+            FfiConverterString.write(value.`islandId`, buf)
+            FfiConverterString.write(value.`islandName`, buf)
+            FfiConverterString.write(value.`headRevId`, buf)
+            FfiConverterUInt.write(value.`insertedCount`, buf)
+            FfiConverterSequenceString.write(value.`warnings`, buf)
+    }
+}
+
+
+
+/**
+ * Detailed live preview including human-labeled columns, first 20 rows, and validated IR JSON.
+ */
+data class FfiDataToIslandDetailedPreview (
+    var `detectedFormat`: FfiDropDataFormat, 
+    var `suggestedName`: kotlin.String, 
+    var `suggestedTheme`: kotlin.String, 
+    var `suggestedPrimitive`: kotlin.String, 
+    var `rowCount`: kotlin.UInt, 
+    var `columnHeaders`: List<kotlin.String>, 
+    var `fields`: List<FfiInferredFieldSummary>, 
+    var `previewRows`: List<FfiDropPreviewRow>, 
+    var `draftIrJson`: kotlin.String, 
+    var `warnings`: List<kotlin.String>
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiDataToIslandDetailedPreview: FfiConverterRustBuffer<FfiDataToIslandDetailedPreview> {
+    override fun read(buf: ByteBuffer): FfiDataToIslandDetailedPreview {
+        return FfiDataToIslandDetailedPreview(
+            FfiConverterTypeFfiDropDataFormat.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeFfiInferredFieldSummary.read(buf),
+            FfiConverterSequenceTypeFfiDropPreviewRow.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiDataToIslandDetailedPreview) = (
+            FfiConverterTypeFfiDropDataFormat.allocationSize(value.`detectedFormat`) +
+            FfiConverterString.allocationSize(value.`suggestedName`) +
+            FfiConverterString.allocationSize(value.`suggestedTheme`) +
+            FfiConverterString.allocationSize(value.`suggestedPrimitive`) +
+            FfiConverterUInt.allocationSize(value.`rowCount`) +
+            FfiConverterSequenceString.allocationSize(value.`columnHeaders`) +
+            FfiConverterSequenceTypeFfiInferredFieldSummary.allocationSize(value.`fields`) +
+            FfiConverterSequenceTypeFfiDropPreviewRow.allocationSize(value.`previewRows`) +
+            FfiConverterString.allocationSize(value.`draftIrJson`) +
+            FfiConverterSequenceString.allocationSize(value.`warnings`)
+    )
+
+    override fun write(value: FfiDataToIslandDetailedPreview, buf: ByteBuffer) {
+            FfiConverterTypeFfiDropDataFormat.write(value.`detectedFormat`, buf)
+            FfiConverterString.write(value.`suggestedName`, buf)
+            FfiConverterString.write(value.`suggestedTheme`, buf)
+            FfiConverterString.write(value.`suggestedPrimitive`, buf)
+            FfiConverterUInt.write(value.`rowCount`, buf)
+            FfiConverterSequenceString.write(value.`columnHeaders`, buf)
+            FfiConverterSequenceTypeFfiInferredFieldSummary.write(value.`fields`, buf)
+            FfiConverterSequenceTypeFfiDropPreviewRow.write(value.`previewRows`, buf)
+            FfiConverterString.write(value.`draftIrJson`, buf)
+            FfiConverterSequenceString.write(value.`warnings`, buf)
+    }
+}
+
+
+
+/**
  * Deterministic offline preview for creating an island from dropped data (WS-B).
  */
 data class FfiDataToIslandPreview (
@@ -5584,6 +6256,44 @@ public object FfiConverterTypeFfiDownloadedBlobRecord: FfiConverterRustBuffer<Ff
             FfiConverterOptionalString.write(value.`etag`, buf)
             FfiConverterLong.write(value.`sizeBytes`, buf)
             FfiConverterTypeFfiDownloadedBlobStatus.write(value.`status`, buf)
+    }
+}
+
+
+
+/**
+ * One human-readable preview row (up to 20 rows) shown before committing a new island.
+ */
+data class FfiDropPreviewRow (
+    var `rowIndex`: kotlin.UInt, 
+    /**
+     * Keyed by original human-readable column header (e.g. `"金额"`, `"分类"`).
+     */
+    var `displayCells`: Map<kotlin.String, kotlin.String>
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiDropPreviewRow: FfiConverterRustBuffer<FfiDropPreviewRow> {
+    override fun read(buf: ByteBuffer): FfiDropPreviewRow {
+        return FfiDropPreviewRow(
+            FfiConverterUInt.read(buf),
+            FfiConverterMapStringString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiDropPreviewRow) = (
+            FfiConverterUInt.allocationSize(value.`rowIndex`) +
+            FfiConverterMapStringString.allocationSize(value.`displayCells`)
+    )
+
+    override fun write(value: FfiDropPreviewRow, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`rowIndex`, buf)
+            FfiConverterMapStringString.write(value.`displayCells`, buf)
     }
 }
 
@@ -5928,6 +6638,96 @@ public object FfiConverterTypeFfiFlatResolvedNode: FfiConverterRustBuffer<FfiFla
             FfiConverterTypeFfiFlatNodeKind.write(value.`kind`, buf)
             FfiConverterSequenceUInt.write(value.`childrenIndices`, buf)
             FfiConverterOptionalTypeFfiDiffStatus.write(value.`diffStatus`, buf)
+    }
+}
+
+
+
+/**
+ * Request payload for `HolmEngine::fork_island_from_revision`.
+ */
+data class FfiForkIslandRequest (
+    var `sourceIslandId`: kotlin.String, 
+    var `targetRevId`: kotlin.String, 
+    var `newIslandName`: kotlin.String?, 
+    var `copyRecords`: kotlin.Boolean, 
+    var `nowMs`: kotlin.Long
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiForkIslandRequest: FfiConverterRustBuffer<FfiForkIslandRequest> {
+    override fun read(buf: ByteBuffer): FfiForkIslandRequest {
+        return FfiForkIslandRequest(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiForkIslandRequest) = (
+            FfiConverterString.allocationSize(value.`sourceIslandId`) +
+            FfiConverterString.allocationSize(value.`targetRevId`) +
+            FfiConverterOptionalString.allocationSize(value.`newIslandName`) +
+            FfiConverterBoolean.allocationSize(value.`copyRecords`) +
+            FfiConverterLong.allocationSize(value.`nowMs`)
+    )
+
+    override fun write(value: FfiForkIslandRequest, buf: ByteBuffer) {
+            FfiConverterString.write(value.`sourceIslandId`, buf)
+            FfiConverterString.write(value.`targetRevId`, buf)
+            FfiConverterOptionalString.write(value.`newIslandName`, buf)
+            FfiConverterBoolean.write(value.`copyRecords`, buf)
+            FfiConverterLong.write(value.`nowMs`, buf)
+    }
+}
+
+
+
+/**
+ * Outcome returned after forking a historical revision into an independent new island.
+ */
+data class FfiForkIslandResult (
+    var `newIslandId`: kotlin.String, 
+    var `newIslandName`: kotlin.String, 
+    var `revision`: FfiRevisionInfo, 
+    var `copiedRecordCount`: kotlin.ULong
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiForkIslandResult: FfiConverterRustBuffer<FfiForkIslandResult> {
+    override fun read(buf: ByteBuffer): FfiForkIslandResult {
+        return FfiForkIslandResult(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeFfiRevisionInfo.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiForkIslandResult) = (
+            FfiConverterString.allocationSize(value.`newIslandId`) +
+            FfiConverterString.allocationSize(value.`newIslandName`) +
+            FfiConverterTypeFfiRevisionInfo.allocationSize(value.`revision`) +
+            FfiConverterULong.allocationSize(value.`copiedRecordCount`)
+    )
+
+    override fun write(value: FfiForkIslandResult, buf: ByteBuffer) {
+            FfiConverterString.write(value.`newIslandId`, buf)
+            FfiConverterString.write(value.`newIslandName`, buf)
+            FfiConverterTypeFfiRevisionInfo.write(value.`revision`, buf)
+            FfiConverterULong.write(value.`copiedRecordCount`, buf)
     }
 }
 
@@ -6589,6 +7389,100 @@ public object FfiConverterTypeFfiKeySniffResult: FfiConverterRustBuffer<FfiKeySn
 
 
 
+/**
+ * Request payload for `HolmEngine::apply_layout_tweak`.
+ */
+data class FfiLayoutTweakRequest (
+    var `islandId`: kotlin.String, 
+    var `viewId`: kotlin.String, 
+    var `tweak`: FfiLayoutTweakKind, 
+    var `nowMs`: kotlin.Long, 
+    var `tzOffsetSecs`: kotlin.Int
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiLayoutTweakRequest: FfiConverterRustBuffer<FfiLayoutTweakRequest> {
+    override fun read(buf: ByteBuffer): FfiLayoutTweakRequest {
+        return FfiLayoutTweakRequest(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeFfiLayoutTweakKind.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiLayoutTweakRequest) = (
+            FfiConverterString.allocationSize(value.`islandId`) +
+            FfiConverterString.allocationSize(value.`viewId`) +
+            FfiConverterTypeFfiLayoutTweakKind.allocationSize(value.`tweak`) +
+            FfiConverterLong.allocationSize(value.`nowMs`) +
+            FfiConverterInt.allocationSize(value.`tzOffsetSecs`)
+    )
+
+    override fun write(value: FfiLayoutTweakRequest, buf: ByteBuffer) {
+            FfiConverterString.write(value.`islandId`, buf)
+            FfiConverterString.write(value.`viewId`, buf)
+            FfiConverterTypeFfiLayoutTweakKind.write(value.`tweak`, buf)
+            FfiConverterLong.write(value.`nowMs`, buf)
+            FfiConverterInt.write(value.`tzOffsetSecs`, buf)
+    }
+}
+
+
+
+/**
+ * Outcome returned after a deterministic 0-second layout tweak commits a new revision.
+ */
+data class FfiLayoutTweakResult (
+    var `revision`: FfiRevisionInfo, 
+    var `previousRevId`: kotlin.String, 
+    var `summaryZh`: kotlin.String, 
+    var `summaryEn`: kotlin.String, 
+    var `undoDurationMs`: kotlin.ULong
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiLayoutTweakResult: FfiConverterRustBuffer<FfiLayoutTweakResult> {
+    override fun read(buf: ByteBuffer): FfiLayoutTweakResult {
+        return FfiLayoutTweakResult(
+            FfiConverterTypeFfiRevisionInfo.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiLayoutTweakResult) = (
+            FfiConverterTypeFfiRevisionInfo.allocationSize(value.`revision`) +
+            FfiConverterString.allocationSize(value.`previousRevId`) +
+            FfiConverterString.allocationSize(value.`summaryZh`) +
+            FfiConverterString.allocationSize(value.`summaryEn`) +
+            FfiConverterULong.allocationSize(value.`undoDurationMs`)
+    )
+
+    override fun write(value: FfiLayoutTweakResult, buf: ByteBuffer) {
+            FfiConverterTypeFfiRevisionInfo.write(value.`revision`, buf)
+            FfiConverterString.write(value.`previousRevId`, buf)
+            FfiConverterString.write(value.`summaryZh`, buf)
+            FfiConverterString.write(value.`summaryEn`, buf)
+            FfiConverterULong.write(value.`undoDurationMs`, buf)
+    }
+}
+
+
+
 data class FfiLlmHttpRequestSpec (
     var `method`: FfiHttpMethod, 
     var `url`: kotlin.String, 
@@ -6796,6 +7690,65 @@ public object FfiConverterTypeFfiMarkdownSyncReport: FfiConverterRustBuffer<FfiM
 
 
 /**
+ * Active island joined with its effective local MCP permission flags.
+ */
+data class FfiMcpAdminIslandRow (
+    var `islandId`: kotlin.String, 
+    var `name`: kotlin.String, 
+    var `recordCount`: kotlin.ULong, 
+    var `canRead`: kotlin.Boolean, 
+    var `canWriteData`: kotlin.Boolean, 
+    var `canShapeIsland`: kotlin.Boolean, 
+    var `updatedAt`: kotlin.Long, 
+    var `note`: kotlin.String?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiMcpAdminIslandRow: FfiConverterRustBuffer<FfiMcpAdminIslandRow> {
+    override fun read(buf: ByteBuffer): FfiMcpAdminIslandRow {
+        return FfiMcpAdminIslandRow(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiMcpAdminIslandRow) = (
+            FfiConverterString.allocationSize(value.`islandId`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterULong.allocationSize(value.`recordCount`) +
+            FfiConverterBoolean.allocationSize(value.`canRead`) +
+            FfiConverterBoolean.allocationSize(value.`canWriteData`) +
+            FfiConverterBoolean.allocationSize(value.`canShapeIsland`) +
+            FfiConverterLong.allocationSize(value.`updatedAt`) +
+            FfiConverterOptionalString.allocationSize(value.`note`)
+    )
+
+    override fun write(value: FfiMcpAdminIslandRow, buf: ByteBuffer) {
+            FfiConverterString.write(value.`islandId`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterULong.write(value.`recordCount`, buf)
+            FfiConverterBoolean.write(value.`canRead`, buf)
+            FfiConverterBoolean.write(value.`canWriteData`, buf)
+            FfiConverterBoolean.write(value.`canShapeIsland`, buf)
+            FfiConverterLong.write(value.`updatedAt`, buf)
+            FfiConverterOptionalString.write(value.`note`, buf)
+    }
+}
+
+
+
+/**
  * Local-only MCP audit log entry exposed to settings UI (WS-C).
  */
 data class FfiMcpAuditLogEntry (
@@ -6865,6 +7818,53 @@ public object FfiConverterTypeFfiMcpAuditLogEntry: FfiConverterRustBuffer<FfiMcp
             FfiConverterString.write(value.`status`, buf)
             FfiConverterString.write(value.`summary`, buf)
             FfiConverterOptionalString.write(value.`errorCode`, buf)
+    }
+}
+
+
+
+/**
+ * Paginated response over `mcp_audit_log` ordered newest-first.
+ */
+data class FfiMcpAuditPage (
+    var `items`: List<FfiMcpAuditLogEntry>, 
+    var `totalReturned`: kotlin.UInt, 
+    var `offset`: kotlin.UInt, 
+    var `limit`: kotlin.UInt, 
+    var `hasMore`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiMcpAuditPage: FfiConverterRustBuffer<FfiMcpAuditPage> {
+    override fun read(buf: ByteBuffer): FfiMcpAuditPage {
+        return FfiMcpAuditPage(
+            FfiConverterSequenceTypeFfiMcpAuditLogEntry.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiMcpAuditPage) = (
+            FfiConverterSequenceTypeFfiMcpAuditLogEntry.allocationSize(value.`items`) +
+            FfiConverterUInt.allocationSize(value.`totalReturned`) +
+            FfiConverterUInt.allocationSize(value.`offset`) +
+            FfiConverterUInt.allocationSize(value.`limit`) +
+            FfiConverterBoolean.allocationSize(value.`hasMore`)
+    )
+
+    override fun write(value: FfiMcpAuditPage, buf: ByteBuffer) {
+            FfiConverterSequenceTypeFfiMcpAuditLogEntry.write(value.`items`, buf)
+            FfiConverterUInt.write(value.`totalReturned`, buf)
+            FfiConverterUInt.write(value.`offset`, buf)
+            FfiConverterUInt.write(value.`limit`, buf)
+            FfiConverterBoolean.write(value.`hasMore`, buf)
     }
 }
 
@@ -9149,6 +10149,42 @@ public object FfiConverterTypeFfiChartType: FfiConverterRustBuffer<FfiChartType>
 
 
 
+/**
+ * Flat chart type choice exposed across UniFFI.
+ */
+
+enum class FfiChartTypeChoice {
+    
+    BAR,
+    HORIZONTAL_BAR,
+    LINE,
+    AREA,
+    PIE;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiChartTypeChoice: FfiConverterRustBuffer<FfiChartTypeChoice> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiChartTypeChoice.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiChartTypeChoice) = 4UL
+
+    override fun write(value: FfiChartTypeChoice, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 sealed class FfiChatParseOutcome {
     
     data class Parsed(
@@ -9510,6 +10546,40 @@ public object FfiConverterTypeFfiDesktopColumn: FfiConverterRustBuffer<FfiDeskto
 
 
 
+/**
+ * Flat desktop column placement choice exposed across UniFFI.
+ */
+
+enum class FfiDesktopColumnChoice {
+    
+    LEFT,
+    RIGHT,
+    FULL;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiDesktopColumnChoice: FfiConverterRustBuffer<FfiDesktopColumnChoice> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiDesktopColumnChoice.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiDesktopColumnChoice) = 4UL
+
+    override fun write(value: FfiDesktopColumnChoice, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 
 enum class FfiDesktopLayout {
     
@@ -9533,6 +10603,40 @@ public object FfiConverterTypeFfiDesktopLayout: FfiConverterRustBuffer<FfiDeskto
     override fun allocationSize(value: FfiDesktopLayout) = 4UL
 
     override fun write(value: FfiDesktopLayout, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * Flat desktop layout choice exposed across UniFFI.
+ */
+
+enum class FfiDesktopLayoutMode {
+    
+    SINGLE_COLUMN,
+    TWO_COLUMN,
+    SPLIT;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiDesktopLayoutMode: FfiConverterRustBuffer<FfiDesktopLayoutMode> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiDesktopLayoutMode.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiDesktopLayoutMode) = 4UL
+
+    override fun write(value: FfiDesktopLayoutMode, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -9595,6 +10699,42 @@ public object FfiConverterTypeFfiDownloadedBlobStatus: FfiConverterRustBuffer<Ff
     override fun allocationSize(value: FfiDownloadedBlobStatus) = 4UL
 
     override fun write(value: FfiDownloadedBlobStatus, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * Input data format selector for "drop real data -> 10s island".
+ */
+
+enum class FfiDropDataFormat {
+    
+    AUTO,
+    CSV,
+    TSV,
+    JSON_ARRAY,
+    MARKDOWN_FOLDER;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiDropDataFormat: FfiConverterRustBuffer<FfiDropDataFormat> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiDropDataFormat.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiDropDataFormat) = 4UL
+
+    override fun write(value: FfiDropDataFormat, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -11227,6 +12367,215 @@ public object FfiConverterTypeFfiKeySniffMatch : FfiConverterRustBuffer<FfiKeySn
             }
             is FfiKeySniffMatch.Unknown -> {
                 buf.putInt(4)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * Flat deterministic 0-second layout tweak operation exposed across UniFFI.
+ */
+sealed class FfiLayoutTweakKind {
+    
+    data class MoveNodeUp(
+        val `nodeId`: kotlin.String) : FfiLayoutTweakKind() {
+        companion object
+    }
+    
+    data class MoveNodeDown(
+        val `nodeId`: kotlin.String) : FfiLayoutTweakKind() {
+        companion object
+    }
+    
+    data class SetPageLayout(
+        val `layout`: FfiDesktopLayoutMode) : FfiLayoutTweakKind() {
+        companion object
+    }
+    
+    data class SetNodeColumn(
+        val `nodeId`: kotlin.String, 
+        val `column`: FfiDesktopColumnChoice) : FfiLayoutTweakKind() {
+        companion object
+    }
+    
+    data class RenameNode(
+        val `nodeId`: kotlin.String, 
+        val `newTitle`: kotlin.String) : FfiLayoutTweakKind() {
+        companion object
+    }
+    
+    data class RemoveNode(
+        val `nodeId`: kotlin.String) : FfiLayoutTweakKind() {
+        companion object
+    }
+    
+    data class SetGridColumns(
+        val `nodeId`: kotlin.String, 
+        val `columns`: kotlin.UByte) : FfiLayoutTweakKind() {
+        companion object
+    }
+    
+    data class SetChartType(
+        val `nodeId`: kotlin.String, 
+        val `chartType`: FfiChartTypeChoice) : FfiLayoutTweakKind() {
+        companion object
+    }
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiLayoutTweakKind : FfiConverterRustBuffer<FfiLayoutTweakKind>{
+    override fun read(buf: ByteBuffer): FfiLayoutTweakKind {
+        return when(buf.getInt()) {
+            1 -> FfiLayoutTweakKind.MoveNodeUp(
+                FfiConverterString.read(buf),
+                )
+            2 -> FfiLayoutTweakKind.MoveNodeDown(
+                FfiConverterString.read(buf),
+                )
+            3 -> FfiLayoutTweakKind.SetPageLayout(
+                FfiConverterTypeFfiDesktopLayoutMode.read(buf),
+                )
+            4 -> FfiLayoutTweakKind.SetNodeColumn(
+                FfiConverterString.read(buf),
+                FfiConverterTypeFfiDesktopColumnChoice.read(buf),
+                )
+            5 -> FfiLayoutTweakKind.RenameNode(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            6 -> FfiLayoutTweakKind.RemoveNode(
+                FfiConverterString.read(buf),
+                )
+            7 -> FfiLayoutTweakKind.SetGridColumns(
+                FfiConverterString.read(buf),
+                FfiConverterUByte.read(buf),
+                )
+            8 -> FfiLayoutTweakKind.SetChartType(
+                FfiConverterString.read(buf),
+                FfiConverterTypeFfiChartTypeChoice.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: FfiLayoutTweakKind) = when(value) {
+        is FfiLayoutTweakKind.MoveNodeUp -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`nodeId`)
+            )
+        }
+        is FfiLayoutTweakKind.MoveNodeDown -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`nodeId`)
+            )
+        }
+        is FfiLayoutTweakKind.SetPageLayout -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeFfiDesktopLayoutMode.allocationSize(value.`layout`)
+            )
+        }
+        is FfiLayoutTweakKind.SetNodeColumn -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`nodeId`)
+                + FfiConverterTypeFfiDesktopColumnChoice.allocationSize(value.`column`)
+            )
+        }
+        is FfiLayoutTweakKind.RenameNode -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`nodeId`)
+                + FfiConverterString.allocationSize(value.`newTitle`)
+            )
+        }
+        is FfiLayoutTweakKind.RemoveNode -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`nodeId`)
+            )
+        }
+        is FfiLayoutTweakKind.SetGridColumns -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`nodeId`)
+                + FfiConverterUByte.allocationSize(value.`columns`)
+            )
+        }
+        is FfiLayoutTweakKind.SetChartType -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`nodeId`)
+                + FfiConverterTypeFfiChartTypeChoice.allocationSize(value.`chartType`)
+            )
+        }
+    }
+
+    override fun write(value: FfiLayoutTweakKind, buf: ByteBuffer) {
+        when(value) {
+            is FfiLayoutTweakKind.MoveNodeUp -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`nodeId`, buf)
+                Unit
+            }
+            is FfiLayoutTweakKind.MoveNodeDown -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`nodeId`, buf)
+                Unit
+            }
+            is FfiLayoutTweakKind.SetPageLayout -> {
+                buf.putInt(3)
+                FfiConverterTypeFfiDesktopLayoutMode.write(value.`layout`, buf)
+                Unit
+            }
+            is FfiLayoutTweakKind.SetNodeColumn -> {
+                buf.putInt(4)
+                FfiConverterString.write(value.`nodeId`, buf)
+                FfiConverterTypeFfiDesktopColumnChoice.write(value.`column`, buf)
+                Unit
+            }
+            is FfiLayoutTweakKind.RenameNode -> {
+                buf.putInt(5)
+                FfiConverterString.write(value.`nodeId`, buf)
+                FfiConverterString.write(value.`newTitle`, buf)
+                Unit
+            }
+            is FfiLayoutTweakKind.RemoveNode -> {
+                buf.putInt(6)
+                FfiConverterString.write(value.`nodeId`, buf)
+                Unit
+            }
+            is FfiLayoutTweakKind.SetGridColumns -> {
+                buf.putInt(7)
+                FfiConverterString.write(value.`nodeId`, buf)
+                FfiConverterUByte.write(value.`columns`, buf)
+                Unit
+            }
+            is FfiLayoutTweakKind.SetChartType -> {
+                buf.putInt(8)
+                FfiConverterString.write(value.`nodeId`, buf)
+                FfiConverterTypeFfiChartTypeChoice.write(value.`chartType`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -13849,6 +15198,34 @@ public object FfiConverterSequenceTypeFfiDownloadedBlobRecord: FfiConverterRustB
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeFfiDropPreviewRow: FfiConverterRustBuffer<List<FfiDropPreviewRow>> {
+    override fun read(buf: ByteBuffer): List<FfiDropPreviewRow> {
+        val len = buf.getInt()
+        return List<FfiDropPreviewRow>(len) {
+            FfiConverterTypeFfiDropPreviewRow.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiDropPreviewRow>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiDropPreviewRow.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiDropPreviewRow>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiDropPreviewRow.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeFfiEncryptedDeltaBlob: FfiConverterRustBuffer<List<FfiEncryptedDeltaBlob>> {
     override fun read(buf: ByteBuffer): List<FfiEncryptedDeltaBlob> {
         val len = buf.getInt()
@@ -14231,6 +15608,34 @@ public object FfiConverterSequenceTypeFfiKanbanItem: FfiConverterRustBuffer<List
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiKanbanItem.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiMcpAdminIslandRow: FfiConverterRustBuffer<List<FfiMcpAdminIslandRow>> {
+    override fun read(buf: ByteBuffer): List<FfiMcpAdminIslandRow> {
+        val len = buf.getInt()
+        return List<FfiMcpAdminIslandRow>(len) {
+            FfiConverterTypeFfiMcpAdminIslandRow.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiMcpAdminIslandRow>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiMcpAdminIslandRow.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiMcpAdminIslandRow>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiMcpAdminIslandRow.write(it, buf)
         }
     }
 }

@@ -80,15 +80,21 @@ import app.holm.primitives.ArenaRenderer
 import app.holm.primitives.IconMapper
 import app.holm.qr.QrScannerSheet
 import app.holm.quickcapture.QuickCaptureBar
+import app.holm.quickcapture.QuickCaptureConstants
 import app.holm.reminders.RemindersSheet
+import app.holm.shaper.EvolutionStorySheet
 import app.holm.shaper.ShaperSheet
 import app.holm.sync.SyncSettingsSheet
 import app.holm.theme.HolmThemeTokens
 import app.holm.theme.LocalHolmTheme
+import app.holm.theme.ThemePackSheet
 import app.holm.theme.ThemeStudioSheet
 import app.holm.widget.HolmDynamicShortcuts
 import app.holm.widget.HolmWidgetUpdater
+import kotlinx.coroutines.withTimeoutOrNull
+import uniffi.holm_ffi.FfiDropDataFormat
 import uniffi.holm_ffi.FfiHtmlExportMode
+import uniffi.holm_ffi.FfiMarkdownConflictPolicy
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -152,6 +158,27 @@ fun HolmRootApp(
     var shareMenuExpanded by remember { mutableStateOf(false) }
     var moreMenuExpanded by remember { mutableStateOf(false) }
     var reorderMenuExpanded by remember { mutableStateOf(false) }
+
+    val isChineseLocale = remember { Locale.getDefault().language.startsWith("zh") }
+    val sensoryEngine = rememberHolmSensoryEngine()
+    val layoutUndoLabel = stringResource(R.string.layout_undo_action)
+
+    LaunchedEffect(state.layoutUndoPrevRevId, state.layoutUndoMessage) {
+        val revId = state.layoutUndoPrevRevId ?: return@LaunchedEffect
+        val message = state.layoutUndoMessage ?: return@LaunchedEffect
+        val res = withTimeoutOrNull(QuickCaptureConstants.LAYOUT_UNDO_DURATION_MS) {
+            snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = layoutUndoLabel,
+                duration = SnackbarDuration.Indefinite,
+            )
+        }
+        if (res == SnackbarResult.ActionPerformed && state.layoutUndoPrevRevId == revId) {
+            viewModel.undoLayoutTweak()
+        } else if (state.layoutUndoPrevRevId == revId) {
+            viewModel.dismissLayoutUndo()
+        }
+    }
 
     CompositionLocalProvider(LocalHolmTheme provides tokens) {
         MaterialTheme(
@@ -287,6 +314,68 @@ fun HolmRootApp(
                                         onClick = {
                                             moreMenuExpanded = false
                                             viewModel.setShowThemeSheet(true)
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.menu_theme_packs)) },
+                                        leadingIcon = { Icon(Icons.Outlined.Palette, null) },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            viewModel.openThemePackSheet()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.menu_data_to_island)) },
+                                        leadingIcon = { Icon(Icons.Outlined.Download, null) },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            viewModel.setShowDataToIslandSheet(true)
+                                        },
+                                    )
+                                    if (state.activeIsland != null) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.menu_markdown_sync)) },
+                                            leadingIcon = { Icon(Icons.Outlined.CloudSync, null) },
+                                            onClick = {
+                                                moreMenuExpanded = false
+                                                viewModel.setShowMarkdownSyncSheet(true)
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.menu_layout_edit)) },
+                                            leadingIcon = { Icon(Icons.Outlined.SwapVert, null) },
+                                            onClick = {
+                                                moreMenuExpanded = false
+                                                viewModel.toggleLayoutEditing()
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.menu_evolution_story)) },
+                                            leadingIcon = { Icon(Icons.Outlined.History, null) },
+                                            onClick = {
+                                                moreMenuExpanded = false
+                                                viewModel.openEvolutionSheet()
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "${stringResource(R.string.prefs_sensory_sound_toggle)}: ${
+                                                    if (sensoryEngine.isSoundEnabled) {
+                                                        if (isChineseLocale) "开" else "On"
+                                                    } else {
+                                                        if (isChineseLocale) "关" else "Off"
+                                                    }
+                                                }",
+                                            )
+                                        },
+                                        onClick = {
+                                            sensoryEngine.toggleSound()
+                                            if (sensoryEngine.isSoundEnabled) {
+                                                sensoryEngine.play(HolmSensoryCue.TICK)
+                                            }
+                                            moreMenuExpanded = false
                                         },
                                     )
                                     DropdownMenuItem(
@@ -485,6 +574,35 @@ fun HolmRootApp(
                                         onSwitchIsland = { targetId ->
                                             viewModel.selectIsland(targetId)
                                         },
+                                        onShape = { instruction ->
+                                            viewModel.openShaper(instruction)
+                                        },
+                                        onPolishAnswer = run {
+                                            val cfg = viewModel.engine.keyStore.getLlmConfig()
+                                            if (!cfg.isConfigured) {
+                                                null
+                                            } else {
+                                                val polishCb: suspend (app.holm.quickcapture.TalkPolishPayload) -> String? = polish@{ payload ->
+                                                    val latestCfg = viewModel.engine.keyStore.getLlmConfig()
+                                                    if (!latestCfg.isConfigured) return@polish null
+                                                    val sys = if (isChineseLocale) {
+                                                        "将提供的脱敏统计汇总润色为一句自然简短的话，禁止编造数字。"
+                                                    } else {
+                                                        "Rewrite the sanitized aggregate summary into one concise sentence. Do not invent numbers."
+                                                    }
+                                                    val user = payload.toJsonString()
+                                                    val res = viewModel.llmClient.chatCompletion(
+                                                        config = latestCfg,
+                                                        systemPrompt = sys,
+                                                        userPrompt = user,
+                                                        temperature = 0.0,
+                                                        timeoutSecs = 15u,
+                                                    )
+                                                    (res as? app.holm.network.LlmCallResult.Success)?.content?.trim()?.takeIf { it.isNotEmpty() }
+                                                }
+                                                polishCb
+                                            }
+                                        },
                                         onAiParse = run {
                                             val cfg = viewModel.engine.keyStore.getLlmConfig()
                                             if (!cfg.isConfigured) {
@@ -511,6 +629,17 @@ fun HolmRootApp(
                                         },
                                     )
                                 }
+                                DirectLayoutToolbarBar(
+                                    isEditing = state.isEditingLayout,
+                                    currentLayout = LayoutPageMode.SINGLE_COLUMN,
+                                    errorMessage = state.layoutErrorMessage,
+                                    isChinese = isChineseLocale,
+                                    onAction = { action ->
+                                        viewModel.applyLayoutTweakAction(action, isChineseLocale)
+                                    },
+                                    onDismissError = { viewModel.clearLayoutError() },
+                                    modifier = Modifier.padding(bottom = 8.dp),
+                                )
                                 ArenaRenderer(
                                     arena = snap.arena,
                                     callbacks = ArenaCallbacks(
@@ -644,6 +773,191 @@ fun HolmRootApp(
                     keyStore = viewModel.engine.keyStore,
                     onRequestNotificationPermission = onRequestNotificationPermission,
                     onDismiss = { viewModel.setShowRemindersSheet(false) },
+                )
+            }
+
+            if (state.showDataToIslandSheet) {
+                DataToIslandSheet(
+                    callbacks = DataToIslandSheetCallbacks(
+                        preview = { source, themeOverride, primitiveOverride, nameOverride ->
+                            val raw = when (source) {
+                                is DropDataSourcePayload.Bytes -> {
+                                    val fmt = when (source.format) {
+                                        DropDataFormatOption.AUTO -> FfiDropDataFormat.AUTO
+                                        DropDataFormatOption.CSV -> FfiDropDataFormat.CSV
+                                        DropDataFormatOption.TSV -> FfiDropDataFormat.TSV
+                                        DropDataFormatOption.JSON_ARRAY -> FfiDropDataFormat.JSON_ARRAY
+                                        DropDataFormatOption.MARKDOWN_FOLDER -> FfiDropDataFormat.MARKDOWN_FOLDER
+                                    }
+                                    viewModel.engine.previewDataToIslandWithRows(
+                                        rawBytes = source.data,
+                                        format = fmt,
+                                        titleHint = source.titleHint,
+                                        themeOverride = themeOverride,
+                                        primitiveOverride = primitiveOverride,
+                                        islandNameOverride = nameOverride,
+                                    )
+                                }
+                                is DropDataSourcePayload.MarkdownFolder -> {
+                                    viewModel.engine.previewMarkdownFolderToIsland(
+                                        folderPath = source.path,
+                                        themeOverride = themeOverride,
+                                        primitiveOverride = primitiveOverride,
+                                        islandNameOverride = nameOverride,
+                                    )
+                                }
+                            }
+                            DropDataPreviewUi(
+                                detectedFormat = when (raw.detectedFormat) {
+                                    FfiDropDataFormat.AUTO -> DropDataFormatOption.AUTO
+                                    FfiDropDataFormat.CSV -> DropDataFormatOption.CSV
+                                    FfiDropDataFormat.TSV -> DropDataFormatOption.TSV
+                                    FfiDropDataFormat.JSON_ARRAY -> DropDataFormatOption.JSON_ARRAY
+                                    FfiDropDataFormat.MARKDOWN_FOLDER -> DropDataFormatOption.MARKDOWN_FOLDER
+                                },
+                                suggestedName = raw.suggestedName,
+                                suggestedTheme = raw.suggestedTheme,
+                                suggestedPrimitive = raw.suggestedPrimitive,
+                                rowCount = raw.rowCount.toInt(),
+                                columnHeaders = raw.columnHeaders,
+                                fields = raw.fields.map {
+                                    DropInferredFieldUi(
+                                        fieldName = it.fieldName,
+                                        displayLabel = it.displayLabel,
+                                        fieldTypeLabel = it.fieldType.name.lowercase(),
+                                        sampleValues = it.sampleValues,
+                                    )
+                                },
+                                previewRows = raw.previewRows.map {
+                                    DropPreviewRowUi(rowIndex = it.rowIndex.toInt(), displayCells = it.displayCells)
+                                },
+                                warnings = raw.warnings,
+                            )
+                        },
+                        commit = { source, themeOverride, primitiveOverride, nameOverride ->
+                            val raw = when (source) {
+                                is DropDataSourcePayload.Bytes -> {
+                                    val fmt = when (source.format) {
+                                        DropDataFormatOption.AUTO -> FfiDropDataFormat.AUTO
+                                        DropDataFormatOption.CSV -> FfiDropDataFormat.CSV
+                                        DropDataFormatOption.TSV -> FfiDropDataFormat.TSV
+                                        DropDataFormatOption.JSON_ARRAY -> FfiDropDataFormat.JSON_ARRAY
+                                        DropDataFormatOption.MARKDOWN_FOLDER -> FfiDropDataFormat.MARKDOWN_FOLDER
+                                    }
+                                    viewModel.engine.createIslandFromData(
+                                        rawBytes = source.data,
+                                        format = fmt,
+                                        titleHint = source.titleHint,
+                                        themeOverride = themeOverride,
+                                        primitiveOverride = primitiveOverride,
+                                        islandNameOverride = nameOverride,
+                                    )
+                                }
+                                is DropDataSourcePayload.MarkdownFolder -> {
+                                    viewModel.engine.createIslandFromMarkdownFolder(
+                                        folderPath = source.path,
+                                        themeOverride = themeOverride,
+                                        primitiveOverride = primitiveOverride,
+                                        islandNameOverride = nameOverride,
+                                    )
+                                }
+                            }
+                            DropDataCommitResultUi(
+                                islandId = raw.islandId,
+                                islandName = raw.islandName,
+                                insertedCount = raw.insertedCount.toInt(),
+                                warnings = raw.warnings,
+                            )
+                        },
+                    ),
+                    onPickFile = onImportIslandFile,
+                    onPickFolder = onImportIslandFile,
+                    onCreated = { outcome ->
+                        viewModel.setShowDataToIslandSheet(false)
+                        viewModel.refreshIslands(selectIslandId = outcome.islandId)
+                    },
+                    onDismiss = { viewModel.setShowDataToIslandSheet(false) },
+                )
+            }
+
+            if (state.showMarkdownSyncSheet) {
+                val active = state.activeIsland
+                if (active != null) {
+                    val entity = state.snapshot?.arena?.nodes
+                        ?.firstNotNullOfOrNull { (it.kind as? uniffi.holm_ffi.FfiFlatNodeKind.Form)?.entity }
+                        ?: "entries"
+                    MarkdownSyncSheet(
+                        islandName = active.name,
+                        selectedFolderPath = null,
+                        callbacks = MarkdownSyncSheetCallbacks(
+                            exportFolder = { path ->
+                                val r = viewModel.engine.exportIslandToMarkdownFolder(active.islandId, entity, path)
+                                MarkdownSyncReportUi(
+                                    exportedCount = r.exportedCount.toInt(),
+                                    importedCount = r.importedCount.toInt(),
+                                    updatedCount = r.updatedCount.toInt(),
+                                    skippedCount = r.skippedCount.toInt(),
+                                    conflictPaths = r.conflictPaths,
+                                    warnings = r.warnings,
+                                )
+                            },
+                            syncFolder = { path, policy ->
+                                val ffiPolicy = when (policy) {
+                                    MarkdownConflictChoiceUi.PREFER_FILE -> FfiMarkdownConflictPolicy.PREFER_FILE
+                                    MarkdownConflictChoiceUi.PREFER_HOLM -> FfiMarkdownConflictPolicy.PREFER_HOLM
+                                    MarkdownConflictChoiceUi.SKIP -> FfiMarkdownConflictPolicy.SKIP
+                                }
+                                val r = viewModel.engine.syncIslandWithMarkdownFolder(active.islandId, entity, path, ffiPolicy)
+                                MarkdownSyncReportUi(
+                                    exportedCount = r.exportedCount.toInt(),
+                                    importedCount = r.importedCount.toInt(),
+                                    updatedCount = r.updatedCount.toInt(),
+                                    skippedCount = r.skippedCount.toInt(),
+                                    conflictPaths = r.conflictPaths,
+                                    warnings = r.warnings,
+                                )
+                            },
+                        ),
+                        onPickFolder = onImportIslandFile,
+                        onSynced = { viewModel.refreshIslands(selectIslandId = active.islandId) },
+                        onDismiss = { viewModel.setShowMarkdownSyncSheet(false) },
+                    )
+                }
+            }
+
+            if (state.showEvolutionSheet) {
+                val active = state.activeIsland
+                if (active != null) {
+                    EvolutionStorySheet(
+                        islandName = active.name,
+                        frames = state.evolutionFrames,
+                        isChinese = isChineseLocale,
+                        errorMessage = state.evolutionErrorMessage,
+                        onForkRevision = { revId, newName, copyRecords ->
+                            viewModel.forkIslandFromEvolution(revId, newName, copyRecords)
+                        },
+                        onDismiss = { viewModel.closeEvolutionSheet() },
+                    )
+                }
+            }
+
+            if (state.showThemePackSheet) {
+                ThemePackSheet(
+                    packs = state.themePacks,
+                    isChinese = isChineseLocale,
+                    onValidatePack = { raw -> viewModel.engine.validateThemePackJson(raw) },
+                    onImportPack = { raw, nowMs ->
+                        runCatching { viewModel.engine.importThemePack(raw, nowMs) }
+                            .onSuccess { viewModel.refreshThemePacks() }
+                    },
+                    onDeletePack = { packId -> viewModel.deleteThemePackById(packId) },
+                    onApplyPack = { packId -> viewModel.applyThemePackById(packId) },
+                    onClearAppliedPack = if (state.activeIslandId != null) {
+                        { viewModel.clearAppliedThemePack() }
+                    } else {
+                        null
+                    },
+                    onDismiss = { viewModel.closeThemePackSheet() },
                 )
             }
 

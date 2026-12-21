@@ -371,26 +371,110 @@ public struct ArenaNodeView: View {
                     }
                 }
             )
-        case let .imagePinboard(title, _, _, _):
-            Text(title ?? "图钉标注板")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        case let .filmstrip(title, _):
-            Text(title ?? "时间胶片")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        case let .compareSlider(title, _, _, _):
-            Text(title ?? "前后对比")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        case let .tactileDial(label, value, _, _, _, unit, _):
-            HStack {
-                Text(label)
-                Spacer()
-                Text("\(value, specifier: "%.1f")\(unit ?? "")")
-                    .monospacedDigit()
-            }
-            .font(.caption)
+        case let .imagePinboard(props):
+            let cache = context.store.localMediaCache
+            HolmImagePinboardView(
+                props: props,
+                accentColor: context.accentColor,
+                isPreviewMode: context.isPreviewMode,
+                imageLoader: cache.map { c in { id in c.loadFullImageData(attachmentId: id) ?? c.loadThumbnailData(attachmentId: id) } },
+                onPinTap: { pin in
+                    guard !context.isPreviewMode, let binding = pin.onTap else { return }
+                    var args = binding.args
+                    if args["record_id"] == nil && !pin.recordId.isEmpty {
+                        args["record_id"] = .text(pin.recordId)
+                    }
+                    Task {
+                        await context.store.triggerAction(
+                            ActionInvocation(actionId: binding.actionId, args: args, confirm: binding.confirm),
+                            overrideViewId: context.viewId
+                        )
+                    }
+                },
+                onPinAdd: props.onPinAdd.map { binding in
+                    { xNorm, yNorm in
+                        guard !context.isPreviewMode else { return }
+                        var args = binding.args
+                        args["x"] = .float(xNorm)
+                        args["y"] = .float(yNorm)
+                        Task {
+                            await context.store.triggerAction(
+                                ActionInvocation(actionId: binding.actionId, args: args, confirm: binding.confirm),
+                                overrideViewId: context.viewId
+                            )
+                        }
+                    }
+                }
+            )
+        case let .filmstrip(props):
+            let cache = context.store.localMediaCache
+            HolmFilmstripView(
+                props: props,
+                accentColor: context.accentColor,
+                isPreviewMode: context.isPreviewMode,
+                thumbnailLoader: cache.map { c in { id in c.loadThumbnailData(attachmentId: id) } },
+                fullImageLoader: cache.map { c in { id in c.loadFullImageData(attachmentId: id) } },
+                onTapItem: { item in
+                    guard !context.isPreviewMode, let binding = item.onTap else { return }
+                    var args = binding.args
+                    if args["record_id"] == nil && !item.recordId.isEmpty {
+                        args["record_id"] = .text(item.recordId)
+                    }
+                    Task {
+                        await context.store.triggerAction(
+                            ActionInvocation(actionId: binding.actionId, args: args, confirm: binding.confirm),
+                            overrideViewId: context.viewId
+                        )
+                    }
+                }
+            )
+        case let .compareSlider(props):
+            let cache = context.store.localMediaCache
+            HolmCompareSliderView(
+                props: props,
+                accentColor: context.accentColor,
+                isPreviewMode: context.isPreviewMode,
+                imageLoader: cache.map { c in { id in c.loadFullImageData(attachmentId: id) ?? c.loadThumbnailData(attachmentId: id) } }
+            )
+        case let .tactileDial(props, onChange):
+            let stateValue: Double? = {
+                guard let key = props.stateKey, let val = context.store.viewState[key] else {
+                    return nil
+                }
+                switch val {
+                case let .float(d): return d
+                case let .int(i): return Double(i)
+                default: return nil
+                }
+            }()
+            HolmTactileDialView(
+                props: props,
+                accentColor: context.accentColor,
+                isPreviewMode: context.isPreviewMode,
+                externalValue: stateValue,
+                onChange: { newValue in
+                    guard !context.isPreviewMode else { return }
+                    if let key = props.stateKey {
+                        Task {
+                            await context.store.updateState(
+                                key: key,
+                                value: .float(newValue),
+                                viewId: context.viewId
+                            )
+                        }
+                    }
+                    if let binding = onChange {
+                        var args = binding.args
+                        args["value"] = .float(newValue)
+                        Task {
+                            await context.store.triggerAction(
+                                ActionInvocation(actionId: binding.actionId, args: args, confirm: binding.confirm),
+                                overrideViewId: context.viewId
+                            )
+                        }
+                    }
+                }
+            )
         }
     }
 }

@@ -896,6 +896,9 @@ public final class IslandStore {
         )
     }
 
+    /// Contracted undo toast duration for deterministic 0-second layout tweaks (v0.5.0 §4.2 / INV-9).
+    public static let layoutUndoDuration: Duration = .seconds(5.0)
+
     public func showToast(
         _ toast: ToastMessage,
         actionLabel: String? = nil,
@@ -960,6 +963,24 @@ public final class IslandStore {
         } catch {
             showToast(ToastMessage(message: error.localizedDescription, tone: .critical))
         }
+    }
+
+    public func listEvolutionFrames(islandId: String) async throws -> [EvolutionFrameRecord] {
+        try await engine.listEvolutionFrames(islandId: islandId)
+    }
+
+    public func forkIslandFromRevision(
+        sourceIslandId: String,
+        targetRevId: String,
+        newIslandName: String?,
+        copyRecords: Bool
+    ) async throws -> ForkIslandResultModel {
+        try await engine.forkIslandFromRevision(
+            sourceIslandId: sourceIslandId,
+            targetRevId: targetRevId,
+            newIslandName: newIslandName,
+            copyRecords: copyRecords
+        )
     }
 
     private func emitHaptic(_ style: HapticStyle) {

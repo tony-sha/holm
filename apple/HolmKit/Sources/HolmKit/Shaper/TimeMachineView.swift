@@ -11,14 +11,18 @@ public struct TimeMachineView: View {
     @State private var isLoading: Bool = true
     @State private var errorMessage: String?
     @State private var rollbackCandidate: RevisionInfo?
+    @State private var viewMode: Int = 0
+    public let onForkedIsland: (@Sendable (String) async -> Void)?
 
     public init(
         store: IslandStore,
         syncCoordinator: SyncCoordinator? = nil,
+        onForkedIsland: (@Sendable (String) async -> Void)? = nil,
         onDismiss: (() -> Void)? = nil
     ) {
         self.store = store
         self.syncCoordinator = syncCoordinator
+        self.onForkedIsland = onForkedIsland
         self.onDismiss = onDismiss
     }
 
@@ -30,7 +34,37 @@ public struct TimeMachineView: View {
 
     public var body: some View {
         NavigationStack {
-            Group {
+            VStack(spacing: 0) {
+                Picker("", selection: $viewMode) {
+                    Text(HolmKitL10n.isEnglish() ? "History" : "版本列表").tag(0)
+                    Text(HolmKitL10n.isEnglish() ? "Growth Timeline" : "成长年轮").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, DesignTokens.Spacing.md)
+                .padding(.vertical, DesignTokens.Spacing.xs)
+
+                if viewMode == 1, let islandId = store.currentIslandId {
+                    let displayName = store.currentIslandSummary?.name ?? islandId
+                    EvolutionStoryView(
+                        islandId: islandId,
+                        islandName: displayName,
+                        loadFrames: { id in
+                            try await store.listEvolutionFrames(islandId: id)
+                        },
+                        onForkRevision: { revId, newName, copyRecords in
+                            let res = try await store.forkIslandFromRevision(
+                                sourceIslandId: islandId,
+                                targetRevId: revId,
+                                newIslandName: newName.isEmpty ? nil : newName,
+                                copyRecords: copyRecords
+                            )
+                            await onForkedIsland?(res.newIslandId)
+                            return res
+                        },
+                        onDismiss: onDismiss
+                    )
+                } else {
+                    Group {
                 if isLoading {
                     ProgressView("加载版本历史...")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -133,6 +167,8 @@ public struct TimeMachineView: View {
                 }
             } message: { target in
                 Text("将通过 Shadow Dry-Run 验证并追加新的 HEAD 版本，现有业务记录一行不删。")
+            }
+                }
             }
         }
     }

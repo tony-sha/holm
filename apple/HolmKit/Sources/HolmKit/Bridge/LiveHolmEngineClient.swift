@@ -1104,6 +1104,196 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         }
     }
 
+    public func exportIslandToMarkdownFolder(islandId: String, entity: String, folderPath: String, nowMs: Int64) async throws -> HolmMarkdownSyncReport {
+        do {
+            let r = try engine.exportIslandToMarkdownFolder(islandId: islandId, entity: entity, folderPath: folderPath, nowMs: nowMs)
+            return HolmMarkdownSyncReport(exportedCount: r.exportedCount, importedCount: r.importedCount, updatedCount: r.updatedCount, skippedCount: r.skippedCount, conflictPaths: r.conflictPaths, warnings: r.warnings)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func syncIslandWithMarkdownFolder(islandId: String, entity: String, folderPath: String, policy: HolmMarkdownConflictPolicy, nowMs: Int64) async throws -> HolmMarkdownSyncReport {
+        do {
+            let ffiPolicy: FfiMarkdownConflictPolicy = switch policy {
+            case .preferFile: .preferFile
+            case .preferHolm: .preferHolm
+            case .skip: .skip
+            }
+            let r = try engine.syncIslandWithMarkdownFolder(islandId: islandId, entity: entity, folderPath: folderPath, policy: ffiPolicy, nowMs: nowMs)
+            return HolmMarkdownSyncReport(exportedCount: r.exportedCount, importedCount: r.importedCount, updatedCount: r.updatedCount, skippedCount: r.skippedCount, conflictPaths: r.conflictPaths, warnings: r.warnings)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func previewDataToIsland(rawBytes: Data, format: HolmDropDataFormat, titleHint: String?, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64, tzOffsetSecs: Int32) async throws -> HolmDataToIslandDetailedPreview {
+        do {
+            let ffiFormat: FfiDropDataFormat = Self.mapDropDataFormat(format)
+            let r = try engine.previewDataToIslandWithRows(rawBytes: rawBytes, format: ffiFormat, titleHint: titleHint, themeOverride: themeOverride, primitiveOverride: primitiveOverride, islandNameOverride: islandNameOverride, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+            return Self.mapDetailedPreview(r)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func previewMarkdownFolderToIsland(folderPath: String, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64, tzOffsetSecs: Int32) async throws -> HolmDataToIslandDetailedPreview {
+        do {
+            let r = try engine.previewMarkdownFolderToIsland(folderPath: folderPath, themeOverride: themeOverride, primitiveOverride: primitiveOverride, islandNameOverride: islandNameOverride, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+            return Self.mapDetailedPreview(r)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func createIslandFromData(rawBytes: Data, format: HolmDropDataFormat, titleHint: String?, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64, tzOffsetSecs: Int32) async throws -> HolmDataToIslandCommitResult {
+        do {
+            let r = try engine.createIslandFromData(rawBytes: rawBytes, format: Self.mapDropDataFormat(format), titleHint: titleHint, themeOverride: themeOverride, primitiveOverride: primitiveOverride, islandNameOverride: islandNameOverride, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+            return HolmDataToIslandCommitResult(islandId: r.islandId, islandName: r.islandName, headRevId: r.headRevId, insertedCount: r.insertedCount, warnings: r.warnings)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func createIslandFromMarkdownFolder(folderPath: String, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64, tzOffsetSecs: Int32) async throws -> HolmDataToIslandCommitResult {
+        do {
+            let r = try engine.createIslandFromMarkdownFolder(folderPath: folderPath, themeOverride: themeOverride, primitiveOverride: primitiveOverride, islandNameOverride: islandNameOverride, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+            return HolmDataToIslandCommitResult(islandId: r.islandId, islandName: r.islandName, headRevId: r.headRevId, insertedCount: r.insertedCount, warnings: r.warnings)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func applyLayoutTweak(islandId: String, viewId: String, action: DirectLayoutTweakAction, nowMs: Int64, tzOffsetSecs: Int32) async throws -> DirectLayoutTweakOutcome {
+        do {
+            let tweak: FfiLayoutTweakKind
+            switch action {
+            case let .moveUp(nodeId):
+                tweak = .moveNodeUp(nodeId: nodeId)
+            case let .moveDown(nodeId):
+                tweak = .moveNodeDown(nodeId: nodeId)
+            case let .setPageLayout(layout):
+                let mode: FfiDesktopLayoutMode = switch layout {
+                case .singleColumn: .singleColumn
+                case .twoColumn: .twoColumn
+                case .split: .split
+                }
+                tweak = .setPageLayout(layout: mode)
+            case let .setNodeColumn(nodeId, column):
+                let col: FfiDesktopColumnChoice = switch column {
+                case .left: .left
+                case .right: .right
+                case .full: .full
+                }
+                tweak = .setNodeColumn(nodeId: nodeId, column: col)
+            case let .renameNode(nodeId, newTitle):
+                tweak = .renameNode(nodeId: nodeId, newTitle: newTitle)
+            case let .removeNode(nodeId):
+                tweak = .removeNode(nodeId: nodeId)
+            case let .setGridColumns(nodeId, columns):
+                tweak = .setGridColumns(nodeId: nodeId, columns: UInt8(clamping: columns))
+            case let .setChartType(nodeId, chartType):
+                let ct: FfiChartTypeChoice = switch chartType {
+                case .bar: .bar
+                case .horizontalBar: .horizontalBar
+                case .line: .line
+                case .area: .area
+                case .pie: .pie
+                }
+                tweak = .setChartType(nodeId: nodeId, chartType: ct)
+            }
+            let r = try engine.applyLayoutTweak(req: FfiLayoutTweakRequest(islandId: islandId, viewId: viewId, tweak: tweak, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs))
+            return DirectLayoutTweakOutcome(
+                newRevId: r.revision.revId,
+                previousRevId: r.previousRevId,
+                summaryZh: r.summaryZh,
+                summaryEn: r.summaryEn,
+                undoDurationMs: r.undoDurationMs
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func forkIslandFromRevision(sourceIslandId: String, targetRevId: String, newIslandName: String?, copyRecords: Bool, nowMs: Int64) async throws -> ForkIslandResultModel {
+        do {
+            let r = try engine.forkIslandFromRevision(req: FfiForkIslandRequest(sourceIslandId: sourceIslandId, targetRevId: targetRevId, newIslandName: newIslandName, copyRecords: copyRecords, nowMs: nowMs))
+            return ForkIslandResultModel(newIslandId: r.newIslandId, newIslandName: r.newIslandName, copiedRecordCount: r.copiedRecordCount)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func exportThemePackJson(packId: String) async throws -> String {
+        do {
+            return try engine.exportThemePackJson(packId: packId)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func applyThemePackToIsland(islandId: String, packId: String, nowMs: Int64) async throws -> RevisionInfo {
+        do {
+            let r = try engine.applyThemePackToIsland(islandId: islandId, packId: packId, nowMs: nowMs)
+            return Self.mapRevisionInfo(r, isHead: true)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func clearIslandThemePack(islandId: String, nowMs: Int64) async throws -> RevisionInfo {
+        do {
+            let r = try engine.clearIslandThemePack(islandId: islandId, nowMs: nowMs)
+            return Self.mapRevisionInfo(r, isHead: true)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    private static func mapDropDataFormat(_ format: HolmDropDataFormat) -> FfiDropDataFormat {
+        switch format {
+        case .auto: .auto
+        case .csv: .csv
+        case .tsv: .tsv
+        case .jsonArray: .jsonArray
+        case .markdownFolder: .markdownFolder
+        }
+    }
+
+    private static func mapDropDataFormatFromFfi(_ format: FfiDropDataFormat) -> HolmDropDataFormat {
+        switch format {
+        case .auto: .auto
+        case .csv: .csv
+        case .tsv: .tsv
+        case .jsonArray: .jsonArray
+        case .markdownFolder: .markdownFolder
+        }
+    }
+
+    private static func mapDetailedPreview(_ r: FfiDataToIslandDetailedPreview) -> HolmDataToIslandDetailedPreview {
+        HolmDataToIslandDetailedPreview(
+            detectedFormat: mapDropDataFormatFromFfi(r.detectedFormat),
+            suggestedName: r.suggestedName,
+            suggestedTheme: r.suggestedTheme,
+            suggestedPrimitive: r.suggestedPrimitive,
+            rowCount: r.rowCount,
+            columnHeaders: r.columnHeaders,
+            fields: r.fields.map {
+                HolmInferredFieldSummary(
+                    fieldName: $0.fieldName,
+                    displayLabel: $0.displayLabel,
+                    fieldType: String(describing: $0.fieldType),
+                    sampleValues: $0.sampleValues
+                )
+            },
+            previewRows: r.previewRows.map {
+                HolmDropPreviewRow(rowIndex: $0.rowIndex, displayCells: $0.displayCells)
+            },
+            draftIrJson: r.draftIrJson,
+            warnings: r.warnings
+        )
+    }
+
     // MARK: - v0.3.0 Archipelago (WS-B)
 
     public func listCrossIslandGrants(sourceIslandId: String?) async throws -> [CrossIslandGrantRecord] {
@@ -2012,28 +2202,45 @@ public actor LiveHolmEngineClient: HolmEngineClient {
             )
         case let .imagePinboard(title, baseAttachmentId, pins, onPinAdd):
             kind = .imagePinboard(
-                title: title,
-                baseAttachmentId: baseAttachmentId,
-                pinCount: pins.count,
-                onPinAdd: onPinAdd.map(Self.mapActionBinding)
+                ImagePinboardProps(
+                    title: title,
+                    baseAttachmentId: baseAttachmentId,
+                    pins: pins.map(PinboardPinModel.init(ffi:)),
+                    onPinAdd: onPinAdd.map(Self.mapActionBinding)
+                )
             )
-        case let .filmstrip(title, _, items):
-            kind = .filmstrip(title: title, itemCount: items.count)
-        case let .compareSlider(title, beforeLabel, afterLabel, _, _, pairs):
+        case let .filmstrip(title, tone, items):
+            kind = .filmstrip(
+                FilmstripProps(
+                    title: title,
+                    tone: tone.map(Self.mapTone),
+                    items: items.map(FilmstripItemModel.init(ffi:))
+                )
+            )
+        case let .compareSlider(title, beforeLabel, afterLabel, allowExportCard, dualRecordMode, pairs):
             kind = .compareSlider(
-                title: title,
-                beforeLabel: beforeLabel,
-                afterLabel: afterLabel,
-                pairCount: pairs.count
+                CompareSliderProps(
+                    title: title,
+                    beforeLabel: beforeLabel,
+                    afterLabel: afterLabel,
+                    allowExportCard: allowExportCard,
+                    dualRecordMode: dualRecordMode,
+                    pairs: pairs.map(ComparePairItemModel.init(ffi:))
+                )
             )
-        case let .tactileDial(_, _, label, value, min, max, step, unit, _, onChange):
+        case let .tactileDial(field, stateKey, label, value, min, max, step, unit, tone, onChange):
             kind = .tactileDial(
-                label: label,
-                value: value,
-                min: min,
-                max: max,
-                step: step,
-                unit: unit,
+                TactileDialProps(
+                    field: field,
+                    stateKey: stateKey,
+                    label: label,
+                    value: value,
+                    min: min,
+                    max: max,
+                    step: step,
+                    unit: unit,
+                    tone: tone.map(Self.mapTone)
+                ),
                 onChange: onChange.map(Self.mapActionBinding)
             )
         }

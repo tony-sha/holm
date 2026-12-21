@@ -429,6 +429,92 @@ public protocol HolmEngineClient: Sendable {
         defaultAccentHex: String,
         einkMode: Bool
     ) async throws -> ExtractedPaletteRecord
+
+    // MARK: - v0.5.0 Stage-2 Integrated Engine Methods (WS-B/C/D)
+
+    func exportIslandToMarkdownFolder(
+        islandId: String,
+        entity: String,
+        folderPath: String,
+        nowMs: Int64
+    ) async throws -> HolmMarkdownSyncReport
+
+    func syncIslandWithMarkdownFolder(
+        islandId: String,
+        entity: String,
+        folderPath: String,
+        policy: HolmMarkdownConflictPolicy,
+        nowMs: Int64
+    ) async throws -> HolmMarkdownSyncReport
+
+    func previewDataToIsland(
+        rawBytes: Data,
+        format: HolmDropDataFormat,
+        titleHint: String?,
+        themeOverride: String?,
+        primitiveOverride: String?,
+        islandNameOverride: String?,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> HolmDataToIslandDetailedPreview
+
+    func previewMarkdownFolderToIsland(
+        folderPath: String,
+        themeOverride: String?,
+        primitiveOverride: String?,
+        islandNameOverride: String?,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> HolmDataToIslandDetailedPreview
+
+    func createIslandFromData(
+        rawBytes: Data,
+        format: HolmDropDataFormat,
+        titleHint: String?,
+        themeOverride: String?,
+        primitiveOverride: String?,
+        islandNameOverride: String?,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> HolmDataToIslandCommitResult
+
+    func createIslandFromMarkdownFolder(
+        folderPath: String,
+        themeOverride: String?,
+        primitiveOverride: String?,
+        islandNameOverride: String?,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> HolmDataToIslandCommitResult
+
+    func applyLayoutTweak(
+        islandId: String,
+        viewId: String,
+        action: DirectLayoutTweakAction,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> DirectLayoutTweakOutcome
+
+    func forkIslandFromRevision(
+        sourceIslandId: String,
+        targetRevId: String,
+        newIslandName: String?,
+        copyRecords: Bool,
+        nowMs: Int64
+    ) async throws -> ForkIslandResultModel
+
+    func exportThemePackJson(packId: String) async throws -> String
+
+    func applyThemePackToIsland(
+        islandId: String,
+        packId: String,
+        nowMs: Int64
+    ) async throws -> RevisionInfo
+
+    func clearIslandThemePack(
+        islandId: String,
+        nowMs: Int64
+    ) async throws -> RevisionInfo
 }
 
 // MARK: - v0.5.0 Phase-0 Flat Mirror Models
@@ -613,6 +699,115 @@ public struct ExtractedPaletteRecord: Sendable, Equatable, Hashable, Codable {
         self.surfaceTintHex = surfaceTintHex
         self.fellBackToDefault = fellBackToDefault
         self.grayscaleDegraded = grayscaleDegraded
+    }
+}
+
+public enum HolmMarkdownConflictPolicy: String, Sendable, Equatable, Codable, CaseIterable {
+    case preferFile
+    case preferHolm
+    case skip
+}
+
+public struct HolmMarkdownSyncReport: Sendable, Equatable, Codable {
+    public let exportedCount: UInt32
+    public let importedCount: UInt32
+    public let updatedCount: UInt32
+    public let skippedCount: UInt32
+    public let conflictPaths: [String]
+    public let warnings: [String]
+
+    public init(exportedCount: UInt32, importedCount: UInt32, updatedCount: UInt32, skippedCount: UInt32, conflictPaths: [String], warnings: [String]) {
+        self.exportedCount = exportedCount
+        self.importedCount = importedCount
+        self.updatedCount = updatedCount
+        self.skippedCount = skippedCount
+        self.conflictPaths = conflictPaths
+        self.warnings = warnings
+    }
+}
+
+public enum HolmDropDataFormat: String, Sendable, Equatable, Codable, CaseIterable {
+    case auto
+    case csv
+    case tsv
+    case jsonArray
+    case markdownFolder
+}
+
+public struct HolmInferredFieldSummary: Sendable, Equatable, Codable {
+    public let fieldName: String
+    public let displayLabel: String
+    public let fieldType: String
+    public let sampleValues: [String]
+
+    public init(fieldName: String, displayLabel: String, fieldType: String, sampleValues: [String]) {
+        self.fieldName = fieldName
+        self.displayLabel = displayLabel
+        self.fieldType = fieldType
+        self.sampleValues = sampleValues
+    }
+}
+
+public struct HolmDropPreviewRow: Sendable, Equatable, Codable {
+    public let rowIndex: UInt32
+    public let displayCells: [String: String]
+
+    public init(rowIndex: UInt32, displayCells: [String: String]) {
+        self.rowIndex = rowIndex
+        self.displayCells = displayCells
+    }
+}
+
+public struct HolmDataToIslandDetailedPreview: Sendable, Equatable, Codable {
+    public let detectedFormat: HolmDropDataFormat
+    public let suggestedName: String
+    public let suggestedTheme: String
+    public let suggestedPrimitive: String
+    public let rowCount: UInt32
+    public let columnHeaders: [String]
+    public let fields: [HolmInferredFieldSummary]
+    public let previewRows: [HolmDropPreviewRow]
+    public let draftIrJson: String
+    public let warnings: [String]
+
+    public init(
+        detectedFormat: HolmDropDataFormat,
+        suggestedName: String,
+        suggestedTheme: String,
+        suggestedPrimitive: String,
+        rowCount: UInt32,
+        columnHeaders: [String],
+        fields: [HolmInferredFieldSummary],
+        previewRows: [HolmDropPreviewRow],
+        draftIrJson: String,
+        warnings: [String]
+    ) {
+        self.detectedFormat = detectedFormat
+        self.suggestedName = suggestedName
+        self.suggestedTheme = suggestedTheme
+        self.suggestedPrimitive = suggestedPrimitive
+        self.rowCount = rowCount
+        self.columnHeaders = columnHeaders
+        self.fields = fields
+        self.previewRows = previewRows
+        self.draftIrJson = draftIrJson
+        self.warnings = warnings
+    }
+}
+
+public struct HolmDataToIslandCommitResult: Sendable, Equatable, Codable {
+    public let islandId: String
+    public let islandName: String
+    public let headRevId: String
+    public let insertedCount: UInt32
+    public let warnings: [String]
+
+    public init(islandId: String, islandName: String, headRevId: String, insertedCount: UInt32, warnings: [String]) {
+        self.islandId = islandId
+        self.islandName = islandName
+        self.headRevId = headRevId
+        self.insertedCount = insertedCount
+        self.warnings = warnings
     }
 }
 
@@ -1130,6 +1325,50 @@ public extension HolmEngineClient {
             islandSoftLimitExceeded: false,
             globalSoftLimitExceeded: false
         )
+    }
+
+    func exportIslandToMarkdownFolder(islandId: String, entity: String, folderPath: String, nowMs: Int64) async throws -> HolmMarkdownSyncReport {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持 Markdown 导出")
+    }
+
+    func syncIslandWithMarkdownFolder(islandId: String, entity: String, folderPath: String, policy: HolmMarkdownConflictPolicy, nowMs: Int64) async throws -> HolmMarkdownSyncReport {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持 Markdown 同步")
+    }
+
+    func previewDataToIsland(rawBytes: Data, format: HolmDropDataFormat, titleHint: String?, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64, tzOffsetSecs: Int32) async throws -> HolmDataToIslandDetailedPreview {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持数据成岛预览")
+    }
+
+    func previewMarkdownFolderToIsland(folderPath: String, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64, tzOffsetSecs: Int32) async throws -> HolmDataToIslandDetailedPreview {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持 Markdown 文件夹成岛预览")
+    }
+
+    func createIslandFromData(rawBytes: Data, format: HolmDropDataFormat, titleHint: String?, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64, tzOffsetSecs: Int32) async throws -> HolmDataToIslandCommitResult {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持从数据创建小岛")
+    }
+
+    func createIslandFromMarkdownFolder(folderPath: String, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64, tzOffsetSecs: Int32) async throws -> HolmDataToIslandCommitResult {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持从 Markdown 文件夹创建小岛")
+    }
+
+    func applyLayoutTweak(islandId: String, viewId: String, action: DirectLayoutTweakAction, nowMs: Int64, tzOffsetSecs: Int32) async throws -> DirectLayoutTweakOutcome {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持调整布局")
+    }
+
+    func forkIslandFromRevision(sourceIslandId: String, targetRevId: String, newIslandName: String?, copyRecords: Bool, nowMs: Int64) async throws -> ForkIslandResultModel {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持分叉为新岛")
+    }
+
+    func exportThemePackJson(packId: String) async throws -> String {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持导出主题包")
+    }
+
+    func applyThemePackToIsland(islandId: String, packId: String, nowMs: Int64) async throws -> RevisionInfo {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持应用主题包")
+    }
+
+    func clearIslandThemePack(islandId: String, nowMs: Int64) async throws -> RevisionInfo {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持清除主题包")
     }
 }
 
@@ -1851,6 +2090,50 @@ public actor HolmEngineService: ReminderEngineProtocol, CrossIslandGrantManaging
 
     public func extractDominantColor(rgba32x32: Data, defaultAccentHex: String, einkMode: Bool) async throws -> ExtractedPaletteRecord {
         try await client.extractDominantColor(rgba32x32: rgba32x32, defaultAccentHex: defaultAccentHex, einkMode: einkMode)
+    }
+
+    public func exportIslandToMarkdownFolder(islandId: String, entity: String, folderPath: String, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) async throws -> HolmMarkdownSyncReport {
+        try await client.exportIslandToMarkdownFolder(islandId: islandId, entity: entity, folderPath: folderPath, nowMs: nowMs)
+    }
+
+    public func syncIslandWithMarkdownFolder(islandId: String, entity: String, folderPath: String, policy: HolmMarkdownConflictPolicy, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) async throws -> HolmMarkdownSyncReport {
+        try await client.syncIslandWithMarkdownFolder(islandId: islandId, entity: entity, folderPath: folderPath, policy: policy, nowMs: nowMs)
+    }
+
+    public func previewDataToIsland(rawBytes: Data, format: HolmDropDataFormat, titleHint: String?, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000), tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())) async throws -> HolmDataToIslandDetailedPreview {
+        try await client.previewDataToIsland(rawBytes: rawBytes, format: format, titleHint: titleHint, themeOverride: themeOverride, primitiveOverride: primitiveOverride, islandNameOverride: islandNameOverride, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+    }
+
+    public func previewMarkdownFolderToIsland(folderPath: String, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000), tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())) async throws -> HolmDataToIslandDetailedPreview {
+        try await client.previewMarkdownFolderToIsland(folderPath: folderPath, themeOverride: themeOverride, primitiveOverride: primitiveOverride, islandNameOverride: islandNameOverride, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+    }
+
+    public func createIslandFromData(rawBytes: Data, format: HolmDropDataFormat, titleHint: String?, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000), tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())) async throws -> HolmDataToIslandCommitResult {
+        try await client.createIslandFromData(rawBytes: rawBytes, format: format, titleHint: titleHint, themeOverride: themeOverride, primitiveOverride: primitiveOverride, islandNameOverride: islandNameOverride, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+    }
+
+    public func createIslandFromMarkdownFolder(folderPath: String, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000), tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())) async throws -> HolmDataToIslandCommitResult {
+        try await client.createIslandFromMarkdownFolder(folderPath: folderPath, themeOverride: themeOverride, primitiveOverride: primitiveOverride, islandNameOverride: islandNameOverride, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+    }
+
+    public func applyLayoutTweak(islandId: String, viewId: String, action: DirectLayoutTweakAction, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000), tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())) async throws -> DirectLayoutTweakOutcome {
+        try await client.applyLayoutTweak(islandId: islandId, viewId: viewId, action: action, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+    }
+
+    public func forkIslandFromRevision(sourceIslandId: String, targetRevId: String, newIslandName: String?, copyRecords: Bool, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) async throws -> ForkIslandResultModel {
+        try await client.forkIslandFromRevision(sourceIslandId: sourceIslandId, targetRevId: targetRevId, newIslandName: newIslandName, copyRecords: copyRecords, nowMs: nowMs)
+    }
+
+    public func exportThemePackJson(packId: String) async throws -> String {
+        try await client.exportThemePackJson(packId: packId)
+    }
+
+    public func applyThemePackToIsland(islandId: String, packId: String, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) async throws -> RevisionInfo {
+        try await client.applyThemePackToIsland(islandId: islandId, packId: packId, nowMs: nowMs)
+    }
+
+    public func clearIslandThemePack(islandId: String, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) async throws -> RevisionInfo {
+        try await client.clearIslandThemePack(islandId: islandId, nowMs: nowMs)
     }
 
     private func allocateRequestSeq() -> UInt64 {

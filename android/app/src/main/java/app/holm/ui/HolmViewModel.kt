@@ -26,16 +26,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.holm_ffi.FfiActionBinding
 import uniffi.holm_ffi.FfiBlueprintImportPreview
+import uniffi.holm_ffi.FfiChartTypeChoice
 import uniffi.holm_ffi.FfiCrossIslandCapability
 import uniffi.holm_ffi.FfiCrossIslandStepStatus
+import uniffi.holm_ffi.FfiDesktopColumnChoice
+import uniffi.holm_ffi.FfiDesktopLayoutMode
+import uniffi.holm_ffi.FfiEvolutionFrame
+import uniffi.holm_ffi.FfiForkIslandRequest
 import uniffi.holm_ffi.FfiHolmValue
 import uniffi.holm_ffi.FfiHtmlExportMode
 import uniffi.holm_ffi.FfiImportPreview
 import uniffi.holm_ffi.FfiInsertedRecordRef
 import uniffi.holm_ffi.FfiIslandSnapshot
 import uniffi.holm_ffi.FfiIslandSummary
+import uniffi.holm_ffi.FfiLayoutTweakKind
+import uniffi.holm_ffi.FfiLayoutTweakRequest
 import uniffi.holm_ffi.FfiNavigationInstruction
 import uniffi.holm_ffi.FfiRevisionInfo
+import uniffi.holm_ffi.FfiStoredThemePack
 import uniffi.holm_ffi.FfiThemeBanner
 import uniffi.holm_ffi.FfiThemeDensity
 import uniffi.holm_ffi.FfiThemeSpec
@@ -188,6 +196,19 @@ data class HolmUiState(
     val showRemindersSheet: Boolean = false,
     val showHistorySheet: Boolean = false,
     val showQrScanner: Boolean = false,
+    // v0.5.0 Stage-2 integrations
+    val showDataToIslandSheet: Boolean = false,
+    val showMarkdownSyncSheet: Boolean = false,
+    val showEvolutionSheet: Boolean = false,
+    val showThemePackSheet: Boolean = false,
+    val isEditingLayout: Boolean = false,
+    val layoutErrorMessage: String? = null,
+    val layoutUndoPrevRevId: String? = null,
+    val layoutUndoIslandId: String? = null,
+    val layoutUndoMessage: String? = null,
+    val evolutionFrames: List<FfiEvolutionFrame> = emptyList(),
+    val evolutionErrorMessage: String? = null,
+    val themePacks: List<FfiStoredThemePack> = emptyList(),
     val deleteTargetIsland: FfiIslandSummary? = null,
     val loading: Boolean = false,
 ) {
@@ -795,6 +816,188 @@ class HolmViewModel(
 
     fun showBanner(message: String) = _state.update { it.copy(bannerMessage = message) }
     fun clearMessages() = _state.update { it.copy(bannerMessage = null, errorMessage = null, pendingDeepLinkNotice = null) }
+
+    // --- v0.5.0 Stage-2 Sheet & Action Helpers ---
+
+    fun setShowDataToIslandSheet(show: Boolean) = _state.update { it.copy(showDataToIslandSheet = show) }
+    fun setShowMarkdownSyncSheet(show: Boolean) = _state.update { it.copy(showMarkdownSyncSheet = show) }
+    fun toggleLayoutEditing() = _state.update { it.copy(isEditingLayout = !it.isEditingLayout, layoutErrorMessage = null) }
+    fun clearLayoutError() = _state.update { it.copy(layoutErrorMessage = null) }
+    fun dismissLayoutUndo() = _state.update { it.copy(layoutUndoPrevRevId = null, layoutUndoIslandId = null, layoutUndoMessage = null) }
+
+    fun applyLayoutTweakAction(action: DirectLayoutTweakAction, isChinese: Boolean) {
+        val islandId = _state.value.activeIslandId ?: return
+        val viewId = _state.value.activeRoute.viewId
+        val kind = when (action) {
+            is DirectLayoutTweakAction.MoveUp -> FfiLayoutTweakKind.MoveNodeUp(action.nodeId)
+            is DirectLayoutTweakAction.MoveDown -> FfiLayoutTweakKind.MoveNodeDown(action.nodeId)
+            is DirectLayoutTweakAction.SetPageLayout -> FfiLayoutTweakKind.SetPageLayout(
+                when (action.layout) {
+                    LayoutPageMode.SINGLE_COLUMN -> FfiDesktopLayoutMode.SINGLE_COLUMN
+                    LayoutPageMode.TWO_COLUMN -> FfiDesktopLayoutMode.TWO_COLUMN
+                    LayoutPageMode.SPLIT -> FfiDesktopLayoutMode.SPLIT
+                },
+            )
+            is DirectLayoutTweakAction.SetNodeColumn -> FfiLayoutTweakKind.SetNodeColumn(
+                action.nodeId,
+                when (action.column) {
+                    LayoutColumnPlacement.LEFT -> FfiDesktopColumnChoice.LEFT
+                    LayoutColumnPlacement.RIGHT -> FfiDesktopColumnChoice.RIGHT
+                    LayoutColumnPlacement.FULL -> FfiDesktopColumnChoice.FULL
+                },
+            )
+            is DirectLayoutTweakAction.RenameNode -> FfiLayoutTweakKind.RenameNode(action.nodeId, action.newTitle)
+            is DirectLayoutTweakAction.RemoveNode -> FfiLayoutTweakKind.RemoveNode(action.nodeId)
+            is DirectLayoutTweakAction.SetGridColumns -> FfiLayoutTweakKind.SetGridColumns(action.nodeId, action.columns.toUByte())
+            is DirectLayoutTweakAction.SetChartType -> FfiLayoutTweakKind.SetChartType(
+                action.nodeId,
+                when (action.chartType) {
+                    LayoutChartKind.BAR -> FfiChartTypeChoice.BAR
+                    LayoutChartKind.HORIZONTAL_BAR -> FfiChartTypeChoice.HORIZONTAL_BAR
+                    LayoutChartKind.LINE -> FfiChartTypeChoice.LINE
+                    LayoutChartKind.AREA -> FfiChartTypeChoice.AREA
+                    LayoutChartKind.PIE -> FfiChartTypeChoice.PIE
+                },
+            )
+        }
+        viewModelScope.launch {
+            val tz = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    engine.applyLayoutTweak(
+                        FfiLayoutTweakRequest(
+                            islandId = islandId,
+                            viewId = viewId,
+                            tweak = kind,
+                            nowMs = System.currentTimeMillis(),
+                            tzOffsetSecs = tz,
+                        ),
+                    )
+                }
+            }
+            res.onSuccess { outcome ->
+                _state.update {
+                    it.copy(
+                        layoutErrorMessage = null,
+                        layoutUndoPrevRevId = outcome.previousRevId,
+                        layoutUndoIslandId = islandId,
+                        layoutUndoMessage = if (isChinese) outcome.summaryZh else outcome.summaryEn,
+                    )
+                }
+                refreshIslands(selectIslandId = islandId)
+            }.onFailure { err ->
+                _state.update { it.copy(layoutErrorMessage = err.message ?: "无法应用布局调整") }
+            }
+        }
+    }
+
+    fun undoLayoutTweak() {
+        val islandId = _state.value.layoutUndoIslandId ?: return
+        val prevRevId = _state.value.layoutUndoPrevRevId ?: return
+        dismissLayoutUndo()
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { engine.rollbackToRevision(islandId, prevRevId) }
+            }
+            res.onSuccess {
+                refreshIslands(selectIslandId = islandId)
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun openEvolutionSheet() {
+        val islandId = _state.value.activeIslandId ?: return
+        _state.update { it.copy(showEvolutionSheet = true, evolutionErrorMessage = null) }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { engine.listEvolutionFrames(islandId) }
+            }
+            res.onSuccess { frames ->
+                _state.update { it.copy(evolutionFrames = frames) }
+            }.onFailure { err ->
+                _state.update { it.copy(evolutionErrorMessage = err.message) }
+            }
+        }
+    }
+
+    fun closeEvolutionSheet() = _state.update { it.copy(showEvolutionSheet = false) }
+
+    fun forkIslandFromEvolution(revId: String, newName: String, copyRecords: Boolean) {
+        val sourceId = _state.value.activeIslandId ?: return
+        _state.update { it.copy(showEvolutionSheet = false) }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    engine.forkIslandFromRevision(
+                        FfiForkIslandRequest(
+                            sourceIslandId = sourceId,
+                            targetRevId = revId,
+                            newIslandName = newName.takeIf { it.isNotBlank() },
+                            copyRecords = copyRecords,
+                            nowMs = System.currentTimeMillis(),
+                        ),
+                    )
+                }
+            }
+            res.onSuccess { forked ->
+                _state.update { it.copy(bannerMessage = forked.newIslandName) }
+                refreshIslands(selectIslandId = forked.newIslandId)
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun openThemePackSheet() {
+        _state.update { it.copy(showThemePackSheet = true) }
+        refreshThemePacks()
+    }
+
+    fun closeThemePackSheet() = _state.update { it.copy(showThemePackSheet = false) }
+
+    fun refreshThemePacks() {
+        viewModelScope.launch {
+            val packs = withContext(Dispatchers.IO) {
+                runCatching { engine.listThemePacks() }.getOrElse { emptyList() }
+            }
+            _state.update { it.copy(themePacks = packs) }
+        }
+    }
+
+    fun deleteThemePackById(packId: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { engine.deleteThemePack(packId) }
+            }
+            refreshThemePacks()
+        }
+    }
+
+    fun applyThemePackById(packId: String) {
+        val islandId = _state.value.activeIslandId ?: return
+        _state.update { it.copy(showThemePackSheet = false) }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { engine.applyThemePackToIsland(islandId, packId) }
+            }
+            res.onSuccess { refreshIslands(selectIslandId = islandId) }
+                .onFailure { err -> _state.update { it.copy(errorMessage = err.message) } }
+        }
+    }
+
+    fun clearAppliedThemePack() {
+        val islandId = _state.value.activeIslandId ?: return
+        _state.update { it.copy(showThemePackSheet = false) }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { engine.clearIslandThemePack(islandId) }
+            }
+            res.onSuccess { refreshIslands(selectIslandId = islandId) }
+                .onFailure { err -> _state.update { it.copy(errorMessage = err.message) } }
+        }
+    }
 
     private fun isChineseLocale(context: Context): Boolean {
         val cfg: Configuration = context.resources.configuration

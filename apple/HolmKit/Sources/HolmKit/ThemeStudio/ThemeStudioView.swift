@@ -9,6 +9,7 @@ public struct ThemeStudioView: View {
     private let islandName: String
     private let onSave: @MainActor (HolmThemeSpec) async throws -> Void
     private let onCancel: @MainActor () -> Void
+    private let onOpenThemePacks: (() -> Void)?
 
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.dismiss) private var dismiss
@@ -16,11 +17,13 @@ public struct ThemeStudioView: View {
     public init(
         islandName: String,
         initialTheme: HolmThemeSpec = .default,
+        onOpenThemePacks: (() -> Void)? = nil,
         onSave: @escaping @MainActor (HolmThemeSpec) async throws -> Void,
         onCancel: @escaping @MainActor () -> Void = {}
     ) {
         self.islandName = islandName
         self._store = State(initialValue: ThemeStudioStore(initial: initialTheme))
+        self.onOpenThemePacks = onOpenThemePacks
         self.onSave = onSave
         self.onCancel = onCancel
     }
@@ -65,6 +68,15 @@ public struct ThemeStudioView: View {
                     Button(isEnglish ? "Cancel" : "取消") {
                         onCancel()
                         dismiss()
+                    }
+                }
+                if let onOpenThemePacks {
+                    ToolbarItem(placement: .automatic) {
+                        Button {
+                            onOpenThemePacks()
+                        } label: {
+                            Label(isEnglish ? "Theme Packs" : "主题包", systemImage: "swatchpalette")
+                        }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {

@@ -6744,6 +6744,36 @@ fn repair_item_record_id_in_node(
             }
             return;
         }
+        ViewNodeKind::ImagePinboard {
+            data,
+            label,
+            note_field,
+            ..
+        } => {
+            if let Some(fields) = data
+                .strip_prefix("queries.")
+                .and_then(|qid| query_entities.get(qid))
+                .and_then(|eid| entity_fields.get(eid))
+            {
+                wrap_bare_row_field(label, fields, &join_key(path, "label"), log);
+                if let Some(note) = note_field {
+                    wrap_bare_row_field(note, fields, &join_key(path, "note_field"), log);
+                }
+            }
+            return;
+        }
+        ViewNodeKind::Filmstrip { data, caption, .. } => {
+            if let Some(fields) = data
+                .strip_prefix("queries.")
+                .and_then(|qid| query_entities.get(qid))
+                .and_then(|eid| entity_fields.get(eid))
+            {
+                if let Some(cap) = caption {
+                    wrap_bare_row_field(cap, fields, &join_key(path, "caption"), log);
+                }
+            }
+            return;
+        }
         ViewNodeKind::MediaGallery {
             data,
             caption,

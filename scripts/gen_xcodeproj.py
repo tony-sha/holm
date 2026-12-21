@@ -112,6 +112,7 @@ TARGETS = [
         "exceptions": [
             "macOS/HolmMacRootView.swift",
             "macOS/HolmMenuBarExtraView.swift",
+            "macOS/AgentMcpSettingsView.swift",
             "Resources/AppIcon.icns",
             "Resources/Info-iOS.plist",
             "Resources/Info-macOS.plist",

@@ -176,4 +176,18 @@
     <string name="hub_move_to_top">Move to top</string>
     <string name="hub_move_up">Move up</string>
     <string name="hub_move_down">Move down</string>
+
+    <!-- v0.5.0 Integrations -->
+    <string name="menu_data_to_island">Create Island from Data</string>
+    <string name="menu_markdown_sync">Markdown Folder Sync</string>
+    <string name="menu_layout_edit">Adjust Layout</string>
+    <string name="menu_evolution_story">Growth Timeline</string>
+    <string name="menu_theme_packs">Theme Packs</string>
+    <string name="prefs_sensory_title">Haptics &amp; Light Sound</string>
+    <string name="prefs_sensory_sound_toggle">Light Sound Effects</string>
+    <string name="prefs_sensory_sound_desc">Off by default. Synthesized locally with zero audio files.</string>
+    <string name="layout_tweak_saved">Layout updated</string>
+    <string name="layout_undo_action">Undo</string>
+    <string name="external_assistant_title">External Assistant Access</string>
+    <string name="external_assistant_subtitle">Connect external AI assistants locally via MCP</string>
 </resources>

@@ -2,7 +2,7 @@
 <html lang="zh-Hans" class="theme-botanical-zen surface-textured typo-sans density-comfortable banner-wash accent-green">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-YR3d13575hLvktZtTZr+83aB/2QJPr8zv/bpaEoOIfg='; img-src data:; base-uri 'none'; form-action 'none';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-hbZjWDceAwFFyQxPsIK2b+0W6rvPTmMU+U2Kta6kLBE='; img-src data:; base-uri 'none'; form-action 'none';">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="Holm Offline HTML Exporter">
 <title>心情像素年历 · Holm</title>
@@ -2504,6 +2504,170 @@ html, body {
 .theme-eink-mono .holm-stamp-cell.is-stamped { background:var(--text-primary); color:var(--bg-card); border-color:var(--text-primary); }
 .theme-washi-journal .holm-gallery-card { padding:6px 6px 2px; border-radius:4px; }
 .theme-film-studio .holm-gallery-card { border-radius:2px; border-width:2px; }
+
+/* v0.5.0 WS-E: ImagePinboard, Filmstrip, CompareSlider */
+.holm-media-v5-header { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; flex-wrap:wrap; }
+.holm-media-v5-notice { font-size:12px; color:var(--tone-warning); background:var(--tone-warning-soft); border-radius:var(--r-sm); padding:6px 10px; margin:0 0 10px; }
+.holm-pinboard-stage { position:relative; width:100%; aspect-ratio:4/3; border-radius:var(--r-md); overflow:hidden; background:var(--bg-subtle); border:var(--border); }
+.holm-pinboard-img { width:100%; height:100%; object-fit:cover; display:block; }
+.holm-pinboard-placeholder { width:100%; height:100%; display:flex; align-items:center; justify-content:center; color:var(--text-secondary); font-size:13px; padding:16px; text-align:center; }
+.holm-pin { position:absolute; transform:translate(-50%,-50%); z-index:2; }
+.holm-pin-dot { width:24px; height:24px; border-radius:999px; border:2px solid var(--bg-card); background:var(--accent); color:var(--accent-fg); font-size:11px; font-weight:700; display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 2px 6px rgba(0,0,0,.22); }
+.holm-pin-bubble { position:absolute; bottom:calc(100% + 6px); left:50%; transform:translateX(-50%); min-width:96px; max-width:180px; padding:5px 8px; border-radius:var(--r-sm); background:var(--bg-card); color:var(--text-primary); border:var(--border); box-shadow:0 4px 12px rgba(0,0,0,.14); font-size:11px; line-height:1.35; display:none; flex-direction:column; gap:2px; pointer-events:none; }
+.holm-pin:hover .holm-pin-bubble, .holm-pin:focus-within .holm-pin-bubble, .holm-pin.is-open .holm-pin-bubble { display:flex; }
+.holm-pin.is-edge-left .holm-pin-bubble { left:0; transform:translateX(0); }
+.holm-pin.is-edge-right .holm-pin-bubble { left:auto; right:0; transform:translateX(0); }
+.holm-pin-note { color:var(--text-secondary); }
+.holm-filmstrip-track { display:flex; gap:10px; overflow-x:auto; padding-bottom:6px; scroll-snap-type:x proximity; }
+.holm-filmstrip-frame { flex:0 0 180px; margin:0; scroll-snap-align:start; background:var(--bg-card); border:var(--border); border-radius:var(--r-md); overflow:hidden; display:flex; flex-direction:column; }
+.holm-filmstrip-img { width:100%; aspect-ratio:4/3; object-fit:cover; display:block; }
+.holm-filmstrip-placeholder { width:100%; aspect-ratio:4/3; display:flex; align-items:center; justify-content:center; text-align:center; padding:10px; font-size:12px; color:var(--text-secondary); background:var(--bg-subtle); }
+.holm-filmstrip-meta { padding:7px 9px; display:flex; flex-direction:column; gap:2px; font-size:11px; }
+.holm-filmstrip-date { font-family:var(--font-mono); color:var(--text-tertiary); }
+.holm-filmstrip-caption { color:var(--text-primary); font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.holm-compare-stage { position:relative; width:100%; aspect-ratio:4/3; border-radius:var(--r-md); overflow:hidden; background:var(--bg-subtle); border:var(--border); user-select:none; }
+.holm-compare-layer { position:absolute; inset:0; }
+.holm-compare-layer.is-before-layer { clip-path:inset(0 calc(100% - var(--split,50%)) 0 0); }
+.holm-compare-img { width:100%; height:100%; object-fit:cover; display:block; }
+.holm-compare-placeholder { width:100%; height:100%; display:flex; align-items:center; justify-content:center; font-size:13px; color:var(--text-secondary); background:var(--bg-subtle); }
+.holm-compare-placeholder.is-before { background:var(--accent-soft); color:var(--accent); }
+.holm-compare-divider { position:absolute; top:0; bottom:0; left:var(--split,50%); width:2px; background:var(--bg-card); transform:translateX(-1px); pointer-events:none; box-shadow:0 0 0 1px rgba(0,0,0,.18); }
+.holm-compare-knob { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:28px; height:28px; border-radius:999px; background:var(--bg-card); color:var(--text-primary); border:var(--border); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; box-shadow:0 2px 6px rgba(0,0,0,.2); }
+.holm-compare-tag { position:absolute; top:10px; padding:2px 8px; border-radius:var(--r-pill); font-size:11px; font-weight:600; background:rgba(15,23,42,.68); color:#fff; pointer-events:none; }
+.holm-compare-tag.is-left { left:10px; }
+.holm-compare-tag.is-right { right:10px; }
+.holm-compare-range { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:ew-resize; margin:0; }
+.holm-compare-slider.is-eink .holm-compare-placeholder.is-before { background:var(--bg-card); color:var(--text-primary); }
+@media (prefers-reduced-motion: reduce) { .holm-pin-bubble, .holm-compare-layer { transition:none; } }
+
+/* === WS-F TactileDial Primitive === */
+.holm-tactile-dial {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3, 12px);
+  padding: var(--sp-4, 14px);
+  background: var(--bg-card);
+  border: var(--border);
+  border-radius: var(--r-md, 12px);
+  box-shadow: var(--shadow-card, none);
+  color: var(--text-primary);
+}
+.holm-dial-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2, 8px);
+}
+.holm-dial-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.holm-dial-value-wrap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.holm-dial-readout {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--dial-accent, var(--accent));
+}
+.holm-dial-unit {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+.holm-dial-track-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.holm-dial-ticks {
+  display: block;
+  width: 100%;
+  height: 18px;
+  color: var(--text-tertiary, var(--text-secondary));
+}
+.holm-dial-ticks line {
+  stroke: currentColor;
+  stroke-linecap: round;
+  opacity: 0.45;
+}
+.holm-dial-ticks line.is-major {
+  opacity: 0.8;
+}
+.holm-dial-ticks line.is-active {
+  stroke: var(--dial-accent, var(--accent));
+  opacity: 1;
+}
+.holm-dial-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.holm-dial-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--bg-subtle, rgba(128,128,128,0.22));
+}
+.holm-dial-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border-radius: 999px;
+  background: var(--dial-accent, var(--accent));
+  border: 2px solid var(--bg-card);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.24);
+  transition: transform 120ms ease;
+}
+.holm-dial-range:focus-visible {
+  outline: 2px solid var(--dial-accent, var(--accent));
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.holm-dial-range:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+.holm-dial-bounds {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+.holm-dial-hint {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+.theme-swiss_brutal .holm-dial-range::-webkit-slider-thumb,
+.theme-retro_arcade .holm-dial-range::-webkit-slider-thumb {
+  border-radius: 2px;
+}
+.theme-eink_mono .holm-dial-readout {
+  color: var(--text-primary);
+}
+.theme-eink_mono .holm-dial-range::-webkit-slider-thumb {
+  background: var(--text-primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .holm-dial-range::-webkit-slider-thumb {
+    transition: none;
+  }
+  .holm-dial-range:active::-webkit-slider-thumb {
+    transform: none;
+  }
+}
 </style>
 </head>
 <body>
@@ -2512,6 +2676,6 @@ html, body {
 <footer class="holm-footer"><span>由 Holm 离线生成 · 零外部网络请求</span><span>合成示例数据 · 可安全公开分享</span></footer>
 <div id="holm-toast" class="holm-toast" role="status" aria-live="polite" hidden></div>
 <script type="application/json" id="holm-spec">{"format":"holm_island_package","package_version":1,"export_mode":"template_synthetic","exported_at_ms":1767225600000,"ir":{"ir_version":"0.5","meta":{"island_id":"mood_pixels","name":"心情像素年历","description":"森系茶室配色的心情像素日历，结合 90 天热力图与每日盖章墙。","icon":"leaf.fill","accent":"green","capabilities":["local_storage"]},"schema":{"entities":{"moods":{"label":"心情记录","fields":{"logged_at":{"field_type":"timestamp","required":true,"index_slot":"ts_1"},"mood_score":{"field_type":"number","required":true,"default":4,"min":1.0,"max":5.0,"index_slot":"num_1"},"note":{"field_type":"text","required":false}}}}},"state":{},"queries":{"mood_summary":{"entity":"moods","aggregate":{"avg_score":"avg(mood_score)","total_days":"count()"},"compute":{}},"recent_moods":{"entity":"moods","aggregate":{},"compute":{},"order_by":{"expr":"logged_at","direction":"desc"},"limit":120}},"views":{"home":{"id":"mood_home_page","type":"page","title":"心情像素年历","subtitle":"森系茶室 · 90 天情绪记录","desktop_layout":"two_column","toolbar":[],"children":[{"id":"mood_metrics","type":"metric_grid","columns":2,"children":[{"id":"card_mood_days","type":"metric_card","label":"已记录天数","value":"{{queries.mood_summary.total_days}}","tone":"positive"},{"id":"card_mood_avg","type":"metric_card","label":"平均心情分","value":"{{round(queries.mood_summary.avg_score, 1)}}","tone":"neutral"}]},{"id":"mood_heatmap","type":"heatmap_grid","data":"queries.recent_moods","date_field":"logged_at","value_field":"mood_score","scale_max":5.0,"days":90,"title":"90 天心情像素图","tone":"positive"},{"id":"mood_stamps","type":"stamp_grid","data":"queries.recent_moods","date_field":"logged_at","title":"茶室打卡印章墙","target_count":30,"stamp_icon":"leaf.fill","tone":"positive","on_stamp":{"action":"quick_log_mood"}}]}},"actions":{"quick_log_mood":{"steps":[{"op":"insert_record","entity":"moods","data":{"logged_at":"now()","mood_score":"4","note":"'平静的一天'"}},{"op":"toast","message":"已盖上今日心情章","tone":"positive"}]}},"theme":{"style":"botanical_zen","accent":"green","surface":"textured","typography":"sans","banner":"wash"},"reminders":[{"id":"mood_evening","title":"记下今天的心情","body":"留下一枚安静的心情像素，慢慢看见自己的情绪变化。","target_view_id":"home","enabled":true,"rule":{"kind":"recurring_schedule","hour":21,"minute":30}}]},"included_records_note":"records are excluded from holm-spec; archive display is rendered statically in HTML only"}</script>
-<script>(function(){var d=document,r=d.documentElement,T=d.getElementById('holm-toast'),tm=0;function Q(s,p){return (p||d).querySelectorAll(s);}function q(s,p){return (p||d).querySelector(s);}function A(e,k){return e.getAttribute(k);}function S(e,k,v){e.setAttribute(k,v);}function E(l,f){for(var i=0;i<l.length;i++)f(l[i],i);}function st(m){if(!T||!m)return;T.textContent=m;T.hidden=false;clearTimeout(tm);tm=setTimeout(function(){T.hidden=true;},2400);}var tb=d.getElementById('holm-theme-toggle');if(tb)tb.addEventListener('click',function(){var c=A(r,'data-theme');if(c==='dark')S(r,'data-theme','light');else if(c==='light')r.removeAttribute('data-theme');else S(r,'data-theme',window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'light':'dark');});var pb=d.getElementById('holm-print-btn');if(pb)pb.addEventListener('click',function(){window.print();});var si=Q('[data-holm-search]'),ag={};function af(){var qv='',sv=[];E(si,function(x){var v=(x.value||'').trim().toLowerCase();if(!qv&&v)qv=v;});E(Object.keys(ag),function(k){if(ag[k])sv.push(ag[k].toLowerCase());});E(Q('.holm-record-row'),function(row){var h=(A(row,'data-search-text')||'').toLowerCase(),ok=!qv||h.indexOf(qv)>-1;if(ok)E(sv,function(v){if(h.indexOf(v)<0)ok=false;});row.hidden=!ok;});}E(si,function(x){x.addEventListener('input',af);});function bg(ga,va,la,cl){E(Q('['+ga+']['+va+']'),function(b){b.addEventListener('click',function(){var g=A(b,ga),val=A(b,va)||'';E(Q('['+ga+']'),function(p){if(A(p,ga)===g){var o=p===b;S(p,'aria-pressed',o?'true':'false');if(cl)p.classList.toggle(cl,o);}});if(!val||val.toLowerCase()==='all')delete ag[g];else ag[g]=A(b,la)||val;af();});});}bg('data-seg-group','data-seg-value','data-seg-label',0);bg('data-filter-chip-group','data-filter-chip-value','data-filter-chip-label','active');E(Q('[data-readonly-hint]'),function(h){h.addEventListener('click',function(){if(!h.disabled)st(A(h,'data-readonly-hint'));});});E(Q('[data-hm-id]'),function(el){var dt=q('[data-hm-detail]',el),rb=Q('[data-hm-set-range]',el),cs=Q('[data-hm-date]',el);E(rb,function(b){b.addEventListener('click',function(){var rg=+A(b,'data-hm-set-range')||90;S(el,'data-hm-range',rg);E(rb,function(p){S(p,'aria-pressed',p===b?'true':'false');});E(cs,function(c){if((+A(c,'data-hm-age')||0)>rg)S(c,'data-hm-hidden','1');else c.removeAttribute('data-hm-hidden');});});});E(cs,function(b){b.addEventListener('click',function(){E(cs,function(p){p.classList.toggle('selected',p===b);});if(dt)dt.textContent=A(b,'data-hm-info')||'';});});});E(Q('[data-timer-id]'),function(el){var md=A(el,'data-timer-mode'),tot=+A(el,'data-timer-default')||1500,es=0,iv=0,ro=q('[data-timer-readout]',el),arc=q('[data-timer-arc]',el),tg=q('[data-timer-toggle]',el),rs=q('[data-timer-reset]',el),fn=q('[data-timer-finish]',el),ps=Q('[data-timer-preset]',el),sL=A(el,'data-timer-start')||'Start',pL=A(el,'data-timer-pause')||'Pause',dm=A(el,'data-timer-done-msg')||'Done';function P(x){return (x<10?'0':'')+x;}function dr(){var c=md==='countdown'?Math.max(0,tot-es):es;if(ro)ro.textContent=P(c/60|0)+':'+P(c%60);if(arc)S(arc,'stroke-dashoffset',(339.29*(tot>0?Math.min(1,es/tot):0)).toFixed(2));}function sp(){if(iv){clearInterval(iv);iv=0;}if(tg)tg.textContent=sL;}function dn(){sp();es=tot;dr();st(dm);}if(tg)tg.addEventListener('click',function(){if(iv){sp();return;}tg.textContent=pL;iv=setInterval(function(){es+=1;if(md==='countdown'&&es>=tot)dn();else dr();},1000);});if(rs)rs.addEventListener('click',function(){sp();es=0;dr();});if(fn)fn.addEventListener('click',dn);E(ps,function(b){b.addEventListener('click',function(){sp();tot=+A(b,'data-timer-preset')||tot;es=0;E(ps,function(p){p.classList.toggle('active',p===b);});dr();});});dr();});})();</script>
+<script>(function(){var d=document,r=d.documentElement,T=d.getElementById('holm-toast'),tm=0;function Q(s,p){return (p||d).querySelectorAll(s);}function q(s,p){return (p||d).querySelector(s);}function A(e,k){return e.getAttribute(k);}function S(e,k,v){e.setAttribute(k,v);}function E(l,f){for(var i=0;i<l.length;i++)f(l[i],i);}function st(m){if(!T||!m)return;T.textContent=m;T.hidden=false;clearTimeout(tm);tm=setTimeout(function(){T.hidden=true;},2400);}var tb=d.getElementById('holm-theme-toggle');if(tb)tb.addEventListener('click',function(){var c=A(r,'data-theme');if(c==='dark')S(r,'data-theme','light');else if(c==='light')r.removeAttribute('data-theme');else S(r,'data-theme',window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'light':'dark');});var pb=d.getElementById('holm-print-btn');if(pb)pb.addEventListener('click',function(){window.print();});var si=Q('[data-holm-search]'),ag={};function af(){var qv='',sv=[];E(si,function(x){var v=(x.value||'').trim().toLowerCase();if(!qv&&v)qv=v;});E(Object.keys(ag),function(k){if(ag[k])sv.push(ag[k].toLowerCase());});E(Q('.holm-record-row'),function(row){var h=(A(row,'data-search-text')||'').toLowerCase(),ok=!qv||h.indexOf(qv)>-1;if(ok)E(sv,function(v){if(h.indexOf(v)<0)ok=false;});row.hidden=!ok;});}E(si,function(x){x.addEventListener('input',af);});function bg(ga,va,la,cl){E(Q('['+ga+']['+va+']'),function(b){b.addEventListener('click',function(){var g=A(b,ga),val=A(b,va)||'';E(Q('['+ga+']'),function(p){if(A(p,ga)===g){var o=p===b;S(p,'aria-pressed',o?'true':'false');if(cl)p.classList.toggle(cl,o);}});if(!val||val.toLowerCase()==='all')delete ag[g];else ag[g]=A(b,la)||val;af();});});}bg('data-seg-group','data-seg-value','data-seg-label',0);bg('data-filter-chip-group','data-filter-chip-value','data-filter-chip-label','active');E(Q('[data-readonly-hint]'),function(h){h.addEventListener('click',function(){if(!h.disabled)st(A(h,'data-readonly-hint'));});});E(Q('[data-hm-id]'),function(el){var dt=q('[data-hm-detail]',el),rb=Q('[data-hm-set-range]',el),cs=Q('[data-hm-date]',el);E(rb,function(b){b.addEventListener('click',function(){var rg=+A(b,'data-hm-set-range')||90;S(el,'data-hm-range',rg);E(rb,function(p){S(p,'aria-pressed',p===b?'true':'false');});E(cs,function(c){if((+A(c,'data-hm-age')||0)>rg)S(c,'data-hm-hidden','1');else c.removeAttribute('data-hm-hidden');});});});E(cs,function(b){b.addEventListener('click',function(){E(cs,function(p){p.classList.toggle('selected',p===b);});if(dt)dt.textContent=A(b,'data-hm-info')||'';});});});E(Q('[data-timer-id]'),function(el){var md=A(el,'data-timer-mode'),tot=+A(el,'data-timer-default')||1500,es=0,iv=0,ro=q('[data-timer-readout]',el),arc=q('[data-timer-arc]',el),tg=q('[data-timer-toggle]',el),rs=q('[data-timer-reset]',el),fn=q('[data-timer-finish]',el),ps=Q('[data-timer-preset]',el),sL=A(el,'data-timer-start')||'Start',pL=A(el,'data-timer-pause')||'Pause',dm=A(el,'data-timer-done-msg')||'Done';function P(x){return (x<10?'0':'')+x;}function dr(){var c=md==='countdown'?Math.max(0,tot-es):es;if(ro)ro.textContent=P(c/60|0)+':'+P(c%60);if(arc)S(arc,'stroke-dashoffset',(339.29*(tot>0?Math.min(1,es/tot):0)).toFixed(2));}function sp(){if(iv){clearInterval(iv);iv=0;}if(tg)tg.textContent=sL;}function dn(){sp();es=tot;dr();st(dm);}if(tg)tg.addEventListener('click',function(){if(iv){sp();return;}tg.textContent=pL;iv=setInterval(function(){es+=1;if(md==='countdown'&&es>=tot)dn();else dr();},1000);});if(rs)rs.addEventListener('click',function(){sp();es=0;dr();});if(fn)fn.addEventListener('click',dn);E(ps,function(b){b.addEventListener('click',function(){sp();tot=+A(b,'data-timer-preset')||tot;es=0;E(ps,function(p){p.classList.toggle('active',p===b);});dr();});});dr();});E(Q('.holm-compare-range'),function(r){var s=r.closest('.holm-compare-stage');if(s)r.addEventListener('input',function(){s.style.setProperty('--split',r.value+'%');});});E(Q('.holm-pin-dot'),function(b){b.addEventListener('click',function(){var p=b.closest('.holm-pin');if(p)p.classList.toggle('is-open');});});E(Q('[data-dial-id]'),function(el){var rg=q('[data-dial-range]',el),ro=q('[data-dial-readout]',el),mn=+A(el,'data-dial-min')||0,mx=+A(el,'data-dial-max')||10,sp=+A(el,'data-dial-step')||1,dc=+A(el,'data-dial-dec')||0;function fd(v){var n=Math.min(mx,Math.max(mn,mn+Math.round((v-mn)/sp)*sp));var r=Number(n.toFixed(dc));return r===0?(0).toFixed(dc):r.toFixed(dc);}if(rg&&ro){rg.addEventListener('input',function(){var f=fd(+rg.value);ro.textContent=f;S(rg,'aria-valuenow',f);S(rg,'aria-valuetext',f+(A(el,'data-dial-unit')||''));});}});})();</script>
 </body>
 </html>

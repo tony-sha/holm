@@ -2066,6 +2066,9 @@ fn validate_view_node_gate2(
         } => {
             let item_cols =
                 check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            crate::primitives_media_v5::validate_media_v5_node_fields_gate2(
+                &path, ir, &node.kind, query_cols, errors,
+            );
             if let Some(b) = on_pin_tap {
                 validate_action_binding_gate2(
                     &format!("{path}.on_pin_tap"),
@@ -2094,6 +2097,9 @@ fn validate_view_node_gate2(
         ViewNodeKind::Filmstrip { data, on_tap, .. } => {
             let item_cols =
                 check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            crate::primitives_media_v5::validate_media_v5_node_fields_gate2(
+                &path, ir, &node.kind, query_cols, errors,
+            );
             if let Some(b) = on_tap {
                 validate_action_binding_gate2(
                     &format!("{path}.on_tap"),
@@ -2111,9 +2117,25 @@ fn validate_view_node_gate2(
             data: Some(data), ..
         } => {
             let _ = check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            crate::primitives_media_v5::validate_media_v5_node_fields_gate2(
+                &path, ir, &node.kind, query_cols, errors,
+            );
         }
         ViewNodeKind::CompareSlider { data: None, .. } => {}
-        ViewNodeKind::TactileDial { on_change, .. } => {
+        ViewNodeKind::TactileDial {
+            field,
+            state_key,
+            on_change,
+            ..
+        } => {
+            crate::primitives_tactile::validate_tactile_dial_binding_gate2(
+                &path,
+                ir,
+                form_entity,
+                field.as_deref(),
+                state_key.as_deref(),
+                errors,
+            );
             if let Some(b) = on_change {
                 validate_action_binding_gate2(
                     &format!("{path}.on_change"),

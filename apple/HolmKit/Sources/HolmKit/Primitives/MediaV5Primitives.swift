@@ -56,7 +56,7 @@ public enum MediaV5Math {
 }
 
 /// Single spatial pin rendered inside `HolmImagePinboardView`.
-public struct PinboardPinModel: Identifiable, Sendable, Equatable, Hashable {
+public struct PinboardPinModel: Identifiable, Sendable, Equatable, Hashable, Codable {
     public let recordId: String
     public let label: String
     public let note: String?
@@ -99,7 +99,7 @@ public struct PinboardPinModel: Identifiable, Sendable, Equatable, Hashable {
 }
 
 /// Pure props mirroring `FlatNodeKind::ImagePinboard`.
-public struct ImagePinboardProps: Sendable, Equatable {
+public struct ImagePinboardProps: Sendable, Equatable, Hashable, Codable {
     public let title: String?
     public let baseAttachmentId: String?
     public let pins: [PinboardPinModel]
@@ -119,7 +119,7 @@ public struct ImagePinboardProps: Sendable, Equatable {
 }
 
 /// Single frame rendered inside `HolmFilmstripView`.
-public struct FilmstripItemModel: Identifiable, Sendable, Equatable, Hashable {
+public struct FilmstripItemModel: Identifiable, Sendable, Equatable, Hashable, Codable {
     public let recordId: String
     public let attachmentId: String?
     public let dateLabel: String
@@ -158,7 +158,7 @@ public struct FilmstripItemModel: Identifiable, Sendable, Equatable, Hashable {
 }
 
 /// Pure props mirroring `FlatNodeKind::Filmstrip`.
-public struct FilmstripProps: Sendable, Equatable {
+public struct FilmstripProps: Sendable, Equatable, Hashable, Codable {
     public let title: String?
     public let tone: SemanticTone?
     public let items: [FilmstripItemModel]
@@ -171,7 +171,7 @@ public struct FilmstripProps: Sendable, Equatable {
 }
 
 /// Single before/after comparison pair or selectable record entry.
-public struct ComparePairItemModel: Identifiable, Sendable, Equatable, Hashable {
+public struct ComparePairItemModel: Identifiable, Sendable, Equatable, Hashable, Codable {
     public let recordId: String
     public let beforeAttachmentId: String?
     public let afterAttachmentId: String?
@@ -206,7 +206,7 @@ public struct ComparePairItemModel: Identifiable, Sendable, Equatable, Hashable 
 }
 
 /// Pure props mirroring `FlatNodeKind::CompareSlider`.
-public struct CompareSliderProps: Sendable, Equatable {
+public struct CompareSliderProps: Sendable, Equatable, Hashable, Codable {
     public let title: String?
     public let beforeLabel: String?
     public let afterLabel: String?

@@ -275,6 +275,7 @@ fun HolmLiveTimer(
     var targetSeconds by remember(safeDefault) { mutableIntStateOf(safeDefault) }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var isRunning by remember { mutableStateOf(false) }
+    var confettiToken by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(isRunning, targetSeconds, mode) {
         while (isRunning) {
@@ -284,6 +285,7 @@ fun HolmLiveTimer(
                 isRunning = false
                 val recorded = elapsedSeconds.coerceAtLeast(1)
                 elapsedSeconds = 0
+                confettiToken += 1
                 onComplete?.invoke(recorded)
             }
         }
@@ -370,15 +372,20 @@ fun HolmLiveTimer(
                     fontWeight = FontWeight.Bold,
                     color = theme.textPrimary,
                 )
-                if (isRunning) {
-                    Text(
-                        text = if (isEnglish) "In progress" else "专注中",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = theme.textTertiary,
-                    )
+                    if (isRunning) {
+                        Text(
+                            text = if (isEnglish) "In progress" else "专注中",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textTertiary,
+                        )
+                    }
                 }
+                HolmConfettiBurst(
+                    triggerToken = confettiToken,
+                    tint = accent,
+                    message = if (isEnglish) "Session complete" else "专注完成",
+                )
             }
-        }
 
         if (presets.isNotEmpty()) {
             FlowRow(
@@ -434,6 +441,7 @@ fun HolmLiveTimer(
                     }.coerceAtLeast(1)
                     isRunning = false
                     elapsedSeconds = 0
+                    confettiToken += 1
                     onComplete?.invoke(recorded)
                 },
             ) {

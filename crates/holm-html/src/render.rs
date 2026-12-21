@@ -20,7 +20,8 @@ use crate::package::{
     HolmIslandPackage, HtmlExportMode, HtmlExportOptions, HtmlExportResult, HtmlLocale,
 };
 use crate::security::{
-    build_csp_meta, build_root_theme_classes, escape_html, escape_json_for_script, tone_class,
+    build_csp_meta, build_pack_palette_style, build_root_theme_classes, escape_html,
+    escape_json_for_script, tone_class,
 };
 use crate::seed_l10n::localize_seed_text;
 
@@ -176,6 +177,7 @@ pub fn export_island_html_from_ir(
 
     let theme_style = ir.theme.as_ref().map_or(ThemeStyle::Native, |t| t.style);
     let theme_banner = ir.theme.as_ref().map_or(ThemeBanner::None, |t| t.banner);
+    let is_template_mode = opts.mode == HtmlExportMode::TemplateSynthetic;
     let chart_counter = Cell::new(0u32);
 
     let mut primary_html = String::new();
@@ -198,6 +200,7 @@ pub fn export_island_html_from_ir(
             opts.locale,
             &strings,
             theme_style,
+            is_template_mode,
             &chart_counter,
         );
     }
@@ -231,6 +234,7 @@ pub fn export_island_html_from_ir(
             opts.locale,
             &strings,
             theme_style,
+            is_template_mode,
             &chart_counter,
         ));
     }
@@ -258,11 +262,19 @@ pub fn export_island_html_from_ir(
         HtmlExportMode::FullArchive => strings.footer_archive,
     };
 
+    let pack_palette_style = match ir.theme.as_ref().and_then(|t| t.pack_palette.as_ref()) {
+        Some(palette) => build_pack_palette_style(palette)?,
+        None => String::new(),
+    };
+
     let mut html = String::with_capacity(
         primary_html.len()
             + STATIC_CSS.len()
             + crate::primitives_space::SPACE_PRIMITIVES_CSS.len()
             + crate::primitives_gamify::GAMIFY_MEDIA_CSS.len()
+            + crate::primitives_media_v5::MEDIA_V5_CSS.len()
+            + crate::primitives_tactile::TACTILE_DIAL_CSS.len()
+            + pack_palette_style.len()
             + raw_spec_json.len()
             + 2048,
     );
@@ -278,7 +290,11 @@ pub fn export_island_html_from_ir(
     html.push_str(STATIC_CSS);
     html.push_str(crate::primitives_space::SPACE_PRIMITIVES_CSS);
     html.push_str(crate::primitives_gamify::GAMIFY_MEDIA_CSS);
-    html.push_str("</style>\n</head>\n<body>\n");
+    html.push_str(crate::primitives_media_v5::MEDIA_V5_CSS);
+    html.push_str(crate::primitives_tactile::TACTILE_DIAL_CSS);
+    html.push_str("</style>");
+    html.push_str(&pack_palette_style);
+    html.push_str("\n</head>\n<body>\n");
 
     // Sticky top bar
     html.push_str("<header class=\"holm-topbar\"><div class=\"holm-topbar-inner\">");
@@ -800,6 +816,7 @@ struct NodeCtx<'a> {
     locale: HtmlLocale,
     strings: &'a RenderStrings,
     theme_style: ThemeStyle,
+    is_template_mode: bool,
     chart_counter: &'a Cell<u32>,
 }
 
@@ -1539,36 +1556,77 @@ impl<'a> NodeCtx<'a> {
                     self.locale == HtmlLocale::En,
                 )
             }
-            FlatNodeKind::ImagePinboard { title, pins, .. } => {
-                let heading = escape_html(title.as_deref().unwrap_or(""));
-                format!(
-                    "<div class=\"holm-image-pinboard\" data-pin-count=\"{}\"><h3>{heading}</h3></div>",
-                    pins.len()
-                )
-            }
-            FlatNodeKind::Filmstrip { title, items, .. } => {
-                let heading = escape_html(title.as_deref().unwrap_or(""));
-                format!(
-                    "<div class=\"holm-filmstrip\" data-item-count=\"{}\"><h3>{heading}</h3></div>",
-                    items.len()
-                )
-            }
-            FlatNodeKind::CompareSlider { title, pairs, .. } => {
-                let heading = escape_html(title.as_deref().unwrap_or(""));
-                format!(
-                    "<div class=\"holm-compare-slider\" data-pair-count=\"{}\"><h3>{heading}</h3></div>",
-                    pairs.len()
-                )
-            }
+            FlatNodeKind::ImagePinboard {
+                title,
+                base_attachment_id,
+                pins,
+                ..
+            } => crate::primitives_media_v5::render_image_pinboard_html(
+                title.as_deref(),
+                base_attachment_id.as_deref(),
+                pins,
+                None,
+                None,
+                self.is_template_mode,
+                self.locale == HtmlLocale::En,
+            ),
+            FlatNodeKind::Filmstrip {
+                title, tone, items, ..
+            } => crate::primitives_media_v5::render_filmstrip_html(
+                title.as_deref(),
+                *tone,
+                items,
+                None,
+                None,
+                self.is_template_mode,
+                self.locale == HtmlLocale::En,
+            ),
+            FlatNodeKind::CompareSlider {
+                title,
+                before_label,
+                after_label,
+                dual_record_mode,
+                pairs,
+                ..
+            } => crate::primitives_media_v5::render_compare_slider_html(
+                title.as_deref(),
+                before_label.as_deref(),
+                after_label.as_deref(),
+                *dual_record_mode,
+                pairs,
+                None,
+                None,
+                self.theme_style,
+                self.is_template_mode,
+                self.locale == HtmlLocale::En,
+            ),
             FlatNodeKind::TactileDial {
-                label, value, unit, ..
-            } => {
-                let lbl = escape_html(label);
-                let unit_html = escape_html(unit.as_deref().unwrap_or(""));
-                format!(
-                    "<div class=\"holm-tactile-dial\"><span>{lbl}</span><span>{value}{unit_html}</span></div>"
-                )
-            }
+                field,
+                state_key,
+                label,
+                value,
+                min,
+                max,
+                step,
+                unit,
+                tone,
+                on_change,
+            } => crate::primitives_tactile::render_tactile_dial_html(
+                crate::primitives_tactile::TactileDialHtmlInput {
+                    node_id: &node.ir_node_id,
+                    field: field.as_deref(),
+                    state_key: state_key.as_deref(),
+                    label,
+                    value: *value,
+                    min: *min,
+                    max: *max,
+                    step: *step,
+                    unit: unit.as_deref(),
+                    tone: *tone,
+                    has_on_change: on_change.is_some(),
+                    is_en: self.locale == HtmlLocale::En,
+                },
+            ),
         }
     }
 }
@@ -1594,12 +1652,14 @@ fn field_type_str(ft: FieldType) -> &'static str {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_arena_root(
     arena: &ResolvedArena,
     ir: &IslandIr,
     locale: HtmlLocale,
     strings: &RenderStrings,
     theme_style: ThemeStyle,
+    is_template_mode: bool,
     chart_counter: &Cell<u32>,
 ) -> String {
     let ctx = NodeCtx {
@@ -1608,11 +1668,13 @@ fn render_arena_root(
         locale,
         strings,
         theme_style,
+        is_template_mode,
         chart_counter,
     };
     ctx.render_node(arena.root_index, false)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_secondary_view(
     arena: &ResolvedArena,
     view_id: &str,
@@ -1620,6 +1682,7 @@ fn render_secondary_view(
     locale: HtmlLocale,
     strings: &RenderStrings,
     theme_style: ThemeStyle,
+    is_template_mode: bool,
     chart_counter: &Cell<u32>,
 ) -> String {
     let ctx = NodeCtx {
@@ -1628,6 +1691,7 @@ fn render_secondary_view(
         locale,
         strings,
         theme_style,
+        is_template_mode,
         chart_counter,
     };
     let title = arena

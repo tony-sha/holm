@@ -348,6 +348,55 @@ public struct HolmFormView: View {
                     )
                     .holmSelectionAnchor(node: child, context: childContext)
                     .id(child.renderId)
+                } else if case let .tactileDial(dialProps, onChange) = child.kind {
+                    let existingDraft: Double? = {
+                        guard let field = dialProps.field,
+                              let val = context.store.formDraftStore.value(for: formKey, field: field) else {
+                            return nil
+                        }
+                        switch val {
+                        case let .float(d): return d
+                        case let .int(i): return Double(i)
+                        default: return nil
+                        }
+                    }()
+                    HolmTactileDialView(
+                        props: dialProps,
+                        accentColor: childContext.accentColor,
+                        isPreviewMode: childContext.isPreviewMode,
+                        externalValue: existingDraft,
+                        onChange: { newValue in
+                            if let field = dialProps.field {
+                                context.store.formDraftStore.setValue(
+                                    .float(newValue),
+                                    for: formKey,
+                                    field: field,
+                                    nodeId: child.irNodeId
+                                )
+                            }
+                            if let stateKey = dialProps.stateKey {
+                                Task {
+                                    await context.store.updateState(
+                                        key: stateKey,
+                                        value: .float(newValue),
+                                        viewId: childContext.viewId
+                                    )
+                                }
+                            }
+                            if let binding = onChange, !childContext.isPreviewMode {
+                                var args = binding.args
+                                args["value"] = .float(newValue)
+                                Task {
+                                    await context.store.triggerAction(
+                                        ActionInvocation(actionId: binding.actionId, args: args, confirm: binding.confirm),
+                                        overrideViewId: childContext.viewId
+                                    )
+                                }
+                            }
+                        }
+                    )
+                    .holmSelectionAnchor(node: child, context: childContext)
+                    .id(child.renderId)
                 } else {
                     ArenaNodeView(node: child, context: childContext)
                 }

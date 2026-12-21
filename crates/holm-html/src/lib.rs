@@ -7,7 +7,9 @@ pub mod error;
 pub mod icons;
 pub mod package;
 pub mod primitives_gamify;
+pub mod primitives_media_v5;
 pub mod primitives_space;
+pub mod primitives_tactile;
 pub mod primitives_time;
 pub mod render;
 pub mod security;
@@ -26,7 +28,7 @@ pub use package::{
 };
 pub use render::{export_island_html, export_island_html_from_ir};
 pub use security::{
-    accent_class, base64_encode, build_csp_meta, csp_script_sha256, escape_html,
-    escape_json_for_script, sanitize_finite, sha256_digest, tone_class,
+    accent_class, base64_encode, build_csp_meta, build_pack_palette_style, csp_script_sha256,
+    escape_html, escape_json_for_script, sanitize_finite, sha256_digest, tone_class,
 };
 pub use seed_l10n::localize_seed_text;

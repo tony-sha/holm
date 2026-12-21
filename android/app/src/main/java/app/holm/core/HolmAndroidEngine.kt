@@ -44,11 +44,27 @@ import app.holm.quickcapture.QuickCaptureTokenMatch
 import app.holm.quickcapture.QuickCaptureValidationResult
 import app.holm.widget.IslandOrderHelper
 import uniffi.holm_ffi.FfiAttachmentGcReport
+import uniffi.holm_ffi.FfiDataToIslandCommitResult
+import uniffi.holm_ffi.FfiDataToIslandDetailedPreview
+import uniffi.holm_ffi.FfiDropDataFormat
+import uniffi.holm_ffi.FfiEvolutionFrame
+import uniffi.holm_ffi.FfiForkIslandRequest
+import uniffi.holm_ffi.FfiForkIslandResult
+import uniffi.holm_ffi.FfiLayoutTweakRequest
+import uniffi.holm_ffi.FfiLayoutTweakResult
+import uniffi.holm_ffi.FfiLocalQaAnswer
+import uniffi.holm_ffi.FfiMarkdownConflictPolicy
+import uniffi.holm_ffi.FfiMarkdownSyncReport
 import uniffi.holm_ffi.FfiMediaAttachmentMeta
 import uniffi.holm_ffi.FfiMediaReadResult
 import uniffi.holm_ffi.FfiMediaUsageSummary
 import uniffi.holm_ffi.FfiOfflineMemoryCandidate
 import uniffi.holm_ffi.FfiQuickCaptureSource
+import uniffi.holm_ffi.FfiStoredThemePack
+import uniffi.holm_ffi.FfiTalkIntentResult
+import uniffi.holm_ffi.FfiTalkMode
+import uniffi.holm_ffi.FfiThemePackValidationResult
+import app.holm.quickcapture.TalkEngine
 import java.io.File
 import java.util.TimeZone
 
@@ -62,7 +78,7 @@ class HolmAndroidEngine private constructor(
     val keyStore: SecureKeyStore,
     val dbFilePath: String,
     val deviceId: String,
-) : QuickCaptureEngine {
+) : TalkEngine {
     private val thumbCache = object : android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: androidx.compose.ui.graphics.ImageBitmap): Int =
             (value.width * value.height * 4).coerceAtLeast(1)
@@ -550,6 +566,134 @@ class HolmAndroidEngine private constructor(
         nowMs: Long = System.currentTimeMillis(),
         tzOffsetSecs: Int = currentTzOffsetSecs(),
     ): FfiIslandSummary = engine.commitImportBlueprint(payload, locale, nowMs, tzOffsetSecs)
+
+    // --- v0.5.0 Talk, Markdown/10s Data-to-Island, Layout Editor, Evolution, Theme Packs ---
+
+    override fun classifyTalkIntent(
+        islandId: String,
+        rawInput: String,
+        lockedMode: FfiTalkMode?,
+    ): FfiTalkIntentResult = engine.classifyTalkIntent(islandId, rawInput, lockedMode)
+
+    override fun answerLocalDataQuestion(
+        islandId: String,
+        rawQuestion: String,
+        nowMs: Long,
+        tzOffsetSecs: Int,
+    ): FfiLocalQaAnswer = engine.answerLocalDataQuestion(islandId, rawQuestion, nowMs, tzOffsetSecs)
+
+    fun exportIslandToMarkdownFolder(
+        islandId: String,
+        entity: String,
+        folderPath: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): FfiMarkdownSyncReport = engine.exportIslandToMarkdownFolder(islandId, entity, folderPath, nowMs)
+
+    fun syncIslandWithMarkdownFolder(
+        islandId: String,
+        entity: String,
+        folderPath: String,
+        policy: FfiMarkdownConflictPolicy,
+        nowMs: Long = System.currentTimeMillis(),
+    ): FfiMarkdownSyncReport = engine.syncIslandWithMarkdownFolder(islandId, entity, folderPath, policy, nowMs)
+
+    fun previewDataToIslandWithRows(
+        rawBytes: ByteArray,
+        format: FfiDropDataFormat,
+        titleHint: String? = null,
+        themeOverride: String? = null,
+        primitiveOverride: String? = null,
+        islandNameOverride: String? = null,
+        nowMs: Long = System.currentTimeMillis(),
+        tzOffsetSecs: Int = currentTzOffsetSecs(),
+    ): FfiDataToIslandDetailedPreview = engine.previewDataToIslandWithRows(
+        rawBytes,
+        format,
+        titleHint,
+        themeOverride,
+        primitiveOverride,
+        islandNameOverride,
+        nowMs,
+        tzOffsetSecs,
+    )
+
+    fun previewMarkdownFolderToIsland(
+        folderPath: String,
+        themeOverride: String? = null,
+        primitiveOverride: String? = null,
+        islandNameOverride: String? = null,
+        nowMs: Long = System.currentTimeMillis(),
+        tzOffsetSecs: Int = currentTzOffsetSecs(),
+    ): FfiDataToIslandDetailedPreview = engine.previewMarkdownFolderToIsland(
+        folderPath,
+        themeOverride,
+        primitiveOverride,
+        islandNameOverride,
+        nowMs,
+        tzOffsetSecs,
+    )
+
+    fun createIslandFromData(
+        rawBytes: ByteArray,
+        format: FfiDropDataFormat,
+        titleHint: String? = null,
+        themeOverride: String? = null,
+        primitiveOverride: String? = null,
+        islandNameOverride: String? = null,
+        nowMs: Long = System.currentTimeMillis(),
+        tzOffsetSecs: Int = currentTzOffsetSecs(),
+    ): FfiDataToIslandCommitResult = engine.createIslandFromData(
+        rawBytes,
+        format,
+        titleHint,
+        themeOverride,
+        primitiveOverride,
+        islandNameOverride,
+        nowMs,
+        tzOffsetSecs,
+    )
+
+    fun createIslandFromMarkdownFolder(
+        folderPath: String,
+        themeOverride: String? = null,
+        primitiveOverride: String? = null,
+        islandNameOverride: String? = null,
+        nowMs: Long = System.currentTimeMillis(),
+        tzOffsetSecs: Int = currentTzOffsetSecs(),
+    ): FfiDataToIslandCommitResult = engine.createIslandFromMarkdownFolder(
+        folderPath,
+        themeOverride,
+        primitiveOverride,
+        islandNameOverride,
+        nowMs,
+        tzOffsetSecs,
+    )
+
+    fun applyLayoutTweak(req: FfiLayoutTweakRequest): FfiLayoutTweakResult = engine.applyLayoutTweak(req)
+
+    fun listEvolutionFrames(islandId: String): List<FfiEvolutionFrame> = engine.listEvolutionFrames(islandId)
+
+    fun forkIslandFromRevision(req: FfiForkIslandRequest): FfiForkIslandResult = engine.forkIslandFromRevision(req)
+
+    fun validateThemePackJson(rawJson: String): FfiThemePackValidationResult = engine.validateThemePackJson(rawJson)
+
+    fun importThemePack(rawJson: String, nowMs: Long = System.currentTimeMillis()): FfiStoredThemePack =
+        engine.importThemePack(rawJson, nowMs)
+
+    fun listThemePacks(): List<FfiStoredThemePack> = engine.listThemePacks()
+
+    fun deleteThemePack(packId: String): Boolean = engine.deleteThemePack(packId)
+
+    fun applyThemePackToIsland(
+        islandId: String,
+        packId: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): FfiRevisionInfo = engine.applyThemePackToIsland(islandId, packId, nowMs)
+
+    fun clearIslandThemePack(
+        islandId: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): FfiRevisionInfo = engine.clearIslandThemePack(islandId, nowMs)
 
     fun close() {
         engine.close()

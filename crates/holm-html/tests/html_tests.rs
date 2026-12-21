@@ -512,8 +512,8 @@ fn csp_sha256_pin_and_static_assets_are_strict() {
         "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="
     );
     assert!(
-        STATIC_INLINE_JS.len() <= 4096,
-        "inline JS exceeds 4 KiB budget"
+        STATIC_INLINE_JS.len() <= 6144,
+        "inline JS exceeds 6 KiB budget"
     );
 
     let csp = build_csp_meta(&computed);

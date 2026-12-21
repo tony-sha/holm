@@ -1,6 +1,9 @@
 use holm_ir::{
-    ThemeBanner, ThemeDensity, ThemeSpec, ThemeStyle, ThemeSurface, ThemeTypography, Tone,
+    ThemeBanner, ThemeDensity, ThemePackModePalette, ThemePackPalette, ThemeSpec, ThemeStyle,
+    ThemeSurface, ThemeTypography, Tone,
 };
+
+use crate::error::HtmlError;
 
 /// Escapes text or attribute content for safe insertion into HTML and SVG contexts.
 #[must_use]
@@ -213,6 +216,45 @@ pub fn build_csp_meta(script_sha256: &str) -> String {
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{hash}'; img-src data:; base-uri 'none'; form-action 'none';\">",
         hash = escape_html(script_sha256)
     )
+}
+
+fn validate_strict_hex_rgb(slot: &str, value: &str) -> Result<String, HtmlError> {
+    let trimmed = value.trim();
+    let bytes = trimmed.as_bytes();
+    let ok =
+        bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(|b| b.is_ascii_hexdigit());
+    if !ok {
+        return Err(HtmlError::InvalidThemeColor {
+            slot: slot.to_string(),
+            value: value.to_string(),
+        });
+    }
+    Ok(trimmed.to_ascii_uppercase())
+}
+
+fn format_pack_vars(prefix: &str, mode: &ThemePackModePalette) -> Result<String, HtmlError> {
+    let bg_surface = validate_strict_hex_rgb(&format!("{prefix}.bg_surface"), &mode.bg_surface)?;
+    let bg_card = validate_strict_hex_rgb(&format!("{prefix}.bg_card"), &mode.bg_card)?;
+    let text_primary =
+        validate_strict_hex_rgb(&format!("{prefix}.text_primary"), &mode.text_primary)?;
+    let text_secondary =
+        validate_strict_hex_rgb(&format!("{prefix}.text_secondary"), &mode.text_secondary)?;
+    let accent = validate_strict_hex_rgb(&format!("{prefix}.accent"), &mode.accent)?;
+    let accent_fg = validate_strict_hex_rgb(&format!("{prefix}.accent_fg"), &mode.accent_fg)?;
+    Ok(format!(
+        "--bg-surface:{bg_surface};--bg-card:{bg_card};--text-primary:{text_primary};--text-secondary:{text_secondary};--accent:{accent};--accent-fg:{accent_fg};"
+    ))
+}
+
+/// Validates and serializes a [`ThemePackPalette`] into a `<style id="holm-pack-palette">` block
+/// emitting ONLY the 6 fixed CSS custom properties for `light` and `dark` modes.
+/// Rejects any non-`#RRGGBB` string so arbitrary CSS, URLs, `@import`, or scripts can never enter HTML.
+pub fn build_pack_palette_style(palette: &ThemePackPalette) -> Result<String, HtmlError> {
+    let light_vars = format_pack_vars("light", &palette.light)?;
+    let dark_vars = format_pack_vars("dark", &palette.dark)?;
+    Ok(format!(
+        "<style id=\"holm-pack-palette\">:root{{{light_vars}}}@media (prefers-color-scheme: dark){{:root:not([data-theme=\"light\"]){{{dark_vars}}}}}[data-theme=\"dark\"]{{{dark_vars}}}</style>"
+    ))
 }
 
 /// Pure-Rust FIPS 180-4 SHA-256 (zero external crate dependencies).

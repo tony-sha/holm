@@ -1130,10 +1130,15 @@ fn collect_node_refs(
         | ViewNodeKind::KanbanBoard { data, .. }
         | ViewNodeKind::QuadrantBoard { data, .. }
         | ViewNodeKind::StampGrid { data, .. }
-        | ViewNodeKind::MediaGallery { data, .. } => {
+        | ViewNodeKind::MediaGallery { data, .. }
+        | ViewNodeKind::ImagePinboard { data, .. }
+        | ViewNodeKind::Filmstrip { data, .. } => {
             insert_query_ref(data, queries);
         }
         ViewNodeKind::RandomPicker {
+            data: Some(data), ..
+        }
+        | ViewNodeKind::CompareSlider {
             data: Some(data), ..
         } => {
             insert_query_ref(data, queries);
@@ -1199,6 +1204,33 @@ fn collect_node_refs(
             if let Some(binding) = on_add {
                 actions.insert(binding.action.clone());
             }
+        }
+        ViewNodeKind::ImagePinboard {
+            on_pin_tap,
+            on_pin_add,
+            ..
+        } => {
+            if let Some(binding) = on_pin_tap {
+                actions.insert(binding.action.clone());
+            }
+            if let Some(binding) = on_pin_add {
+                actions.insert(binding.action.clone());
+            }
+        }
+        ViewNodeKind::Filmstrip {
+            on_tap: Some(binding),
+            ..
+        }
+        | ViewNodeKind::TactileDial {
+            on_change: Some(binding),
+            ..
+        } => {
+            actions.insert(binding.action.clone());
+        }
+        ViewNodeKind::TactileDial {
+            state_key: Some(k), ..
+        } => {
+            state.insert(k.clone());
         }
         ViewNodeKind::ChipItem { action, .. }
         | ViewNodeKind::Button { action, .. }

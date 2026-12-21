@@ -163,6 +163,35 @@ public struct HolmIOSRootView: View {
 
                                     Section(isEnglish ? "Manage & Settings" : "管理与设置") {
                                         Button {
+                                            appModel.layoutEditorState.toggleEditing()
+                                        } label: {
+                                            Label(
+                                                isEnglish ? "Adjust Layout" : "调整布局",
+                                                systemImage: "slider.horizontal.3"
+                                            )
+                                        }
+                                        .disabled(!hasIsland)
+
+                                        Button {
+                                            appModel.isDataToIslandPresented = true
+                                        } label: {
+                                            Label(
+                                                isEnglish ? "Create Island from Data…" : "从数据创建小岛…",
+                                                systemImage: "tablecells.badge.ellipsis"
+                                            )
+                                        }
+
+                                        Button {
+                                            appModel.isMarkdownSyncPresented = true
+                                        } label: {
+                                            Label(
+                                                isEnglish ? "Markdown Folder Sync…" : "Markdown 文件夹同步…",
+                                                systemImage: "folder.badge.gearshape"
+                                            )
+                                        }
+                                        .disabled(!hasIsland)
+
+                                        Button {
                                             appModel.isTimeMachinePresented = true
                                         } label: {
                                             Label(

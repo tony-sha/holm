@@ -6,7 +6,9 @@ pub mod gate2;
 pub mod gate3;
 pub mod gate4;
 pub mod primitives_gamify;
+pub mod primitives_media_v5;
 pub mod primitives_space;
+pub mod primitives_tactile;
 pub mod primitives_time;
 
 use holm_ir::IslandIr;

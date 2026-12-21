@@ -315,7 +315,25 @@ public struct IslandDetailContainer: View {
                         },
                         onSwitchIsland: { targetId in
                             Task { await appModel.selectIsland(targetId) }
+                        },
+                        onShape: { instruction in
+                            Task {
+                                await appModel.openShaperForCurrentIsland(
+                                    suggestedPrompt: instruction
+                                )
+                            }
+                        },
+                        onPolishAnswer: { payload in
+                            await polishTalkAnswer(payload)
                         }
+                    )
+                    .padding(.horizontal, DesignTokens.Spacing.md)
+
+                    DirectLayoutToolbarBar(
+                        state: appModel.layoutEditorState,
+                        islandId: islandId,
+                        viewId: appModel.store.currentViewId,
+                        engine: IslandDirectLayoutAdapter(appModel: appModel)
                     )
                     .padding(.horizontal, DesignTokens.Spacing.md)
                     .padding(.top, DesignTokens.Spacing.sm)
@@ -475,11 +493,18 @@ public struct IslandDetailContainer: View {
             #endif
         }
         .sheet(isPresented: $appModel.isTimeMachinePresented) {
-            TimeMachineView(store: appModel.store, syncCoordinator: appModel.syncCoordinator) {
+            TimeMachineView(
+                store: appModel.store,
+                syncCoordinator: appModel.syncCoordinator,
+                onForkedIsland: { newIslandId in
+                    await appModel.store.refreshIslandsSummaryOnly()
+                    await appModel.selectIsland(newIslandId)
+                }
+            ) {
                 appModel.isTimeMachinePresented = false
             }
             #if os(macOS)
-            .frame(minWidth: 480, minHeight: 420)
+            .frame(minWidth: 520, minHeight: 460)
             #endif
         }
         .sheet(isPresented: $appModel.isShareExportPresented) {
@@ -512,11 +537,21 @@ public struct IslandDetailContainer: View {
             ThemeStudioView(
                 islandName: displayName,
                 initialTheme: appModel.activeThemeSpec,
+                onOpenThemePacks: {
+                    appModel.isThemeStudioPresented = false
+                    appModel.isThemePacksPresented = true
+                },
                 onSave: { spec in
                     try await appModel.saveActiveTheme(spec)
                 }
             )
         }
+        .modifier(V050SheetsModifier(
+            appModel: appModel,
+            dataToIslandCallbacks: makeDataToIslandCallbacks(),
+            markdownEntity: quickCaptureTarget?.entity ?? "entries",
+            makeMarkdownCallbacks: { id, entity in makeMarkdownSyncCallbacks(islandId: id, entity: entity) }
+        ))
         .sheet(isPresented: $appModel.isRemindersPresented) {
             let currentId = appModel.store.currentIslandId
             let displayName = appModel.store.currentIslandSummary
@@ -707,6 +742,179 @@ public struct IslandDetailContainer: View {
         )
     }
 
+    /// Sends ONLY the strictly sanitized aggregate payload (`TalkPolishPayload`) — zero notes, `_id`, or attachments.
+    private func polishTalkAnswer(_ payload: TalkPolishPayload) async -> String? {
+        guard let profile = appModel.modelHub.activeProfile,
+              appModel.modelHub.evaluateReadiness(for: profile).isReady,
+              let data = try? JSONEncoder().encode(payload),
+              let sanitizedJson = String(data: data, encoding: .utf8) else {
+            return nil
+        }
+        let isEn = appModel.appLanguage.isEnglish()
+        let systemPrompt = isEn
+            ? "Rewrite the provided aggregate statistics JSON into one concise, friendly sentence. Do not invent any numbers."
+            : "将提供的脱敏统计汇总 JSON 润色为一句简短自然的话，禁止编造任何数字。"
+        do {
+            return try await appModel.modelHub.httpClient.complete(
+                system: systemPrompt,
+                user: sanitizedJson
+            )
+        } catch {
+            return nil
+        }
+    }
+
+    private func makeDataToIslandCallbacks() -> DataToIslandDropCallbacks {
+        let engine = appModel.engineService
+        let tzOffset = Int32(TimeZone.current.secondsFromGMT())
+        return DataToIslandDropCallbacks(
+            preview: { input, themeOverride, primitiveOverride, nameOverride in
+                let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                let preview: HolmDataToIslandDetailedPreview
+                switch input {
+                case let .bytes(data, format, titleHint):
+                    preview = try await engine.previewDataToIsland(
+                        rawBytes: data,
+                        format: Self.mapBridgeDropFormat(format),
+                        titleHint: titleHint,
+                        themeOverride: themeOverride,
+                        primitiveOverride: primitiveOverride,
+                        islandNameOverride: nameOverride,
+                        nowMs: nowMs,
+                        tzOffsetSecs: tzOffset
+                    )
+                case let .markdownFolder(folderPath):
+                    preview = try await engine.previewMarkdownFolderToIsland(
+                        folderPath: folderPath,
+                        themeOverride: themeOverride,
+                        primitiveOverride: primitiveOverride,
+                        islandNameOverride: nameOverride,
+                        nowMs: nowMs,
+                        tzOffsetSecs: tzOffset
+                    )
+                }
+                return DropDataPreviewPayload(
+                    detectedFormat: Self.mapDropFormatFromBridge(preview.detectedFormat),
+                    suggestedName: preview.suggestedName,
+                    suggestedTheme: preview.suggestedTheme,
+                    suggestedPrimitive: preview.suggestedPrimitive,
+                    rowCount: preview.rowCount,
+                    columnHeaders: preview.columnHeaders,
+                    fields: preview.fields.map {
+                        DropInferredFieldItem(
+                            fieldName: $0.fieldName,
+                            displayLabel: $0.displayLabel,
+                            fieldTypeLabel: $0.fieldType,
+                            sampleValues: $0.sampleValues
+                        )
+                    },
+                    previewRows: preview.previewRows.map {
+                        DropPreviewRowItem(rowIndex: $0.rowIndex, displayCells: $0.displayCells)
+                    },
+                    warnings: preview.warnings
+                )
+            },
+            commit: { input, themeOverride, primitiveOverride, nameOverride in
+                let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                let res: HolmDataToIslandCommitResult
+                switch input {
+                case let .bytes(data, format, titleHint):
+                    res = try await engine.createIslandFromData(
+                        rawBytes: data,
+                        format: Self.mapBridgeDropFormat(format),
+                        titleHint: titleHint,
+                        themeOverride: themeOverride,
+                        primitiveOverride: primitiveOverride,
+                        islandNameOverride: nameOverride,
+                        nowMs: nowMs,
+                        tzOffsetSecs: tzOffset
+                    )
+                case let .markdownFolder(folderPath):
+                    res = try await engine.createIslandFromMarkdownFolder(
+                        folderPath: folderPath,
+                        themeOverride: themeOverride,
+                        primitiveOverride: primitiveOverride,
+                        islandNameOverride: nameOverride,
+                        nowMs: nowMs,
+                        tzOffsetSecs: tzOffset
+                    )
+                }
+                return DropDataCommitOutcome(
+                    islandId: res.islandId,
+                    islandName: res.islandName,
+                    insertedCount: res.insertedCount,
+                    warnings: res.warnings
+                )
+            }
+        )
+    }
+
+    private func makeMarkdownSyncCallbacks(islandId: String, entity: String) -> MarkdownSyncCallbacks {
+        let engine = appModel.engineService
+        return MarkdownSyncCallbacks(
+            exportFolder: { folderPath in
+                let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                let report = try await engine.exportIslandToMarkdownFolder(
+                    islandId: islandId,
+                    entity: entity,
+                    folderPath: folderPath,
+                    nowMs: nowMs
+                )
+                return MarkdownSyncSummary(
+                    exportedCount: report.exportedCount,
+                    importedCount: report.importedCount,
+                    updatedCount: report.updatedCount,
+                    skippedCount: report.skippedCount,
+                    conflictPaths: report.conflictPaths,
+                    warnings: report.warnings
+                )
+            },
+            syncFolder: { folderPath, choice in
+                let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                let policy: HolmMarkdownConflictPolicy = switch choice {
+                case .preferFile: .preferFile
+                case .preferHolm: .preferHolm
+                case .skip: .skip
+                }
+                let report = try await engine.syncIslandWithMarkdownFolder(
+                    islandId: islandId,
+                    entity: entity,
+                    folderPath: folderPath,
+                    policy: policy,
+                    nowMs: nowMs
+                )
+                return MarkdownSyncSummary(
+                    exportedCount: report.exportedCount,
+                    importedCount: report.importedCount,
+                    updatedCount: report.updatedCount,
+                    skippedCount: report.skippedCount,
+                    conflictPaths: report.conflictPaths,
+                    warnings: report.warnings
+                )
+            }
+        )
+    }
+
+    nonisolated private static func mapBridgeDropFormat(_ format: DropDataSourceFormat) -> HolmDropDataFormat {
+        switch format {
+        case .auto: .auto
+        case .csv: .csv
+        case .tsv: .tsv
+        case .jsonArray: .jsonArray
+        case .markdownFolder: .markdownFolder
+        }
+    }
+
+    nonisolated private static func mapDropFormatFromBridge(_ format: HolmDropDataFormat) -> DropDataSourceFormat {
+        switch format {
+        case .auto: .auto
+        case .csv: .csv
+        case .tsv: .tsv
+        case .jsonArray: .jsonArray
+        case .markdownFolder: .markdownFolder
+        }
+    }
+
     @ViewBuilder
     private var storeErrorBanner: some View {
         if let message = appModel.store.errorMessage, !message.isEmpty {
@@ -849,6 +1057,134 @@ private extension View {
             self.keyboardShortcut(.cancelAction)
         } else {
             self
+        }
+    }
+}
+
+private struct IslandDirectLayoutAdapter: DirectLayoutEditingEngine, @unchecked Sendable {
+    let appModel: HolmAppModel
+
+    func applyLayoutTweak(
+        islandId: String,
+        viewId: String,
+        action: DirectLayoutTweakAction
+    ) async throws -> DirectLayoutTweakOutcome {
+        let engine = await MainActor.run { appModel.engineService }
+        let outcome = try await engine.applyLayoutTweak(
+            islandId: islandId,
+            viewId: viewId,
+            action: action
+        )
+        await MainActor.run {
+            let store = appModel.store
+            let isEn = appModel.appLanguage.isEnglish()
+            let msg = isEn ? outcome.summaryEn : outcome.summaryZh
+            let undoLabel = isEn ? "Undo" : "撤回"
+            let prevRevId = outcome.previousRevId
+            Task { await store.reloadCurrentIsland() }
+            store.showToast(
+                ToastMessage(message: msg, tone: .positive),
+                actionLabel: undoLabel,
+                duration: IslandStore.layoutUndoDuration
+            ) {
+                _ = try? await engine.rollbackToRevision(islandId: islandId, revId: prevRevId)
+                await store.reloadCurrentIsland()
+            }
+        }
+        return outcome
+    }
+
+    func undoLayoutTweak(islandId: String, previousRevId: String) async throws {
+        let engine = await MainActor.run { appModel.engineService }
+        _ = try await engine.rollbackToRevision(islandId: islandId, revId: previousRevId)
+        await MainActor.run {
+            let store = appModel.store
+            Task { await store.reloadCurrentIsland() }
+        }
+    }
+}
+
+private struct V050SheetsModifier: ViewModifier {
+    @Bindable var appModel: HolmAppModel
+    let dataToIslandCallbacks: DataToIslandDropCallbacks
+    let markdownEntity: String
+    let makeMarkdownCallbacks: (String, String) -> MarkdownSyncCallbacks
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $appModel.isThemePacksPresented) {
+                themePacksSheet
+            }
+            .sheet(isPresented: $appModel.isDataToIslandPresented) {
+                DataToIslandDropSheet(
+                    callbacks: dataToIslandCallbacks,
+                    onCreated: { outcome in
+                        appModel.isDataToIslandPresented = false
+                        Task {
+                            await appModel.store.refreshIslandsSummaryOnly()
+                            await appModel.selectIsland(outcome.islandId)
+                        }
+                    },
+                    onDismiss: {
+                        appModel.isDataToIslandPresented = false
+                    }
+                )
+                #if os(macOS)
+                .frame(minWidth: 560, minHeight: 520)
+                #endif
+            }
+            .sheet(isPresented: $appModel.isMarkdownSyncPresented) {
+                markdownSyncSheet
+            }
+    }
+
+    @ViewBuilder
+    private var themePacksSheet: some View {
+        let islandId = appModel.store.currentIslandId
+        let engine = appModel.engineService
+        let clearAction: (@Sendable () async throws -> Void)? = islandId.map { targetId in
+            { @Sendable in
+                _ = try await engine.clearIslandThemePack(islandId: targetId)
+                await appModel.store.reloadCurrentIsland()
+            }
+        }
+        ThemePackLibraryView(
+            listPacks: { try await engine.listThemePacks() },
+            validatePack: { rawJson in try await engine.validateThemePackJson(rawJson: rawJson) },
+            importPack: { rawJson, nowMs in try await engine.importThemePack(rawJson: rawJson, nowMs: nowMs) },
+            deletePack: { packId in try await engine.deleteThemePack(packId: packId) },
+            applyPack: { packId in
+                guard let islandId else { return }
+                _ = try await engine.applyThemePackToIsland(islandId: islandId, packId: packId)
+                await appModel.store.reloadCurrentIsland()
+            },
+            clearAppliedPack: clearAction,
+            onDismiss: { appModel.isThemePacksPresented = false }
+        )
+        #if os(macOS)
+        .frame(minWidth: 520, minHeight: 480)
+        #endif
+    }
+
+    @ViewBuilder
+    private var markdownSyncSheet: some View {
+        if let islandId = appModel.store.currentIslandId {
+            let displayName = appModel.store.currentIslandSummary
+                .map { SeedLocalizationOverlay.localizedSummary($0, language: appModel.appLanguage).name }
+                ?? islandId
+            MarkdownSyncSheet(
+                islandName: displayName,
+                callbacks: makeMarkdownCallbacks(islandId, markdownEntity),
+                onSynced: { _ in
+                    Task { await appModel.store.reloadCurrentIsland() }
+                },
+                onDismiss: {
+                    appModel.isMarkdownSyncPresented = false
+                }
+            )
+            #if os(macOS)
+            .frame(minWidth: 500, minHeight: 420)
+            #endif
         }
     }
 }

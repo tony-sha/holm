@@ -285,6 +285,7 @@ public struct HolmLiveTimerView: View {
     @State private var elapsedSeconds: Int = 0
     @State private var isRunning: Bool = false
     @State private var tickerTask: Task<Void, Never>?
+    @State private var confettiToken: Int = 0
 
     public init(
         props: LiveTimerProps,
@@ -355,6 +356,13 @@ public struct HolmLiveTimerView: View {
                 }
             }
             .frame(width: 144, height: 144)
+            .overlay {
+                HolmConfettiBurstView(
+                    triggerToken: confettiToken,
+                    tint: accent,
+                    message: isEnglish ? "Session complete" : "专注完成"
+                )
+            }
 
             if !props.presetSeconds.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -468,6 +476,7 @@ public struct HolmLiveTimerView: View {
         let recorded = props.mode == .countdown && elapsedSeconds == 0 ? targetSeconds : elapsedSeconds
         stopTicker()
         elapsedSeconds = 0
+        confettiToken += 1
         onComplete?(max(1, recorded))
     }
 }

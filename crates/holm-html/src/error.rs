@@ -34,6 +34,9 @@ pub enum HtmlError {
     #[error("unsupported IR version: {0} (expected 0.5)")]
     UnsupportedIrVersion(String),
 
+    #[error("invalid theme pack color in {slot}: {value} (expected #RRGGBB)")]
+    InvalidThemeColor { slot: String, value: String },
+
     #[error("invalid island_id: {0}")]
     InvalidIslandId(String),
 

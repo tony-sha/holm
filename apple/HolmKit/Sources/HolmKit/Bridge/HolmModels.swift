@@ -819,10 +819,10 @@ public enum FlatNodeKind: Sendable, Equatable, Hashable, Codable {
     case stampGrid(StampGridProps, onStamp: ActionInvocation?)
     case randomPicker(RandomPickerProps, onPick: ActionInvocation?)
     case mediaGallery(MediaGalleryProps, onAdd: ActionInvocation?)
-    case imagePinboard(title: String?, baseAttachmentId: String?, pinCount: Int, onPinAdd: ActionInvocation?)
-    case filmstrip(title: String?, itemCount: Int)
-    case compareSlider(title: String?, beforeLabel: String?, afterLabel: String?, pairCount: Int)
-    case tactileDial(label: String, value: Double, min: Double, max: Double, step: Double, unit: String?, onChange: ActionInvocation?)
+    case imagePinboard(ImagePinboardProps)
+    case filmstrip(FilmstripProps)
+    case compareSlider(CompareSliderProps)
+    case tactileDial(TactileDialProps, onChange: ActionInvocation?)
 }
 
 public enum DiffStatus: String, Sendable, Equatable, Hashable, Codable {

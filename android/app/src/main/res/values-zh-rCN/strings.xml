@@ -176,4 +176,18 @@
     <string name="hub_move_to_top">置顶</string>
     <string name="hub_move_up">上移</string>
     <string name="hub_move_down">下移</string>
+
+    <!-- v0.5.0 Integrations -->
+    <string name="menu_data_to_island">从数据创建小岛</string>
+    <string name="menu_markdown_sync">Markdown 文件夹同步</string>
+    <string name="menu_layout_edit">调整布局</string>
+    <string name="menu_evolution_story">成长年轮</string>
+    <string name="menu_theme_packs">主题包</string>
+    <string name="prefs_sensory_title">触感与轻音效</string>
+    <string name="prefs_sensory_sound_toggle">轻音效反馈</string>
+    <string name="prefs_sensory_sound_desc">默认关闭。纯代码本地合成，零音频文件。</string>
+    <string name="layout_tweak_saved">布局已更新</string>
+    <string name="layout_undo_action">撤回</string>
+    <string name="external_assistant_title">外部助手接入</string>
+    <string name="external_assistant_subtitle">通过本地 MCP 协议接入外部 AI 助手</string>
 </resources>

@@ -2349,56 +2349,159 @@ impl<'a> ArenaBuilder<'a> {
                 )
             }
             ViewNodeKind::ImagePinboard {
+                data,
+                base_media_field,
                 base_attachment_id,
+                x_field,
+                y_field,
+                label,
+                note_field,
+                tone_field,
                 title,
+                on_pin_tap,
                 on_pin_add,
-                ..
             } => {
+                let rows = parse_query_data_ref(data)
+                    .and_then(|qid| self.evaluated.rows(qid))
+                    .map(<[_]>::to_vec)
+                    .unwrap_or_default();
                 let resolved_add = on_pin_add
                     .as_ref()
                     .and_then(|b| self.resolve_binding(b, ctx).ok());
+                let eval_input = crate::primitives_media_v5::ImagePinboardEvalInput {
+                    rows: &rows,
+                    base_media_field: base_media_field.as_deref(),
+                    base_attachment_id: base_attachment_id.as_deref(),
+                    x_field,
+                    y_field,
+                    label,
+                    note_field: note_field.as_deref(),
+                    tone_field: tone_field.as_deref(),
+                    title: title.as_deref(),
+                    on_pin_add: resolved_add,
+                    clock: ctx.clock,
+                };
+                let resolved = crate::primitives_media_v5::evaluate_image_pinboard(
+                    &eval_input,
+                    |_idx, row, record_id| {
+                        let mut item_ctx = ctx.clone();
+                        if let Ok(mut fields) = holm_map_to_expr(row) {
+                            fields
+                                .entry("_id".to_string())
+                                .or_insert_with(|| ExprValue::Text(record_id.to_string()));
+                            item_ctx.fields = fields;
+                        }
+                        on_pin_tap
+                            .as_ref()
+                            .and_then(|b| self.resolve_binding(b, &item_ctx).ok())
+                    },
+                );
                 self.push_node(
                     ir_node_id,
                     row_key,
                     FlatNodeKind::ImagePinboard {
-                        title: title.clone(),
-                        base_attachment_id: base_attachment_id.clone(),
-                        pins: Vec::new(),
-                        on_pin_add: resolved_add,
+                        title: resolved.title,
+                        base_attachment_id: resolved.base_attachment_id,
+                        pins: resolved.pins,
+                        on_pin_add: resolved.on_pin_add,
                     },
                     Vec::new(),
                 )
             }
-            ViewNodeKind::Filmstrip { title, tone, .. } => self.push_node(
-                ir_node_id,
-                row_key,
-                FlatNodeKind::Filmstrip {
-                    title: title.clone(),
-                    tone: *tone,
-                    items: Vec::new(),
-                },
-                Vec::new(),
-            ),
-            ViewNodeKind::CompareSlider {
+            ViewNodeKind::Filmstrip {
+                data,
                 media_field,
+                date_field,
+                caption,
+                title,
+                tone,
+                on_tap,
+            } => {
+                let rows = parse_query_data_ref(data)
+                    .and_then(|qid| self.evaluated.rows(qid))
+                    .map(<[_]>::to_vec)
+                    .unwrap_or_default();
+                let empty_thumbs = std::collections::BTreeSet::new();
+                let eval_input = crate::primitives_media_v5::FilmstripEvalInput {
+                    rows: &rows,
+                    media_field,
+                    date_field,
+                    caption: caption.as_deref(),
+                    title: title.as_deref(),
+                    tone: *tone,
+                    available_thumb_ids: &empty_thumbs,
+                    clock: ctx.clock,
+                };
+                let resolved = crate::primitives_media_v5::evaluate_filmstrip(
+                    &eval_input,
+                    |_idx, row, record_id| {
+                        let mut item_ctx = ctx.clone();
+                        if let Ok(mut fields) = holm_map_to_expr(row) {
+                            fields
+                                .entry("_id".to_string())
+                                .or_insert_with(|| ExprValue::Text(record_id.to_string()));
+                            item_ctx.fields = fields;
+                        }
+                        on_tap
+                            .as_ref()
+                            .and_then(|b| self.resolve_binding(b, &item_ctx).ok())
+                    },
+                );
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::Filmstrip {
+                        title: resolved.title,
+                        tone: resolved.tone,
+                        items: resolved.items,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::CompareSlider {
+                data,
+                media_field,
+                before_media_field,
+                after_media_field,
                 before_label,
                 after_label,
+                date_field,
                 title,
                 allow_export_card,
-                ..
-            } => self.push_node(
-                ir_node_id,
-                row_key,
-                FlatNodeKind::CompareSlider {
-                    title: title.clone(),
-                    before_label: before_label.clone(),
-                    after_label: after_label.clone(),
-                    allow_export_card: allow_export_card.unwrap_or(false),
-                    dual_record_mode: media_field.is_some(),
-                    pairs: Vec::new(),
-                },
-                Vec::new(),
-            ),
+            } => {
+                let rows = data
+                    .as_deref()
+                    .and_then(parse_query_data_ref)
+                    .and_then(|qid| self.evaluated.rows(qid))
+                    .map(<[_]>::to_vec)
+                    .unwrap_or_default();
+                let eval_input = crate::primitives_media_v5::CompareSliderEvalInput {
+                    rows: &rows,
+                    media_field: media_field.as_deref(),
+                    before_media_field: before_media_field.as_deref(),
+                    after_media_field: after_media_field.as_deref(),
+                    before_label: before_label.as_deref(),
+                    after_label: after_label.as_deref(),
+                    date_field: date_field.as_deref(),
+                    title: title.as_deref(),
+                    allow_export_card: *allow_export_card,
+                    clock: ctx.clock,
+                };
+                let resolved = crate::primitives_media_v5::evaluate_compare_slider(&eval_input);
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::CompareSlider {
+                        title: resolved.title,
+                        before_label: resolved.before_label,
+                        after_label: resolved.after_label,
+                        allow_export_card: resolved.allow_export_card,
+                        dual_record_mode: resolved.dual_record_mode,
+                        pairs: resolved.pairs,
+                    },
+                    Vec::new(),
+                )
+            }
             ViewNodeKind::TactileDial {
                 field,
                 state_key,
@@ -2410,33 +2513,39 @@ impl<'a> ArenaBuilder<'a> {
                 tone,
                 on_change,
             } => {
-                let value = state_key
-                    .as_deref()
-                    .and_then(|k| ctx.state.get(k))
-                    .and_then(|v| match v {
-                        ExprValue::Float(n) => Some(*n),
-                        ExprValue::Int(i) => Some(*i as f64),
-                        _ => None,
-                    })
-                    .unwrap_or(*min)
-                    .clamp(*min, *max);
                 let resolved_change = on_change
                     .as_ref()
                     .and_then(|b| self.resolve_binding(b, ctx).ok());
+                let resolved = crate::primitives_tactile::resolve_tactile_dial(
+                    crate::primitives_tactile::TactileDialEvalInput {
+                        field: field.as_deref(),
+                        state_key: state_key.as_deref(),
+                        label,
+                        min: *min,
+                        max: *max,
+                        step: *step,
+                        unit: unit.as_deref(),
+                        tone: *tone,
+                        on_change: resolved_change,
+                        form_values: None,
+                        page_state: self.effective_state,
+                        is_en: false,
+                    },
+                );
                 self.push_node(
                     ir_node_id,
                     row_key,
                     FlatNodeKind::TactileDial {
-                        field: field.clone(),
-                        state_key: state_key.clone(),
-                        label: label.clone(),
-                        value,
-                        min: *min,
-                        max: *max,
-                        step: *step,
-                        unit: unit.clone(),
-                        tone: *tone,
-                        on_change: resolved_change,
+                        field: resolved.field,
+                        state_key: resolved.state_key,
+                        label: resolved.label,
+                        value: resolved.value,
+                        min: resolved.min,
+                        max: resolved.max,
+                        step: resolved.step,
+                        unit: resolved.unit,
+                        tone: resolved.tone,
+                        on_change: resolved.on_change,
                     },
                     Vec::new(),
                 )

@@ -123,6 +123,11 @@ public final class HolmAppModel {
     public var pendingIslandImportPreview: IslandImportPreview?
     public var isIslandImportSheetPresented: Bool = false
     public var isIslandImportFilePickerPresented: Bool = false
+    // v0.5.0 Stage-2 integrated sheets & 0s direct layout editor state
+    public var isDataToIslandPresented: Bool = false
+    public var isMarkdownSyncPresented: Bool = false
+    public var isThemePacksPresented: Bool = false
+    public var layoutEditorState: DirectLayoutEditorState = DirectLayoutEditorState()
     public var appLanguage: AppLanguage {
         didSet {
             guard oldValue != appLanguage else { return }
@@ -2274,6 +2279,18 @@ public struct HolmApp: App {
                 }
                 .keyboardShortcut("y", modifiers: [.command, .shift])
                 .disabled(appModel.syncCoordinator == nil || appModel.isSyncOverlayPresented)
+
+                Divider()
+
+                Button("从数据创建小岛…") {
+                    appModel.isDataToIslandPresented = true
+                }
+                .disabled(appModel.isSyncOverlayPresented)
+
+                Button("Markdown 文件夹同步…") {
+                    appModel.isMarkdownSyncPresented = true
+                }
+                .disabled(appModel.store.currentIslandId == nil || appModel.isSyncOverlayPresented)
             }
         }
 
@@ -2288,8 +2305,10 @@ public struct HolmApp: App {
                     SyncSettingsView(coordinator: syncCoordinator)
                         .tabItem { Label(isEnglish ? "Sync" : "跨端同步", systemImage: "arrow.triangle.2.circlepath.icloud") }
                 }
+                AgentMcpSettingsView(appModel: appModel)
+                    .tabItem { Label(isEnglish ? "External Assistants" : "外部助手接入", systemImage: "terminal") }
             }
-            .frame(minWidth: 580, minHeight: 540)
+            .frame(minWidth: 640, minHeight: 560)
             .environment(\.locale, appModel.appLanguage.effectiveLocale)
         }
 

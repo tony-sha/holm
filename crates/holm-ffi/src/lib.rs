@@ -7,14 +7,18 @@ uniffi::setup_scaffolding!();
 pub mod archipelago;
 pub mod blueprint;
 pub mod error;
+pub mod evolution;
 pub mod html;
 pub mod import;
+pub mod interop;
+pub mod mcp_admin;
 pub mod media;
 pub mod memory;
 pub mod model_hub;
 pub mod quick_capture;
 pub mod reminders;
 pub mod sync;
+pub mod talk;
 pub mod theme;
 pub mod types;
 
@@ -35,14 +39,18 @@ use holm_validator::{validate_candidate, validate_rollback, DiagnosticError};
 pub use archipelago::*;
 pub use blueprint::*;
 pub use error::HolmFfiError;
+pub use evolution::*;
 pub use html::*;
 pub use import::*;
+pub use interop::*;
+pub use mcp_admin::*;
 pub use media::*;
 pub use memory::*;
 pub use model_hub::*;
 pub use quick_capture::*;
 pub use reminders::*;
 pub use sync::*;
+pub use talk::*;
 pub use theme::*;
 pub use types::*;
 
@@ -435,42 +443,25 @@ impl HolmEngine {
 
     // --- v0.5.0 Phase-0 frozen entry points (implemented or clean Phase-0 stubs for WS-A..WS-F) ---
 
-    /// Offline Talk intent classifier stub (completed by WS-A).
+    /// Offline Talk intent classifier backed by `holm_runtime::talk_intent`.
     pub fn classify_talk_intent(
         &self,
-        _island_id: String,
-        _raw_input: String,
+        island_id: String,
+        raw_input: String,
         locked_mode: Option<FfiTalkMode>,
     ) -> Result<FfiTalkIntentResult, HolmFfiError> {
-        let mode = locked_mode.unwrap_or(FfiTalkMode::Log);
-        Ok(FfiTalkIntentResult {
-            mode,
-            confidence: FfiIntentConfidence::High,
-            score: 1.0,
-            reason_zh: "默认记录模式".to_string(),
-            reason_en: "Default log mode".to_string(),
-            locked: locked_mode.is_some(),
-        })
+        talk::classify_talk_intent_impl(self, island_id, raw_input, locked_mode)
     }
 
-    /// Offline local data QA stub (completed by WS-A).
+    /// Offline local data QA backed by `holm_runtime::qa_engine`.
     pub fn answer_local_data_question(
         &self,
-        _island_id: String,
-        _raw_question: String,
-        _now_ms: i64,
-        _tz_offset_secs: i32,
+        island_id: String,
+        raw_question: String,
+        now_ms: i64,
+        tz_offset_secs: i32,
     ) -> Result<FfiLocalQaAnswer, HolmFfiError> {
-        Ok(FfiLocalQaAnswer {
-            headline_zh: "暂未找到相关记录".to_string(),
-            headline_en: "No matching records found yet".to_string(),
-            primary_value: None,
-            unit: None,
-            matched_count: 0,
-            time_window_label: "全部时间".to_string(),
-            breakdown: Vec::new(),
-            source_query_summary: "local".to_string(),
-        })
+        talk::answer_local_data_question_impl(self, island_id, raw_question, now_ms, tz_offset_secs)
     }
 
     /// Returns the local MCP permission row for `island_id` (defaults to read-only).
@@ -592,49 +583,33 @@ impl HolmEngine {
         Ok(storage.delete_theme_pack(&pack_id)?)
     }
 
-    /// Evolution filmstrip frames stub (completed by WS-D with `ir::diff` summaries).
+    /// Computes chronological, human-readable evolution filmstrip frames using `holm-ir::diff`.
     pub fn list_evolution_frames(
         &self,
         island_id: String,
     ) -> Result<Vec<FfiEvolutionFrame>, HolmFfiError> {
         let storage = self.lock_storage()?;
-        let head_rev_id = storage.get_head_revision(&island_id)?.rev_id;
-        let revisions = storage.list_revisions(&island_id)?;
-        Ok(revisions
-            .into_iter()
-            .map(|r| FfiEvolutionFrame {
-                is_head: r.rev_id == head_rev_id,
-                rev_id: r.rev_id,
-                parent_rev_id: r.parent_rev_id,
-                schema_rev: r.schema_rev,
-                created_at: r.created_at,
-                summary: r.summary,
-                change_lines: Vec::new(),
-            })
-            .collect())
+        evolution::compute_evolution_frames_for_island(&storage, &island_id)
     }
 
-    /// Dominant color extraction stub (completed by WS-E).
+    /// Extracts a deterministic, WCAG-AA-compliant dominant palette from a 32x32 RGBA buffer.
     pub fn extract_dominant_color(
         &self,
-        _rgba_32x32: Vec<u8>,
+        rgba_32x32: Vec<u8>,
         default_accent_hex: String,
         eink_mode: bool,
     ) -> Result<FfiExtractedPalette, HolmFfiError> {
+        let palette = holm_runtime::color_extract::extract_dominant_color(
+            &rgba_32x32,
+            &default_accent_hex,
+            eink_mode,
+        );
         Ok(FfiExtractedPalette {
-            accent_hex: if eink_mode {
-                "#222222".to_string()
-            } else {
-                default_accent_hex
-            },
-            foreground_hex: "#FFFFFF".to_string(),
-            surface_tint_hex: if eink_mode {
-                "#F5F5F5".to_string()
-            } else {
-                "#F4F6FA".to_string()
-            },
-            fell_back_to_default: true,
-            grayscale_degraded: eink_mode,
+            accent_hex: palette.accent_hex,
+            foreground_hex: palette.foreground_hex,
+            surface_tint_hex: palette.surface_tint_hex,
+            fell_back_to_default: palette.fell_back_to_default,
+            grayscale_degraded: palette.grayscale_degraded,
         })
     }
 }

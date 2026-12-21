@@ -1266,6 +1266,72 @@ public actor PreviewMockEngineClient: HolmEngineClient {
         ExtractedPaletteRecord(accentHex: einkMode ? "#222222" : defaultAccentHex, foregroundHex: "#FFFFFF", surfaceTintHex: einkMode ? "#F5F5F5" : "#F4F6FA", fellBackToDefault: true, grayscaleDegraded: einkMode)
     }
 
+    public func exportIslandToMarkdownFolder(islandId: String, entity: String, folderPath: String, nowMs: Int64) async throws -> HolmMarkdownSyncReport {
+        HolmMarkdownSyncReport(exportedCount: 0, importedCount: 0, updatedCount: 0, skippedCount: 0, conflictPaths: [], warnings: [])
+    }
+
+    public func syncIslandWithMarkdownFolder(islandId: String, entity: String, folderPath: String, policy: HolmMarkdownConflictPolicy, nowMs: Int64) async throws -> HolmMarkdownSyncReport {
+        HolmMarkdownSyncReport(exportedCount: 0, importedCount: 0, updatedCount: 0, skippedCount: 0, conflictPaths: [], warnings: [])
+    }
+
+    public func previewDataToIsland(rawBytes: Data, format: HolmDropDataFormat, titleHint: String?, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64, tzOffsetSecs: Int32) async throws -> HolmDataToIslandDetailedPreview {
+        HolmDataToIslandDetailedPreview(
+            detectedFormat: format,
+            suggestedName: islandNameOverride ?? titleHint ?? "新小岛",
+            suggestedTheme: themeOverride ?? "native",
+            suggestedPrimitive: primitiveOverride ?? "list",
+            rowCount: 0,
+            columnHeaders: [],
+            fields: [],
+            previewRows: [],
+            draftIrJson: "{}",
+            warnings: []
+        )
+    }
+
+    public func previewMarkdownFolderToIsland(folderPath: String, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64, tzOffsetSecs: Int32) async throws -> HolmDataToIslandDetailedPreview {
+        HolmDataToIslandDetailedPreview(
+            detectedFormat: .markdownFolder,
+            suggestedName: islandNameOverride ?? "笔记小岛",
+            suggestedTheme: themeOverride ?? "editorial_paper",
+            suggestedPrimitive: primitiveOverride ?? "list",
+            rowCount: 0,
+            columnHeaders: [],
+            fields: [],
+            previewRows: [],
+            draftIrJson: "{}",
+            warnings: []
+        )
+    }
+
+    public func createIslandFromData(rawBytes: Data, format: HolmDropDataFormat, titleHint: String?, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64, tzOffsetSecs: Int32) async throws -> HolmDataToIslandCommitResult {
+        throw HolmEngineError.invalidInput("preview mock does not support creating islands from data")
+    }
+
+    public func createIslandFromMarkdownFolder(folderPath: String, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64, tzOffsetSecs: Int32) async throws -> HolmDataToIslandCommitResult {
+        throw HolmEngineError.invalidInput("preview mock does not support creating islands from Markdown folders")
+    }
+
+    public func applyLayoutTweak(islandId: String, viewId: String, action: DirectLayoutTweakAction, nowMs: Int64, tzOffsetSecs: Int32) async throws -> DirectLayoutTweakOutcome {
+        throw HolmEngineError.invalidInput("preview mock does not support layout tweaks")
+    }
+
+    public func forkIslandFromRevision(sourceIslandId: String, targetRevId: String, newIslandName: String?, copyRecords: Bool, nowMs: Int64) async throws -> ForkIslandResultModel {
+        throw HolmEngineError.invalidInput("preview mock does not support branching islands")
+    }
+
+    public func exportThemePackJson(packId: String) async throws -> String {
+        throw HolmEngineError.invalidInput("preview mock does not support exporting theme packs")
+    }
+
+    public func applyThemePackToIsland(islandId: String, packId: String, nowMs: Int64) async throws -> RevisionInfo {
+        throw HolmEngineError.invalidInput("preview mock does not support applying theme packs")
+    }
+
+    public func clearIslandThemePack(islandId: String, nowMs: Int64) async throws -> RevisionInfo {
+        throw HolmEngineError.invalidInput("preview mock does not support clearing theme packs")
+    }
+
     public func restoreBuiltInSeeds() async throws -> [String] {
         var restored: [String] = []
         for seed in initialSeedIslands {

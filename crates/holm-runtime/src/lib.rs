@@ -2,15 +2,23 @@
 
 pub mod action;
 pub mod arena;
+pub mod color_extract;
 pub mod error;
+pub mod evolution;
 pub mod import;
+pub mod markdown_interop;
 pub mod menubar;
 pub mod primitives_gamify;
+pub mod primitives_media_v5;
 pub mod primitives_space;
+pub mod primitives_tactile;
 pub mod primitives_time;
+pub mod qa_engine;
 pub mod query;
 pub mod quick_capture;
 pub mod reminders;
+pub mod schema_infer;
+pub mod talk_intent;
 pub mod value;
 
 pub use action::{

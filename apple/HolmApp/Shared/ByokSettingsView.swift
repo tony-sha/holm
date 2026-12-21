@@ -43,6 +43,8 @@ public struct PreferencesSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 }
+
+                SensoryPreferencesSection(isEnglish: appModel.appLanguage.isEnglish())
             }
             .navigationTitle(appModel.appLanguage.isEnglish() ? "Preferences" : "偏好设置")
         }
@@ -104,6 +106,8 @@ private struct DesktopMenuBarSettingsTab: View {
                     }
                     .disabled(!appModel.isMenuBarEnabled)
                 }
+
+                SensoryPreferencesSection(isEnglish: appModel.appLanguage.isEnglish())
 
                 Section(appModel.appLanguage.isEnglish() ? "Global Shortcut (Optional)" : "全局快捷键（默认关闭）") {
                     Toggle(
@@ -180,3 +184,33 @@ private struct DesktopMenuBarSettingsTab: View {
     }
 }
 #endif
+
+private struct SensoryPreferencesSection: View {
+    let isEnglish: Bool
+    @State private var soundEnabled: Bool = HolmSensoryEngine.shared.isSoundEnabled
+
+    var body: some View {
+        Section(isEnglish ? "Haptics & Light Sound" : "触感与轻音效") {
+            Toggle(
+                isEnglish ? "Enable synthesized light sound effects" : "开启轻音效反馈",
+                isOn: Binding(
+                    get: { soundEnabled },
+                    set: { enabled in
+                        soundEnabled = enabled
+                        HolmSensoryEngine.shared.setSoundEnabled(enabled)
+                        if enabled {
+                            HolmSensoryEngine.shared.play(.tick)
+                        }
+                    }
+                )
+            )
+            Text(
+                isEnglish
+                    ? "Off by default. Synthesized in memory with zero audio asset files; respects your silent switch."
+                    : "默认关闭。纯代码实时合成，零音频文件体积，并尊重系统静音键。"
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+    }
+}

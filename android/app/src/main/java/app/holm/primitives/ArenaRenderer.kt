@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -645,6 +646,7 @@ private fun RenderNode(
             ) {
                 children.forEach { child ->
                     val fi = child.kind as? FfiFlatNodeKind.FieldInput
+                    val dial = child.kind as? FfiFlatNodeKind.TactileDial
                     if (fi != null) {
                         FormFieldInputRow(
                             spec = fi,
@@ -653,6 +655,41 @@ private fun RenderNode(
                             onValueChange = { updated ->
                                 draftMap[fi.field] = updated
                                 localErrors.remove(fi.field)
+                            },
+                        )
+                    } else if (dial != null) {
+                        val existing = dial.field?.let { fieldName ->
+                            when (val v = draftMap[fieldName]) {
+                                is FfiHolmValue.Float -> v.value
+                                is FfiHolmValue.Int -> v.value.toDouble()
+                                else -> null
+                            }
+                        }
+                        HolmTactileDial(
+                            model = TactileDialModel(
+                                field = dial.field,
+                                stateKey = dial.stateKey,
+                                label = dial.label,
+                                value = dial.value,
+                                min = dial.min,
+                                max = dial.max,
+                                step = dial.step,
+                                unit = dial.unit,
+                                tone = dial.tone?.name?.lowercase(),
+                            ),
+                            externalValue = existing,
+                            onChange = { updated ->
+                                dial.field?.let { fieldName ->
+                                    draftMap[fieldName] = FfiHolmValue.Float(updated)
+                                    localErrors.remove(fieldName)
+                                }
+                                dial.stateKey?.let { key ->
+                                    callbacks.onStateChange(key, FfiHolmValue.Float(updated))
+                                }
+                                dial.onChange?.let { binding ->
+                                    val params = binding.params + ("value" to FfiHolmValue.Float(updated))
+                                    callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
+                                }
                             },
                         )
                     } else {
@@ -936,33 +973,131 @@ private fun RenderNode(
         }
 
         is FfiFlatNodeKind.ImagePinboard -> {
-            Text(
-                text = kind.title ?: "图钉标注板",
-                style = MaterialTheme.typography.labelMedium,
+            val bitmapProvider: (String) -> android.graphics.Bitmap? = { id ->
+                (callbacks.fullImageLoader(id) ?: callbacks.thumbnailLoader(id))?.asAndroidBitmap()
+            }
+            HolmImagePinboard(
+                model = ImagePinboardModel(
+                    title = kind.title,
+                    baseAttachmentId = kind.baseAttachmentId,
+                    pins = kind.pins.map { pin ->
+                        PinboardPinModel(
+                            recordId = pin.recordId,
+                            label = pin.label,
+                            note = pin.note,
+                            xNorm = pin.xNorm,
+                            yNorm = pin.yNorm,
+                            tone = pin.tone?.name?.lowercase(),
+                        )
+                    },
+                ),
+                bitmapLoader = bitmapProvider,
+                onPinTap = { tapped ->
+                    val binding = kind.pins.firstOrNull { it.recordId == tapped.recordId }?.onTap
+                    if (binding != null) {
+                        val params = if (binding.params.containsKey("record_id") || tapped.recordId.isBlank()) {
+                            binding.params
+                        } else {
+                            binding.params + ("record_id" to FfiHolmValue.Text(tapped.recordId))
+                        }
+                        callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
+                    }
+                },
+                onPinAdd = { xNorm, yNorm ->
+                    kind.onPinAdd?.let { binding ->
+                        val params = binding.params + mapOf(
+                            "x" to FfiHolmValue.Float(xNorm),
+                            "y" to FfiHolmValue.Float(yNorm),
+                        )
+                        callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
+                    }
+                },
                 modifier = modifier,
             )
         }
 
         is FfiFlatNodeKind.Filmstrip -> {
-            Text(
-                text = kind.title ?: "时间胶片",
-                style = MaterialTheme.typography.labelMedium,
+            val bitmapProvider: (String) -> android.graphics.Bitmap? = { id ->
+                (callbacks.fullImageLoader(id) ?: callbacks.thumbnailLoader(id))?.asAndroidBitmap()
+            }
+            HolmFilmstrip(
+                model = FilmstripModel(
+                    title = kind.title,
+                    tone = kind.tone?.name?.lowercase(),
+                    items = kind.items.map { item ->
+                        FilmstripItemModel(
+                            recordId = item.recordId,
+                            attachmentId = item.attachmentId,
+                            dateLabel = item.dateLabel,
+                            caption = item.caption,
+                            hasThumb = item.hasThumb,
+                        )
+                    },
+                ),
+                bitmapLoader = bitmapProvider,
+                onTapItem = { tapped ->
+                    val binding = kind.items.firstOrNull { it.recordId == tapped.recordId }?.onTap
+                    if (binding != null) {
+                        val params = if (binding.params.containsKey("record_id") || tapped.recordId.isBlank()) {
+                            binding.params
+                        } else {
+                            binding.params + ("record_id" to FfiHolmValue.Text(tapped.recordId))
+                        }
+                        callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
+                    }
+                },
                 modifier = modifier,
             )
         }
 
         is FfiFlatNodeKind.CompareSlider -> {
-            Text(
-                text = kind.title ?: "前后对比",
-                style = MaterialTheme.typography.labelMedium,
+            val bitmapProvider: (String) -> android.graphics.Bitmap? = { id ->
+                (callbacks.fullImageLoader(id) ?: callbacks.thumbnailLoader(id))?.asAndroidBitmap()
+            }
+            HolmCompareSlider(
+                model = CompareSliderModel(
+                    title = kind.title,
+                    beforeLabel = kind.beforeLabel,
+                    afterLabel = kind.afterLabel,
+                    allowExportCard = kind.allowExportCard,
+                    dualRecordMode = kind.dualRecordMode,
+                    pairs = kind.pairs.map { pair ->
+                        ComparePairItemModel(
+                            recordId = pair.recordId,
+                            beforeAttachmentId = pair.beforeAttachmentId,
+                            afterAttachmentId = pair.afterAttachmentId,
+                            dateLabel = pair.dateLabel,
+                            title = pair.title,
+                        )
+                    },
+                ),
+                bitmapLoader = bitmapProvider,
                 modifier = modifier,
             )
         }
 
         is FfiFlatNodeKind.TactileDial -> {
-            Text(
-                text = "${kind.label}: ${kind.value}${kind.unit.orEmpty()}",
-                style = MaterialTheme.typography.labelMedium,
+            HolmTactileDial(
+                model = TactileDialModel(
+                    field = kind.field,
+                    stateKey = kind.stateKey,
+                    label = kind.label,
+                    value = kind.value,
+                    min = kind.min,
+                    max = kind.max,
+                    step = kind.step,
+                    unit = kind.unit,
+                    tone = kind.tone?.name?.lowercase(),
+                ),
+                onChange = { updated ->
+                    kind.stateKey?.let { key ->
+                        callbacks.onStateChange(key, FfiHolmValue.Float(updated))
+                    }
+                    kind.onChange?.let { binding ->
+                        val params = binding.params + ("value" to FfiHolmValue.Float(updated))
+                        callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
+                    }
+                },
                 modifier = modifier,
             )
         }

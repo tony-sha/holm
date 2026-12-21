@@ -622,54 +622,13 @@ fn validate_view_node_gate1(
         | ViewNodeKind::MediaGallery { .. } => {
             crate::primitives_gamify::validate_gamify_node_gate1(&path, &node.kind, errors);
         }
-        ViewNodeKind::ImagePinboard {
-            x_field,
-            y_field,
-            label,
-            ..
-        } => {
-            if x_field.trim().is_empty() || y_field.trim().is_empty() || label.trim().is_empty() {
-                errors.push(DiagnosticError::sanitized(
-                    1,
-                    &path,
-                    "invalid_image_pinboard",
-                    "non-empty x_field, y_field, and label",
-                    "blank required field",
-                    "Provide valid x_field, y_field, and label for image_pinboard",
-                ));
-            }
+        ViewNodeKind::ImagePinboard { .. }
+        | ViewNodeKind::Filmstrip { .. }
+        | ViewNodeKind::CompareSlider { .. } => {
+            crate::primitives_media_v5::validate_media_v5_node_gate1(&path, &node.kind, errors);
         }
-        ViewNodeKind::Filmstrip {
-            media_field,
-            date_field,
-            ..
-        } => {
-            if media_field.trim().is_empty() || date_field.trim().is_empty() {
-                errors.push(DiagnosticError::sanitized(
-                    1,
-                    &path,
-                    "invalid_filmstrip",
-                    "non-empty media_field and date_field",
-                    "blank required field",
-                    "Provide valid media_field and date_field for filmstrip",
-                ));
-            }
-        }
-        ViewNodeKind::TactileDial { min, max, step, .. }
-            if !min.is_finite()
-                || !max.is_finite()
-                || !step.is_finite()
-                || *min >= *max
-                || *step <= 0.0 =>
-        {
-            errors.push(DiagnosticError::sanitized(
-                1,
-                &path,
-                "invalid_tactile_dial_range",
-                "finite min < max and step > 0",
-                format!("min={min}, max={max}, step={step}"),
-                "Set finite min < max and positive step for tactile_dial",
-            ));
+        ViewNodeKind::TactileDial { .. } => {
+            crate::primitives_tactile::validate_tactile_node_gate1(&path, &node.kind, errors);
         }
         _ => {}
     }
