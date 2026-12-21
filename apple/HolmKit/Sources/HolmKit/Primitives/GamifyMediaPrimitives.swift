@@ -124,9 +124,144 @@ public struct MediaGalleryProps: Sendable, Equatable, Hashable, Codable {
     }
 }
 
+// MARK: - v0.5.0 WS-F Shared Celebration Confetti (<= 28 vector pieces, 1.2s, Reduce Motion aware)
+
+/// Lightweight pure-vector confetti burst used by `StampGrid` target completion and `LiveTimer`
+/// completion celebrations. Non-blocking (`.allowsHitTesting(false)`) and automatically degrades
+/// to a subtle zero-particle opacity fade when `accessibilityReduceMotion` is enabled.
+public struct HolmConfettiBurstView: View {
+    public let triggerToken: Int
+    public let tint: Color
+    public let message: String?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var startTime: Date?
+    @State private var fadeOpacity: Double = 0
+
+    public static let maxPieces = 28
+    public static let durationSeconds: Double = 1.2
+
+    private struct Piece: Sendable {
+        let angle: Double
+        let speed: Double
+        let spin: Double
+        let width: Double
+        let height: Double
+        let colorIndex: Int
+        let drift: Double
+    }
+
+    private static let pieces: [Piece] = (0..<maxPieces).map { i in
+        // Deterministic spread so celebrations never allocate random arrays per frame.
+        let frac = Double(i) / Double(maxPieces)
+        let angle = -Double.pi * 0.88 + frac * Double.pi * 0.76 + Double((i * 17) % 11) * 0.025
+        let speed = 78.0 + Double((i * 37) % 64)
+        let spin = (i.isMultiple(of: 2) ? 1.0 : -1.0) * (180.0 + Double((i * 23) % 180))
+        let w = i.isMultiple(of: 3) ? 7.0 : 5.5
+        let h = i.isMultiple(of: 3) ? 3.5 : 5.5
+        let drift = Double((i % 7) - 3) * 14.0
+        return Piece(angle: angle, speed: speed, spin: spin, width: w, height: h, colorIndex: i % 5, drift: drift)
+    }
+
+    public init(triggerToken: Int, tint: Color = .accentColor, message: String? = nil) {
+        self.triggerToken = triggerToken
+        self.tint = tint
+        self.message = message
+    }
+
+    private func paletteColor(index: Int) -> Color {
+        switch index {
+        case 0: return tint
+        case 1: return .orange
+        case 2: return .green
+        case 3: return .yellow
+        default: return .pink
+        }
+    }
+
+    public var body: some View {
+        ZStack {
+            if reduceMotion {
+                // INV-11: Graceful zero-particle opacity fade when Reduce Motion is enabled.
+                if fadeOpacity > 0.01, let message, !message.isEmpty {
+                    Text(message)
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(tint.opacity(0.16)))
+                        .overlay(Capsule().strokeBorder(tint.opacity(0.5), lineWidth: 1))
+                        .foregroundStyle(tint)
+                        .opacity(fadeOpacity)
+                }
+            } else if let startTime {
+                TimelineView(.animation) { timeline in
+                    let elapsed = timeline.date.timeIntervalSince(startTime)
+                    let t = min(1.0, max(0.0, elapsed / Self.durationSeconds))
+                    if elapsed < Self.durationSeconds {
+                        Canvas { context, size in
+                            let origin = CGPoint(x: size.width * 0.5, y: size.height * 0.42)
+                            let alpha = 1.0 - pow(t, 1.8)
+                            for piece in Self.pieces {
+                                let vx = cos(piece.angle) * piece.speed
+                                let vy = sin(piece.angle) * piece.speed
+                                let gravity = 195.0
+                                let x = origin.x + vx * elapsed + piece.drift * t
+                                let y = origin.y + vy * elapsed + 0.5 * gravity * elapsed * elapsed
+                                let rotation = Angle.degrees(piece.spin * elapsed)
+
+                                var drawCtx = context
+                                drawCtx.opacity = alpha
+                                drawCtx.translateBy(x: x, y: y)
+                                drawCtx.rotate(by: rotation)
+                                let rect = CGRect(
+                                    x: -piece.width * 0.5,
+                                    y: -piece.height * 0.5,
+                                    width: piece.width,
+                                    height: piece.height
+                                )
+                                drawCtx.fill(
+                                    RoundedRectangle(cornerRadius: 1).path(in: rect),
+                                    with: .color(paletteColor(index: piece.colorIndex))
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .onChange(of: triggerToken) { _, newValue in
+            guard newValue > 0 else { return }
+            if reduceMotion {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    fadeOpacity = 1.0
+                }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(900))
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        fadeOpacity = 0.0
+                    }
+                }
+            } else {
+                startTime = Date()
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(1_250))
+                    if let current = startTime, Date().timeIntervalSince(current) >= Self.durationSeconds {
+                        startTime = nil
+                    }
+                }
+            }
+        }
+    }
+}
+
 // MARK: - StampGrid View
 
-/// Tactile stamp-wall check-in grid with current & longest streak badges.
+/// Tactile stamp-wall check-in grid featuring:
+/// - 0.35s press-and-hold charge ring (tap still stamps directly for accessibility)
+/// - Stamp impact rebound (`1.45 -> 0.96 -> 1.0`) + ink-bloom micro-halo + 6 light vector sparks
+/// - Centered date labels with zero clipping (INV-11)
+/// - Target milestone confetti celebration + `HolmSensoryEngine` + `HolmReducedMotion`
 public struct HolmStampGridView: View {
     public let props: StampGridProps
     public let accentColor: Color
@@ -135,7 +270,18 @@ public struct HolmStampGridView: View {
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
-    @State private var recentlyStampedDate: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var recentlyStampedDates: Set<String> = []
+    @State private var chargingDate: String?
+    @State private var chargeProgress: CGFloat = 0
+    @State private var chargeTask: Task<Void, Never>?
+    @State private var impactDate: String?
+    @State private var impactScale: CGFloat = 1.0
+    @State private var haloProgress: CGFloat = 0
+    @State private var celebrationToken = 0
+
+    public static let holdChargeDurationSeconds: Double = 0.35
 
     public init(
         props: StampGridProps,
@@ -154,54 +300,68 @@ public struct HolmStampGridView: View {
     }
 
     private var stampedCount: Int {
-        props.cells.filter(\.stamped).count
+        props.cells.reduce(0) { count, cell in
+            count + ((cell.stamped || recentlyStampedDates.contains(cell.dateIso)) ? 1 : 0)
+        }
     }
 
     private var effectiveTint: Color {
-        DesignTokens.toneColor(props.tone ?? .accent, accent: accentColor)
+        theme.isMonochrome ? theme.textPrimaryColor : DesignTokens.toneColor(props.tone ?? .accent, accent: accentColor)
     }
 
     private let columns = [GridItem(.adaptive(minimum: 48, maximum: 68), spacing: 8)]
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(props.title ?? (HolmKitL10n.isEnglish() ? "Stamp Wall" : "印章打卡墙"))
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                Spacer()
-                HStack(spacing: 6) {
-                    streakBadge(
-                        text: HolmKitL10n.isEnglish()
-                            ? "Streak \(props.currentStreak)d"
-                            : "连击 \(props.currentStreak) 天",
-                        tint: .green
+        ZStack {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text(props.title ?? (HolmKitL10n.isEnglish() ? "Stamp Wall" : "印章打卡墙"))
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    HStack(spacing: 6) {
+                        streakBadge(
+                            text: HolmKitL10n.isEnglish()
+                                ? "Streak \(props.currentStreak)d"
+                                : "连击 \(props.currentStreak) 天",
+                            tint: theme.isMonochrome ? theme.textPrimaryColor : .green
+                        )
+                        streakBadge(
+                            text: "\(stampedCount)/\(props.targetCount)",
+                            tint: effectiveTint
+                        )
+                    }
+                }
+
+                if props.longestStreak > 0 {
+                    Text(
+                        HolmKitL10n.isEnglish()
+                            ? "Best streak: \(props.longestStreak) days · Tap or hold to stamp"
+                            : "最长连续 \(props.longestStreak) 天 · 轻点或长按蓄力盖章"
                     )
-                    streakBadge(
-                        text: "\(stampedCount)/\(props.targetCount)",
-                        tint: effectiveTint
-                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+
+                LazyVGrid(columns: columns, spacing: 8) {
+                    ForEach(props.cells) { cell in
+                        stampCell(cell)
+                    }
                 }
             }
+            .padding(14)
+            .holmThemedCard(theme: theme)
 
-            if props.longestStreak > 0 {
-                Text(
-                    HolmKitL10n.isEnglish()
-                        ? "Best streak: \(props.longestStreak) days · Tap an empty tile to stamp"
-                        : "最长连续 \(props.longestStreak) 天 · 点击空白格立即盖章"
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
-
-            LazyVGrid(columns: columns, spacing: 8) {
-                ForEach(props.cells) { cell in
-                    stampCellButton(cell)
-                }
-            }
+            HolmConfettiBurstView(
+                triggerToken: celebrationToken,
+                tint: effectiveTint,
+                message: HolmKitL10n.isEnglish() ? "Goal reached!" : "达成打卡目标"
+            )
         }
-        .padding(14)
-        .holmThemedCard(theme: theme)
+        .onDisappear {
+            chargeTask?.cancel()
+            chargeTask = nil
+        }
     }
 
     private func streakBadge(text: String, tint: Color) -> some View {
@@ -214,61 +374,210 @@ public struct HolmStampGridView: View {
             .foregroundStyle(tint)
     }
 
-    private func stampCellButton(_ cell: StampGridCellModel) -> some View {
-        let isJustStamped = recentlyStampedDate == cell.dateIso
-        return Button {
-            guard !isPreviewMode, !cell.stamped else { return }
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.55)) {
-                recentlyStampedDate = cell.dateIso
+    private func stampCell(_ cell: StampGridCellModel) -> some View {
+        let isStamped = cell.stamped || recentlyStampedDates.contains(cell.dateIso)
+        let isCharging = chargingDate == cell.dateIso
+        let isImpacting = impactDate == cell.dateIso
+
+        return ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(isStamped ? effectiveTint.opacity(0.14) : Color.primary.opacity(0.02))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(
+                            isStamped ? effectiveTint.opacity(0.62) : Color.primary.opacity(0.14),
+                            style: StrokeStyle(
+                                lineWidth: isStamped ? 1.4 : 1,
+                                dash: isStamped ? [] : [4, 3]
+                            )
+                        )
+                )
+
+            // Hold charge ring (0.35s) — hidden under Reduce Motion.
+            if isCharging && !reduceMotion {
+                Circle()
+                    .trim(from: 0, to: chargeProgress)
+                    .stroke(effectiveTint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .padding(4)
+                    .allowsHitTesting(false)
             }
-            onStamp?(cell)
-        } label: {
+
+            // Ink-bloom halo & 6 light sparks on impact — hidden under Reduce Motion.
+            if isImpacting && !reduceMotion {
+                stampImpactSparks(progress: haloProgress)
+                    .allowsHitTesting(false)
+            }
+
+            // Centered icon + date label with zero clipping (INV-11).
             VStack(spacing: 2) {
-                if cell.stamped || isJustStamped {
+                if isStamped {
                     Image(systemName: props.stampIcon)
                         .font(.system(size: 13, weight: .semibold))
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(effectiveTint)
-                        .rotationEffect(.degrees(isJustStamped ? -8 : 0))
-                        .scaleEffect(isJustStamped ? 1.15 : 1.0)
+                        .rotationEffect(.degrees(isImpacting && !reduceMotion ? -10 : 0))
+                        .scaleEffect(isImpacting && !reduceMotion ? impactScale : 1.0)
                 } else {
                     Image(systemName: "plus")
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(.tertiary)
+                        .scaleEffect(isCharging && !reduceMotion ? 1.0 - 0.25 * chargeProgress : 1.0)
                 }
                 Text(cell.label)
                     .font(.system(size: 9, weight: .medium, design: .monospaced))
-                    .foregroundStyle(cell.stamped ? effectiveTint : .secondary)
+                    .foregroundStyle(isStamped ? effectiveTint : .secondary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.78)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
             }
             .padding(.vertical, 6)
             .padding(.horizontal, 2)
-            .frame(maxWidth: .infinity, minHeight: 46)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(cell.stamped ? effectiveTint.opacity(0.14) : Color.primary.opacity(0.02))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(
-                        cell.stamped ? effectiveTint.opacity(0.6) : Color.primary.opacity(0.14),
-                        style: StrokeStyle(lineWidth: cell.stamped ? 1.4 : 1, dash: cell.stamped ? [] : [4, 3])
-                    )
-            )
         }
-        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, minHeight: 48)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard !isPreviewMode, !isStamped else { return }
+            commitStamp(cell)
+        }
+        .onLongPressGesture(
+            minimumDuration: Self.holdChargeDurationSeconds,
+            maximumDistance: 24,
+            pressing: { pressing in
+                guard !isPreviewMode, !isStamped else { return }
+                if pressing {
+                    beginCharge(for: cell.dateIso)
+                } else {
+                    cancelCharge(for: cell.dateIso)
+                }
+            },
+            perform: {
+                guard !isPreviewMode, !isStamped else { return }
+                cancelCharge(for: cell.dateIso)
+                commitStamp(cell)
+            }
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel(
-            cell.stamped
+            isStamped
                 ? (HolmKitL10n.isEnglish() ? "\(cell.dateIso) stamped" : "\(cell.dateIso) 已盖章")
                 : (HolmKitL10n.isEnglish() ? "Stamp \(cell.dateIso)" : "给 \(cell.dateIso) 盖章")
         )
+        .accessibilityAction {
+            guard !isPreviewMode, !isStamped else { return }
+            commitStamp(cell)
+        }
+    }
+
+    private func stampImpactSparks(progress: CGFloat) -> some View {
+        Canvas { context, size in
+            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.44)
+            let fade = max(0.0, Double(1.0 - progress))
+
+            // Expanding ink-bloom micro-halo.
+            let haloRadius = 8.0 + Double(progress) * 20.0
+            let haloRect = CGRect(
+                x: center.x - haloRadius,
+                y: center.y - haloRadius,
+                width: haloRadius * 2,
+                height: haloRadius * 2
+            )
+            context.opacity = fade * 0.36
+            context.stroke(Circle().path(in: haloRect), with: .color(effectiveTint), lineWidth: 2.0)
+
+            // 6 subtle radial sparks.
+            context.opacity = fade * 0.85
+            for i in 0..<6 {
+                let angle = Double(i) * (2.0 * Double.pi / 6.0) + 0.3
+                let r1 = 10.0 + Double(progress) * 14.0
+                let r2 = r1 + 4.5 * fade
+                var spark = Path()
+                spark.move(to: CGPoint(x: center.x + cos(angle) * r1, y: center.y + sin(angle) * r1))
+                spark.addLine(to: CGPoint(x: center.x + cos(angle) * r2, y: center.y + sin(angle) * r2))
+                context.stroke(spark, with: .color(effectiveTint), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            }
+        }
+    }
+
+    private func beginCharge(for dateIso: String) {
+        chargingDate = dateIso
+        chargeProgress = 0
+        guard !reduceMotion else { return }
+        withAnimation(.linear(duration: Self.holdChargeDurationSeconds)) {
+            chargeProgress = 1.0
+        }
+        chargeTask?.cancel()
+        chargeTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            if Task.isCancelled { return }
+            if chargingDate == dateIso {
+                chargeProgress = 1.0
+            }
+        }
+    }
+
+    private func cancelCharge(for dateIso: String) {
+        chargeTask?.cancel()
+        chargeTask = nil
+        guard chargingDate == dateIso else { return }
+        if reduceMotion {
+            chargingDate = nil
+            chargeProgress = 0
+        } else {
+            withAnimation(.easeOut(duration: 0.14)) {
+                chargeProgress = 0
+            }
+            chargingDate = nil
+        }
+    }
+
+    private func commitStamp(_ cell: StampGridCellModel) {
+        let wasUnderTarget = stampedCount < props.targetCount
+        recentlyStampedDates.insert(cell.dateIso)
+        impactDate = cell.dateIso
+        HolmSensoryEngine.shared.play(.stamp)
+
+        if reduceMotion {
+            impactScale = 1.0
+            haloProgress = 0
+        } else {
+            // Rebound sequence: 1.45 -> 0.96 -> 1.0
+            impactScale = 1.45
+            haloProgress = 0
+            withAnimation(.easeOut(duration: 0.42)) {
+                haloProgress = 1.0
+            }
+            withAnimation(.easeOut(duration: 0.10)) {
+                impactScale = 0.96
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(105))
+                withAnimation(.spring(response: 0.22, dampingFraction: 0.58)) {
+                    impactScale = 1.0
+                }
+                try? await Task.sleep(for: .milliseconds(340))
+                if impactDate == cell.dateIso {
+                    impactDate = nil
+                    haloProgress = 0
+                }
+            }
+        }
+
+        onStamp?(cell)
+
+        if wasUnderTarget && stampedCount >= props.targetCount {
+            celebrationToken += 1
+            HolmSensoryEngine.shared.play(.chime)
+        }
     }
 }
 
 // MARK: - RandomPicker View
 
-/// Playful wheel or blind-box randomizer with crisp reveal animation and optional `onPick` action.
+/// Playful wheel or blind-box randomizer with crisp Y-axis 3D card flip for `blind_box` mode,
+/// sensory cues, and full `HolmReducedMotion` degradation.
 public struct HolmRandomPickerView: View {
     public let props: RandomPickerProps
     public let accentColor: Color
@@ -277,10 +586,14 @@ public struct HolmRandomPickerView: View {
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     @State private var isSpinning = false
     @State private var selectedCandidate: PickerCandidateModel?
     @State private var spinStep = 0
     @State private var spinTask: Task<Void, Never>?
+    @State private var flipAngle: Double = 0
+    @State private var showRevealedFace = false
 
     public init(
         props: RandomPickerProps,
@@ -299,7 +612,7 @@ public struct HolmRandomPickerView: View {
     }
 
     private var effectiveTint: Color {
-        DesignTokens.toneColor(props.tone ?? .accent, accent: accentColor)
+        theme.isMonochrome ? theme.textPrimaryColor : DesignTokens.toneColor(props.tone ?? .accent, accent: accentColor)
     }
 
     private var previewHighlightLabel: String {
@@ -340,28 +653,11 @@ public struct HolmRandomPickerView: View {
                 .foregroundStyle(effectiveTint)
             }
 
-            ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(effectiveTint.opacity(selectedCandidate != nil ? 0.14 : 0.06))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(effectiveTint.opacity(selectedCandidate != nil ? 0.55 : 0.18), lineWidth: 1.2)
-                    )
-                HStack(spacing: 10) {
-                    Image(systemName: props.style == .blindBox ? "shippingbox.fill" : "sparkles")
-                        .font(.title3)
-                        .foregroundStyle(effectiveTint)
-                        .rotationEffect(.degrees(isSpinning ? 16 : 0))
-                    Text(previewHighlightLabel)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 20)
+            if props.style == .blindBox {
+                blindBoxStage
+            } else {
+                wheelStage
             }
-            .animation(.spring(response: 0.25, dampingFraction: 0.72), value: selectedCandidate)
 
             HStack(spacing: 10) {
                 Button {
@@ -377,7 +673,7 @@ public struct HolmRandomPickerView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(effectiveTint))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(theme.isMonochrome ? theme.surfaceColor : .white)
                 }
                 .buttonStyle(.plain)
                 .disabled(isPreviewMode || isSpinning || props.candidates.isEmpty)
@@ -407,21 +703,164 @@ public struct HolmRandomPickerView: View {
         }
     }
 
+    private var wheelStage: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(effectiveTint.opacity(selectedCandidate != nil ? 0.14 : 0.06))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(effectiveTint.opacity(selectedCandidate != nil ? 0.55 : 0.18), lineWidth: 1.2)
+                )
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles")
+                    .font(.title3)
+                    .foregroundStyle(effectiveTint)
+                    .rotationEffect(.degrees(isSpinning && !reduceMotion ? 18 : 0))
+                Text(previewHighlightLabel)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 20)
+        }
+        .holmMotionAnimation(.spring(response: 0.25, dampingFraction: 0.72), value: selectedCandidate)
+    }
+
+    /// Y-axis 3D card flip for `blind_box` mode; degrades cleanly to opacity fade under Reduce Motion.
+    private var blindBoxStage: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(
+                    showRevealedFace
+                        ? effectiveTint.opacity(0.15)
+                        : effectiveTint.opacity(0.08)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(
+                            effectiveTint.opacity(showRevealedFace ? 0.62 : 0.26),
+                            style: StrokeStyle(
+                                lineWidth: showRevealedFace ? 1.5 : 1.2,
+                                dash: showRevealedFace ? [] : [6, 4]
+                            )
+                        )
+                )
+
+            if showRevealedFace, let selected = selectedCandidate {
+                VStack(spacing: 6) {
+                    Image(systemName: "sparkles")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(effectiveTint)
+                    Text(selected.label)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 20)
+                // Mirror text back upright when rotated 180°.
+                .scaleEffect(x: reduceMotion ? 1 : -1, y: 1)
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: "shippingbox.fill")
+                        .font(.title2)
+                        .foregroundStyle(effectiveTint)
+                    Text(
+                        props.candidates.isEmpty
+                            ? (HolmKitL10n.isEnglish() ? "Add candidates first" : "先添加候选选项")
+                            : (isSpinning
+                                ? (HolmKitL10n.isEnglish() ? "Opening..." : "翻牌揭晓中…")
+                                : (HolmKitL10n.isEnglish() ? "Tap to flip blind box" : "点击下方翻开盲盒"))
+                    )
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(theme.textSecondaryColor)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 22)
+            }
+        }
+        .rotation3DEffect(
+            .degrees(reduceMotion ? 0 : flipAngle),
+            axis: (x: 0, y: 1, z: 0),
+            perspective: 0.45
+        )
+        .transition(.opacity)
+    }
+
     private func triggerDraw() {
         guard !isPreviewMode, !isSpinning, !props.candidates.isEmpty else { return }
         let finalChoice = props.candidates.randomElement()!
         isSpinning = true
         spinTask?.cancel()
+
+        if props.style == .blindBox {
+            HolmSensoryEngine.shared.play(.flip)
+            if reduceMotion {
+                spinTask = Task { @MainActor in
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        selectedCandidate = finalChoice
+                        showRevealedFace = true
+                        isSpinning = false
+                    }
+                    HolmSensoryEngine.shared.play(.chime)
+                }
+                return
+            }
+
+            // Reset to sealed face before flipping if already showing a previous result.
+            spinTask = Task { @MainActor in
+                if showRevealedFace {
+                    withAnimation(.easeIn(duration: 0.14)) {
+                        flipAngle = 90
+                    }
+                    try? await Task.sleep(for: .milliseconds(145))
+                    if Task.isCancelled { return }
+                    showRevealedFace = false
+                    flipAngle = 0
+                }
+
+                // Anticipation half-flip -> swap content at 90° -> spring settle at 180°.
+                withAnimation(.easeIn(duration: 0.22)) {
+                    flipAngle = 90
+                }
+                try? await Task.sleep(for: .milliseconds(225))
+                if Task.isCancelled { return }
+
+                selectedCandidate = finalChoice
+                showRevealedFace = true
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.72)) {
+                    flipAngle = 180
+                    isSpinning = false
+                }
+                HolmSensoryEngine.shared.play(.chime)
+            }
+            return
+        }
+
+        // Standard wheel tick-down sequence.
         spinTask = Task { @MainActor in
+            if reduceMotion {
+                withAnimation(.easeOut(duration: 0.15)) {
+                    selectedCandidate = finalChoice
+                    isSpinning = false
+                }
+                HolmSensoryEngine.shared.play(.chime)
+                return
+            }
             for tick in 0..<8 {
                 if Task.isCancelled { return }
                 spinStep = tick
+                HolmSensoryEngine.shared.play(.tick)
                 try? await Task.sleep(for: .milliseconds(55 + tick * 18))
             }
             withAnimation(.spring(response: 0.34, dampingFraction: 0.68)) {
                 selectedCandidate = finalChoice
                 isSpinning = false
             }
+            HolmSensoryEngine.shared.play(.chime)
         }
     }
 }
