@@ -83,31 +83,34 @@ object AgentImageResizer {
 
         try {
             val mainBitmap = scaleDownIfNeeded(rotated, MAX_LONG_EDGE_PX)
-            val thumbBitmap = scaleDownIfNeeded(mainBitmap, MAX_THUMB_LONG_EDGE_PX)
             try {
-                val mainJpeg = compressWithinBudget(
-                    bitmap = mainBitmap,
-                    maxBytes = MAX_MAIN_IMAGE_BYTES,
-                    qualities = intArrayOf(82, 70, 58, 46, 34),
-                )
-                val thumbJpeg = compressWithinBudget(
-                    bitmap = thumbBitmap,
-                    maxBytes = MAX_THUMB_IMAGE_BYTES,
-                    qualities = intArrayOf(72, 58, 44, 32),
-                )
-                val base64 = Base64.encodeToString(mainJpeg, Base64.NO_WRAP)
-                return AgentPendingImage(
-                    attachmentId = null,
-                    mainJpegBytes = mainJpeg,
-                    thumbJpegBytes = thumbJpeg,
-                    width = mainBitmap.width,
-                    height = mainBitmap.height,
-                    dataUrl = "data:image/jpeg;base64,$base64",
-                )
-            } finally {
-                if (thumbBitmap !== mainBitmap && thumbBitmap !== rotated && !thumbBitmap.isRecycled) {
-                    thumbBitmap.recycle()
+                val thumbBitmap = scaleDownIfNeeded(mainBitmap, MAX_THUMB_LONG_EDGE_PX)
+                try {
+                    val mainJpeg = compressWithinBudget(
+                        bitmap = mainBitmap,
+                        maxBytes = MAX_MAIN_IMAGE_BYTES,
+                        qualities = intArrayOf(82, 70, 58, 46, 34),
+                    )
+                    val thumbJpeg = compressWithinBudget(
+                        bitmap = thumbBitmap,
+                        maxBytes = MAX_THUMB_IMAGE_BYTES,
+                        qualities = intArrayOf(72, 58, 44, 32),
+                    )
+                    val base64 = Base64.encodeToString(mainJpeg, Base64.NO_WRAP)
+                    return AgentPendingImage(
+                        attachmentId = null,
+                        mainJpegBytes = mainJpeg,
+                        thumbJpegBytes = thumbJpeg,
+                        width = mainBitmap.width,
+                        height = mainBitmap.height,
+                        dataUrl = "data:image/jpeg;base64,$base64",
+                    )
+                } finally {
+                    if (thumbBitmap !== mainBitmap && thumbBitmap !== rotated && !thumbBitmap.isRecycled) {
+                        thumbBitmap.recycle()
+                    }
                 }
+            } finally {
                 if (mainBitmap !== rotated && !mainBitmap.isRecycled) {
                     mainBitmap.recycle()
                 }

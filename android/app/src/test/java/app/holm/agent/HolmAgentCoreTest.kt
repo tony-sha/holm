@@ -666,4 +666,24 @@ class HolmAgentCoreTest {
             }
         }
     }
+
+    @Test
+    fun sseAccumulatorJoinsMultiChunkIndexedAndAnthropicBlockIndexArgs() {
+        val acc = AndroidToolCallDeltaAccumulator()
+        // OpenAI parallel chunk 0 + Anthropic text-block-offset chunk 1 (`idx_1:toolu_01`)
+        acc.ingest(listOf(AgentToolCall(id = "call_first", name = "query_records", argsJson = "{\"isl")))
+        acc.ingest(listOf(AgentToolCall(id = "idx_0", name = "", argsJson = "and_id\":\"a\"}")))
+        acc.ingest(listOf(AgentToolCall(id = "idx_1:toolu_01", name = "set_theme", argsJson = "")))
+        acc.ingest(listOf(AgentToolCall(id = "idx_1", name = "", argsJson = "{\"style\":\"retro_")))
+        acc.ingest(listOf(AgentToolCall(id = "idx_1", name = "", argsJson = "arcade\"}")))
+
+        val calls = acc.finalizedCalls()
+        assertEquals(2, calls.size)
+        assertEquals("call_first", calls[0].id)
+        assertEquals("query_records", calls[0].name)
+        assertEquals("{\"island_id\":\"a\"}", calls[0].argsJson)
+        assertEquals("toolu_01", calls[1].id)
+        assertEquals("set_theme", calls[1].name)
+        assertEquals("{\"style\":\"retro_arcade\"}", calls[1].argsJson)
+    }
 }

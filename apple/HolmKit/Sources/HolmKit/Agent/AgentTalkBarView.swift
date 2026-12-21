@@ -148,6 +148,7 @@ public final class AgentTalkController {
 
     public private(set) var pendingImage: ResizedAgentImage?
     public private(set) var pendingAttachmentId: String?
+    private var pendingAttachmentSaveTask: Task<String?, Never>?
     public private(set) var transcript: [AgentConversationBubble] = []
     public private(set) var activeIslandId: String?
     public private(set) var isApplyingPreview: Bool = false
@@ -320,12 +321,14 @@ public final class AgentTalkController {
             let resized = try AgentImageResizer.resize(rawData: rawData, includeVisionDataURL: true)
             pendingImage = resized
             pendingAttachmentId = nil
+            pendingAttachmentSaveTask?.cancel()
+            pendingAttachmentSaveTask = nil
             // Persist locally right away when an attachments root is available so GC protection kicks in.
             if let root = attachmentsRootProvider?(), !root.isEmpty {
                 let prepared = resized.asPreparedLocalMedia
                 let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
+                let task = Task<String?, Never> { @MainActor [weak self] in
+                    guard let self else { return nil }
                     if let meta = try? await self.engine.saveMediaAttachment(
                         attachmentsRoot: root,
                         mainBytes: prepared.mainJpegBytes,
@@ -334,9 +337,14 @@ public final class AgentTalkController {
                         height: UInt32(prepared.height),
                         nowMs: nowMs
                     ) {
-                        self.pendingAttachmentId = meta.attachmentId
+                        if !Task.isCancelled {
+                            self.pendingAttachmentId = meta.attachmentId
+                        }
+                        return meta.attachmentId
                     }
+                    return nil
                 }
+                pendingAttachmentSaveTask = task
             }
         } catch {
             noticeBanner = isEn
@@ -347,6 +355,8 @@ public final class AgentTalkController {
     }
 
     public func clearPendingImage() {
+        pendingAttachmentSaveTask?.cancel()
+        pendingAttachmentSaveTask = nil
         pendingImage = nil
         pendingAttachmentId = nil
         Task { await session.clearPendingAttachment() }
@@ -438,18 +448,35 @@ public final class AgentTalkController {
             return
         }
 
+        let inFlightSaveTask = (attachmentIdToSend == nil) ? pendingAttachmentSaveTask : nil
+        pendingAttachmentSaveTask = nil
         pendingImage = nil
         pendingAttachmentId = nil
         if openDrawerIfNeeded {
             onOpenShaperDrawer?(activePreviewProposal)
         }
-        runStream(
-            userText: promptText,
-            islandId: targetIslandId,
-            image: imageToSend,
-            attachmentId: attachmentIdToSend,
-            openDrawerIfNeeded: openDrawerIfNeeded
-        )
+        if let inFlightSaveTask {
+            isRunning = true
+            Task { @MainActor [weak self] in
+                let savedId = await inFlightSaveTask.value
+                guard let self else { return }
+                self.runStream(
+                    userText: promptText,
+                    islandId: targetIslandId,
+                    image: imageToSend,
+                    attachmentId: savedId,
+                    openDrawerIfNeeded: openDrawerIfNeeded
+                )
+            }
+        } else {
+            runStream(
+                userText: promptText,
+                islandId: targetIslandId,
+                image: imageToSend,
+                attachmentId: attachmentIdToSend,
+                openDrawerIfNeeded: openDrawerIfNeeded
+            )
+        }
     }
 
     public func stop() {
@@ -527,7 +554,7 @@ public final class AgentTalkController {
                 _ = try await engine.confirmAgentExportHtml(
                     previewId: proposal.previewId,
                     targetPath: path,
-                    allowedRoots: allowedRoots.isEmpty ? [URL(fileURLWithPath: path).deletingLastPathComponent().path] : allowedRoots,
+                    allowedRoots: allowedRoots,
                     nowMs: nowMs,
                     tzOffsetSecs: tzOffset
                 )
@@ -543,7 +570,7 @@ public final class AgentTalkController {
                 _ = try await engine.confirmAgentSyncMarkdown(
                     previewId: proposal.previewId,
                     targetFolder: folder,
-                    allowedRoots: allowedRoots.isEmpty ? [folder] : allowedRoots,
+                    allowedRoots: allowedRoots,
                     nowMs: nowMs
                 )
                 pendingBatchProposal = nil
@@ -579,7 +606,7 @@ public final class AgentTalkController {
         let fields = proposal.unknownFields.joined(separator: isEn ? ", " : "、")
         let followUp = isEn
             ? "Please add these new fields (\(fields)) to the island structure, preview the change first, and then save the record."
-            : "帮我顺手新增字段（\(fields)）并先展示预览，确认后再把这条记录入库。"
+            : "帮我顺手新增字段（\(fields)）并先展示预览，确认后再保存这条记录。"
         onOpenShaperDrawer?(nil)
         submit(islandId: proposal.islandId ?? activeIslandId, explicitPrompt: followUp, openDrawerIfNeeded: true)
     }
@@ -592,20 +619,19 @@ public final class AgentTalkController {
         guard !isApplyingPreview else { return }
         isApplyingPreview = true
         defer { isApplyingPreview = false }
-        let targetIslandId = activePreviewProposal?.islandId ?? activeIslandId
+        var targetIslandId = activePreviewProposal?.islandId ?? activeIslandId
 
         do {
             if let proposal = activePreviewProposal {
+                let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
                 if let legacyApply {
-                    // For proposals that also populated legacy preview, commit via host.
                     try? await legacyApply()
                 }
-                if proposal.kind == .theme,
-                   let theme = Self.decodeThemeSpec(from: proposal.payloadJson),
-                   let targetIslandId {
-                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-                    _ = try await engine.setIslandTheme(islandId: targetIslandId, theme: theme, nowMs: nowMs)
-                }
+                let committed = try await engine.confirmAgentSandboxPreview(
+                    previewId: proposal.previewId,
+                    nowMs: nowMs
+                )
+                targetIslandId = committed.islandId
                 activePreviewProposal = nil
                 livePreviewTheme = nil
                 if let targetIslandId {
@@ -627,7 +653,11 @@ public final class AgentTalkController {
     }
 
     public func discardActivePreview() {
+        let previewId = activePreviewProposal?.previewId
         activePreviewProposal = nil
+        if let previewId {
+            Task { _ = try? await self.engine.discardAgentSandboxPreview(previewId: previewId) }
+        }
         livePreviewTheme = nil
     }
 
@@ -858,6 +888,9 @@ public struct AgentTalkBarView: View {
         if controller.isRunning {
             return isEnglish ? "Add a steering note mid-run…" : "运行中，可继续输入补充或纠偏…"
         }
+        if style == .floatingCapsule || style == .compact {
+            return isEnglish ? "Log a note, or ask this week…" : "记一杯咖啡，或问本周摄入…"
+        }
         return AgentTalkPlaceholder.sample(islandName: islandName, isEnglish: isEnglish)
     }
 
@@ -893,18 +926,16 @@ public struct AgentTalkBarView: View {
                     .transition(.opacity)
             }
 
-            if style != .compact {
-                if let batch = controller.pendingBatchProposal {
-                    batchConfirmationCard(batch)
-                }
+            if let batch = controller.pendingBatchProposal {
+                batchConfirmationCard(batch)
+            }
 
-                if let fieldProp = controller.pendingFieldAddition {
-                    fieldAdditionChoiceCard(fieldProp)
-                }
+            if let fieldProp = controller.pendingFieldAddition {
+                fieldAdditionChoiceCard(fieldProp)
+            }
 
-                if style == .topBar {
-                    floatingUpperCards
-                }
+            if style == .topBar {
+                floatingUpperCards
             }
         }
         .frame(maxWidth: style == .topBar ? 720 : .infinity, alignment: .center)
@@ -1342,7 +1373,7 @@ public struct AgentTalkBarView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
-                Button(isEnglish ? "Add field & save" : "顺手新增字段并入库") {
+                Button(isEnglish ? "Add field & save" : "顺手新增字段并保存") {
                     controller.chooseAddNewFieldsAndSave()
                 }
                 .buttonStyle(.borderedProminent)

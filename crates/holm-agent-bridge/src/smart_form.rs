@@ -110,7 +110,7 @@ pub fn build_smart_form_prompt_context(
         "current_values": current_values,
         "user_input": user_input,
         "prefs": mem_lines,
-        "instructions": "Return JSON {\"fields\":{...},\"estimated\":[...],\"notes\":{...},\"quick_adjustments\":[{\"field\":\"...\",\"label\":\"...\",\"value\":...}]}. Never overwrite non-empty current_values."
+        "instructions": "Return JSON {\"fields\":{...},\"estimated\":[...],\"notes\":{...},\"quick_adjustments\":[{\"field\":\"...\",\"label\":\"...\",\"value\":...}]}. Never overwrite non-empty current_values. IMPORTANT: write all notes and quick_adjustments labels strictly in the same language as user_input and schema field names (if Chinese, write strictly in Chinese — never mix English)."
     });
     serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string())
 }
@@ -122,6 +122,9 @@ fn strip_numeric_unit(raw: &str) -> Option<f64> {
     for (idx, ch) in trimmed.char_indices() {
         if ch.is_ascii_digit() || (ch == '-' && idx == 0) {
             num.push(ch);
+        } else if ch == ',' && !num.is_empty() && !seen_dot {
+            // Support thousands separators such as "1,200" -> 1200.0 (P2-3).
+            continue;
         } else if ch == '.' && !seen_dot {
             seen_dot = true;
             num.push(ch);
@@ -277,7 +280,13 @@ pub fn validate_and_merge_smart_form_fill(
                         None
                     }
                 },
-                FieldType::Text => fval.as_str().map(|s| Value::String(s.trim().to_string())),
+                FieldType::Text => match fval.as_str() {
+                    Some(s) => Some(Value::String(s.trim().to_string())),
+                    None => {
+                        diagnostics.push(format!("invalid text for '{fname}'"));
+                        None
+                    }
+                },
             };
 
             if let Some(val) = coerced {
@@ -311,14 +320,15 @@ pub fn validate_and_merge_smart_form_fill(
                     .as_f64()
                     .or_else(|| raw_val.as_str().and_then(strip_numeric_unit))
                     .map(|n| json!(clamp_number(n, spec.min, spec.max))),
-                FieldType::Enum => raw_val
-                    .as_str()
-                    .filter(|s| {
-                        spec.enum_values
-                            .as_deref()
-                            .is_some_and(|vals| vals.iter().any(|v| v == *s))
+                FieldType::Enum => raw_val.as_str().and_then(|s| {
+                    let trimmed = s.trim();
+                    spec.enum_values.as_deref().and_then(|vals| {
+                        vals.iter()
+                            .find(|v| v.as_str() == trimmed || v.eq_ignore_ascii_case(trimmed))
+                            .cloned()
+                            .map(Value::String)
                     })
-                    .map(|s| Value::String(s.to_string())),
+                }),
                 _ => Some(raw_val.clone()),
             };
             if let Some(value) = clamped_val {

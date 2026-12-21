@@ -40,6 +40,32 @@ extension LiveHolmEngineClient {
         }
     }
 
+    public func confirmAgentSandboxPreview(
+        previewId: String,
+        nowMs: Int64
+    ) async throws -> AgentSandboxCommitResult {
+        do {
+            let res = try engine.confirmAgentSandboxPreview(previewId: previewId, nowMs: nowMs)
+            return AgentSandboxCommitResult(
+                islandId: res.islandId,
+                revId: res.revId,
+                schemaRev: res.schemaRev,
+                summary: res.summary,
+                isCreate: res.isCreate
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func discardAgentSandboxPreview(previewId: String) async throws -> Bool {
+        do {
+            return try engine.discardAgentSandboxPreview(previewId: previewId)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
     public func confirmAgentExportHtml(
         previewId: String,
         targetPath: String,

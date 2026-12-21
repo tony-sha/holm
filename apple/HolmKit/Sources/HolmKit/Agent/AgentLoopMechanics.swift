@@ -385,11 +385,16 @@ public struct ToolCallDeltaAccumulator: Sendable {
 
     public mutating func ingest(_ deltas: [AgentToolCall]) {
         for delta in deltas {
-            let key = delta.id
-            if let idx = resolveSlotIndex(for: key, name: delta.name) {
-                if !delta.id.isEmpty, !delta.id.hasPrefix("idx_"), slots[idx].id.hasPrefix("idx_") {
-                    idToSlotIndex[delta.id] = idx
-                    slots[idx].id = delta.id
+            // Decode Anthropic `idx_N:real_id` markers so subsequent `idx_N` deltas match the exact slot (P1-3).
+            let (explicitIndex, realId) = Self.parseIndexedId(delta.id)
+            let key = explicitIndex.map { "idx_\($0)" } ?? realId
+            if let idx = resolveSlotIndex(for: realId, indexedKey: key, explicitIndex: explicitIndex, name: delta.name) {
+                if !realId.isEmpty, !realId.hasPrefix("idx_"), slots[idx].id.hasPrefix("idx_") {
+                    idToSlotIndex[realId] = idx
+                    slots[idx].id = realId
+                }
+                if let explicitIndex {
+                    idToSlotIndex["idx_\(explicitIndex)"] = idx
                 }
                 if !delta.name.isEmpty {
                     slots[idx].name = delta.name
@@ -399,10 +404,14 @@ public struct ToolCallDeltaAccumulator: Sendable {
                 }
             } else {
                 let newIndex = slots.count
-                let resolvedId = key.isEmpty ? "call_\(newIndex)" : key
+                let resolvedId = !realId.isEmpty ? realId : (key.isEmpty ? "call_\(newIndex)" : key)
                 slots.append(Slot(id: resolvedId, name: delta.name, argsBuffer: delta.argsJson))
                 idToSlotIndex[resolvedId] = newIndex
-                idToSlotIndex["idx_\(newIndex)"] = newIndex
+                if let explicitIndex {
+                    idToSlotIndex["idx_\(explicitIndex)"] = newIndex
+                } else {
+                    idToSlotIndex["idx_\(newIndex)"] = newIndex
+                }
             }
         }
     }
@@ -419,17 +428,30 @@ public struct ToolCallDeltaAccumulator: Sendable {
         }
     }
 
-    private func resolveSlotIndex(for key: String, name: String) -> Int? {
-        if let idx = idToSlotIndex[key] {
+    private static func parseIndexedId(_ raw: String) -> (Int?, String) {
+        guard raw.hasPrefix("idx_") else { return (nil, raw) }
+        let rest = raw.dropFirst(4)
+        if let colon = rest.firstIndex(of: ":") {
+            let numPart = rest[..<colon]
+            let idPart = String(rest[rest.index(after: colon)...])
+            return (Int(numPart), idPart)
+        }
+        return (Int(rest), "")
+    }
+
+    private func resolveSlotIndex(
+        for realId: String,
+        indexedKey: String,
+        explicitIndex: Int?,
+        name: String
+    ) -> Int? {
+        if !realId.isEmpty, let idx = idToSlotIndex[realId] {
             return idx
         }
-        if key.hasPrefix("idx_"),
-           let parsed = Int(key.dropFirst(4)),
-           slots.indices.contains(parsed)
-        {
-            return parsed
+        if !indexedKey.isEmpty, let idx = idToSlotIndex[indexedKey] {
+            return idx
         }
-        if name.isEmpty, key.isEmpty, !slots.isEmpty {
+        if explicitIndex == nil, name.isEmpty, realId.isEmpty, !slots.isEmpty {
             return slots.count - 1
         }
         return nil

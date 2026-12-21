@@ -29,6 +29,7 @@ public actor HolmAgentSession {
     private var conversation: [AgentChatMessage] = []
     private var steeringQueue: [String] = []
     private var activeRunTask: Task<Void, Never>?
+    private var activeRunId: UUID?
     private var stopRequested: Bool = false
     private var turnLimit: Int
     private var pendingAttachmentId: String?
@@ -107,6 +108,7 @@ public actor HolmAgentSession {
     /// Immediately cancels any in-flight HTTP/SSE request while preserving already-completed results.
     public func stop() {
         stopRequested = true
+        activeRunId = nil
         activeRunTask?.cancel()
         activeRunTask = nil
     }
@@ -130,8 +132,10 @@ public actor HolmAgentSession {
         pendingAttachmentId: String? = nil
     ) -> AsyncStream<AgentEvent> {
         let (stream, continuation) = AsyncStream<AgentEvent>.makeStream()
+        let runId = UUID()
+        activeRunId = runId
         stopRequested = false
-        turnLimit = max(turnLimit, maxTurns)
+        turnLimit = maxTurns
 
         if let pendingAttachmentId, LocalMediaProcessor.isValidAttachmentId(pendingAttachmentId) {
             self.pendingAttachmentId = pendingAttachmentId
@@ -142,6 +146,7 @@ public actor HolmAgentSession {
 
         let task = Task { [weak self] in
             await self?.executeLoop(
+                runId: runId,
                 userText: userText,
                 context: context,
                 attachedImage: attachedImage,
@@ -341,14 +346,19 @@ public actor HolmAgentSession {
     // MARK: - Loop Implementation
 
     private func executeLoop(
+        runId: UUID,
         userText: String,
         context: AgentRunContext,
         attachedImage: ResizedAgentImage?,
         continuation: AsyncStream<AgentEvent>.Continuation
     ) async {
         defer {
-            activeRunTask = nil
-            stopRequested = false
+            // Only clear shared run handles if this task still owns the active run (P1-8).
+            if activeRunId == runId {
+                activeRunId = nil
+                activeRunTask = nil
+                stopRequested = false
+            }
         }
 
         // Offline / unconfigured smooth degradation (zero red-box errors).

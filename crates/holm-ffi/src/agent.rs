@@ -79,6 +79,15 @@ pub struct FfiAgentToolContext {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiAgentSandboxCommitResult {
+    pub island_id: String,
+    pub rev_id: String,
+    pub schema_rev: i64,
+    pub summary: String,
+    pub is_create: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiAgentToolOutput {
     pub ok: bool,
     pub tool_name: String,
@@ -308,11 +317,36 @@ fn write_file_no_follow(path: &Path, bytes: &[u8]) -> Result<(), HolmFfiError> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
         const O_NOFOLLOW: i32 = 0x0100;
-        #[cfg(any(target_os = "linux", target_os = "android"))]
-        const O_NOFOLLOW: i32 = 0x0002_0000;
-        opts.custom_flags(O_NOFOLLOW);
+        #[cfg(all(
+            any(target_os = "linux", target_os = "android"),
+            any(target_arch = "aarch64", target_arch = "arm")
+        ))]
+        const O_NOFOLLOW: i32 = 0x8000;
+        #[cfg(all(
+            any(target_os = "linux", target_os = "android"),
+            any(target_arch = "x86_64", target_arch = "x86")
+        ))]
+        const O_NOFOLLOW: i32 = 0x20000;
+        #[cfg(not(any(
+            target_os = "macos",
+            target_os = "ios",
+            target_os = "freebsd",
+            all(
+                any(target_os = "linux", target_os = "android"),
+                any(
+                    target_arch = "aarch64",
+                    target_arch = "arm",
+                    target_arch = "x86_64",
+                    target_arch = "x86"
+                )
+            )
+        )))]
+        const O_NOFOLLOW: i32 = 0;
+        if O_NOFOLLOW != 0 {
+            opts.custom_flags(O_NOFOLLOW);
+        }
     }
     let mut file = opts.open(path).map_err(|e| HolmFfiError::Runtime {
         message: format!("failed to open export file safely: {e}"),
@@ -419,6 +453,84 @@ impl HolmEngine {
             entries: outcome.undo_entries,
         });
         Ok(undo_token)
+    }
+
+    /// Commits any pending `SandboxPreview` (`.theme`, `.layout`, `.patch`, `.createIsland`, or `.rollback`)
+    /// stored under `preview_id` into SQLite and returns the committed revision metadata (P1-5 / P1-6).
+    pub fn confirm_agent_sandbox_preview(
+        &self,
+        preview_id: String,
+        now_ms: i64,
+    ) -> Result<FfiAgentSandboxCommitResult, HolmFfiError> {
+        let (island_id_opt, summary, candidate_ir_json, patch_json, is_create) = {
+            let mut agent_state = self.agent_state.lock().map_err(|_| HolmFfiError::Runtime {
+                message: "agent state lock poisoned".to_string(),
+            })?;
+            let Some(AgentPendingItem::SandboxPreview {
+                island_id,
+                summary,
+                candidate_ir_json,
+                patch_json,
+                is_create,
+            }) = agent_state.pending.remove(&preview_id)
+            else {
+                return Err(HolmFfiError::NotFound {
+                    message: format!("pending sandbox preview not found: {preview_id}"),
+                });
+            };
+            (island_id, summary, candidate_ir_json, patch_json, is_create)
+        };
+        let storage = self.lock_storage()?;
+        if is_create {
+            let ir: IslandIr =
+                serde_json::from_str(&candidate_ir_json).map_err(|e| HolmFfiError::Runtime {
+                    message: format!("invalid candidate IR JSON: {e}"),
+                })?;
+            let row = storage.create_island(
+                &ir.meta.island_id,
+                &ir.meta.name,
+                &candidate_ir_json,
+                "agent_loop",
+                now_ms,
+            )?;
+            let head = storage.get_head_revision(&row.island_id)?;
+            return Ok(FfiAgentSandboxCommitResult {
+                island_id: row.island_id,
+                rev_id: head.rev_id,
+                schema_rev: head.schema_rev,
+                summary,
+                is_create: true,
+            });
+        }
+        let Some(island_id) = island_id_opt else {
+            return Err(HolmFfiError::InvalidInput {
+                message: "missing island_id for non-create sandbox preview".to_string(),
+            });
+        };
+        let rev = storage.commit_revision(
+            &island_id,
+            None,
+            &candidate_ir_json,
+            patch_json.as_deref(),
+            &summary,
+            patch_json.is_some(),
+            now_ms,
+        )?;
+        Ok(FfiAgentSandboxCommitResult {
+            island_id,
+            rev_id: rev.rev_id,
+            schema_rev: rev.schema_rev,
+            summary,
+            is_create: false,
+        })
+    }
+
+    /// Discards a pending agent preview or confirmation proposal without mutating SQLite.
+    pub fn discard_agent_sandbox_preview(&self, preview_id: String) -> Result<bool, HolmFfiError> {
+        let mut agent_state = self.agent_state.lock().map_err(|_| HolmFfiError::Runtime {
+            message: "agent state lock poisoned".to_string(),
+        })?;
+        Ok(agent_state.pending.remove(&preview_id).is_some())
     }
 
     /// Compiles and safely writes a confirmed `export_html` proposal inside `allowed_roots`.

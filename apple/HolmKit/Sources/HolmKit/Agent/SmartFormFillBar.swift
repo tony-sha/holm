@@ -1444,6 +1444,8 @@ public struct SmartFormEstimatePopover: View {
                             .buttonStyle(.plain)
                         }
                     }
+                    .padding(.horizontal, 2)
+                    .padding(.vertical, 2)
                 }
             }
         }

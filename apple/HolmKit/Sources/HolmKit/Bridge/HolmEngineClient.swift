@@ -32,6 +32,29 @@ public enum HolmEngineError: Error, LocalizedError, Sendable, Equatable {
 
 /// FFI-aligned engine abstraction allowing seamless swap between `PreviewMockEngineClient`
 /// and the UniFFI `HolmCore.xcframework` adapter during integration.
+/// Committed revision metadata returned when confirming an agent sandbox preview (P1-5).
+public struct AgentSandboxCommitResult: Sendable, Equatable {
+    public let islandId: String
+    public let revId: String
+    public let schemaRev: Int64
+    public let summary: String
+    public let isCreate: Bool
+
+    public init(
+        islandId: String,
+        revId: String,
+        schemaRev: Int64,
+        summary: String,
+        isCreate: Bool
+    ) {
+        self.islandId = islandId
+        self.revId = revId
+        self.schemaRev = schemaRev
+        self.summary = summary
+        self.isCreate = isCreate
+    }
+}
+
 public protocol HolmEngineClient: Sendable {
     func listIslands() async throws -> [IslandSummary]
 
@@ -527,6 +550,10 @@ public protocol HolmEngineClient: Sendable {
     func undoAgentAction(undoToken: String, nowMs: Int64) async throws -> Bool
 
     func confirmAgentBatchMutation(previewId: String, nowMs: Int64) async throws -> String
+
+    func confirmAgentSandboxPreview(previewId: String, nowMs: Int64) async throws -> AgentSandboxCommitResult
+
+    func discardAgentSandboxPreview(previewId: String) async throws -> Bool
 
     func confirmAgentExportHtml(
         previewId: String,
@@ -1693,6 +1720,12 @@ public extension HolmEngineClient {
         throw HolmEngineError.coreFailure("当前引擎暂不支持批量确认提交")
     }
 
+    func confirmAgentSandboxPreview(previewId: String, nowMs: Int64) async throws -> AgentSandboxCommitResult {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持预览确认提交")
+    }
+
+    func discardAgentSandboxPreview(previewId: String) async throws -> Bool { false }
+
     func confirmAgentExportHtml(
         previewId: String,
         targetPath: String,
@@ -2572,6 +2605,14 @@ public actor HolmEngineService: ReminderEngineProtocol, CrossIslandGrantManaging
 
     public func confirmAgentBatchMutation(previewId: String, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) async throws -> String {
         try await client.confirmAgentBatchMutation(previewId: previewId, nowMs: nowMs)
+    }
+
+    public func confirmAgentSandboxPreview(previewId: String, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) async throws -> AgentSandboxCommitResult {
+        try await client.confirmAgentSandboxPreview(previewId: previewId, nowMs: nowMs)
+    }
+
+    public func discardAgentSandboxPreview(previewId: String) async throws -> Bool {
+        try await client.discardAgentSandboxPreview(previewId: previewId)
     }
 
     public func confirmAgentExportHtml(previewId: String, targetPath: String, allowedRoots: [String], nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000), tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())) async throws -> String {

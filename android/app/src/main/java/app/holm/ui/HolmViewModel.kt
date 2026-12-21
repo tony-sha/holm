@@ -823,6 +823,34 @@ class HolmViewModel(
         }
     }
 
+    /** Commits a pending `HolmAgentCore` sandbox preview (theme/layout/patch/create/rollback) (P1-6). */
+    fun commitAgentSandboxPreview(previewId: String) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    engine.confirmAgentSandboxPreview(previewId, System.currentTimeMillis())
+                }
+            }.onSuccess { committed ->
+                agentSession.clearSandboxPreview()
+                _state.update { it.copy(showShaperSheet = false, shaperInitialPrompt = "") }
+                refreshIslands(selectIslandId = committed.islandId)
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    /** Discards a pending `HolmAgentCore` sandbox preview without mutating SQLite (P1-6). */
+    fun discardAgentSandboxPreview(previewId: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { engine.discardAgentSandboxPreview(previewId) }
+            }
+            agentSession.clearSandboxPreview()
+            _state.update { it.copy(showShaperSheet = false, shaperInitialPrompt = "") }
+        }
+    }
+
     // --- Model Hub ---
     fun setShowModelSheet(show: Boolean) = _state.update { it.copy(showModelSheet = show) }
 

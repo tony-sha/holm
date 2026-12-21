@@ -76,7 +76,15 @@ class OnDeviceVoiceInput(
             return
         }
         stopListening()
-        val instance = runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull()
+        val instance = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+            ) {
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            } else {
+                SpeechRecognizer.createSpeechRecognizer(context)
+            }
+        }.getOrNull()
         if (instance == null) {
             _state.value = VoiceInputState.QuietFallbackToKeyboard
             return

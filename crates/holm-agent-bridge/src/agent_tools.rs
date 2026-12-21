@@ -56,7 +56,7 @@ pub const AGENT_LOOP_SYSTEM_PROMPT: &str = r#"你是 Holm 的本地智能助手�
 
 工作原则：
 1. 语气自然亲切、简洁务实。禁止向用户提及工具名、JSON、IR、Arena、Token、Gate、Agent、Shaper 等内部术语。
-2. 写单条记录、记忆、待办或提醒时可直接执行并简短回报；若明显属于另一个小岛，自动路由到对应小岛并说明。
+2. 写单条记录、记忆、待办或提醒时可直接执行并简短回报；若明显属于另一个小岛，自动路由到对应小岛并说明。用户明确要求「记一个…/记录…/add…」且内容清楚时，直接选当前岛最匹配实体并补全合理默认值（如今日日期）调用 add_record 落库，勿为可选字段反复追问。
 3. 换主题（set_theme）、调布局（apply_layout_tweak）、改结构（patch_island）、建新岛（create_island）或回滚（preview_rollback）一律只生成预览，等待用户点击应用。
 4. 批量增改删（>=2 条）必须走 propose_batch_mutation 展示旧值→新值确认；export_html / sync_markdown 仅生成确认提案，不得臆造移动端绝对路径。
 5. 遇到未知字段且用户未决定时，先提示用户选择「放备注」或「新增字段」。
@@ -406,7 +406,7 @@ pub fn agent_tool_schemas(profile: AgentToolProfile) -> Vec<Value> {
         fn_def(
             "set_theme",
             "Preview theme",
-            json!({"island_id":{"type":"string"},"style":{"type":"string"},"accent":{"type":"string"},"surface":{"type":"string"},"typography":{"type":"string"},"density":{"type":"string"},"banner":{"type":"string"}}),
+            json!({"island_id":{"type":"string"},"style":{"type":"string","enum":["native","editorial_paper","swiss_brutal","cyber_telemetry","bento_glass","eink_mono","washi_journal","retro_arcade","film_studio","botanical_zen","blueprint_arch","warm_clay"]},"accent":{"type":"string"},"surface":{"type":"string","enum":["auto","clean","textured","glass","flat"]},"typography":{"type":"string","enum":["auto","sans","serif","mono","rounded"]},"density":{"type":"string","enum":["comfortable","compact"]},"banner":{"type":"string","enum":["none","horizon","grid","dots","wash"]}}),
             &["island_id", "style"],
         ),
         fn_def(
@@ -1077,6 +1077,16 @@ pub fn dispatch_agent_tool(
                 );
             }
             let island_id = args.get("island_id").and_then(Value::as_str);
+            if let Some(id) = island_id {
+                if storage.get_island(id).ok().flatten().is_none() {
+                    return AgentToolOutput::err(
+                        tool_name,
+                        meta.side_effect,
+                        "NOT_FOUND",
+                        format!("island not found: {id}"),
+                    );
+                }
+            }
             match storage.create_agent_one_shot_reminder(title, island_id, ts, ctx.now_ms) {
                 Ok(rem) => {
                     let identifier = format!("holm.rem.agent.{}", rem.reminder_id);
@@ -1406,12 +1416,23 @@ pub fn dispatch_agent_tool(
                 .filter(|k| !entity_spec.fields.contains_key(*k))
                 .collect();
             if !unknown_fields.is_empty() {
-                return AgentToolOutput::err(
-                    tool_name,
-                    meta.side_effect,
-                    "SCHEMA_CHOICE_REQUIRED",
-                    format!("unknown fields on '{entity}': {:?}", unknown_fields),
-                );
+                let unknown_owned: Vec<String> = unknown_fields.into_iter().cloned().collect();
+                let payload = json!({
+                    "code": "SCHEMA_CHOICE_REQUIRED",
+                    "island_id": island_id,
+                    "entity": entity,
+                    "unknown_fields": unknown_owned,
+                    "error": format!("unknown fields on '{entity}': {unknown_owned:?}"),
+                });
+                return AgentToolOutput {
+                    tool_name: tool_name.to_string(),
+                    ok: false,
+                    side_effect: meta.side_effect,
+                    error_code: Some("SCHEMA_CHOICE_REQUIRED".to_string()),
+                    payload_json: payload.to_string(),
+                    undo_token: None,
+                    preview_id: None,
+                };
             }
             let payload: BTreeMap<String, Value> = fields_obj
                 .iter()
@@ -1497,6 +1518,26 @@ pub fn dispatch_agent_tool(
                 Ok(pair) => pair,
                 Err(e) => return AgentToolOutput::err(tool_name, meta.side_effect, "NOT_FOUND", e),
             };
+            let Some(entity_spec) = ir.schema.entities.get(entity) else {
+                return AgentToolOutput::err(
+                    tool_name,
+                    meta.side_effect,
+                    "NOT_FOUND",
+                    format!("entity not found: {entity}"),
+                );
+            };
+            let unknown_fields: Vec<&String> = fields_obj
+                .keys()
+                .filter(|k| !entity_spec.fields.contains_key(*k))
+                .collect();
+            if !unknown_fields.is_empty() {
+                return AgentToolOutput::err(
+                    tool_name,
+                    meta.side_effect,
+                    "INVALID_ARG",
+                    format!("unknown fields on '{entity}': {unknown_fields:?}"),
+                );
+            }
             let prev = match storage.get_record(island_id, entity, record_id) {
                 Ok(Some(r)) => r,
                 Ok(None) => {
@@ -1521,6 +1562,11 @@ pub fn dispatch_agent_tool(
                 .iter()
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect();
+            // Record explicit Null for keys added by this update so undo restores the exact prior key set (P2-2).
+            let mut restore_payload = prev.payload.clone();
+            for k in partial.keys() {
+                restore_payload.entry(k.clone()).or_insert(Value::Null);
+            }
             match storage.update_record(
                 island_id, entity, record_id, schema_rev, partial, &binding, ctx.now_ms,
             ) {
@@ -1530,7 +1576,7 @@ pub fn dispatch_agent_tool(
                         entity: entity.to_string(),
                         record_id: record_id.to_string(),
                         schema_rev: prev.schema_rev,
-                        previous_payload: prev.payload,
+                        previous_payload: restore_payload,
                     });
                     AgentToolOutput::ok(
                         tool_name,
@@ -1759,6 +1805,14 @@ pub fn dispatch_agent_tool(
                 .and_then(Value::as_str)
                 .unwrap_or("template_synthetic")
                 .to_string();
+            if mode != "template_synthetic" && mode != "full_archive" {
+                return AgentToolOutput::err(
+                    tool_name,
+                    meta.side_effect,
+                    "INVALID_ARG",
+                    format!("invalid export mode '{mode}'; expected 'template_synthetic' or 'full_archive'"),
+                );
+            }
             let locale = args
                 .get("locale")
                 .and_then(Value::as_str)

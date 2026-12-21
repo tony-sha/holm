@@ -1018,6 +1018,10 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -1125,6 +1129,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_confirm_agent_batch_mutation(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_confirm_agent_export_html(
 ): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_confirm_agent_sandbox_preview(
+): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_confirm_agent_sync_markdown(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_create_agent_session(
@@ -1146,6 +1152,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_delete_record(
 fun uniffi_holm_ffi_checksum_method_holmengine_delete_shaper_memory(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_delete_theme_pack(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_discard_agent_sandbox_preview(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_discard_shape(
 ): Short
@@ -1440,6 +1448,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_confirm_agent_batch_mutation(`ptr`: Poi
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_confirm_agent_export_html(`ptr`: Pointer,`previewId`: RustBuffer.ByValue,`targetPath`: RustBuffer.ByValue,`allowedRoots`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_confirm_agent_sandbox_preview(`ptr`: Pointer,`previewId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_confirm_agent_sync_markdown(`ptr`: Pointer,`previewId`: RustBuffer.ByValue,`targetFolder`: RustBuffer.ByValue,`allowedRoots`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_create_agent_session(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1461,6 +1471,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_delete_record(`ptr`: Pointer,`islandId`
 fun uniffi_holm_ffi_fn_method_holmengine_delete_shaper_memory(`ptr`: Pointer,`memoryId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_holm_ffi_fn_method_holmengine_delete_theme_pack(`ptr`: Pointer,`packId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
+fun uniffi_holm_ffi_fn_method_holmengine_discard_agent_sandbox_preview(`ptr`: Pointer,`previewId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
 fun uniffi_holm_ffi_fn_method_holmengine_discard_shape(`ptr`: Pointer,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
@@ -1958,6 +1970,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_confirm_agent_export_html() != 39107.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_confirm_agent_sandbox_preview() != 16474.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_confirm_agent_sync_markdown() != 64159.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1989,6 +2004,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_delete_theme_pack() != 44410.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_discard_agent_sandbox_preview() != 19438.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_discard_shape() != 44837.toShort()) {
@@ -2864,6 +2882,12 @@ public interface HolmEngineInterface {
     fun `confirmAgentExportHtml`(`previewId`: kotlin.String, `targetPath`: kotlin.String, `allowedRoots`: List<kotlin.String>, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): kotlin.String
     
     /**
+     * Commits any pending `SandboxPreview` (`.theme`, `.layout`, `.patch`, `.createIsland`, or `.rollback`)
+     * stored under `preview_id` into SQLite and returns the committed revision metadata (P1-5 / P1-6).
+     */
+    fun `confirmAgentSandboxPreview`(`previewId`: kotlin.String, `nowMs`: kotlin.Long): FfiAgentSandboxCommitResult
+    
+    /**
      * Executes a confirmed `sync_markdown` proposal inside `allowed_roots`,
      * explicitly mapping `AgentMarkdownConflictPolicy` -> `FfiMarkdownConflictPolicy::{PreferFile, PreferHolm, Skip}`.
      */
@@ -2912,6 +2936,11 @@ public interface HolmEngineInterface {
      * Deletes a locally saved theme pack by `pack_id`. Never writes to `oplog`.
      */
     fun `deleteThemePack`(`packId`: kotlin.String): kotlin.Boolean
+    
+    /**
+     * Discards a pending agent preview or confirmation proposal without mutating SQLite.
+     */
+    fun `discardAgentSandboxPreview`(`previewId`: kotlin.String): kotlin.Boolean
     
     /**
      * Discards an active Shaper session with zero storage side effects.
@@ -3802,6 +3831,23 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 
     
     /**
+     * Commits any pending `SandboxPreview` (`.theme`, `.layout`, `.patch`, `.createIsland`, or `.rollback`)
+     * stored under `preview_id` into SQLite and returns the committed revision metadata (P1-5 / P1-6).
+     */
+    @Throws(HolmFfiException::class)override fun `confirmAgentSandboxPreview`(`previewId`: kotlin.String, `nowMs`: kotlin.Long): FfiAgentSandboxCommitResult {
+            return FfiConverterTypeFfiAgentSandboxCommitResult.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_confirm_agent_sandbox_preview(
+        it, FfiConverterString.lower(`previewId`),FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Executes a confirmed `sync_markdown` proposal inside `allowed_roots`,
      * explicitly mapping `AgentMarkdownConflictPolicy` -> `FfiMarkdownConflictPolicy::{PreferFile, PreferHolm, Skip}`.
      */
@@ -3962,6 +4008,22 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_delete_theme_pack(
         it, FfiConverterString.lower(`packId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Discards a pending agent preview or confirmation proposal without mutating SQLite.
+     */
+    @Throws(HolmFfiException::class)override fun `discardAgentSandboxPreview`(`previewId`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_discard_agent_sandbox_preview(
+        it, FfiConverterString.lower(`previewId`),_status)
 }
     }
     )
@@ -5899,6 +5961,50 @@ public object FfiConverterTypeFfiAgentMessage: FfiConverterRustBuffer<FfiAgentMe
             FfiConverterOptionalString.write(value.`uiMetaJson`, buf)
             FfiConverterBoolean.write(value.`isCompacted`, buf)
             FfiConverterLong.write(value.`createdAt`, buf)
+    }
+}
+
+
+
+data class FfiAgentSandboxCommitResult (
+    var `islandId`: kotlin.String, 
+    var `revId`: kotlin.String, 
+    var `schemaRev`: kotlin.Long, 
+    var `summary`: kotlin.String, 
+    var `isCreate`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiAgentSandboxCommitResult: FfiConverterRustBuffer<FfiAgentSandboxCommitResult> {
+    override fun read(buf: ByteBuffer): FfiAgentSandboxCommitResult {
+        return FfiAgentSandboxCommitResult(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiAgentSandboxCommitResult) = (
+            FfiConverterString.allocationSize(value.`islandId`) +
+            FfiConverterString.allocationSize(value.`revId`) +
+            FfiConverterLong.allocationSize(value.`schemaRev`) +
+            FfiConverterString.allocationSize(value.`summary`) +
+            FfiConverterBoolean.allocationSize(value.`isCreate`)
+    )
+
+    override fun write(value: FfiAgentSandboxCommitResult, buf: ByteBuffer) {
+            FfiConverterString.write(value.`islandId`, buf)
+            FfiConverterString.write(value.`revId`, buf)
+            FfiConverterLong.write(value.`schemaRev`, buf)
+            FfiConverterString.write(value.`summary`, buf)
+            FfiConverterBoolean.write(value.`isCreate`, buf)
     }
 }
 

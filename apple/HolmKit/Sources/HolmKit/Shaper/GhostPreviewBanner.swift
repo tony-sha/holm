@@ -207,7 +207,7 @@ public struct GhostPreviewBanner: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(HolmKitL10n.isEnglish() ? "Ghost Sandbox Preview" : "Ghost 沙箱真实数据预览")
+                        Text(HolmKitL10n.isEnglish() ? "Sandbox Preview" : "沙箱效果预览")
                             .font(.subheadline.weight(.semibold))
                         if refinementRound > 0 {
                             Text(HolmKitL10n.isEnglish() ? "Round \(refinementRound + 1)" : "第 \(refinementRound + 1) 轮")

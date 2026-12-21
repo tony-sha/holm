@@ -652,7 +652,12 @@ fun HolmRootApp(
                                     onRequestExportFileTarget = { confirm ->
                                         viewModel.agentSession.dismissConfirmation()
                                         if (confirm.toolName == "export_html") {
-                                            onExportHtml(FfiHtmlExportMode.TEMPLATE_SYNTHETIC)
+                                            val exportMode = if (confirm.exportMode == "full_archive") {
+                                                FfiHtmlExportMode.FULL_ARCHIVE
+                                            } else {
+                                                FfiHtmlExportMode.TEMPLATE_SYNTHETIC
+                                            }
+                                            onExportHtml(exportMode)
                                         } else {
                                             viewModel.setShowMarkdownSyncSheet(true)
                                         }
@@ -748,6 +753,12 @@ fun HolmRootApp(
                     onOpenModelSettings = {
                         viewModel.closeShaper()
                         viewModel.setShowModelSheet(true)
+                    },
+                    onConfirmAgentPreview = { previewId ->
+                        viewModel.commitAgentSandboxPreview(previewId)
+                    },
+                    onDiscardAgentPreview = { previewId ->
+                        viewModel.discardAgentSandboxPreview(previewId)
                     },
                     onCommitApplied = { id -> viewModel.refreshIslands(id) },
                     onDismiss = { viewModel.closeShaper() },

@@ -83,13 +83,13 @@
     <string name="theme_banner_label">Banner</string>
 
     <!-- Shaper -->
-    <string name="shaper_title">Shaper</string>
+    <string name="shaper_title">Shape</string>
     <string name="shaper_mode_patch">Refine this island</string>
     <string name="shaper_mode_create">Create new island</string>
     <string name="shaper_prompt_hint">Describe what to add, change, or build…</string>
     <string name="shaper_run">Shape</string>
     <string name="shaper_running">Shaping in background… (Attempt %1$d)</string>
-    <string name="shaper_preview_title">Ghost Preview</string>
+    <string name="shaper_preview_title">Sandbox Preview</string>
     <string name="shaper_apply_changes">Apply changes</string>
     <string name="shaper_discard">Discard</string>
     <string name="shaper_no_model_title">Configure an AI model first</string>

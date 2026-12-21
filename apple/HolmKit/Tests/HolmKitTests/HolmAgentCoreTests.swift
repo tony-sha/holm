@@ -1016,4 +1016,17 @@ final class HolmAgentCoreTests: XCTestCase {
         XCTAssertEqual(resp.toolCalls[0].name, "query_records")
         XCTAssertEqual(resp.toolCalls[0].argsJson, "{\"island_id\":\"caffeine_tracker\"}")
     }
+
+    func testToolCallDeltaAccumulatorHandlesAnthropicBlockIndexAfterTextBlock() {
+        var acc = ToolCallDeltaAccumulator()
+        // Preceding text block occupied index 0, so tool_use starts at index 1 (`idx_1:toolu_01`).
+        acc.ingest([AgentToolCall(id: "idx_1:toolu_01", name: "set_theme", argsJson: "")])
+        acc.ingest([AgentToolCall(id: "idx_1", name: "", argsJson: "{\"style\":\"retro_")])
+        acc.ingest([AgentToolCall(id: "idx_1", name: "", argsJson: "arcade\"}")])
+        let calls = acc.finalizedCalls()
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertEqual(calls[0].id, "toolu_01")
+        XCTAssertEqual(calls[0].name, "set_theme")
+        XCTAssertEqual(calls[0].argsJson, "{\"style\":\"retro_arcade\"}")
+    }
 }

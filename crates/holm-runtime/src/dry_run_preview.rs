@@ -237,6 +237,8 @@ pub fn run_dry_run_preview(
                             | FlatNodeKind::Chart { .. }
                             | FlatNodeKind::HeatmapGrid { .. }
                             | FlatNodeKind::Timeline { .. }
+                            | FlatNodeKind::KanbanBoard { .. }
+                            | FlatNodeKind::MediaGallery { .. }
                     )
                 });
                 if has_data_widget && matched_rows == 0 && total_island_rows > 0 {

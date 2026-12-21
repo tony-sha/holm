@@ -164,6 +164,7 @@ data class AgentPendingConfirmation(
     val detailLines: List<String> = emptyList(),
     val suggestedFileName: String? = null,
     val islandId: String? = null,
+    val exportMode: String? = null,
 )
 
 /**
@@ -269,6 +270,9 @@ interface AgentEngineBridge {
     fun dispatchAgentTool(ctx: FfiAgentToolContext, toolName: String, argsJson: String): FfiAgentToolOutput
     fun undoAgentAction(undoToken: String, nowMs: Long): Boolean
     fun confirmAgentBatchMutation(previewId: String, nowMs: Long): String
+    fun confirmAgentSandboxPreview(previewId: String, nowMs: Long): uniffi.holm_ffi.FfiAgentSandboxCommitResult =
+        error("not implemented")
+    fun discardAgentSandboxPreview(previewId: String): Boolean = false
     fun confirmAgentExportHtml(
         previewId: String,
         targetPath: String,

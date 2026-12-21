@@ -83,13 +83,13 @@
     <string name="theme_banner_label">氛围头图</string>
 
     <!-- Shaper -->
-    <string name="shaper_title">Shaper 塑形</string>
+    <string name="shaper_title">塑形</string>
     <string name="shaper_mode_patch">塑形当前小岛</string>
     <string name="shaper_mode_create">新建小岛</string>
     <string name="shaper_prompt_hint">描述你想新增、修改或创建的功能…</string>
     <string name="shaper_run">开始塑形</string>
     <string name="shaper_running">后台塑形中…（第 %1$d 次尝试）</string>
-    <string name="shaper_preview_title">Ghost 预览</string>
+    <string name="shaper_preview_title">沙箱效果预览</string>
     <string name="shaper_apply_changes">应用变更</string>
     <string name="shaper_discard">丢弃</string>
     <string name="shaper_no_model_title">请先配置 AI 模型</string>

@@ -1291,14 +1291,43 @@ pub fn build_agent_chat_request(
                         msgs.push(json!({ "role": "assistant", "content": content }));
                     }
                     AgentMessageRole::Tool => {
-                        msgs.push(json!({
-                            "role": "user",
-                            "content": [{
-                                "type": "tool_result",
-                                "tool_use_id": m.tool_call_id.clone().unwrap_or_default(),
-                                "content": m.content_text,
-                            }]
-                        }));
+                        let tool_block = json!({
+                            "type": "tool_result",
+                            "tool_use_id": m.tool_call_id.clone().unwrap_or_default(),
+                            "content": m.content_text,
+                        });
+                        // Coalesce consecutive tool results into a single Anthropic `user` turn (P1-4).
+                        let merged = if let Some(last) = msgs.last_mut() {
+                            if last.get("role").and_then(Value::as_str) == Some("user") {
+                                if let Some(arr) =
+                                    last.get_mut("content").and_then(Value::as_array_mut)
+                                {
+                                    let all_tool_results = !arr.is_empty()
+                                        && arr.iter().all(|b| {
+                                            b.get("type").and_then(Value::as_str)
+                                                == Some("tool_result")
+                                        });
+                                    if all_tool_results {
+                                        arr.push(tool_block.clone());
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                } else {
+                                    false
+                                }
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        };
+                        if !merged {
+                            msgs.push(json!({
+                                "role": "user",
+                                "content": [tool_block]
+                            }));
+                        }
                     }
                 }
             }
@@ -1426,10 +1455,11 @@ pub fn build_agent_chat_request(
                     );
                 }
             }
+            let gemini_model_id = model_id.strip_prefix("models/").unwrap_or(model_id);
             let url = if params.stream {
-                format!("{base}/models/{model_id}:streamGenerateContent?alt=sse")
+                format!("{base}/models/{gemini_model_id}:streamGenerateContent?alt=sse")
             } else {
-                format!("{base}/models/{model_id}:generateContent")
+                format!("{base}/models/{gemini_model_id}:generateContent")
             };
             Ok(LlmHttpRequestSpec {
                 method: HttpMethod::Post,
@@ -1586,6 +1616,9 @@ pub fn parse_agent_chat_response(
                 .and_then(Value::as_array)
             {
                 for (idx, part) in parts.iter().enumerate() {
+                    if part.get("thought").and_then(Value::as_bool) == Some(true) {
+                        continue;
+                    }
                     if let Some(t) = part.get("text").and_then(Value::as_str) {
                         text.push_str(t);
                     }
@@ -1718,12 +1751,20 @@ pub fn parse_agent_sse_chunk(protocol: ProtocolFamily, data_line: &str) -> Agent
                 "content_block_start" => {
                     if let Some(cb) = val.get("content_block") {
                         if cb.get("type").and_then(Value::as_str) == Some("tool_use") {
+                            let idx = val.get("index").and_then(Value::as_u64);
+                            let raw_id = cb
+                                .get("id")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            let block_id = match (idx, raw_id.is_empty()) {
+                                (Some(i), true) => format!("idx_{i}"),
+                                // Encode block index alongside real tool_use id so callers map `idx_N` deltas exactly (P1-3).
+                                (Some(i), false) => format!("idx_{i}:{raw_id}"),
+                                (None, _) => raw_id,
+                            };
                             tool_call_deltas.push(AgentToolCall {
-                                id: cb
-                                    .get("id")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("")
-                                    .to_string(),
+                                id: block_id,
                                 name: cb
                                     .get("name")
                                     .and_then(Value::as_str)
@@ -1826,4 +1867,147 @@ pub fn should_strip_images_on_error(http_status: Option<u16>, raw_body: &str) ->
         || lower.contains("vision")
         || lower.contains("does not support image")
         || lower.contains("image input")
+}
+
+#[cfg(test)]
+mod agent_protocol_regression_tests {
+    use super::*;
+
+    #[test]
+    fn p1_3_anthropic_sse_encodes_block_index_when_preceded_by_text_block() {
+        let start_ev = r#"{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_01","name":"set_theme"}}"#;
+        let delta_ev = r#"{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"style\":\"retro_arcade\"}"}}"#;
+
+        let parsed_start = parse_agent_sse_chunk(ProtocolFamily::AnthropicMessages, start_ev);
+        assert_eq!(parsed_start.tool_call_deltas.len(), 1);
+        assert_eq!(parsed_start.tool_call_deltas[0].id, "idx_1:toolu_01");
+        assert_eq!(parsed_start.tool_call_deltas[0].name, "set_theme");
+
+        let parsed_delta = parse_agent_sse_chunk(ProtocolFamily::AnthropicMessages, delta_ev);
+        assert_eq!(parsed_delta.tool_call_deltas.len(), 1);
+        assert_eq!(parsed_delta.tool_call_deltas[0].id, "idx_1");
+        assert_eq!(
+            parsed_delta.tool_call_deltas[0].args_json,
+            r#"{"style":"retro_arcade"}"#
+        );
+    }
+
+    #[test]
+    fn p1_4_anthropic_coalesces_consecutive_tool_results_into_single_user_turn() {
+        let req = build_agent_chat_request(&AgentChatRequestParams {
+            protocol: ProtocolFamily::AnthropicMessages,
+            base_url: "https://api.anthropic.com".to_string(),
+            model_id: "claude-sonnet-4".to_string(),
+            system_prompt: "hi".to_string(),
+            messages: vec![
+                AgentChatMessage {
+                    role: AgentMessageRole::User,
+                    content_text: "check both".to_string(),
+                    tool_calls: vec![],
+                    tool_call_id: None,
+                    tool_name: None,
+                    image_data_url: None,
+                },
+                AgentChatMessage {
+                    role: AgentMessageRole::Assistant,
+                    content_text: String::new(),
+                    tool_calls: vec![
+                        AgentToolCall {
+                            id: "t1".to_string(),
+                            name: "list_islands".to_string(),
+                            args_json: "{}".to_string(),
+                        },
+                        AgentToolCall {
+                            id: "t2".to_string(),
+                            name: "list_memories".to_string(),
+                            args_json: "{}".to_string(),
+                        },
+                    ],
+                    tool_call_id: None,
+                    tool_name: None,
+                    image_data_url: None,
+                },
+                AgentChatMessage {
+                    role: AgentMessageRole::Tool,
+                    content_text: "{\"ok\":true,\"a\":1}".to_string(),
+                    tool_calls: vec![],
+                    tool_call_id: Some("t1".to_string()),
+                    tool_name: Some("list_islands".to_string()),
+                    image_data_url: None,
+                },
+                AgentChatMessage {
+                    role: AgentMessageRole::Tool,
+                    content_text: "{\"ok\":true,\"b\":2}".to_string(),
+                    tool_calls: vec![],
+                    tool_call_id: Some("t2".to_string()),
+                    tool_name: Some("list_memories".to_string()),
+                    image_data_url: None,
+                },
+            ],
+            tools_json: None,
+            max_tokens: Some(1024),
+            temperature: 0.2,
+            is_reasoning_model: Some(false),
+            stream: false,
+            has_api_key: true,
+            timeout_secs: 30,
+        })
+        .expect("build anthropic request");
+        let body: Value = serde_json::from_str(req.body_json.as_deref().unwrap()).unwrap();
+        let msgs = body["messages"].as_array().unwrap();
+        assert_eq!(msgs.len(), 3, "expected user, assistant, coalesced user");
+        assert_eq!(msgs[2]["role"], "user");
+        let blocks = msgs[2]["content"].as_array().unwrap();
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0]["tool_use_id"], "t1");
+        assert_eq!(blocks[1]["tool_use_id"], "t2");
+    }
+
+    #[test]
+    fn p1_4_gemini_skips_thought_parts_and_strips_models_prefix() {
+        let req = build_agent_chat_request(&AgentChatRequestParams {
+            protocol: ProtocolFamily::GeminiGenerateContent,
+            base_url: "https://generativelanguage.googleapis.com/v1beta".to_string(),
+            model_id: "models/gemini-2.5-flash".to_string(),
+            system_prompt: String::new(),
+            messages: vec![AgentChatMessage {
+                role: AgentMessageRole::User,
+                content_text: "hello".to_string(),
+                tool_calls: vec![],
+                tool_call_id: None,
+                tool_name: None,
+                image_data_url: None,
+            }],
+            tools_json: None,
+            max_tokens: None,
+            temperature: 0.2,
+            is_reasoning_model: Some(false),
+            stream: false,
+            has_api_key: true,
+            timeout_secs: 30,
+        })
+        .expect("build gemini request");
+        assert!(
+            req.url.contains("/models/gemini-2.5-flash:generateContent"),
+            "unexpected URL: {}",
+            req.url
+        );
+        assert!(!req.url.contains("/models/models/"));
+
+        let resp_raw = r#"{
+            "candidates": [{
+                "content": {
+                    "parts": [
+                        {"thought": true, "text": "internal secret chain of thought"},
+                        {"text": "Hello!"}
+                    ]
+                },
+                "finishReason": "STOP"
+            }]
+        }"#;
+        let parsed =
+            parse_agent_chat_response(ProtocolFamily::GeminiGenerateContent, resp_raw).unwrap();
+        assert_eq!(parsed.text, "Hello!");
+        assert!(!parsed.text.contains("internal secret"));
+    }
 }

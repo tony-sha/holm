@@ -27,7 +27,7 @@
 
 ---
 
-**Holm** (*Old Norse for "small island"*) is a **local-first**, **malleable software** runtime built with **SwiftUI + Rust** for the AI agent era. Instead of forcing you into rigid SaaS templates or embedded WebViews, Holm renders personal tools (**"Islands"**) as true native apps (SwiftUI today, Jetpack Compose next) backed by **SQLite E2EE** sync, **offline single-file HTML** export/import, a zero-network **local MCP server** (`holm-cli`), and explicit **BYOK** AI shaping over declarative JSON IR (`ir_version: "0.5"`).
+**Holm** (*Old Norse for "small island"*) is a **local-first**, **malleable software** runtime built with **SwiftUI + Rust** for the AI agent era. Instead of forcing you into rigid SaaS templates or embedded WebViews, Holm renders personal tools (**"Islands"**) as true native apps (SwiftUI + Jetpack Compose preview) backed by **SQLite E2EE** sync, **offline single-file HTML** export/import, a zero-network **local MCP server** (`holm-cli`), and explicit **BYOK** AI shaping over declarative JSON IR (`ir_version: "0.5"`).
 
 ---
 
@@ -136,7 +136,7 @@ The [website walkthrough](./site/README.md#reproduce-the-native-media) uses real
 
 ```mermaid
 flowchart LR
-    Shell["Thin Native Shells\nSwiftUI (iOS 18+ / macOS 15+) · Compose (Next)"]
+    Shell["Thin Native Shells\nSwiftUI (iOS 18+ / macOS 15+) · Jetpack Compose (Preview)"]
     FFI["UniFFI Flat Arena\nHolmEngine · FlatResolvedNode · snapshot_seq"]
     Core["holm-core (12 Synchronous Rust Crates)\nholm-ir · holm-expr · holm-runtime · holm-validator · holm-sync · holm-html · holm-cli · holm-eval"]
     Store["Local Storage & Shaper Loop\nSQLite WAL (Backup) · Step-Loop BYOK Shaper"]

@@ -135,7 +135,7 @@ cd holm
 
 ```mermaid
 flowchart LR
-    Shell["真原生薄壳\nSwiftUI (iOS 18+ / macOS 15+) · Compose (二期)"]
+    Shell["真原生薄壳\nSwiftUI (iOS 18+ / macOS 15+) · Jetpack Compose (预览)"]
     FFI["UniFFI 扁平 Arena\nHolmEngine · FlatResolvedNode · snapshot_seq"]
     Core["holm-core（12 个同步 Rust Crates）\nholm-ir · holm-expr · holm-runtime · holm-validator · holm-sync · holm-html · holm-cli · holm-eval"]
     Store["本地存储与 Shaper 状态机\nSQLite WAL (Backup) · Step-Loop BYOK Shaper"]

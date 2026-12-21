@@ -74,7 +74,7 @@ class AgentSseTransport(
         }
 
         val textBuffer = StringBuilder()
-        val toolAccumulators = LinkedHashMap<String, MutableToolCall>()
+        val toolAccumulator = AndroidToolCallDeltaAccumulator()
         var lastFinishReason: String? = null
 
         val response = try {
@@ -91,14 +91,9 @@ class AgentSseTransport(
                             onTextDelta(chunk.textDelta)
                         }
                     }
-                    chunk.toolCallDeltas.forEachIndexed { idx, delta ->
-                        val key = delta.id.ifBlank { "idx_$idx" }
-                        val acc = toolAccumulators.getOrPut(key) {
-                            MutableToolCall(id = key, name = delta.name, args = StringBuilder())
-                        }
-                        if (delta.name.isNotBlank()) acc.name = delta.name
-                        if (delta.argsJson.isNotEmpty()) acc.args.append(delta.argsJson)
-                    }
+                    toolAccumulator.ingest(
+                        chunk.toolCallDeltas.map { AgentToolCall(id = it.id, name = it.name, argsJson = it.argsJson) },
+                    )
                     if (!chunk.finishReason.isNullOrBlank()) {
                         lastFinishReason = chunk.finishReason
                     }
@@ -128,9 +123,7 @@ class AgentSseTransport(
             }
 
             is LlmHttpClient.AgentHttpResult.SseCompleted -> {
-                val calls = toolAccumulators.values
-                    .filter { it.name.isNotBlank() }
-                    .map { AgentToolCall(id = it.id, name = it.name, argsJson = it.args.toString().ifBlank { "{}" }) }
+                val calls = toolAccumulator.finalizedCalls()
                 AgentLlmTurnResult.Success(
                     text = textBuffer.toString(),
                     toolCalls = calls,
@@ -172,8 +165,103 @@ class AgentSseTransport(
     }
 
     private data class MutableToolCall(
-        val id: String,
+        var id: String,
         var name: String,
         val args: StringBuilder,
     )
+}
+
+/**
+ * Ordered streaming tool-call accumulator matching Apple's `ToolCallDeltaAccumulator` (P1-2 / P1-3).
+ * Tracks both real provider IDs (`call_xxx` / `toolu_xxx`) and positional indices (`idx_N`,
+ * plus Anthropic `idx_N:toolu_xxx` markers) so argument deltas always concatenate onto the exact slot.
+ */
+internal class AndroidToolCallDeltaAccumulator {
+    private data class Slot(
+        var id: String,
+        var name: String,
+        val args: StringBuilder = StringBuilder(),
+    )
+
+    private val slots = mutableListOf<Slot>()
+    private val idToSlotIndex = mutableMapOf<String, Int>()
+
+    fun ingest(deltas: List<AgentToolCall>) {
+        for (delta in deltas) {
+            val (explicitIndex, realId) = parseIndexedId(delta.id)
+            val indexedKey = explicitIndex?.let { "idx_$it" } ?: realId
+            val existingIdx = resolveSlotIndex(realId, indexedKey, explicitIndex, delta.name)
+            if (existingIdx != null) {
+                val slot = slots[existingIdx]
+                if (realId.isNotEmpty() && !realId.startsWith("idx_") && slot.id.startsWith("idx_")) {
+                    idToSlotIndex[realId] = existingIdx
+                    slot.id = realId
+                }
+                if (explicitIndex != null) {
+                    idToSlotIndex["idx_$explicitIndex"] = existingIdx
+                }
+                if (delta.name.isNotEmpty()) {
+                    slot.name = delta.name
+                }
+                if (delta.argsJson.isNotEmpty()) {
+                    slot.args.append(delta.argsJson)
+                }
+            } else {
+                val newIdx = slots.size
+                val resolvedId = when {
+                    realId.isNotEmpty() -> realId
+                    indexedKey.isNotEmpty() -> indexedKey
+                    else -> "call_$newIdx"
+                }
+                slots.add(Slot(id = resolvedId, name = delta.name, args = StringBuilder(delta.argsJson)))
+                idToSlotIndex[resolvedId] = newIdx
+                if (explicitIndex != null) {
+                    idToSlotIndex["idx_$explicitIndex"] = newIdx
+                } else {
+                    idToSlotIndex["idx_$newIdx"] = newIdx
+                }
+            }
+        }
+    }
+
+    fun finalizedCalls(): List<AgentToolCall> =
+        slots
+            .filter { it.name.isNotBlank() }
+            .map { slot ->
+                val trimmed = slot.args.toString().trim()
+                AgentToolCall(
+                    id = slot.id,
+                    name = slot.name,
+                    argsJson = trimmed.ifEmpty { "{}" },
+                )
+            }
+
+    private fun resolveSlotIndex(
+        realId: String,
+        indexedKey: String,
+        explicitIndex: Int?,
+        name: String,
+    ): Int? {
+        if (realId.isNotEmpty()) {
+            idToSlotIndex[realId]?.let { return it }
+        }
+        if (indexedKey.isNotEmpty()) {
+            idToSlotIndex[indexedKey]?.let { return it }
+        }
+        if (explicitIndex == null && name.isEmpty() && realId.isEmpty() && slots.isNotEmpty()) {
+            return slots.lastIndex
+        }
+        return null
+    }
+
+    private fun parseIndexedId(raw: String): Pair<Int?, String> {
+        if (!raw.startsWith("idx_")) return null to raw
+        val rest = raw.removePrefix("idx_")
+        val colon = rest.indexOf(':')
+        return if (colon >= 0) {
+            rest.substring(0, colon).toIntOrNull() to rest.substring(colon + 1)
+        } else {
+            rest.toIntOrNull() to ""
+        }
+    }
 }

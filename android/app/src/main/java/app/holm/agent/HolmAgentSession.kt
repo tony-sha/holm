@@ -53,6 +53,7 @@ class HolmAgentSession(
 
     private var activeIslandId: String? = null
     private var activeJob: Job? = null
+    private val activeJobLock = Any()
     private val steeringQueue = ArrayDeque<AgentConversationMessage>()
     private val stallDetector = AgentLoopMechanics.StallDetector()
     private var currentMaxTurns = initialMaxTurns
@@ -176,9 +177,15 @@ class HolmAgentSession(
      * Cancels any in-flight SSE/network call immediately while keeping undo toasts and drafts intact.
      */
     fun stop() {
-        activeJob?.cancel()
-        activeJob = null
-        steeringQueue.clear()
+        val jobToCancel = synchronized(activeJobLock) {
+            val j = activeJob
+            activeJob = null
+            j
+        }
+        jobToCancel?.cancel()
+        synchronized(steeringQueue) {
+            steeringQueue.clear()
+        }
         _state.update {
             it.copy(
                 isRunning = false,
@@ -250,8 +257,11 @@ class HolmAgentSession(
         jsonFormatRetriesUsed = 0
         currentMaxTurns = initialMaxTurns
 
-        activeJob = scope.launch {
+        val launched = scope.launch {
             runLoop(initialUserMessage = userMsg, config = config, isContinuing = false)
+        }
+        synchronized(activeJobLock) {
+            activeJob = launched
         }
     }
 
@@ -264,8 +274,11 @@ class HolmAgentSession(
         if (!config.isConfigured) return
         currentMaxTurns += AgentLoopMechanics.CONTINUE_TURN_EXTENSION
         _state.update { it.copy(pausedForMaxTurns = false, pausedReason = null) }
-        activeJob = scope.launch {
+        val launched = scope.launch {
             runLoop(initialUserMessage = null, config = config, isContinuing = true)
+        }
+        synchronized(activeJobLock) {
+            activeJob = launched
         }
     }
 
@@ -354,10 +367,11 @@ class HolmAgentSession(
         _state.update { it.copy(pendingSchemaChoice = null) }
         val isZh = isChineseProvider()
         val followUp = if (addField) {
+            val displayIsland = engine.islandDisplayName(choice.islandId)
             if (isZh) {
-                "请先在「${choice.islandId}」的「${choice.entity}」中顺手新增字段 ${choice.unknownFields.joinToString("、")}，生成预览后再一并记下：${choice.originalPrompt}"
+                "请先在「$displayIsland」中顺手新增字段 ${choice.unknownFields.joinToString("、")}，生成预览后再一并记下：${choice.originalPrompt}"
             } else {
-                "Add fields ${choice.unknownFields.joinToString(", ")} to ${choice.entity} in ${choice.islandId} with a preview, then save: ${choice.originalPrompt}"
+                "Add fields ${choice.unknownFields.joinToString(", ")} to $displayIsland with a preview, then save: ${choice.originalPrompt}"
             }
         } else {
             if (isZh) {
@@ -654,8 +668,9 @@ class HolmAgentSession(
 
                 // Execute tool calls sequentially against the zero-network Rust dispatcher.
                 for (call in resolvedCalls.take(AgentLoopMechanics.MAX_JSON_PARALLEL_CALLS)) {
-                    // Never replay already-executed write calls within the same turn (P1-7).
-                    if (completedWriteCallIds.contains(call.id)) continue
+                    // Never replay already-executed write calls within the same run (by call ID or compact signature, P2-6).
+                    val writeSig = "${call.name}|${call.argsJson.filterNot { it.isWhitespace() }}"
+                    if (completedWriteCallIds.contains(call.id) || completedWriteCallIds.contains(writeSig)) continue
 
                     _state.update {
                         it.copy(
@@ -688,6 +703,7 @@ class HolmAgentSession(
                         if (AgentHumanCopy.isWriteTool(toolOut.sideEffect)) {
                             runMutationCount += 1
                             completedWriteCallIds.add(call.id)
+                            completedWriteCallIds.add(writeSig)
                             loggedRecordInRun = true
                             val toast = buildWriteToast(call.name, toolOut.payloadJson, toolOut.undoToken, isZh)
                             if (toast != null) {
@@ -715,7 +731,7 @@ class HolmAgentSession(
                         }
                     } else {
                         if (toolOut.errorCode == "SCHEMA_CHOICE_REQUIRED") {
-                            val choice = buildSchemaChoiceCard(call.argsJson, lastUserQuestion, isZh)
+                            val choice = buildSchemaChoiceCard(toolOut.payloadJson, call.argsJson, lastUserQuestion, isZh)
                             if (choice != null) {
                                 _state.update { it.copy(pendingSchemaChoice = choice) }
                             }
@@ -762,26 +778,55 @@ class HolmAgentSession(
                 }
             }
         } catch (ce: CancellationException) {
-            _state.update {
-                it.copy(
-                    isRunning = false,
-                    statusLabel = null,
-                    streamingText = "",
-                    steeringQueuedCount = 0,
-                )
+            val thisJob = kotlinx.coroutines.currentCoroutineContext()[Job]
+            val ownsActive = synchronized(activeJobLock) {
+                if (activeJob === thisJob) {
+                    activeJob = null
+                    true
+                } else {
+                    false
+                }
+            }
+            if (ownsActive) {
+                _state.update {
+                    it.copy(
+                        isRunning = false,
+                        statusLabel = null,
+                        streamingText = "",
+                        steeringQueuedCount = 0,
+                    )
+                }
             }
             throw ce
         } catch (t: Throwable) {
-            _state.update {
-                it.copy(
-                    isRunning = false,
-                    statusLabel = null,
-                    streamingText = "",
-                    notice = AgentGentleNotice(
-                        message = t.message?.takeIf { m -> m.isNotBlank() }
-                            ?: if (isZh) "处理过程被打断，请稍后再试。" else "Something went wrong. Please try again.",
-                    ),
-                )
+            val thisJob = kotlinx.coroutines.currentCoroutineContext()[Job]
+            val ownsActive = synchronized(activeJobLock) {
+                if (activeJob === thisJob) {
+                    activeJob = null
+                    true
+                } else {
+                    false
+                }
+            }
+            if (ownsActive) {
+                _state.update {
+                    it.copy(
+                        isRunning = false,
+                        statusLabel = null,
+                        streamingText = "",
+                        notice = AgentGentleNotice(
+                            message = t.message?.takeIf { m -> m.isNotBlank() }
+                                ?: if (isZh) "处理过程被打断，请稍后再试。" else "Something went wrong. Please try again.",
+                        ),
+                    )
+                }
+            }
+        } finally {
+            val thisJob = kotlinx.coroutines.currentCoroutineContext()[Job]
+            synchronized(activeJobLock) {
+                if (activeJob === thisJob) {
+                    activeJob = null
+                }
             }
         }
     }
@@ -829,7 +874,7 @@ class HolmAgentSession(
         list
     }
 
-    private fun buildWriteToast(
+    private suspend fun buildWriteToast(
         toolName: String,
         payloadJson: String,
         undoToken: String?,
@@ -838,7 +883,9 @@ class HolmAgentSession(
         val obj = runCatching { JSONObject(payloadJson) }.getOrNull()
         val targetIslandId = obj?.optString("island_id")?.takeIf { it.isNotBlank() } ?: activeIslandId
         val routed = obj?.optBoolean("routed_from_other_island", false) == true
-        val islandName = targetIslandId?.let { engine.islandDisplayName(it) } ?: targetIslandId.orEmpty()
+        val islandName = targetIslandId?.let { id ->
+            withContext(ioDispatcher) { engine.islandDisplayName(id) }
+        } ?: targetIslandId.orEmpty()
         val message = when (toolName) {
             "add_record" -> if (routed && islandName.isNotBlank()) {
                 if (isZh) "已记入「$islandName」" else "Saved to \"$islandName\""
@@ -941,19 +988,33 @@ class HolmAgentSession(
             detailLines = details,
             suggestedFileName = suggestedName,
             islandId = islandId,
+            exportMode = obj?.optString("mode")?.takeIf { it.isNotBlank() },
         )
     }
 
     private fun buildSchemaChoiceCard(
+        payloadJson: String,
         argsJson: String,
         originalPrompt: String,
         isZh: Boolean,
     ): AgentSchemaChoiceCard? {
-        val obj = runCatching { JSONObject(argsJson) }.getOrNull() ?: return null
-        val islandId = obj.optString("island_id").ifBlank { activeIslandId ?: return null }
-        val entity = obj.optString("entity").ifBlank { return null }
-        val fieldsObj = obj.optJSONObject("fields")
-        val unknown = fieldsObj?.keys()?.asSequence()?.toList().orEmpty()
+        val payloadObj = runCatching { JSONObject(payloadJson) }.getOrNull()
+        val argsObj = runCatching { JSONObject(argsJson) }.getOrNull()
+        val islandId = payloadObj?.optString("island_id")?.takeIf { it.isNotBlank() }
+            ?: argsObj?.optString("island_id")?.takeIf { it.isNotBlank() }
+            ?: activeIslandId
+            ?: return null
+        val entity = payloadObj?.optString("entity")?.takeIf { it.isNotBlank() }
+            ?: argsObj?.optString("entity")?.takeIf { it.isNotBlank() }
+            ?: return null
+        val structuredUnknown = payloadObj?.optJSONArray("unknown_fields")?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
+        }.orEmpty()
+        val unknown = if (structuredUnknown.isNotEmpty()) {
+            structuredUnknown
+        } else {
+            argsObj?.optJSONObject("fields")?.keys()?.asSequence()?.toList().orEmpty()
+        }
         return AgentSchemaChoiceCard(
             islandId = islandId,
             entity = entity,

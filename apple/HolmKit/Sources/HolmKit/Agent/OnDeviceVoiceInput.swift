@@ -173,6 +173,11 @@ public final class OnDeviceVoiceInput {
 
         let inputNode = engine.inputNode
         let format = inputNode.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            state = .unavailable(reason: HolmKitL10n.isEnglish() ? "No microphone input available on this device." : "当前设备暂无可用麦克风输入。")
+            teardownEngine()
+            return
+        }
         inputNode.removeTap(onBus: 0)
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             request.append(buffer)

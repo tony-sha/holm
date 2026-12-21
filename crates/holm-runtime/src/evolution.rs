@@ -1240,18 +1240,18 @@ fn contains_forbidden_jargon(text: &str) -> bool {
 
 const fn theme_style_label_zh(style: holm_ir::ThemeStyle) -> &'static str {
     match style {
-        holm_ir::ThemeStyle::Native => "原生",
-        holm_ir::ThemeStyle::EditorialPaper => "杂志纸感",
-        holm_ir::ThemeStyle::SwissBrutal => "瑞士网格",
-        holm_ir::ThemeStyle::CyberTelemetry => "赛博遥测",
-        holm_ir::ThemeStyle::BentoGlass => "便当玻璃",
-        holm_ir::ThemeStyle::EinkMono => "水墨单色",
-        holm_ir::ThemeStyle::WashiJournal => "和纸手帐",
+        holm_ir::ThemeStyle::Native => "原生极简",
+        holm_ir::ThemeStyle::EditorialPaper => "纸墨志",
+        holm_ir::ThemeStyle::SwissBrutal => "波普野兽派",
+        holm_ir::ThemeStyle::CyberTelemetry => "暗夜遥测",
+        holm_ir::ThemeStyle::BentoGlass => "柔光玻璃",
+        holm_ir::ThemeStyle::EinkMono => "墨水屏",
+        holm_ir::ThemeStyle::WashiJournal => "和纸手账",
         holm_ir::ThemeStyle::RetroArcade => "复古掌机",
-        holm_ir::ThemeStyle::FilmStudio => "胶片暗房",
-        holm_ir::ThemeStyle::BotanicalZen => "植系静谧",
+        holm_ir::ThemeStyle::FilmStudio => "暗房胶片",
+        holm_ir::ThemeStyle::BotanicalZen => "森系茶室",
         holm_ir::ThemeStyle::BlueprintArch => "建筑蓝图",
-        holm_ir::ThemeStyle::WarmClay => "暖陶手塑",
+        holm_ir::ThemeStyle::WarmClay => "温润陶瓷",
     }
 }
 

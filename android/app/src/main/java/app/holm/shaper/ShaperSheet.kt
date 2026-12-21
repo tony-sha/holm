@@ -68,6 +68,8 @@ fun ShaperSheet(
     onOpenHistory: (() -> Unit)? = null,
     onNewConversation: (() -> Unit)? = null,
     onOpenModelSettings: () -> Unit,
+    onConfirmAgentPreview: ((String) -> Unit)? = null,
+    onDiscardAgentPreview: ((String) -> Unit)? = null,
     onCommitApplied: (newIslandId: String) -> Unit,
     onDismiss: () -> Unit,
     onCommitClick: () -> Unit,
@@ -104,7 +106,7 @@ fun ShaperSheet(
                 ) {
                     Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = theme.accent)
                     Text(
-                        text = if (isChinese) "✨ 塑岛" else "✨ Reshape",
+                        text = if (isChinese) "✨ 塑岛" else "✨ Shape",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -151,6 +153,26 @@ fun ShaperSheet(
                         style = MaterialTheme.typography.labelSmall,
                         color = theme.textSecondary,
                     )
+                    if (onConfirmAgentPreview != null || onDiscardAgentPreview != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (onDiscardAgentPreview != null) {
+                                OutlinedButton(
+                                    onClick = { onDiscardAgentPreview(agentPreview.previewId) },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(stringResource(R.string.shaper_discard))
+                                }
+                            }
+                            if (onConfirmAgentPreview != null) {
+                                Button(
+                                    onClick = { onConfirmAgentPreview(agentPreview.previewId) },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(stringResource(R.string.shaper_apply_changes))
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

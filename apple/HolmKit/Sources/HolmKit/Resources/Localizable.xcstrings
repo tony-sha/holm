@@ -355,7 +355,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "搜索..."
+            "value": "搜索…"
           }
         }
       },
@@ -516,7 +516,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shaper 会话已过期或不存在：%@"
+            "value": "塑岛会话已过期或不存在：%@"
           }
         }
       },
@@ -546,13 +546,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fix with Shaper"
+            "value": "Auto Fix"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "一键让 Shaper 修复"
+            "value": "一键智能修复"
           }
         }
       },
@@ -582,13 +582,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ghost Sandbox Preview (Live Data)"
+            "value": "Sandbox Preview (Live Data)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ghost 沙箱真实数据预览"
+            "value": "沙箱效果预览"
           }
         }
       },
@@ -618,13 +618,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hold to peek at the current version; release to return to Ghost preview"
+            "value": "Hold to peek at the current version; release to return to preview"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "按住切换为原版视图，松手恢复 Ghost 预览"
+            "value": "按住切换为原版视图，松手恢复预览"
           }
         }
       },
@@ -1050,13 +1050,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Shaper targeting the selected component (⌘⇧↵)"
+            "value": "Open shaping panel for the selected component (⌘⇧↵)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "带着当前选中的组件唤起 Shaper (⌘⇧↵)"
+            "value": "带着当前选中的组件打开塑岛面板 (⌘⇧↵)"
           }
         }
       },
@@ -1572,13 +1572,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Export full history and records (Day-1 escape hatch)"
+            "value": "Export full history and records backup"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "导出全量版本与业务记录 (Day-1 逃生舱)"
+            "value": "导出全量版本与记录备份"
           }
         }
       },
@@ -1626,13 +1626,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "New Island (L3)"
+            "value": "New Island"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "新建自定义小岛 (L3)"
+            "value": "新建自定义小岛"
           }
         }
       },
@@ -1734,13 +1734,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ask Shaper: “%@”"
+            "value": "Modify: “%@”"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "让 Shaper 修改：「%@」"
+            "value": "智能修改：「%@」"
           }
         }
       },
@@ -1776,7 +1776,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "查看历史快照并无损回滚 Schema"
+            "value": "查看历史快照并无损回滚结构"
           }
         }
       },
@@ -1788,13 +1788,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toggle Shaper Inspector"
+            "value": "Toggle Shaping Panel"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打开 / 收起 Shaper 面板"
+            "value": "打开 / 收起塑岛面板"
           }
         }
       },
@@ -1842,13 +1842,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preview sandbox shaping, Ghost diff, and Time Machine with zero setup"
+            "value": "Preview sandbox shaping, diff, and Time Machine with zero setup"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "零配置体验真实沙箱塑形、Ghost 对比与 Time Machine"
+            "value": "零配置体验沙箱塑形、效果对比与版本历史"
           }
         }
       },
@@ -1884,7 +1884,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "试试输入「咖啡因」、「记账」、「tm」或「demo」"
+            "value": "试试输入「咖啡因」「记账」「tm」或「demo」"
           }
         }
       },
@@ -1920,7 +1920,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "搜索小岛、全局指令或快捷键..."
+            "value": "搜索小岛、全局指令或快捷键…"
           }
         }
       },
@@ -2310,13 +2310,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Generate Ghost Preview"
+            "value": "Generate Preview"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "生成 Ghost 预览"
+            "value": "生成效果预览"
           }
         }
       },
@@ -2616,13 +2616,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No model selected. Real Shaper requests need a model; the keyless demo still works."
+            "value": "No model selected. Real shaping requests need a model; the keyless demo still works."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "尚未选择模型。真实 Shaper 推理需先选择模型，免 Key 演示不受影响。"
+            "value": "尚未选择模型。真实智能塑岛需先配置模型，免 Key 演示不受影响。"
           }
         }
       },
@@ -2652,13 +2652,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tell Shaper how to update this island"
+            "value": "Describe how to update this island"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "告诉 Shaper 如何调整"
+            "value": "说说想怎么调整"
           }
         }
       },
@@ -2814,13 +2814,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "New Island (L3)"
+            "value": "New Island"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "新建小岛 (L3)"
+            "value": "新建小岛"
           }
         }
       },
@@ -3720,7 +3720,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当前 HEAD"
+            "value": "当前版本"
           }
         }
       },
@@ -3810,7 +3810,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将通过 Shadow Dry-Run 验证并追加新的 HEAD 版本，现有业务记录一行不删。"
+            "value": "将通过 实库试跑校验 验证并追加新的 HEAD 版本，现有业务记录一行不删。"
           }
         }
       },

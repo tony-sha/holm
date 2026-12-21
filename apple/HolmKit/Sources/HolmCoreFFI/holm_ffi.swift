@@ -705,6 +705,12 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func confirmAgentExportHtml(previewId: String, targetPath: String, allowedRoots: [String], nowMs: Int64, tzOffsetSecs: Int32) throws  -> String
     
     /**
+     * Commits any pending `SandboxPreview` (`.theme`, `.layout`, `.patch`, `.createIsland`, or `.rollback`)
+     * stored under `preview_id` into SQLite and returns the committed revision metadata (P1-5 / P1-6).
+     */
+    func confirmAgentSandboxPreview(previewId: String, nowMs: Int64) throws  -> FfiAgentSandboxCommitResult
+    
+    /**
      * Executes a confirmed `sync_markdown` proposal inside `allowed_roots`,
      * explicitly mapping `AgentMarkdownConflictPolicy` -> `FfiMarkdownConflictPolicy::{PreferFile, PreferHolm, Skip}`.
      */
@@ -753,6 +759,11 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      * Deletes a locally saved theme pack by `pack_id`. Never writes to `oplog`.
      */
     func deleteThemePack(packId: String) throws  -> Bool
+    
+    /**
+     * Discards a pending agent preview or confirmation proposal without mutating SQLite.
+     */
+    func discardAgentSandboxPreview(previewId: String) throws  -> Bool
     
     /**
      * Discards an active Shaper session with zero storage side effects.
@@ -1586,6 +1597,19 @@ open func confirmAgentExportHtml(previewId: String, targetPath: String, allowedR
 }
     
     /**
+     * Commits any pending `SandboxPreview` (`.theme`, `.layout`, `.patch`, `.createIsland`, or `.rollback`)
+     * stored under `preview_id` into SQLite and returns the committed revision metadata (P1-5 / P1-6).
+     */
+open func confirmAgentSandboxPreview(previewId: String, nowMs: Int64)throws  -> FfiAgentSandboxCommitResult  {
+    return try  FfiConverterTypeFfiAgentSandboxCommitResult_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_confirm_agent_sandbox_preview(self.uniffiClonePointer(),
+        FfiConverterString.lower(previewId),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
      * Executes a confirmed `sync_markdown` proposal inside `allowed_roots`,
      * explicitly mapping `AgentMarkdownConflictPolicy` -> `FfiMarkdownConflictPolicy::{PreferFile, PreferHolm, Skip}`.
      */
@@ -1722,6 +1746,17 @@ open func deleteThemePack(packId: String)throws  -> Bool  {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_method_holmengine_delete_theme_pack(self.uniffiClonePointer(),
         FfiConverterString.lower(packId),$0
+    )
+})
+}
+    
+    /**
+     * Discards a pending agent preview or confirmation proposal without mutating SQLite.
+     */
+open func discardAgentSandboxPreview(previewId: String)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_discard_agent_sandbox_preview(self.uniffiClonePointer(),
+        FfiConverterString.lower(previewId),$0
     )
 })
 }
@@ -3774,6 +3809,100 @@ public func FfiConverterTypeFfiAgentMessage_lift(_ buf: RustBuffer) throws -> Ff
 #endif
 public func FfiConverterTypeFfiAgentMessage_lower(_ value: FfiAgentMessage) -> RustBuffer {
     return FfiConverterTypeFfiAgentMessage.lower(value)
+}
+
+
+public struct FfiAgentSandboxCommitResult {
+    public var islandId: String
+    public var revId: String
+    public var schemaRev: Int64
+    public var summary: String
+    public var isCreate: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(islandId: String, revId: String, schemaRev: Int64, summary: String, isCreate: Bool) {
+        self.islandId = islandId
+        self.revId = revId
+        self.schemaRev = schemaRev
+        self.summary = summary
+        self.isCreate = isCreate
+    }
+}
+
+#if compiler(>=6)
+extension FfiAgentSandboxCommitResult: Sendable {}
+#endif
+
+
+extension FfiAgentSandboxCommitResult: Equatable, Hashable {
+    public static func ==(lhs: FfiAgentSandboxCommitResult, rhs: FfiAgentSandboxCommitResult) -> Bool {
+        if lhs.islandId != rhs.islandId {
+            return false
+        }
+        if lhs.revId != rhs.revId {
+            return false
+        }
+        if lhs.schemaRev != rhs.schemaRev {
+            return false
+        }
+        if lhs.summary != rhs.summary {
+            return false
+        }
+        if lhs.isCreate != rhs.isCreate {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(islandId)
+        hasher.combine(revId)
+        hasher.combine(schemaRev)
+        hasher.combine(summary)
+        hasher.combine(isCreate)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAgentSandboxCommitResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAgentSandboxCommitResult {
+        return
+            try FfiAgentSandboxCommitResult(
+                islandId: FfiConverterString.read(from: &buf), 
+                revId: FfiConverterString.read(from: &buf), 
+                schemaRev: FfiConverterInt64.read(from: &buf), 
+                summary: FfiConverterString.read(from: &buf), 
+                isCreate: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiAgentSandboxCommitResult, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.islandId, into: &buf)
+        FfiConverterString.write(value.revId, into: &buf)
+        FfiConverterInt64.write(value.schemaRev, into: &buf)
+        FfiConverterString.write(value.summary, into: &buf)
+        FfiConverterBool.write(value.isCreate, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentSandboxCommitResult_lift(_ buf: RustBuffer) throws -> FfiAgentSandboxCommitResult {
+    return try FfiConverterTypeFfiAgentSandboxCommitResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentSandboxCommitResult_lower(_ value: FfiAgentSandboxCommitResult) -> RustBuffer {
+    return FfiConverterTypeFfiAgentSandboxCommitResult.lower(value)
 }
 
 
@@ -23273,6 +23402,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_confirm_agent_export_html() != 39107) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_confirm_agent_sandbox_preview() != 16474) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_confirm_agent_sync_markdown() != 64159) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -23304,6 +23436,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_delete_theme_pack() != 44410) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_discard_agent_sandbox_preview() != 19438) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_discard_shape() != 44837) {

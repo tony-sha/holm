@@ -313,7 +313,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toggle Shaper Inspector"
+            "value": "Toggle Shaping Panel"
           }
         },
         "zh-Hans": {
@@ -877,7 +877,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ · JSON 导出"
+            "value": "%@ · 导出与分享"
           }
         }
       },

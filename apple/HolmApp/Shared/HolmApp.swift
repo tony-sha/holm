@@ -542,6 +542,70 @@ public final class HolmAppModel {
             }
             return roots
         }
+        agentController.onRequestExportDestination = { [weak self] proposal in
+            guard let self else { return }
+            let rawIslandId: String = {
+                if let data = proposal.payloadJson.data(using: .utf8),
+                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let id = obj["island_id"] as? String,
+                   !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return id
+                }
+                return self.store.currentIslandId ?? "holm_island"
+            }()
+            let safeStem = rawIslandId
+                .replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: "\\", with: "_")
+                .replacingOccurrences(of: "..", with: "_")
+            let suggestedFileName = "\(safeStem.isEmpty ? "holm_island" : safeStem).html"
+            #if os(macOS)
+            let panel = NSSavePanel()
+            panel.canCreateDirectories = true
+            panel.nameFieldStringValue = suggestedFileName
+            if panel.runModal() == .OK, let url = panel.url {
+                let parentDir = url.deletingLastPathComponent().path
+                Task { @MainActor in
+                    let prev = self.agentController.allowedExportRootsProvider
+                    self.agentController.allowedExportRootsProvider = { [parentDir] }
+                    await self.agentController.confirmPendingBatch(targetPathOverride: url.path)
+                    self.agentController.allowedExportRootsProvider = prev
+                }
+            }
+            #else
+            if let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                let url = docs.appendingPathComponent(suggestedFileName)
+                Task { @MainActor in
+                    await self.agentController.confirmPendingBatch(targetPathOverride: url.path)
+                }
+            }
+            #endif
+        }
+        agentController.onRequestSyncFolderDestination = { [weak self] _ in
+            guard let self else { return }
+            #if os(macOS)
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.canCreateDirectories = true
+            if panel.runModal() == .OK, let url = panel.url {
+                let chosen = url.path
+                Task { @MainActor in
+                    let prev = self.agentController.allowedExportRootsProvider
+                    self.agentController.allowedExportRootsProvider = { [chosen] }
+                    await self.agentController.confirmPendingBatch(targetPathOverride: chosen)
+                    self.agentController.allowedExportRootsProvider = prev
+                }
+            }
+            #else
+            if let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                let chosen = docs.appendingPathComponent("HolmMarkdownSync", isDirectory: true)
+                try? FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
+                Task { @MainActor in
+                    await self.agentController.confirmPendingBatch(targetPathOverride: chosen.path)
+                }
+            }
+            #endif
+        }
         agentController.onOpenShaperDrawer = { [weak self] _ in
             guard let self else { return }
             if let islandId = self.store.currentIslandId {

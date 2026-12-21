@@ -721,6 +721,15 @@ class HolmAndroidEngine private constructor(
         nowMs: Long = System.currentTimeMillis(),
     ): String = engine.confirmAgentBatchMutation(previewId, nowMs)
 
+    fun confirmAgentSandboxPreview(
+        previewId: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): uniffi.holm_ffi.FfiAgentSandboxCommitResult = engine.confirmAgentSandboxPreview(previewId, nowMs)
+
+    fun discardAgentSandboxPreview(
+        previewId: String,
+    ): Boolean = engine.discardAgentSandboxPreview(previewId)
+
     fun confirmAgentExportHtml(
         previewId: String,
         targetPath: String,
@@ -854,6 +863,15 @@ class HolmAndroidEngine private constructor(
 
         override fun confirmAgentBatchMutation(previewId: String, nowMs: Long): String =
             this@HolmAndroidEngine.confirmAgentBatchMutation(previewId, nowMs)
+
+        override fun confirmAgentSandboxPreview(
+            previewId: String,
+            nowMs: Long,
+        ): uniffi.holm_ffi.FfiAgentSandboxCommitResult =
+            this@HolmAndroidEngine.confirmAgentSandboxPreview(previewId, nowMs)
+
+        override fun discardAgentSandboxPreview(previewId: String): Boolean =
+            this@HolmAndroidEngine.discardAgentSandboxPreview(previewId)
 
         override fun confirmAgentExportHtml(
             previewId: String,
