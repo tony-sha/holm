@@ -9,6 +9,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::BridgeError;
 
+/// Deterministic theme-synonym normalizer and on-demand aesthetic guide (WS-D).
+///
+/// Hosted under `context.rs` so `crates/holm-agent-bridge/src/lib.rs` (owned by Integrator) and
+/// `crates/holm-agent-bridge/src/normalize.rs` (owned by WS-F) remain untouched.
+#[path = "theme_normalize.rs"]
+pub mod theme_normalize;
+
 /// Maximum total synthetic records included in a Shaper prompt.
 pub const MAX_SYNTHETIC_SAMPLES: usize = 3;
 
@@ -439,8 +446,13 @@ pub fn build_patch_user_prompt(
     // Compact JSON keeps the deterministic local token estimate (and real prompt tokens) well
     // under the L1 budget; the normalize layer tolerates any formatting drift on the way back.
     let json = serde_json::to_string(&payload)?;
+    let theme_hint = if theme_normalize::wants_theme_change(instruction) {
+        format!("\n\n{}", theme_normalize::THEME_SELECTION_GUIDE)
+    } else {
+        String::new()
+    };
     Ok(format!(
-        "请根据以下脱敏后的岛屿上下文与合成示例数据（非真实用户记录），输出一个合法的 `ShapeOutput` (`kind: \"patch\"`) JSON：\n\n```json\n{json}\n```"
+        "请根据以下脱敏后的岛屿上下文与合成示例数据（非真实用户记录），输出一个合法的 `ShapeOutput` (`kind: \"patch\"`) JSON：\n\n```json\n{json}\n```{theme_hint}"
     ))
 }
 
@@ -578,15 +590,21 @@ pub fn build_refine_user_prompt(
     };
 
     let json = serde_json::to_string(&payload)?;
+    let theme_hint = if theme_normalize::wants_theme_change(follow_up_instruction) {
+        format!("\n\n{}", theme_normalize::THEME_SELECTION_GUIDE)
+    } else {
+        String::new()
+    };
     Ok(format!(
-        "请基于当前预览版 IR 上下文与前序指令历史，叠加完成本轮追问微调需求，并输出一个合法的 `ShapeOutput` (`kind: \"patch\"`) JSON（切勿包含真实用户记录）：\n\n```json\n{json}\n```"
+        "请基于当前预览版 IR 上下文与前序指令历史，叠加完成本轮追问微调需求，并输出一个合法的 `ShapeOutput` (`kind: \"patch\"`) JSON（切勿包含真实用户记录）：\n\n```json\n{json}\n```{theme_hint}"
     ))
 }
 
 /// Builds the `user_prompt` for `CreateIsland` mode (L3).
 pub fn build_create_user_prompt(instruction: &str) -> String {
+    let theme_guide = theme_normalize::THEME_SELECTION_GUIDE;
     format!(
-        "请根据以下需求从零构建一个完整的 Holm 岛屿 IR v0.5，并输出合法的 `ShapeOutput` (`kind: \"create_island\"`) JSON：\n\n用户需求：{instruction}\n\n要求：\n1. 必须包含 `views.home`，且所有 `ViewNode.id` 全局唯一。\n2. `List` 必须提供非空 `empty_state`，且禁止 `List` 嵌套 `List`。\n3. `Form(create)` 必须覆盖实体所有无 `default` 的必填字段。\n4. 所有表达式与模板必须符合 `holm-expr` 白名单并在 Gate 1~4 一次通过。\n5. 动作表达式命名空间硬契约：Form 提交动作读取表单输入**必须**写 `form.<field>`（禁止裸字段名 `title`/`pages`/`amount`）；带参动作读取入参**必须**写 `args.<param>`（如 `args.record_id`）；状态读取**必须**写 `state.<key>`。"
+        "请根据以下需求从零构建一个完整的 Holm 岛屿 IR v0.5，并输出合法的 `ShapeOutput` (`kind: \"create_island\"`) JSON：\n\n用户需求：{instruction}\n\n要求：\n1. 必须包含 `views.home`，且所有 `ViewNode.id` 全局唯一。\n2. `List` 必须提供非空 `empty_state`，且禁止 `List` 嵌套 `List`。\n3. `Form(create)` 必须覆盖实体所有无 `default` 的必填字段。\n4. 所有表达式与模板必须符合 `holm-expr` 白名单并在 Gate 1~4 一次通过。\n5. 动作表达式命名空间硬契约：Form 提交动作读取表单输入**必须**写 `form.<field>`（禁止裸字段名 `title`/`pages`/`amount`）；带参动作读取入参**必须**写 `args.<param>`（如 `args.record_id`）；状态读取**必须**写 `state.<key>`。\n6. {theme_guide}"
     )
 }
 
@@ -1240,5 +1258,30 @@ mod tests {
                 "{seed}/{node_id} total with memory {mem_total} > {TOTAL_L1_INPUT_WITH_MEMORY_TOKENS_MAX}"
             );
         }
+    }
+
+    #[test]
+    fn theme_guide_is_on_demand_only_and_system_prompt_stays_at_baseline() {
+        assert!(estimate_tokens(SHAPER_SYSTEM_PROMPT) <= SHAPER_PROMPT_TOKEN_BASELINE);
+
+        let create_prompt = build_create_user_prompt("做一个读书笔记小岛");
+        assert!(create_prompt.contains("editorial_paper"));
+        assert!(create_prompt.contains("swiss_brutal"));
+        assert!(create_prompt.contains("cyber_telemetry"));
+        assert!(create_prompt.contains("bento_glass"));
+        assert!(create_prompt.contains("eink_mono"));
+
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let raw = std::fs::read_to_string(manifest_dir.join("../../seeds/caffeine_tracker.json"))
+            .expect("read seed");
+        let ir: IslandIr = serde_json::from_str(&raw).expect("parse seed");
+
+        let normal_patch = build_patch_user_prompt(&ir, Some("card_active_mg"), "调整色调为警告色")
+            .expect("normal");
+        assert!(!normal_patch.contains("swiss_brutal"));
+
+        let restyle_patch =
+            build_patch_user_prompt(&ir, None, "改成波普野兽派风格").expect("restyle");
+        assert!(restyle_patch.contains("swiss_brutal"));
     }
 }

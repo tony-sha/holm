@@ -1,12 +1,11 @@
-use holm_ir::{ChartType, ThresholdLine, Tone};
+use holm_ir::{ChartType, ThemeStyle, ThresholdLine, Tone};
 use holm_runtime::ChartPoint;
 
 use crate::security::{escape_html, sanitize_finite, tone_class};
 
 /// Renders a pure inline SVG chart for any of the 5 Holm chart types (`bar`, `line`, `area`, `pie`, `horizontal_bar`).
 ///
-/// Guarantees finite coordinates, escaped labels, `tabular-nums`, generous margins preventing
-/// tick/legend overlap, and native `<title>` hover tooltips.
+/// Uses [`ThemeStyle::Native`] styling for backwards compatibility.
 #[must_use]
 pub fn render_chart_html(
     chart_type: ChartType,
@@ -16,6 +15,36 @@ pub fn render_chart_html(
     tone: Option<Tone>,
     points: &[ChartPoint],
     empty_label: &str,
+) -> String {
+    render_chart_html_with_theme(
+        chart_type,
+        title,
+        y_label,
+        threshold_line,
+        tone,
+        points,
+        empty_label,
+        ThemeStyle::Native,
+        0,
+    )
+}
+
+/// Renders a pure inline SVG chart styled deterministically for the given [`ThemeStyle`].
+///
+/// Guarantees finite coordinates, escaped labels, `tabular-nums`, generous margins preventing
+/// tick/legend overlap, zero external URLs, and native `<title>` hover tooltips.
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn render_chart_html_with_theme(
+    chart_type: ChartType,
+    title: Option<&str>,
+    y_label: Option<&str>,
+    threshold_line: Option<&ThresholdLine>,
+    tone: Option<Tone>,
+    points: &[ChartPoint],
+    empty_label: &str,
+    theme_style: ThemeStyle,
+    chart_uid: u32,
 ) -> String {
     let mut out = String::new();
     let t_class = tone_class(tone);
@@ -50,15 +79,59 @@ pub fn render_chart_html(
     }
 
     let svg = match chart_type {
-        ChartType::Bar => render_bar_svg(points, threshold_line, y_label),
-        ChartType::Line => render_line_or_area_svg(points, threshold_line, false, y_label),
-        ChartType::Area => render_line_or_area_svg(points, threshold_line, true, y_label),
-        ChartType::Pie => render_pie_html(points, y_label),
-        ChartType::HorizontalBar => render_horizontal_bar_svg(points, threshold_line, y_label),
+        ChartType::Bar => render_bar_svg(points, threshold_line, y_label, theme_style, chart_uid),
+        ChartType::Line => render_line_or_area_svg(
+            points,
+            threshold_line,
+            false,
+            y_label,
+            theme_style,
+            chart_uid,
+        ),
+        ChartType::Area => render_line_or_area_svg(
+            points,
+            threshold_line,
+            true,
+            y_label,
+            theme_style,
+            chart_uid,
+        ),
+        ChartType::Pie => render_pie_html(points, y_label, theme_style, chart_uid),
+        ChartType::HorizontalBar => {
+            render_horizontal_bar_svg(points, threshold_line, y_label, theme_style, chart_uid)
+        }
     };
     out.push_str(&svg);
     out.push_str("</div>");
     out
+}
+
+/// Emits monochrome SVG `<pattern>` hatch definitions scoped by `uid` for `ThemeStyle::EinkMono`.
+fn eink_hatch_defs(uid: u32) -> String {
+    format!(
+        "<defs>\
+<pattern id=\"holm-eink-{uid}-0\" width=\"6\" height=\"6\" patternUnits=\"userSpaceOnUse\" patternTransform=\"rotate(45)\"><rect width=\"6\" height=\"6\" fill=\"var(--bg-card)\"/><line x1=\"0\" y1=\"0\" x2=\"0\" y2=\"6\" stroke=\"var(--text-primary)\" stroke-width=\"2\"/></pattern>\
+<pattern id=\"holm-eink-{uid}-1\" width=\"6\" height=\"6\" patternUnits=\"userSpaceOnUse\" patternTransform=\"rotate(-45)\"><rect width=\"6\" height=\"6\" fill=\"var(--bg-card)\"/><line x1=\"0\" y1=\"0\" x2=\"0\" y2=\"6\" stroke=\"var(--text-primary)\" stroke-width=\"1.6\"/></pattern>\
+<pattern id=\"holm-eink-{uid}-2\" width=\"6\" height=\"6\" patternUnits=\"userSpaceOnUse\"><rect width=\"6\" height=\"6\" fill=\"var(--bg-card)\"/><path d=\"M0 0L6 6M6 0L0 6\" stroke=\"var(--text-primary)\" stroke-width=\"1.1\"/></pattern>\
+<pattern id=\"holm-eink-{uid}-3\" width=\"6\" height=\"4\" patternUnits=\"userSpaceOnUse\"><rect width=\"6\" height=\"4\" fill=\"var(--bg-card)\"/><line x1=\"0\" y1=\"2\" x2=\"6\" y2=\"2\" stroke=\"var(--text-primary)\" stroke-width=\"1.4\"/></pattern>\
+</defs>"
+    )
+}
+
+fn eink_pattern_fill(uid: u32, idx: usize) -> String {
+    match idx % 5 {
+        0 => format!("url(#holm-eink-{uid}-0)"),
+        1 => "var(--text-primary)".to_string(),
+        2 => format!("url(#holm-eink-{uid}-1)"),
+        3 => format!("url(#holm-eink-{uid}-2)"),
+        _ => format!("url(#holm-eink-{uid}-3)"),
+    }
+}
+
+fn bento_area_gradient_defs(uid: u32) -> String {
+    format!(
+        "<defs><linearGradient id=\"holm-bento-grad-{uid}\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"var(--tone-fg, var(--accent))\" stop-opacity=\"0.38\"/><stop offset=\"100%\" stop-color=\"var(--tone-fg, var(--accent))\" stop-opacity=\"0.03\"/></linearGradient></defs>"
+    )
 }
 
 fn format_number(val: f64) -> String {
@@ -226,6 +299,8 @@ fn render_bar_svg(
     points: &[ChartPoint],
     threshold: Option<&ThresholdLine>,
     y_label: Option<&str>,
+    theme_style: ThemeStyle,
+    chart_uid: u32,
 ) -> String {
     let width = 560.0;
     let height = 230.0;
@@ -238,13 +313,27 @@ fn render_bar_svg(
     let max_y = chart_max_y(points, threshold);
     let count = points.len();
     let step = plot_w / count as f64;
-    let bar_w = (step * 0.62).clamp(6.0, 44.0);
+    let width_ratio = match theme_style {
+        ThemeStyle::CyberTelemetry => 0.42,
+        ThemeStyle::SwissBrutal => 0.68,
+        _ => 0.62,
+    };
+    let bar_w = (step * width_ratio).clamp(5.0, 44.0);
     let stride = x_label_stride(count, plot_w);
     let unit = y_label.unwrap_or("");
+    let rx = match theme_style {
+        ThemeStyle::EditorialPaper | ThemeStyle::SwissBrutal | ThemeStyle::EinkMono => 0.0,
+        ThemeStyle::CyberTelemetry => 1.0,
+        ThemeStyle::BentoGlass => (bar_w / 2.0).min(12.0),
+        ThemeStyle::Native => 4.0,
+    };
 
     let mut s = format!(
         "<svg class=\"holm-chart-svg\" viewBox=\"0 0 {width:.0} {height:.0}\" role=\"img\" aria-label=\"Bar chart\">"
     );
+    if theme_style == ThemeStyle::EinkMono {
+        s.push_str(&eink_hatch_defs(chart_uid));
+    }
     s.push_str(&render_y_grid_and_ticks(left, top, plot_w, plot_h, max_y));
 
     for (i, pt) in points.iter().enumerate() {
@@ -258,8 +347,19 @@ fn render_bar_svg(
         } else {
             format!("{}: {} {}", pt.x_label, format_number(v), unit)
         };
+        let (fill, stroke_attr) = match theme_style {
+            ThemeStyle::SwissBrutal => (
+                "var(--tone-fg, var(--accent))".to_string(),
+                " stroke=\"var(--text-primary)\" stroke-width=\"1.8\"",
+            ),
+            ThemeStyle::EinkMono => (
+                eink_pattern_fill(chart_uid, 0),
+                " stroke=\"var(--text-primary)\" stroke-width=\"1.5\"",
+            ),
+            _ => ("var(--tone-fg, var(--accent))".to_string(), ""),
+        };
         s.push_str(&format!(
-            "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{bar_w:.1}\" height=\"{h:.1}\" rx=\"4\" ry=\"4\" fill=\"var(--tone-fg, var(--accent))\"><title>{}</title></rect>",
+            "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{bar_w:.1}\" height=\"{h:.1}\" rx=\"{rx:.1}\" ry=\"{rx:.1}\" fill=\"{fill}\"{stroke_attr}><title>{}</title></rect>",
             escape_html(&tip)
         ));
 
@@ -286,6 +386,8 @@ fn render_line_or_area_svg(
     threshold: Option<&ThresholdLine>,
     is_area: bool,
     y_label: Option<&str>,
+    theme_style: ThemeStyle,
+    chart_uid: u32,
 ) -> String {
     let width = 560.0;
     let height = 230.0;
@@ -316,26 +418,78 @@ fn render_line_or_area_svg(
     let mut s = format!(
         "<svg class=\"holm-chart-svg\" viewBox=\"0 0 {width:.0} {height:.0}\" role=\"img\" aria-label=\"{aria}\">"
     );
+    if is_area && theme_style == ThemeStyle::BentoGlass {
+        s.push_str(&bento_area_gradient_defs(chart_uid));
+    } else if is_area && theme_style == ThemeStyle::EinkMono {
+        s.push_str(&eink_hatch_defs(chart_uid));
+    }
     s.push_str(&render_y_grid_and_ticks(left, top, plot_w, plot_h, max_y));
 
     if coords.len() >= 2 {
-        let line_pts: String = coords
-            .iter()
-            .map(|(x, y, _, _)| format!("{x:.1},{y:.1}"))
-            .collect::<Vec<_>>()
-            .join(" ");
+        let line_pts: String = if theme_style == ThemeStyle::SwissBrutal {
+            // Stepped line geometry for Swiss brutalist charts.
+            let mut stepped = Vec::with_capacity(coords.len() * 2);
+            for (idx, (x, y, _, _)) in coords.iter().enumerate() {
+                if idx > 0 {
+                    let prev_y = coords[idx - 1].1;
+                    stepped.push(format!("{x:.1},{prev_y:.1}"));
+                }
+                stepped.push(format!("{x:.1},{y:.1}"));
+            }
+            stepped.join(" ")
+        } else {
+            coords
+                .iter()
+                .map(|(x, y, _, _)| format!("{x:.1},{y:.1}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
 
         if is_area {
             let baseline_y = top + plot_h;
             let first_x = coords[0].0;
             let last_x = coords[coords.len() - 1].0;
+            let area_fill = match theme_style {
+                ThemeStyle::BentoGlass => {
+                    format!("fill=\"url(#holm-bento-grad-{chart_uid})\"")
+                }
+                ThemeStyle::EinkMono => {
+                    format!("fill=\"url(#holm-eink-{chart_uid}-0)\"")
+                }
+                ThemeStyle::CyberTelemetry => {
+                    "fill=\"var(--tone-fg, var(--accent))\" fill-opacity=\"0.20\"".to_string()
+                }
+                _ => "fill=\"var(--tone-fg, var(--accent))\" fill-opacity=\"0.12\"".to_string(),
+            };
             s.push_str(&format!(
-                "<polygon points=\"{first_x:.1},{baseline_y:.1} {line_pts} {last_x:.1},{baseline_y:.1}\" fill=\"var(--tone-fg, var(--accent))\" fill-opacity=\"0.14\"/>"
+                "<polygon points=\"{first_x:.1},{baseline_y:.1} {line_pts} {last_x:.1},{baseline_y:.1}\" {area_fill}/>"
             ));
         }
 
+        if theme_style == ThemeStyle::CyberTelemetry {
+            s.push_str(&format!(
+                "<polyline points=\"{line_pts}\" fill=\"none\" stroke=\"var(--tone-fg, var(--accent))\" stroke-opacity=\"0.28\" stroke-width=\"6\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>"
+            ));
+        }
+        let stroke_w = match theme_style {
+            ThemeStyle::EditorialPaper => "1.8",
+            ThemeStyle::SwissBrutal => "2.6",
+            ThemeStyle::EinkMono => "2.0",
+            ThemeStyle::CyberTelemetry => "2.0",
+            _ => "2.2",
+        };
+        let join = if theme_style == ThemeStyle::SwissBrutal {
+            "miter"
+        } else {
+            "round"
+        };
+        let cap = if theme_style == ThemeStyle::SwissBrutal {
+            "square"
+        } else {
+            "round"
+        };
         s.push_str(&format!(
-            "<polyline points=\"{line_pts}\" fill=\"none\" stroke=\"var(--tone-fg, var(--accent))\" stroke-width=\"2.2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>"
+            "<polyline points=\"{line_pts}\" fill=\"none\" stroke=\"var(--tone-fg, var(--accent))\" stroke-width=\"{stroke_w}\" stroke-linejoin=\"{join}\" stroke-linecap=\"{cap}\"/>"
         ));
     }
 
@@ -345,10 +499,27 @@ fn render_line_or_area_svg(
         } else {
             format!("{lbl}: {} {}", format_number(*v), unit)
         };
-        s.push_str(&format!(
-            "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"3.8\" fill=\"var(--bg-card)\" stroke=\"var(--tone-fg, var(--accent))\" stroke-width=\"2\"><title>{}</title></circle>",
-            escape_html(&tip)
-        ));
+        if theme_style == ThemeStyle::CyberTelemetry {
+            s.push_str(&format!(
+                "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"6.2\" fill=\"var(--tone-fg, var(--accent))\" fill-opacity=\"0.24\"/>"
+            ));
+            s.push_str(&format!(
+                "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"3.2\" fill=\"var(--tone-fg, var(--accent))\" stroke=\"var(--bg-card)\" stroke-width=\"1.2\"><title>{}</title></circle>",
+                escape_html(&tip)
+            ));
+        } else if theme_style == ThemeStyle::SwissBrutal {
+            s.push_str(&format!(
+                "<rect x=\"{rx:.1}\" y=\"{ry:.1}\" width=\"7\" height=\"7\" fill=\"var(--tone-fg, var(--accent))\" stroke=\"var(--text-primary)\" stroke-width=\"1.4\"><title>{}</title></rect>",
+                escape_html(&tip),
+                rx = x - 3.5,
+                ry = y - 3.5
+            ));
+        } else {
+            s.push_str(&format!(
+                "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"3.8\" fill=\"var(--bg-card)\" stroke=\"var(--tone-fg, var(--accent))\" stroke-width=\"2\"><title>{}</title></circle>",
+                escape_html(&tip)
+            ));
+        }
         if i % stride == 0 || i == count - 1 {
             s.push_str(&format!(
                 "<text x=\"{x:.1}\" y=\"{ty:.1}\" text-anchor=\"middle\" font-size=\"10\" fill=\"var(--text-tertiary)\">{text}</text>",
@@ -367,7 +538,12 @@ fn render_line_or_area_svg(
     s
 }
 
-fn render_pie_html(points: &[ChartPoint], y_label: Option<&str>) -> String {
+fn render_pie_html(
+    points: &[ChartPoint],
+    y_label: Option<&str>,
+    theme_style: ThemeStyle,
+    chart_uid: u32,
+) -> String {
     const COLORS: [&str; 7] = [
         "var(--pie-1)",
         "var(--pie-2)",
@@ -387,11 +563,31 @@ fn render_pie_html(points: &[ChartPoint], y_label: Option<&str>) -> String {
 
     let mut out = String::from("<div class=\"holm-pie-wrap\">");
     out.push_str("<svg class=\"holm-chart-svg\" viewBox=\"0 0 200 200\" role=\"img\" aria-label=\"Pie chart\">");
+    if theme_style == ThemeStyle::EinkMono {
+        out.push_str(&eink_hatch_defs(chart_uid));
+    }
 
     let cx = 100.0;
     let cy = 100.0;
     let r = 82.0;
-    let inner_r = 46.0;
+    let inner_r = match theme_style {
+        ThemeStyle::SwissBrutal => 0.0,
+        ThemeStyle::EditorialPaper => 40.0,
+        ThemeStyle::CyberTelemetry => 56.0,
+        ThemeStyle::EinkMono => 42.0,
+        ThemeStyle::BentoGlass => 50.0,
+        ThemeStyle::Native => 46.0,
+    };
+    let slice_stroke = match theme_style {
+        ThemeStyle::SwissBrutal | ThemeStyle::EinkMono => "var(--text-primary)",
+        _ => "var(--bg-card)",
+    };
+    let slice_stroke_w = match theme_style {
+        ThemeStyle::SwissBrutal => "2.2",
+        ThemeStyle::BentoGlass => "2.5",
+        ThemeStyle::EinkMono => "1.5",
+        _ => "1.5",
+    };
 
     if total <= 0.0 || positive.is_empty() {
         out.push_str(&format!(
@@ -404,9 +600,13 @@ fn render_pie_html(points: &[ChartPoint], y_label: Option<&str>) -> String {
         } else {
             format!("{}: {} {} (100%)", pt.x_label, format_number(v), unit)
         };
+        let fill = if theme_style == ThemeStyle::EinkMono {
+            eink_pattern_fill(chart_uid, 0)
+        } else {
+            COLORS[0].to_string()
+        };
         out.push_str(&format!(
-            "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{r:.1}\" fill=\"{}\"><title>{}</title></circle>",
-            COLORS[0],
+            "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{r:.1}\" fill=\"{fill}\" stroke=\"{slice_stroke}\" stroke-width=\"{slice_stroke_w}\"><title>{}</title></circle>",
             escape_html(&tip)
         ));
     } else {
@@ -420,7 +620,11 @@ fn render_pie_html(points: &[ChartPoint], y_label: Option<&str>) -> String {
             let y1 = sanitize_finite(cy + r * start_angle.sin());
             let x2 = sanitize_finite(cx + r * end_angle.cos());
             let y2 = sanitize_finite(cy + r * end_angle.sin());
-            let color = COLORS[idx % COLORS.len()];
+            let color = if theme_style == ThemeStyle::EinkMono {
+                eink_pattern_fill(chart_uid, idx)
+            } else {
+                COLORS[idx % COLORS.len()].to_string()
+            };
             let pct = frac * 100.0;
             let tip = if unit.is_empty() {
                 format!("{}: {} ({pct:.1}%)", pt.x_label, format_number(*v))
@@ -428,27 +632,34 @@ fn render_pie_html(points: &[ChartPoint], y_label: Option<&str>) -> String {
                 format!("{}: {} {} ({pct:.1}%)", pt.x_label, format_number(*v), unit)
             };
             out.push_str(&format!(
-                "<path d=\"M {cx:.1} {cy:.1} L {x1:.2} {y1:.2} A {r:.1} {r:.1} 0 {large_arc} 1 {x2:.2} {y2:.2} Z\" fill=\"{color}\" stroke=\"var(--bg-card)\" stroke-width=\"1.5\"><title>{}</title></path>",
+                "<path d=\"M {cx:.1} {cy:.1} L {x1:.2} {y1:.2} A {r:.1} {r:.1} 0 {large_arc} 1 {x2:.2} {y2:.2} Z\" fill=\"{color}\" stroke=\"{slice_stroke}\" stroke-width=\"{slice_stroke_w}\"><title>{}</title></path>",
                 escape_html(&tip)
             ));
             start_angle = end_angle;
         }
     }
 
-    out.push_str(&format!(
-        "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{inner_r:.1}\" fill=\"var(--bg-card)\"/>"
-    ));
-    out.push_str(&format!(
-        "<text x=\"{cx:.1}\" y=\"{ty:.1}\" text-anchor=\"middle\" font-size=\"18\" font-weight=\"650\" fill=\"var(--text-primary)\">{tot}</text>",
-        ty = cy + 4.0,
-        tot = escape_html(&format_number(total))
-    ));
-    if !unit.is_empty() {
+    if inner_r > 0.0 {
+        let center_stroke = if theme_style == ThemeStyle::EinkMono {
+            " stroke=\"var(--text-primary)\" stroke-width=\"1.5\""
+        } else {
+            ""
+        };
         out.push_str(&format!(
-            "<text x=\"{cx:.1}\" y=\"{ty:.1}\" text-anchor=\"middle\" font-size=\"10\" fill=\"var(--text-tertiary)\">{u}</text>",
-            ty = cy + 19.0,
-            u = escape_html(&truncate_chars(unit, 10))
+            "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{inner_r:.1}\" fill=\"var(--bg-card)\"{center_stroke}/>"
         ));
+        out.push_str(&format!(
+            "<text x=\"{cx:.1}\" y=\"{ty:.1}\" text-anchor=\"middle\" font-size=\"18\" font-weight=\"650\" fill=\"var(--text-primary)\">{tot}</text>",
+            ty = cy + 4.0,
+            tot = escape_html(&format_number(total))
+        ));
+        if !unit.is_empty() {
+            out.push_str(&format!(
+                "<text x=\"{cx:.1}\" y=\"{ty:.1}\" text-anchor=\"middle\" font-size=\"10\" fill=\"var(--text-tertiary)\">{u}</text>",
+                ty = cy + 19.0,
+                u = escape_html(&truncate_chars(unit, 10))
+            ));
+        }
     }
     out.push_str("</svg>");
 
@@ -479,6 +690,8 @@ fn render_horizontal_bar_svg(
     points: &[ChartPoint],
     threshold: Option<&ThresholdLine>,
     y_label: Option<&str>,
+    theme_style: ThemeStyle,
+    chart_uid: u32,
 ) -> String {
     let width = 560.0;
     let row_h = 34.0;
@@ -491,21 +704,44 @@ fn render_horizontal_bar_svg(
     let plot_h = height - top - bottom;
     let max_val = chart_max_y(points, threshold);
     let unit = y_label.unwrap_or("");
+    let bar_h = match theme_style {
+        ThemeStyle::CyberTelemetry => 12.0,
+        _ => 18.0,
+    };
+    let rx = match theme_style {
+        ThemeStyle::EditorialPaper | ThemeStyle::SwissBrutal | ThemeStyle::EinkMono => 0.0,
+        ThemeStyle::CyberTelemetry => 1.0,
+        ThemeStyle::BentoGlass => 9.0,
+        ThemeStyle::Native => 5.0,
+    };
 
     let mut s = format!(
         "<svg class=\"holm-chart-svg\" viewBox=\"0 0 {width:.0} {height:.0}\" role=\"img\" aria-label=\"Horizontal bar chart\">"
     );
+    if theme_style == ThemeStyle::EinkMono {
+        s.push_str(&eink_hatch_defs(chart_uid));
+    }
 
     for (i, pt) in points.iter().enumerate() {
         let v = sanitize_finite(pt.y).max(0.0);
         let y_mid = top + (i as f64 + 0.5) * row_h;
-        let bar_h = 18.0;
         let bar_y = y_mid - bar_h / 2.0;
         let bar_w = sanitize_finite((v / max_val) * plot_w).clamp(0.0, plot_w);
         let tip = if unit.is_empty() {
             format!("{}: {}", pt.x_label, format_number(v))
         } else {
             format!("{}: {} {}", pt.x_label, format_number(v), unit)
+        };
+        let (fill, stroke_attr) = match theme_style {
+            ThemeStyle::SwissBrutal => (
+                "var(--tone-fg, var(--accent))".to_string(),
+                " stroke=\"var(--text-primary)\" stroke-width=\"1.8\"",
+            ),
+            ThemeStyle::EinkMono => (
+                eink_pattern_fill(chart_uid, 0),
+                " stroke=\"var(--text-primary)\" stroke-width=\"1.5\"",
+            ),
+            _ => ("var(--tone-fg, var(--accent))".to_string(), ""),
         };
 
         s.push_str(&format!(
@@ -515,10 +751,10 @@ fn render_horizontal_bar_svg(
             lbl = escape_html(&truncate_chars(&pt.x_label, 14))
         ));
         s.push_str(&format!(
-            "<rect x=\"{left:.1}\" y=\"{bar_y:.1}\" width=\"{plot_w:.1}\" height=\"{bar_h:.1}\" rx=\"5\" fill=\"var(--bg-subtle)\"/>"
+            "<rect x=\"{left:.1}\" y=\"{bar_y:.1}\" width=\"{plot_w:.1}\" height=\"{bar_h:.1}\" rx=\"{rx:.1}\" fill=\"var(--bg-subtle)\"/>"
         ));
         s.push_str(&format!(
-            "<rect x=\"{left:.1}\" y=\"{bar_y:.1}\" width=\"{bar_w:.1}\" height=\"{bar_h:.1}\" rx=\"5\" fill=\"var(--tone-fg, var(--accent))\"><title>{}</title></rect>",
+            "<rect x=\"{left:.1}\" y=\"{bar_y:.1}\" width=\"{bar_w:.1}\" height=\"{bar_h:.1}\" rx=\"{rx:.1}\" fill=\"{fill}\"{stroke_attr}><title>{}</title></rect>",
             escape_html(&tip)
         ));
         s.push_str(&format!(

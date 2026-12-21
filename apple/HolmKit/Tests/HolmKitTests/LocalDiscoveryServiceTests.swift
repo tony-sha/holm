@@ -84,14 +84,26 @@ struct LocalDiscoveryServiceTests {
         return dir
     }
 
-    @Test("Probe session configuration disables proxies and caps loopback timeout at 2.0s")
+    @Test("Probe session configuration disables proxies and caps loopback timeout at 0.8s")
     func testProbeSessionConfiguration() {
         let config = LocalDiscoveryService.makeProbeSessionConfiguration()
         #expect(config.connectionProxyDictionary != nil)
         #expect(config.connectionProxyDictionary?.isEmpty == true)
         #expect(config.waitsForConnectivity == false)
-        #expect(config.timeoutIntervalForRequest == 2.0)
-        #expect(config.timeoutIntervalForResource == 2.0)
+        #expect(config.timeoutIntervalForRequest == 0.8)
+        #expect(config.timeoutIntervalForResource == 0.8)
+        #expect(LocalDiscoveryService.defaultFastBudget == .milliseconds(450))
+        #expect(LocalDiscoveryService.defaultTotalBudget == .milliseconds(800))
+    }
+
+    @Test("Loopback URL guard blocks non-loopback hosts")
+    func testLoopbackGuardBlocksExternalHosts() {
+        #expect(LocalDiscoveryService.isLoopbackURL(URL(string: "http://127.0.0.1:8080/v1/models")!))
+        #expect(LocalDiscoveryService.isLoopbackURL(URL(string: "http://localhost:11434/api/tags")!))
+        #expect(LocalDiscoveryService.isLoopbackURL(URL(string: "http://[::1]:1234/v1/models")!))
+        #expect(!LocalDiscoveryService.isLoopbackURL(URL(string: "https://example.com/v1/models")!))
+        #expect(!LocalDiscoveryService.isLoopbackURL(URL(string: "http://192.168.1.10:8080/v1/models")!))
+        #expect(!LocalDiscoveryService.isLoopbackURL(URL(string: "ftp://127.0.0.1:8080/v1/models")!))
     }
 
     @Test("Completes under budget when Ollama hangs/offline and LM Studio is online")
@@ -245,6 +257,9 @@ struct LocalDiscoveryServiceTests {
                 if urlStr.contains("1234/v1/models") {
                     return (resp, Data(#"{"data":[{"id":"qwen2.5-7b"}]}"#.utf8))
                 }
+                if urlStr.contains("8080/v1/models") {
+                    return (resp, Data(#"{"data":[{"id":"mlx-community/Qwen2.5-Coder-7B-Instruct-4bit"}]}"#.utf8))
+                }
                 throw URLError(.cannotConnectToHost)
             }
         }
@@ -252,12 +267,67 @@ struct LocalDiscoveryServiceTests {
 
         let snapshot = await defaultOrFileService.discoverAll()
         #expect(capturedMagpieAuth.withLock { $0 } == "Bearer magpie")
-        #expect(snapshot.localServices.map(\.providerId) == ["magpie", "ollama", "lm_studio"])
+        #expect(snapshot.localServices.map(\.providerId) == ["magpie", "ollama", "lm_studio", "mlx"])
         let magpie = snapshot.localServices[0]
         #expect(magpie.displayName == "Magpie 本机网关")
         #expect(magpie.baseURL == "http://127.0.0.1:4321/v1")
         #expect(magpie.models.map(\.rawId) == ["auto/gpt-6.2-sol", "codex/gpt-6.3-astra"])
         #expect(magpie.models.map(\.displayHint) == ["GPT-6.2 Sol", "GPT-6.3-Astra"])
+        let mlx = snapshot.localServices[3]
+        #expect(mlx.displayName == "MLX（本机）")
+        #expect(mlx.baseURL == "http://127.0.0.1:8080/v1")
+        #expect(mlx.models.map(\.rawId) == ["mlx-community/Qwen2.5-Coder-7B-Instruct-4bit"])
+    }
+
+    @Test("Progressive discovery surfaces fast local hit under 500ms while waiting for slower MLX up to 800ms")
+    func testProgressiveDiscoveryFastPartialAndFinalResult() async throws {
+        let home = try makeIsolatedHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        DiscoveryMockURLProtocol.handlerLock.withLock { handler in
+            handler = { req in
+                let urlStr = req.url?.absoluteString ?? ""
+                let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                if urlStr.contains("11434/api/tags") {
+                    return (resp, Data(#"{"models":[{"name":"llama3.2:latest"}]}"#.utf8))
+                }
+                if urlStr.contains("8080/v1/models") {
+                    try await Task.sleep(for: .milliseconds(550))
+                    return (resp, Data(#"{"data":[{"id":"mlx-community/gemma-3-4b"}]}"#.utf8))
+                }
+                throw URLError(.cannotConnectToHost)
+            }
+        }
+        defer { DiscoveryMockURLProtocol.handlerLock.withLock { $0 = nil } }
+
+        let service = LocalDiscoveryService(
+            environmentProvider: StubEnvironmentProvider(environment: [:]),
+            session: makeSession(),
+            homeDirectoryURL: home,
+            fastBudget: .milliseconds(450),
+            totalBudget: .milliseconds(800)
+        )
+
+        let clock = ContinuousClock()
+        let start = clock.now
+        let firstPartialElapsed = Mutex<Duration?>(nil)
+        let partialProviders = Mutex<[String]>([])
+
+        let final = await service.discoverProgressively { partial in
+            firstPartialElapsed.withLock {
+                if $0 == nil {
+                    $0 = start.duration(to: clock.now)
+                }
+            }
+            partialProviders.withLock {
+                $0 = partial.localServices.map(\.providerId)
+            }
+        }
+
+        let elapsed = try #require(firstPartialElapsed.withLock { $0 })
+        #expect(elapsed < .milliseconds(500))
+        #expect(partialProviders.withLock { $0 }.contains("ollama"))
+        #expect(final.localServices.map(\.providerId) == ["ollama", "mlx"])
     }
 
     @Test("Scans whitelisted env keys with masked previews and never exposes plaintext in snapshot")
@@ -293,5 +363,93 @@ struct LocalDiscoveryServiceTests {
         #expect(!item.maskedPreview.contains("verysecretvalue"))
         #expect(service.readEnvSecret(for: "ANTHROPIC_API_KEY") == rawAnthropic)
         #expect(service.readEnvSecret(for: "UNRELATED_TOKEN") == nil)
+    }
+
+    @Test("Zero-key icebreaker prefers running local engine and enables it in one click")
+    @MainActor
+    func testZeroKeyIcebreakerCandidateAndOneClickEnable() async throws {
+        final class MemorySecrets: SecretStore, Sendable {
+            private let box = Mutex<[String: String]>([:])
+            func saveSecret(_ value: String, for account: String) throws {
+                box.withLock { $0[account] = value }
+            }
+            func loadSecret(for account: String) throws -> String? {
+                box.withLock { $0[account] }
+            }
+            func deleteSecret(for account: String) throws {
+                box.withLock { _ = $0.removeValue(forKey: account) }
+            }
+        }
+        struct StaticDiscovery: LocalDiscoveryProviding {
+            let snapshot: LocalDiscoverySnapshot
+            func discoverAll() async -> LocalDiscoverySnapshot { snapshot }
+            func discoverProgressively(
+                onPartial: @Sendable (LocalDiscoverySnapshot) async -> Void
+            ) async -> LocalDiscoverySnapshot {
+                await onPartial(snapshot)
+                return snapshot
+            }
+        }
+        struct AdHocSigning: SigningStatusProvider {
+            func currentSigningMode() -> CodeSigningMode { .adHocOrUnsigned }
+        }
+
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("holm-icebreaker-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let suiteName = "app.holm.tests.icebreaker.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let mlxService = LocalServiceDiscovery(
+            providerId: "mlx",
+            displayName: "MLX（本机）",
+            protocolFamily: .openAICompatible,
+            baseURL: "http://127.0.0.1:8080/v1",
+            models: [DiscoveredModelRaw(rawId: "mlx-community/Qwen2.5-Coder-7B-Instruct-4bit")],
+            latencyMs: 18
+        )
+        let secrets = MemorySecrets()
+        let store = ModelHubStore(
+            secretStore: secrets,
+            discoveryService: StaticDiscovery(
+                snapshot: LocalDiscoverySnapshot(
+                    envKeys: [],
+                    localServices: [mlxService],
+                    discoveredAtMs: 1_700_000_000_000
+                )
+            ),
+            profilesDirectoryURL: dir,
+            userDefaults: defaults,
+            signingStatusProvider: AdHocSigning()
+        )
+
+        #expect(!store.hasAnyConfiguredCloudAPIKey)
+        await store.refreshLocalDiscovery()
+
+        let candidate = try #require(store.preferredLocalIcebreakerCandidate)
+        #expect(candidate.engineShortName == "MLX")
+        #expect(candidate.modelId == "mlx-community/Qwen2.5-Coder-7B-Instruct-4bit")
+
+        let profile = try store.enableLocalIcebreaker(candidate)
+        #expect(profile.providerId == "mlx")
+        #expect(profile.isLocalProvider)
+        #expect(!profile.requiresAPIKey)
+        #expect(store.activeProfileId == profile.id)
+        #expect(store.activeReadiness.isReady)
+        #expect(store.preferredLocalIcebreakerCandidate == nil)
+
+        // Configuring a cloud API key suppresses the zero-key icebreaker.
+        try store.deleteProfile(id: profile.id)
+        #expect(store.preferredLocalIcebreakerCandidate != nil)
+        let openai = try #require(store.preset(for: "openai"))
+        var cloudDraft = ModelProfileDraft(preset: openai, name: "OpenAI")
+        cloudDraft.modelId = "gpt-4.1-mini"
+        _ = try store.upsertProfile(cloudDraft, apiKeyInput: "sk-cloud-test-key")
+        #expect(store.hasAnyConfiguredCloudAPIKey)
+        #expect(store.preferredLocalIcebreakerCandidate == nil)
     }
 }

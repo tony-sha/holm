@@ -34,6 +34,9 @@ public struct HolmMetricCardView: View {
     public let props: MetricCardProps
     public let context: RenderContext
 
+    @Environment(\.holmThemeSpec) private var themeSpec
+    @Environment(\.colorScheme) private var colorScheme
+
     public init(node: FlatResolvedNode, props: MetricCardProps, context: RenderContext) {
         self.node = node
         self.props = props
@@ -41,40 +44,60 @@ public struct HolmMetricCardView: View {
     }
 
     public var body: some View {
+        let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
+        let usesCustomTheme = themeSpec != .default
+        let fgTone = usesCustomTheme
+            ? DesignTokens.toneColor(props.tone, theme: theme)
+            : DesignTokens.toneColor(props.tone, accent: context.accentColor)
+
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
             HStack(spacing: DesignTokens.Spacing.xs) {
                 if let icon = props.icon {
                     Image(systemName: IconRegistry.symbolName(for: icon))
                         .font(.caption)
-                        .foregroundStyle(DesignTokens.toneColor(props.tone, accent: context.accentColor))
+                        .foregroundStyle(fgTone)
                 }
                 Text(props.label)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .font(.system(.caption, design: theme.bodyFontDesign, weight: .medium))
+                    .foregroundStyle(usesCustomTheme ? theme.textSecondaryColor : .secondary)
                     .lineLimit(1)
             }
 
             Text(props.value)
-                .font(.title3.weight(.bold).monospacedDigit())
-                .foregroundStyle(DesignTokens.toneColor(props.tone, accent: context.accentColor))
+                .font(.system(.title3, design: themeSpec.style == .swissBrutal ? .monospaced : theme.headingFontDesign, weight: themeSpec.style == .swissBrutal ? .heavy : .bold).monospacedDigit())
+                .foregroundStyle(fgTone)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
 
             if let subtitle = props.subtitle, !subtitle.isEmpty {
                 Text(subtitle)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.system(.caption2, design: theme.bodyFontDesign))
+                    .foregroundStyle(usesCustomTheme ? theme.textTertiaryColor : .secondary)
                     .lineLimit(2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(DesignTokens.Spacing.md)
-        .background(DesignTokens.surfaceBackground.opacity(0.65), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
-        .overlay(
-            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
-        )
+        .padding(theme.cardPadding)
+        .modifier(ThemedOrDefaultCardModifier(theme: theme, usesCustomTheme: usesCustomTheme))
         .holmAiModifiable(irNodeId: node.irNodeId, context: context)
+    }
+}
+
+private struct ThemedOrDefaultCardModifier: ViewModifier {
+    let theme: HolmResolvedTheme
+    let usesCustomTheme: Bool
+
+    func body(content: Content) -> some View {
+        if usesCustomTheme {
+            content.holmThemedCard(theme: theme, radius: theme.radiusMD)
+        } else {
+            content
+                .background(DesignTokens.surfaceBackground.opacity(0.65), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+                .overlay(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                        .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
+                )
+        }
     }
 }
 
@@ -82,6 +105,9 @@ public struct HolmChartView: View {
     public let node: FlatResolvedNode
     public let props: ChartProps
     public let context: RenderContext
+
+    @Environment(\.holmThemeSpec) private var themeSpec
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(node: FlatResolvedNode, props: ChartProps, context: RenderContext) {
         self.node = node
@@ -156,8 +182,15 @@ public struct HolmChartView: View {
         }
     }
 
+    private var resolvedTheme: HolmResolvedTheme {
+        DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
+    }
+
     private var toneColor: Color {
-        DesignTokens.toneColor(props.tone, accent: context.accentColor)
+        if themeSpec != .default {
+            return DesignTokens.toneColor(props.tone, theme: resolvedTheme)
+        }
+        return DesignTokens.toneColor(props.tone, accent: context.accentColor)
     }
 
     static func compactAxisLabel(_ raw: String) -> String {
@@ -174,8 +207,20 @@ public struct HolmChartView: View {
         return raw
     }
 
+    private var lineInterpolation: InterpolationMethod {
+        let style = resolvedTheme.chart
+        if style.usesSteppedLine { return .stepEnd }
+        if style.usesSmoothCurve { return .catmullRom }
+        return .linear
+    }
+
     private var cartesianChart: some View {
-        Chart {
+        let chartStyle = resolvedTheme.chart
+        let barColor: AnyShapeStyle = chartStyle.usesMonochromeInk
+            ? AnyShapeStyle(resolvedTheme.textPrimaryColor)
+            : AnyShapeStyle(toneColor.gradient)
+
+        return Chart {
             ForEach(indexedPoints, id: \.offset) { _, point in
                 let axisLabel = Self.compactAxisLabel(point.x)
                 switch props.chartType {
@@ -184,8 +229,8 @@ public struct HolmChartView: View {
                         x: .value(props.xLabel ?? "日期", axisLabel),
                         y: .value(props.yLabel ?? "数值", point.y)
                     )
-                    .foregroundStyle(toneColor.gradient)
-                    .cornerRadius(4)
+                    .foregroundStyle(barColor)
+                    .cornerRadius(chartStyle.barCornerRadius)
                 case .area:
                     AreaMark(
                         x: .value(props.xLabel ?? "日期", axisLabel),
@@ -193,31 +238,55 @@ public struct HolmChartView: View {
                     )
                     .foregroundStyle(
                         LinearGradient(
-                            colors: [toneColor.opacity(0.35), toneColor.opacity(0.02)],
+                            colors: [toneColor.opacity(chartStyle.areaOpacity), toneColor.opacity(0.02)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     )
-                    .interpolationMethod(.catmullRom)
+                    .interpolationMethod(lineInterpolation)
+
+                    if chartStyle.usesGlowingLine {
+                        LineMark(
+                            x: .value(props.xLabel ?? "日期", axisLabel),
+                            y: .value(props.yLabel ?? "数值", point.y)
+                        )
+                        .foregroundStyle(toneColor.opacity(0.28))
+                        .lineStyle(StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+                        .interpolationMethod(lineInterpolation)
+                    }
 
                     LineMark(
                         x: .value(props.xLabel ?? "日期", axisLabel),
                         y: .value(props.yLabel ?? "数值", point.y)
                     )
                     .foregroundStyle(toneColor)
-                    .interpolationMethod(.catmullRom)
+                    .lineStyle(StrokeStyle(lineWidth: chartStyle.lineStrokeWidth, lineCap: .round, lineJoin: .round))
+                    .interpolationMethod(lineInterpolation)
                 default:
+                    if chartStyle.usesGlowingLine {
+                        LineMark(
+                            x: .value(props.xLabel ?? "日期", axisLabel),
+                            y: .value(props.yLabel ?? "数值", point.y)
+                        )
+                        .foregroundStyle(toneColor.opacity(0.28))
+                        .lineStyle(StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+                        .interpolationMethod(lineInterpolation)
+                    }
+
                     LineMark(
                         x: .value(props.xLabel ?? "日期", axisLabel),
                         y: .value(props.yLabel ?? "数值", point.y)
                     )
                     .foregroundStyle(toneColor)
-                    .interpolationMethod(.catmullRom)
+                    .lineStyle(StrokeStyle(lineWidth: chartStyle.lineStrokeWidth, lineCap: chartStyle.usesSteppedLine ? .square : .round))
+                    .interpolationMethod(lineInterpolation)
 
                     PointMark(
                         x: .value(props.xLabel ?? "日期", axisLabel),
                         y: .value(props.yLabel ?? "数值", point.y)
                     )
+                    .symbol(chartStyle.usesSteppedLine ? .square : .circle)
+                    .symbolSize(chartStyle.usesGlowingLine ? 46 : 28)
                     .foregroundStyle(toneColor)
                 }
             }
@@ -225,7 +294,11 @@ public struct HolmChartView: View {
             if let threshold = props.thresholdLine {
                 RuleMark(y: .value("Threshold", threshold.value))
                     .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                    .foregroundStyle(DesignTokens.toneColor(threshold.tone, accent: context.accentColor))
+                    .foregroundStyle(
+                        themeSpec != .default
+                            ? DesignTokens.toneColor(threshold.tone, theme: resolvedTheme)
+                            : DesignTokens.toneColor(threshold.tone, accent: context.accentColor)
+                    )
                     .annotation(position: .top, alignment: .trailing) {
                         thresholdAnnotation(threshold)
                     }
@@ -235,35 +308,55 @@ public struct HolmChartView: View {
 
     private var pieChart: some View {
         // `thresholdLine` is meaningless for a pie and is intentionally ignored.
-        Chart {
-            ForEach(Self.pieSlices(props.points), id: \.index) { _, point in
+        let chartStyle = resolvedTheme.chart
+        let slices = Self.pieSlices(props.points)
+        let domain = slices.map { $0.point.x }
+        let uniqueDomain = Array(NSOrderedSet(array: domain)) as? [String] ?? domain
+        let palette = resolvedTheme.pieColors
+        let rangeColors: [Color] = uniqueDomain.enumerated().map { idx, _ in
+            palette[idx % max(palette.count, 1)]
+        }
+
+        return Chart {
+            ForEach(slices, id: \.index) { _, point in
                 SectorMark(
                     angle: .value(props.yLabel ?? "数值", point.y),
-                    innerRadius: .ratio(0.55),
-                    angularInset: 1.5
+                    innerRadius: .ratio(chartStyle.pieInnerRadiusRatio),
+                    angularInset: chartStyle.pieAngularInset
                 )
                 .foregroundStyle(by: .value(props.xLabel ?? "分类", point.x))
-                .cornerRadius(4)
+                .cornerRadius(chartStyle.pieCornerRadius)
             }
         }
+        .chartForegroundStyleScale(domain: uniqueDomain, range: rangeColors)
     }
 
     private var horizontalBarChart: some View {
         // IR keeps `x` = category and `y` = value; only the rendering axes are swapped.
-        Chart {
+        let chartStyle = resolvedTheme.chart
+        let barColor: AnyShapeStyle = chartStyle.usesMonochromeInk
+            ? AnyShapeStyle(resolvedTheme.textPrimaryColor)
+            : AnyShapeStyle(toneColor.gradient)
+
+        return Chart {
             ForEach(indexedPoints, id: \.offset) { _, point in
                 BarMark(
                     x: .value(props.yLabel ?? "数值", point.y),
-                    y: .value(props.xLabel ?? "分类", point.x)
+                    y: .value(props.xLabel ?? "分类", point.x),
+                    height: .fixed(chartStyle.horizontalBarHeight)
                 )
-                .foregroundStyle(toneColor.gradient)
-                .cornerRadius(4)
+                .foregroundStyle(barColor)
+                .cornerRadius(chartStyle.barCornerRadius)
             }
 
             if let threshold = props.thresholdLine {
                 RuleMark(x: .value("Threshold", threshold.value))
                     .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                    .foregroundStyle(DesignTokens.toneColor(threshold.tone, accent: context.accentColor))
+                    .foregroundStyle(
+                        themeSpec != .default
+                            ? DesignTokens.toneColor(threshold.tone, theme: resolvedTheme)
+                            : DesignTokens.toneColor(threshold.tone, accent: context.accentColor)
+                    )
                     .annotation(position: .top, alignment: .trailing) {
                         thresholdAnnotation(threshold)
                     }
@@ -289,6 +382,9 @@ public struct HolmProgressBarView: View {
     public let props: ProgressBarProps
     public let context: RenderContext
 
+    @Environment(\.holmThemeSpec) private var themeSpec
+    @Environment(\.colorScheme) private var colorScheme
+
     public init(node: FlatResolvedNode, props: ProgressBarProps, context: RenderContext) {
         self.node = node
         self.props = props
@@ -309,7 +405,11 @@ public struct HolmProgressBarView: View {
 
     public var body: some View {
         let ratio = Self.safeRatio(props.ratio)
-        let tone = DesignTokens.toneColor(props.tone, accent: context.accentColor)
+        let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
+        let usesCustomTheme = themeSpec != .default
+        let tone = usesCustomTheme
+            ? DesignTokens.toneColor(props.tone, theme: theme)
+            : DesignTokens.toneColor(props.tone, accent: context.accentColor)
         let hasHeader = (props.label?.isEmpty == false) || props.showPercentage
 
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
@@ -317,12 +417,13 @@ public struct HolmProgressBarView: View {
                 HStack(alignment: .firstTextBaseline) {
                     if let label = props.label, !label.isEmpty {
                         Text(label)
-                            .font(.subheadline.weight(.medium))
+                            .font(.system(.subheadline, design: theme.bodyFontDesign, weight: .medium))
+                            .foregroundStyle(usesCustomTheme ? theme.textPrimaryColor : .primary)
                     }
                     Spacer(minLength: DesignTokens.Spacing.sm)
                     if props.showPercentage {
                         Text(Self.percentText(ratio: ratio))
-                            .font(.subheadline.weight(.semibold))
+                            .font(.system(.subheadline, design: theme.bodyFontDesign, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(tone)
                     }
@@ -343,17 +444,13 @@ public struct HolmProgressBarView: View {
 
             if let subtitle = props.subtitle, !subtitle.isEmpty {
                 Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(.caption, design: theme.bodyFontDesign))
+                    .foregroundStyle(usesCustomTheme ? theme.textTertiaryColor : .secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(DesignTokens.Spacing.md)
-        .background(DesignTokens.surfaceBackground.opacity(0.65), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
-        .overlay(
-            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
-        )
+        .padding(theme.cardPadding)
+        .modifier(ThemedOrDefaultCardModifier(theme: theme, usesCustomTheme: usesCustomTheme))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(props.label ?? "进度")
         .accessibilityValue(Self.percentText(ratio: ratio))
@@ -586,14 +683,21 @@ public struct HolmTextView: View {
     public let props: TextProps
     public let context: RenderContext
 
+    @Environment(\.holmThemeSpec) private var themeSpec
+    @Environment(\.colorScheme) private var colorScheme
+
     public init(props: TextProps, context: RenderContext) {
         self.props = props
         self.context = context
     }
 
     public var body: some View {
+        let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
+        let fg = themeSpec != .default
+            ? DesignTokens.toneColor(props.tone, theme: theme)
+            : DesignTokens.toneColor(props.tone, accent: context.accentColor)
         Text(props.content)
-            .font(DesignTokens.font(for: props.style))
-            .foregroundStyle(DesignTokens.toneColor(props.tone, accent: context.accentColor))
+            .font(DesignTokens.font(for: props.style, design: theme.bodyFontDesign))
+            .foregroundStyle(fg)
     }
 }

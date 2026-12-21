@@ -1,0 +1,623 @@
+package app.holm.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.holm.R
+import app.holm.modelhub.ModelSettingsSheet
+import app.holm.primitives.ArenaCallbacks
+import app.holm.primitives.ArenaRenderer
+import app.holm.primitives.IconMapper
+import app.holm.qr.QrScannerSheet
+import app.holm.reminders.RemindersSheet
+import app.holm.shaper.ShaperSheet
+import app.holm.sync.SyncSettingsSheet
+import app.holm.theme.HolmThemeTokens
+import app.holm.theme.LocalHolmTheme
+import app.holm.theme.ThemeStudioSheet
+import uniffi.holm_ffi.FfiHtmlExportMode
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HolmRootApp(
+    viewModel: HolmViewModel,
+    hasCameraPermission: Boolean,
+    onRequestCameraPermission: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onImportIslandFile: () -> Unit,
+    onExportHtml: (FfiHtmlExportMode) -> Unit,
+    onExportPackageJson: () -> Unit,
+    onExportSyncBlob: (includeGlobalPrefsV2: Boolean) -> Unit,
+    onImportSyncBlob: () -> Unit,
+) {
+    val state by viewModel.state.collectAsState()
+    val context = LocalContext.current
+    val systemDark = isSystemInDarkTheme()
+    val tokens = remember(state.effectiveTheme, systemDark) {
+        HolmThemeTokens.resolve(state.effectiveTheme, systemDark)
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val undoLabel = stringResource(R.string.action_undo)
+    val undoneToast = stringResource(R.string.toast_record_undone)
+    val savedToast = stringResource(R.string.toast_record_saved)
+    val seedsRestoredMsg = stringResource(R.string.hub_seeds_restored)
+    val importSuccessFmt = stringResource(R.string.import_success)
+    val rolledBackFmt = stringResource(R.string.history_rolled_back)
+
+    LaunchedEffect(state.undoTicket) {
+        val ticket = state.undoTicket ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = ticket.message,
+            actionLabel = undoLabel,
+            duration = SnackbarDuration.Short,
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.undoQuickLog(undoneToast)
+        } else {
+            viewModel.clearUndo()
+        }
+    }
+
+    LaunchedEffect(state.bannerMessage, state.errorMessage, state.pendingDeepLinkNotice) {
+        val msg = state.errorMessage ?: state.pendingDeepLinkNotice ?: state.bannerMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+        viewModel.clearMessages()
+    }
+
+    var importMenuExpanded by remember { mutableStateOf(false) }
+    var shareMenuExpanded by remember { mutableStateOf(false) }
+    var moreMenuExpanded by remember { mutableStateOf(false) }
+
+    CompositionLocalProvider(LocalHolmTheme provides tokens) {
+        MaterialTheme(
+            colorScheme = tokens.toMaterialColorScheme(),
+            typography = tokens.toMaterialTypography(),
+        ) {
+            Scaffold(
+                containerColor = tokens.bgSurface,
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = tokens.bgSurface,
+                            titleContentColor = tokens.textPrimary,
+                        ),
+                        navigationIcon = {
+                            if (state.viewStack.size > 1) {
+                                IconButton(onClick = { viewModel.navigateBackView() }) {
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.ArrowBack,
+                                        contentDescription = stringResource(R.string.nav_back),
+                                    )
+                                }
+                            }
+                        },
+                        title = {
+                            Text(
+                                text = state.activeIsland?.name ?: stringResource(R.string.app_name),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        },
+                        // Zero-guesswork top bar: clearly labeled primary action + Import / Share menus + More
+                        actions = {
+                            TextButton(onClick = { viewModel.openShaper() }) {
+                                Icon(
+                                    Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.action_shaper))
+                            }
+
+                            Box {
+                                TextButton(onClick = { importMenuExpanded = true }) {
+                                    Icon(
+                                        Icons.Outlined.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(stringResource(R.string.action_import))
+                                }
+                                DropdownMenu(
+                                    expanded = importMenuExpanded,
+                                    onDismissRequest = { importMenuExpanded = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.menu_import_island_file)) },
+                                        leadingIcon = { Icon(Icons.Outlined.Download, null) },
+                                        onClick = {
+                                            importMenuExpanded = false
+                                            onImportIslandFile()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.menu_scan_qr)) },
+                                        leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, null) },
+                                        onClick = {
+                                            importMenuExpanded = false
+                                            viewModel.setShowQrScanner(true)
+                                        },
+                                    )
+                                }
+                            }
+
+                            if (state.activeIsland != null) {
+                                Box {
+                                    TextButton(onClick = { shareMenuExpanded = true }) {
+                                        Icon(
+                                            Icons.Outlined.Share,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(3.dp))
+                                        Text(stringResource(R.string.action_share))
+                                    }
+                                    DropdownMenu(
+                                        expanded = shareMenuExpanded,
+                                        onDismissRequest = { shareMenuExpanded = false },
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.menu_export_html_template)) },
+                                            onClick = {
+                                                shareMenuExpanded = false
+                                                onExportHtml(FfiHtmlExportMode.TEMPLATE_SYNTHETIC)
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.menu_export_html_archive)) },
+                                            onClick = {
+                                                shareMenuExpanded = false
+                                                onExportHtml(FfiHtmlExportMode.FULL_ARCHIVE)
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.menu_export_package_json)) },
+                                            onClick = {
+                                                shareMenuExpanded = false
+                                                onExportPackageJson()
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+
+                            Box {
+                                IconButton(onClick = { moreMenuExpanded = true }) {
+                                    Icon(
+                                        Icons.Outlined.MoreVert,
+                                        contentDescription = stringResource(R.string.action_more),
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = moreMenuExpanded,
+                                    onDismissRequest = { moreMenuExpanded = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.menu_theme_studio)) },
+                                        leadingIcon = { Icon(Icons.Outlined.Palette, null) },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            viewModel.setShowThemeSheet(true)
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.menu_reminders)) },
+                                        leadingIcon = { Icon(Icons.Outlined.Notifications, null) },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            viewModel.setShowRemindersSheet(true)
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.menu_sync_settings)) },
+                                        leadingIcon = { Icon(Icons.Outlined.CloudSync, null) },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            viewModel.setShowSyncSheet(true)
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.menu_model_settings)) },
+                                        leadingIcon = { Icon(Icons.Outlined.SmartToy, null) },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            viewModel.setShowModelSheet(true)
+                                        },
+                                    )
+                                    if (state.activeIsland != null) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.menu_time_machine)) },
+                                            leadingIcon = { Icon(Icons.Outlined.History, null) },
+                                            onClick = {
+                                                moreMenuExpanded = false
+                                                viewModel.openHistorySheet()
+                                            },
+                                        )
+                                        HorizontalDivider()
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    stringResource(R.string.menu_delete_island),
+                                                    color = tokens.danger,
+                                                )
+                                            },
+                                            leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = tokens.danger) },
+                                            onClick = {
+                                                moreMenuExpanded = false
+                                                state.activeIsland?.let { viewModel.requestDeleteIsland(it) }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                    )
+                },
+            ) { innerPadding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
+                    if (state.islands.isEmpty()) {
+                        // 0-island empty state with one-tap restore seeds
+                        EmptyIslandsView(
+                            onRestoreSeeds = { viewModel.restoreStarterSeeds(context, seedsRestoredMsg) },
+                            onCreateWithShaper = { viewModel.openShaper() },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        // Multi-island horizontal strip
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(state.islands, key = { it.islandId }) { island ->
+                                val selected = island.islandId == state.activeIslandId
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { viewModel.selectIsland(island.islandId) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = IconMapper.fromSymbolName(island.icon),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            "${island.name} (${island.recordCount})",
+                                            maxLines = 1,
+                                        )
+                                    },
+                                )
+                            }
+                        }
+
+                        // Active island Arena content
+                        val snap = state.snapshot
+                        if (snap != null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                            ) {
+                                ArenaRenderer(
+                                    arena = snap.arena,
+                                    callbacks = ArenaCallbacks(
+                                        onAction = { binding, draft ->
+                                            viewModel.executeAction(binding, draft, savedToast)
+                                        },
+                                        onStateChange = { key, value ->
+                                            viewModel.onStateChange(key, value)
+                                        },
+                                        onFixInShaper = { suggestedPrompt ->
+                                            viewModel.openShaper(suggestedPrompt)
+                                        },
+                                    ),
+                                    serverFieldErrors = state.fieldErrors,
+                                )
+                                Spacer(Modifier.height(32.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- Confirmation Dialog for Safe Island Deletion ---
+            state.deleteTargetIsland?.let { target ->
+                AlertDialog(
+                    onDismissRequest = { viewModel.dismissDeleteIsland() },
+                    title = { Text(stringResource(R.string.hub_delete_title, target.name)) },
+                    text = { Text(stringResource(R.string.hub_delete_message)) },
+                    dismissButton = {
+                        TextButton(onClick = { viewModel.dismissDeleteIsland() }) {
+                            Text(stringResource(R.string.action_cancel))
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = { viewModel.confirmDeleteIsland() }) {
+                            Text(stringResource(R.string.action_delete))
+                        }
+                    },
+                )
+            }
+
+            // --- Import Preview Dialog ---
+            state.pendingImport?.let { pending ->
+                AlertDialog(
+                    onDismissRequest = { viewModel.dismissImportPreview() },
+                    title = { Text(stringResource(R.string.import_preview_title)) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "${pending.preview.islandName} (${pending.preview.entityCount} entities, ${pending.preview.viewCount} views)",
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            if (pending.preview.renamedDueToConflict) {
+                                Text(
+                                    stringResource(R.string.import_conflict_banner, pending.preview.resolvedIslandId),
+                                    color = tokens.warning,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { viewModel.dismissImportPreview() }) {
+                            Text(stringResource(R.string.action_cancel))
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = { viewModel.commitImportPreview(importSuccessFmt) }) {
+                            Text(stringResource(R.string.action_confirm))
+                        }
+                    },
+                )
+            }
+
+            // --- Sheets ---
+            if (state.showThemeSheet) {
+                ThemeStudioSheet(
+                    currentSpec = state.themeSpec,
+                    systemIsDark = systemDark,
+                    onPreviewChange = { viewModel.previewTheme(it) },
+                    onApply = { viewModel.applyTheme(it) },
+                    onDismiss = { viewModel.setShowThemeSheet(false) },
+                )
+            }
+
+            if (state.showShaperSheet) {
+                ShaperSheet(
+                    controller = viewModel.shaperController,
+                    activeIslandId = state.activeIslandId,
+                    initialPrompt = state.shaperInitialPrompt,
+                    onOpenModelSettings = {
+                        viewModel.closeShaper()
+                        viewModel.setShowModelSheet(true)
+                    },
+                    onCommitApplied = { id -> viewModel.refreshIslands(id) },
+                    onDismiss = { viewModel.closeShaper() },
+                    onCommitClick = { viewModel.commitShaperPreview() },
+                )
+            }
+
+            if (state.showModelSheet) {
+                ModelSettingsSheet(
+                    currentConfig = viewModel.engine.keyStore.getLlmConfig(),
+                    llmClient = viewModel.llmClient,
+                    onSave = { cfg -> viewModel.saveLlmConfig(cfg) },
+                    onDismiss = { viewModel.setShowModelSheet(false) },
+                )
+            }
+
+            if (state.showSyncSheet) {
+                SyncSettingsSheet(
+                    engine = viewModel.engine,
+                    coordinator = viewModel.syncCoordinator,
+                    onExportBlobClick = onExportSyncBlob,
+                    onImportBlobClick = onImportSyncBlob,
+                    onSyncCompleted = { viewModel.refreshIslands() },
+                    onDismiss = { viewModel.setShowSyncSheet(false) },
+                )
+            }
+
+            if (state.showRemindersSheet) {
+                RemindersSheet(
+                    keyStore = viewModel.engine.keyStore,
+                    onRequestNotificationPermission = onRequestNotificationPermission,
+                    onDismiss = { viewModel.setShowRemindersSheet(false) },
+                )
+            }
+
+            if (state.showQrScanner) {
+                QrScannerSheet(
+                    hasCameraPermission = hasCameraPermission,
+                    onRequestPermission = onRequestCameraPermission,
+                    onCodeScanned = { code ->
+                        viewModel.setShowQrScanner(false)
+                        viewModel.handleIncomingLink(code)
+                    },
+                    onDismiss = { viewModel.setShowQrScanner(false) },
+                )
+            }
+
+            if (state.showHistorySheet) {
+                val fmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
+                ModalBottomSheet(onDismissRequest = { viewModel.closeHistorySheet() }) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(stringResource(R.string.history_title), style = MaterialTheme.typography.titleLarge)
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(state.revisions, key = { it.revId }) { rev ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(tokens.cornerRadius))
+                                        .background(tokens.bgCard)
+                                        .border(1.dp, tokens.border, RoundedCornerShape(tokens.cornerRadius))
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(rev.summary, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            fmt.format(Date(rev.createdAt)),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tokens.textSecondary,
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            viewModel.rollbackTo(
+                                                rev.revId,
+                                                String.format(rolledBackFmt, rev.revId.take(8)),
+                                            )
+                                        },
+                                    ) {
+                                        Text(stringResource(R.string.history_rollback))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyIslandsView(
+    onRestoreSeeds: () -> Unit,
+    onCreateWithShaper: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val theme = LocalHolmTheme.current
+    Column(
+        modifier = modifier.padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(theme.accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = theme.accent,
+                modifier = Modifier.size(30.dp),
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = stringResource(R.string.hub_empty_title),
+            style = MaterialTheme.typography.headlineMedium,
+            color = theme.textPrimary,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.hub_empty_subtitle),
+            style = MaterialTheme.typography.bodyMedium,
+            color = theme.textSecondary,
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onRestoreSeeds, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.hub_restore_seeds))
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(onClick = onCreateWithShaper, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.hub_new_island))
+        }
+    }
+}

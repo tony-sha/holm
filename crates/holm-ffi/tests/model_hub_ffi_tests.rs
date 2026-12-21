@@ -11,8 +11,9 @@ use holm_ffi::{
 #[test]
 fn ffi_hub_presets_and_sniff_and_mask() {
     let presets = hub_list_presets();
-    assert_eq!(presets.len(), 9);
+    assert_eq!(presets.len(), 10);
     assert!(presets.iter().any(|p| p.provider_id == "magpie"));
+    assert!(presets.iter().any(|p| p.provider_id == "mlx"));
     assert!(presets.iter().all(|p| p.default_model_id.is_empty()));
     assert!(presets
         .iter()

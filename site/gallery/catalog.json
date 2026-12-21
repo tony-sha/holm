@@ -1,0 +1,124 @@
+{
+  "templates": [
+    {
+      "slug": "reading_notes",
+      "style": "editorial_paper",
+      "accent": "brown",
+      "chart": "line",
+      "en": {
+        "name": "Reading Notes",
+        "style_label": "Editorial Paper",
+        "tagline": "Warm serif typography, 7-day reading duration line chart, and a daily 21:00 reminder.",
+        "highlight": "Line chart · Daily 21:00",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "纸墨志读书笔记",
+        "style_label": "纸墨志",
+        "tagline": "衬线排版与微点纸纹，近 7 日阅读时长折线图，配每日 21:00 节律提醒。",
+        "highlight": "折线图 · 每日 21:00",
+        "preview_label": "打开只读预览"
+      }
+    },
+    {
+      "slug": "monthly_budget",
+      "style": "swiss_brutal",
+      "accent": "orange",
+      "chart": "pie",
+      "en": {
+        "name": "Monthly Budget",
+        "style_label": "Swiss Brutal",
+        "tagline": "High-contrast brutalist borders, category pie chart, and an 80% monthly spend threshold alert.",
+        "highlight": "Pie chart · 80% alert",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "波普野兽派月度预算",
+        "style_label": "波普野兽派",
+        "tagline": "粗黑描边硬阴影卡片，分类占比饼图，达预算 80% 自动本地提醒。",
+        "highlight": "饼图 · 80% 阈值提醒",
+        "preview_label": "打开只读预览"
+      }
+    },
+    {
+      "slug": "fitness_pr",
+      "style": "cyber_telemetry",
+      "accent": "teal",
+      "chart": "area",
+      "en": {
+        "name": "Fitness PR Tracker",
+        "style_label": "Cyber Telemetry",
+        "tagline": "Monospace telemetry UI, strength progression area chart, PR badges, and Mon/Wed/Fri reminders.",
+        "highlight": "Area chart · Mon/Wed/Fri",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "暗夜遥测健身 PR",
+        "style_label": "暗夜遥测",
+        "tagline": "等宽遥测网格质感，力量进阶面积图与 PR 徽章，配周一三五训练提醒。",
+        "highlight": "面积图 · 周一三五",
+        "preview_label": "打开只读预览"
+      }
+    },
+    {
+      "slug": "caffeine_rhythm",
+      "style": "bento_glass",
+      "accent": "indigo",
+      "chart": "bar",
+      "en": {
+        "name": "Caffeine Rhythm",
+        "style_label": "Bento Glass",
+        "tagline": "Soft frosted glass cards, 5-hour half-life decay formula, bar trend, and a daily 400 mg alert.",
+        "highlight": "Bar chart · 400 mg cap",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "柔光玻璃咖啡因节律",
+        "style_label": "柔光玻璃",
+        "tagline": "磨砂渐变卡片，5 小时半衰期实时衰减、柱状图与每日 400 mg 上限提醒。",
+        "highlight": "柱状图 · 400 mg 上限",
+        "preview_label": "打开只读预览"
+      }
+    },
+    {
+      "slug": "minimal_habits",
+      "style": "eink_mono",
+      "accent": "neutral",
+      "chart": "bar",
+      "en": {
+        "name": "Minimal Habits",
+        "style_label": "E-Ink Mono",
+        "tagline": "Zero-distraction monochrome e-ink habit check-ins with streak tracking and 20:30 reminder.",
+        "highlight": "Streak · Daily 20:30",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "墨水屏极简习惯打卡",
+        "style_label": "墨水屏",
+        "tagline": "纯黑白零干扰高对比视图，连续打卡统计与每日 20:30 轻提醒。",
+        "highlight": "连续打卡 · 每日 20:30",
+        "preview_label": "打开只读预览"
+      }
+    },
+    {
+      "slug": "sub_manager",
+      "style": "native",
+      "accent": "blue",
+      "chart": "horizontal_bar",
+      "en": {
+        "name": "Subscription Manager",
+        "style_label": "Native Minimal",
+        "tagline": "Clean native horizontal bar ranking for recurring spend with 3-day renewal lead-time alerts.",
+        "highlight": "H-Bar · 3-day lead",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "原声极简订阅管家",
+        "style_label": "原声极简",
+        "tagline": "水平条形月费分类排行，周期续费汇总与提前 3 天到期提醒。",
+        "highlight": "水平条形图 · 提前 3 天",
+        "preview_label": "打开只读预览"
+      }
+    }
+  ]
+}

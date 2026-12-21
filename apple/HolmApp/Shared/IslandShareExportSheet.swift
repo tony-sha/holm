@@ -15,6 +15,7 @@ public struct IslandShareExportSheet: View {
     public let islandName: String
     public let islandId: String
     public let preferredLocaleTag: String
+    public let blueprintData: BlueprintCardData?
     public let handlers: IslandShareExportHandlers
     public let onDismiss: () -> Void
 
@@ -24,6 +25,9 @@ public struct IslandShareExportSheet: View {
     @State private var errorMessage: String?
     @State private var copied: Bool = false
     @State private var isFileExporterPresented: Bool = false
+    @State private var isPosterSheetPresented: Bool = false
+    @State private var posterPngData: Data?
+    @State private var isPosterExporterPresented: Bool = false
 
     @State private var lastFormat: IslandShareFormat?
     @State private var lastFileName: String = ""
@@ -37,12 +41,14 @@ public struct IslandShareExportSheet: View {
         islandName: String,
         islandId: String,
         preferredLocaleTag: String = "zh-Hans",
+        blueprintData: BlueprintCardData? = nil,
         handlers: IslandShareExportHandlers,
         onDismiss: @escaping () -> Void
     ) {
         self.islandName = islandName
         self.islandId = islandId
         self.preferredLocaleTag = preferredLocaleTag
+        self.blueprintData = blueprintData
         self.handlers = handlers
         self.onDismiss = onDismiss
     }
@@ -103,6 +109,33 @@ public struct IslandShareExportSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(isEnglish ? "Close" : "关闭", action: onDismiss)
+                }
+                if blueprintData != nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            isPosterSheetPresented = true
+                        } label: {
+                            Label(
+                                isEnglish ? "Blueprint Poster" : "创意蓝图海报",
+                                systemImage: "qrcode.viewfinder"
+                            )
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $isPosterSheetPresented) {
+                if let blueprintData {
+                    blueprintPosterSheet(blueprintData)
+                }
+            }
+            .fileExporter(
+                isPresented: $isPosterExporterPresented,
+                document: ExportBinaryDocument(data: posterPngData ?? Data()),
+                contentType: .png,
+                defaultFilename: "\(islandId)-blueprint.png"
+            ) { result in
+                if case .failure(let error) = result {
+                    errorMessage = error.localizedDescription
                 }
             }
             .fileExporter(
@@ -559,6 +592,62 @@ public struct IslandShareExportSheet: View {
     }
     #endif
 
+    private func blueprintPosterSheet(_ data: BlueprintCardData) -> some View {
+        NavigationStack {
+            VStack(spacing: DesignTokens.Spacing.md) {
+                BlueprintPosterView(data: data, isEnglish: isEnglish)
+                    .scaleEffect(0.28)
+                    .frame(width: 302, height: 403)
+                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.md))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                            .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
+                    )
+
+                Text(data.tier.badgeText(isEnglish: isEnglish))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    Button {
+                        copyToClipboard(data.clipboardPayload)
+                        copied = true
+                    } label: {
+                        Label(
+                            copied
+                                ? (isEnglish ? "Copied" : "已复制")
+                                : (isEnglish ? "Copy Link / Text" : "复制深链 / 文本"),
+                            systemImage: copied ? "checkmark" : "doc.on.doc"
+                        )
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button {
+                        posterPngData = BlueprintPosterRenderer.renderPNG(data: data, isEnglish: isEnglish)
+                        if posterPngData != nil {
+                            isPosterExporterPresented = true
+                        }
+                    } label: {
+                        Label(isEnglish ? "Save PNG…" : "保存海报 PNG…", systemImage: "square.and.arrow.down")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .padding(DesignTokens.Spacing.lg)
+            .navigationTitle(isEnglish ? "Blueprint Poster" : "创意蓝图海报")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(isEnglish ? "Done" : "完成") {
+                        isPosterSheetPresented = false
+                    }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 540)
+        #endif
+    }
+
     private func copyToClipboard(_ text: String) {
         #if os(macOS)
         NSPasteboard.general.clearContents()
@@ -588,5 +677,25 @@ private struct ExportTextDocument: FileDocument {
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: Data(content.utf8))
+    }
+}
+
+private struct ExportBinaryDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.png] }
+    var data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let raw = configuration.file.regularFileContents else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        data = raw
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
     }
 }

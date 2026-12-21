@@ -256,7 +256,7 @@ pub fn merge_and_filter_models(
     search_query: &str,
 ) -> Vec<NormalizedModelItem> {
     let preset = get_provider_preset(provider_id);
-    let is_local = matches!(provider_id, "magpie" | "ollama" | "lm_studio");
+    let is_local = crate::presets::is_local_provider_id(provider_id);
     let curated_map: HashMap<&str, _> = preset
         .as_ref()
         .map(|p| {

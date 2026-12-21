@@ -1,0 +1,91 @@
+name: Android CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "android/**"
+      - "scripts/build-android-core.sh"
+      - "crates/holm-ffi/**"
+      - "crates/holm-ir/**"
+      - "crates/holm-expr/**"
+      - "crates/holm-storage/**"
+      - "crates/holm-sync/**"
+      - "crates/holm-runtime/**"
+      - "crates/holm-validator/**"
+      - "crates/holm-agent-bridge/**"
+      - "crates/holm-model-hub/**"
+      - "crates/holm-html/**"
+      - ".github/workflows/android-ci.yml"
+  pull_request:
+    paths:
+      - "android/**"
+      - "scripts/build-android-core.sh"
+      - "crates/holm-ffi/**"
+      - ".github/workflows/android-ci.yml"
+
+jobs:
+  android-build-and-test:
+    name: Android Core Cross-Compile, Unit Tests & APK Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018"
+
+      - name: Install Rust toolchain with Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "holm-ffi-android"
+
+      - name: Verify holm-ffi zero-network dependency isolation
+        run: |
+          HOLM_FFI_TREE="$(cargo tree -p holm-ffi -e normal --prefix none)"
+          if printf '%s\n' "$HOLM_FFI_TREE" | grep -E '^(tokio|reqwest|hyper|ureq|holm-eval) '; then
+            echo "ERROR: holm-ffi must not depend on tokio/reqwest/hyper/ureq/holm-eval" >&2
+            exit 1
+          fi
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Build Android libholm_ffi.so + Kotlin UniFFI bindings
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+        run: ./scripts/build-android-core.sh --verify-no-local-paths
+
+      - name: Verify zero Google Play Services dependencies in Gradle manifest
+        run: |
+          if grep -rn "com.google.android.gms" android/app/build.gradle.kts android/gradle/libs.versions.toml; then
+            echo "ERROR: Google Play Services dependency detected" >&2
+            exit 1
+          fi
+
+      - name: Run Gradle unit tests, lint, and assembleDebug
+        working-directory: android
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: holm-android-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7

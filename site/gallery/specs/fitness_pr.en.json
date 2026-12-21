@@ -1,0 +1,406 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "fitness_pr",
+    "name": "Fitness PR Tracker",
+    "description": "Monospace telemetry strength area chart with PR badges and Mon/Wed/Fri reminders",
+    "icon": "dumbbell.fill",
+    "accent": "teal",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "cyber_telemetry",
+    "accent": "teal",
+    "surface": "clean",
+    "typography": "mono",
+    "density": "compact",
+    "banner": "grid"
+  },
+  "reminders": [
+    {
+      "id": "training_day",
+      "title": "Strength session",
+      "body": "Log today's top lift and track your PR progression.",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 19,
+        "minute": 0,
+        "weekdays": [1, 3, 5]
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "lift": {
+        "label": "Lift Logs",
+        "fields": {
+          "exercise": {
+            "field_type": "enum",
+            "required": true,
+            "default": "Squat",
+            "enum_values": ["Squat", "Bench", "Deadlift", "Overhead"],
+            "index_slot": "text_1"
+          },
+          "weight_kg": {
+            "field_type": "number",
+            "required": true,
+            "min": 1.0,
+            "max": 500.0,
+            "index_slot": "num_1"
+          },
+          "reps": {
+            "field_type": "number",
+            "required": true,
+            "default": 5,
+            "min": 1.0,
+            "max": 100.0
+          },
+          "lifted_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "selected_lift": {
+      "field_type": "text",
+      "default": "Squat"
+    }
+  },
+  "queries": {
+    "pr_summary": {
+      "entity": "lift",
+      "filter": "exercise == state.selected_lift",
+      "aggregate": {
+        "best_kg": "round(max(weight_kg), 1)",
+        "sessions": "count()"
+      }
+    },
+    "lift_trend": {
+      "entity": "lift",
+      "filter": "exercise == state.selected_lift && days_since(lifted_at) < 7",
+      "group_by": "day(lifted_at)",
+      "group_alias": "day",
+      "fill_empty_buckets": {
+        "kind": "last_n_days",
+        "days": 7,
+        "field": "lifted_at"
+      },
+      "aggregate": {
+        "top_kg": "round(max(weight_kg), 1)"
+      },
+      "order_by": {
+        "expr": "day",
+        "direction": "asc"
+      }
+    },
+    "recent_lifts": {
+      "entity": "lift",
+      "filter": "exercise == state.selected_lift",
+      "order_by": {
+        "expr": "lifted_at",
+        "direction": "desc"
+      },
+      "limit": 30
+    }
+  },
+  "views": {
+    "home": {
+      "id": "fitness_home_page",
+      "type": "page",
+      "title": "Fitness PR Tracker",
+      "subtitle": "Lift: {{state.selected_lift}}",
+      "desktop_layout": "two_column",
+      "toolbar": [
+        {
+          "id": "toolbar_add_lift",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "Log PR",
+          "shortcut": "cmd+n",
+          "action": {
+            "action": "open_create"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "lift_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "card_best_pr",
+              "type": "metric_card",
+              "label": "Top PR",
+              "value": "{{queries.pr_summary.best_kg}} kg",
+              "subtitle": "Filtered: {{state.selected_lift}}",
+              "tone": "accent"
+            },
+            {
+              "id": "card_total_sets",
+              "type": "metric_card",
+              "label": "Logged Sets",
+              "value": "{{queries.pr_summary.sessions}} sets",
+              "subtitle": "Mon / Wed / Fri 19:00 reminder",
+              "tone": "positive"
+            }
+          ]
+        },
+        {
+          "id": "sec_lift_chart",
+          "type": "section",
+          "title": "7-Day Strength Progression",
+          "children": [
+            {
+              "id": "chart_lift_area",
+              "type": "chart",
+              "chart_type": "area",
+              "data": "queries.lift_trend",
+              "x": "day",
+              "y": "top_kg",
+              "y_label": "kg",
+              "tone": "accent"
+            }
+          ]
+        },
+        {
+          "id": "sec_lift_list",
+          "type": "section",
+          "title": "Lift Log",
+          "children": [
+            {
+              "id": "list_lifts",
+              "type": "list",
+              "data": "queries.recent_lifts",
+              "item_template": {
+                "id": "row_lift",
+                "type": "record_row",
+                "title": "{{item.exercise}}",
+                "subtitle": "{{item.reps}} reps",
+                "trailing": "{{item.weight_kg}} kg",
+                "badge": "PR",
+                "on_tap": {
+                  "action": "open_edit",
+                  "params": {
+                    "record_id": "{{item._id}}"
+                  }
+                }
+              },
+              "empty_state": {
+                "id": "empty_lifts",
+                "type": "empty_state",
+                "icon": "dumbbell",
+                "title": "No lifts recorded",
+                "subtitle": "Tap + to log your first heavy set",
+                "action_label": "Log PR",
+                "action": {
+                  "action": "open_create"
+                }
+              },
+              "on_delete": {
+                "action": "delete_lift",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_lift": {
+      "id": "create_lift_page",
+      "type": "page",
+      "title": "New Lift Log",
+      "children": [
+        {
+          "id": "form_create_lift",
+          "type": "form",
+          "entity": "lift",
+          "mode": "create",
+          "submit_action": "create_lift",
+          "submit_label": "Save Set",
+          "children": [
+            {
+              "id": "create_lift_ex",
+              "type": "field_input",
+              "field": "exercise",
+              "label": "Exercise"
+            },
+            {
+              "id": "create_lift_kg",
+              "type": "field_input",
+              "field": "weight_kg",
+              "label": "Weight (kg)"
+            },
+            {
+              "id": "create_lift_reps",
+              "type": "field_input",
+              "field": "reps",
+              "label": "Reps"
+            },
+            {
+              "id": "create_lift_at",
+              "type": "field_input",
+              "field": "lifted_at",
+              "label": "Time"
+            }
+          ]
+        }
+      ]
+    },
+    "edit_lift": {
+      "id": "edit_lift_page",
+      "type": "page",
+      "title": "Edit Lift Log",
+      "children": [
+        {
+          "id": "form_edit_lift",
+          "type": "form",
+          "entity": "lift",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_lift",
+          "submit_label": "Save Changes",
+          "children": [
+            {
+              "id": "edit_lift_ex",
+              "type": "field_input",
+              "field": "exercise",
+              "label": "Exercise"
+            },
+            {
+              "id": "edit_lift_kg",
+              "type": "field_input",
+              "field": "weight_kg",
+              "label": "Weight (kg)"
+            },
+            {
+              "id": "edit_lift_reps",
+              "type": "field_input",
+              "field": "reps",
+              "label": "Reps"
+            },
+            {
+              "id": "edit_lift_at",
+              "type": "field_input",
+              "field": "lifted_at",
+              "label": "Time"
+            }
+          ]
+        },
+        {
+          "id": "btn_delete_lift",
+          "type": "button",
+          "label": "Delete Set",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_lift",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "open_create": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_lift",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "open_edit": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_lift",
+          "presentation": "sheet",
+          "params": {
+            "record_id": "args.record_id"
+          }
+        }
+      ]
+    },
+    "create_lift": {
+      "steps": [
+        {
+          "op": "insert_record",
+          "entity": "lift",
+          "data": {
+            "exercise": "coalesce(form.exercise, 'Squat')",
+            "weight_kg": "form.weight_kg",
+            "reps": "coalesce(form.reps, 5)",
+            "lifted_at": "coalesce(form.lifted_at, now())"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Lift saved",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "update_lift": {
+      "steps": [
+        {
+          "op": "update_record",
+          "entity": "lift",
+          "record_id": "params.record_id",
+          "data": {
+            "exercise": "coalesce(form.exercise, 'Squat')",
+            "weight_kg": "form.weight_kg",
+            "reps": "coalesce(form.reps, 5)",
+            "lifted_at": "form.lifted_at"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Lift updated",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "delete_lift": {
+      "confirm": {
+        "title": "Delete this lift log?",
+        "message": "Your PR stats will recalculate immediately.",
+        "confirm_label": "Delete",
+        "cancel_label": "Cancel",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "lift",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "Lift deleted",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    }
+  }
+}

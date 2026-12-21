@@ -734,8 +734,8 @@ public struct ModelHubSettingsView: View {
                 Text(
                     draft.providerId == "magpie"
                         ? "未匹配到模型，可清空搜索词、点击「刷新列表」或在下方输入自定义 Model ID。"
-                        : (draft.providerId == "ollama" || draft.providerId == "lm_studio"
-                            ? "本机未加载模型，请运行 ollama pull 或在 LM Studio 加载模型。"
+                        : (draft.providerId == "ollama" || draft.providerId == "lm_studio" || draft.providerId == "mlx"
+                            ? "本机未加载模型，请先启动 Ollama / LM Studio / MLX 服务并加载模型。"
                             : "未匹配到模型，可在下方直接输入自定义 Model ID。")
                 )
                 .font(.caption)
@@ -1368,7 +1368,7 @@ public struct ModelHubSettingsView: View {
         if draft.requiresAPIKey && apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return .unconfigured
         }
-        if draft.providerId == "magpie" || draft.providerId == "ollama" || draft.providerId == "lm_studio" {
+        if draft.providerId == "magpie" || draft.providerId == "ollama" || draft.providerId == "lm_studio" || draft.providerId == "mlx" {
             let online = store.discoverySnapshot.localServices.contains {
                 $0.providerId == draft.providerId || store.areEquivalentLocalEndpoints($0.baseURL, draft.baseURL)
             }

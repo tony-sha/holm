@@ -1,0 +1,585 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "daily_ledger",
+    "name": "极简日常记账",
+    "description": "按月翻页收支统计、关键字实时检索与分类占比可视化",
+    "icon": "yensign.circle.fill",
+    "accent": "emerald",
+    "capabilities": ["local_storage"]
+  },
+  "schema": {
+    "entities": {
+      "transaction": {
+        "label": "收支流水",
+        "fields": {
+          "title": {
+            "field_type": "text",
+            "required": true
+          },
+          "amount": {
+            "field_type": "number",
+            "required": true,
+            "min": 0.01,
+            "max": 1000000.0,
+            "index_slot": "num_1"
+          },
+          "kind": {
+            "field_type": "enum",
+            "required": true,
+            "default": "expense",
+            "enum_values": ["expense", "income"]
+          },
+          "category": {
+            "field_type": "enum",
+            "required": true,
+            "default": "餐饮",
+            "enum_values": ["餐饮", "交通", "居住", "购物", "娱乐", "薪资", "其他"],
+            "index_slot": "text_1"
+          },
+          "spent_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          },
+          "note": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "month_offset": {
+      "field_type": "number",
+      "default": 0
+    },
+    "search": {
+      "field_type": "text",
+      "default": ""
+    },
+    "kind_filter": {
+      "field_type": "text",
+      "default": "all"
+    }
+  },
+  "queries": {
+    "month_total": {
+      "entity": "transaction",
+      "filter": "in_month(spent_at, state.month_offset) && kind == 'expense'",
+      "aggregate": {
+        "expense_total": "round(sum(amount), 2)",
+        "expense_count": "count()"
+      }
+    },
+    "month_income": {
+      "entity": "transaction",
+      "filter": "in_month(spent_at, state.month_offset) && kind == 'income'",
+      "aggregate": {
+        "income_total": "round(sum(amount), 2)"
+      }
+    },
+    "category_breakdown": {
+      "entity": "transaction",
+      "filter": "in_month(spent_at, state.month_offset) && kind == 'expense'",
+      "group_by": "category",
+      "group_alias": "category",
+      "aggregate": {
+        "total": "round(sum(amount), 2)",
+        "count": "count()"
+      },
+      "compute": {
+        "share": "total / max(queries.month_total.expense_total, 1)",
+        "share_pct": "round(total / max(queries.month_total.expense_total, 1) * 100, 1)"
+      },
+      "order_by": {
+        "expr": "total",
+        "direction": "desc"
+      }
+    },
+    "filtered_transactions": {
+      "entity": "transaction",
+      "filter": "in_month(spent_at, state.month_offset) && (state.kind_filter == 'all' || kind == state.kind_filter) && (state.search == '' || contains(lower(title), lower(state.search)) || contains(lower(category), lower(state.search)) || contains(lower(note), lower(state.search)))",
+      "order_by": {
+        "expr": "spent_at",
+        "direction": "desc"
+      },
+      "limit": 100
+    }
+  },
+  "views": {
+    "home": {
+      "id": "ledger_home_page",
+      "type": "page",
+      "title": "极简日常记账",
+      "subtitle": "{{format_month(state.month_offset)}}",
+      "desktop_layout": "two_column",
+      "toolbar": [
+        {
+          "id": "toolbar_prev_month",
+          "type": "icon_button",
+          "icon": "chevron.left",
+          "label": "上个月",
+          "action": {
+            "action": "prev_month"
+          }
+        },
+        {
+          "id": "toolbar_next_month",
+          "type": "icon_button",
+          "icon": "chevron.right",
+          "label": "下个月",
+          "action": {
+            "action": "next_month"
+          }
+        },
+        {
+          "id": "toolbar_add_tx",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "记一笔",
+          "shortcut": "cmd+n",
+          "action": {
+            "action": "open_create"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "ledger_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "card_month_expense",
+              "type": "metric_card",
+              "label": "本月支出",
+              "value": "¥{{queries.month_total.expense_total}}",
+              "subtitle": "共 {{queries.month_total.expense_count}} 笔支出",
+              "tone": "warning"
+            },
+            {
+              "id": "card_month_income",
+              "type": "metric_card",
+              "label": "本月收入",
+              "value": "¥{{queries.month_income.income_total}}",
+              "subtitle": "{{format_month(state.month_offset)}}",
+              "tone": "positive"
+            }
+          ]
+        },
+        {
+          "id": "ledger_search_bar",
+          "type": "search_bar",
+          "state_key": "search",
+          "placeholder": "搜索消费项目、分类或备注"
+        },
+        {
+          "id": "kind_filter_chips",
+          "type": "action_chips",
+          "children": [
+            {
+              "id": "chip_kind_all",
+              "type": "chip_item",
+              "label": "全部",
+              "active": "state.kind_filter == 'all'",
+              "action": {
+                "action": "set_kind_filter",
+                "params": {
+                  "kind": "'all'"
+                }
+              }
+            },
+            {
+              "id": "chip_kind_expense",
+              "type": "chip_item",
+              "label": "支出",
+              "active": "state.kind_filter == 'expense'",
+              "action": {
+                "action": "set_kind_filter",
+                "params": {
+                  "kind": "'expense'"
+                }
+              }
+            },
+            {
+              "id": "chip_kind_income",
+              "type": "chip_item",
+              "label": "收入",
+              "active": "state.kind_filter == 'income'",
+              "action": {
+                "action": "set_kind_filter",
+                "params": {
+                  "kind": "'income'"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "sec_category_breakdown",
+          "type": "section",
+          "title": "支出分类占比",
+          "children": [
+            {
+              "id": "list_category_breakdown",
+              "type": "list",
+              "data": "queries.category_breakdown",
+              "item_template": {
+                "id": "row_category_share",
+                "type": "record_row",
+                "title": "{{item.category}}",
+                "subtitle": "{{item.count}} 笔 · 占比 {{item.share_pct}}%",
+                "trailing": "¥{{item.total}}",
+                "progress": "{{item.share}}",
+                "tone": "accent"
+              },
+              "empty_state": {
+                "id": "empty_category_breakdown",
+                "type": "empty_state",
+                "icon": "chart.pie",
+                "title": "本月暂无支出分类数据",
+                "subtitle": "新增一笔支出后将自动生成分类占比"
+              }
+            }
+          ]
+        },
+        {
+          "id": "sec_transactions",
+          "type": "section",
+          "title": "收支明细",
+          "children": [
+            {
+              "id": "list_transactions",
+              "type": "list",
+              "data": "queries.filtered_transactions",
+              "item_template": {
+                "id": "row_transaction",
+                "type": "record_row",
+                "title": "{{item.title}}",
+                "subtitle": "{{item.category}} · {{item.note}}",
+                "trailing": "¥{{item.amount}}",
+                "badge": "{{item.kind}}",
+                "on_tap": {
+                  "action": "open_edit",
+                  "params": {
+                    "record_id": "{{item._id}}"
+                  }
+                }
+              },
+              "empty_state": {
+                "id": "empty_transactions",
+                "type": "empty_state",
+                "icon": "tray",
+                "title": "当前筛选下暂无账单",
+                "subtitle": "尝试切换月份、清空搜索词或记一笔新账单",
+                "action_label": "记一笔",
+                "action": {
+                  "action": "open_create"
+                }
+              },
+              "on_delete": {
+                "action": "delete_tx",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_tx": {
+      "id": "create_tx_page",
+      "type": "page",
+      "title": "记一笔",
+      "children": [
+        {
+          "id": "form_create_tx",
+          "type": "form",
+          "entity": "transaction",
+          "mode": "create",
+          "submit_action": "create_tx",
+          "submit_label": "保存账单",
+          "children": [
+            {
+              "id": "create_tx_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "项目名称",
+              "placeholder": "如 午餐 / 地铁通勤"
+            },
+            {
+              "id": "create_tx_amount",
+              "type": "field_input",
+              "field": "amount",
+              "label": "金额 (元)",
+              "placeholder": "0.00"
+            },
+            {
+              "id": "create_tx_kind",
+              "type": "field_input",
+              "field": "kind",
+              "label": "类型"
+            },
+            {
+              "id": "create_tx_category",
+              "type": "field_input",
+              "field": "category",
+              "label": "分类"
+            },
+            {
+              "id": "create_tx_spent_at",
+              "type": "field_input",
+              "field": "spent_at",
+              "label": "记账时间"
+            },
+            {
+              "id": "create_tx_note",
+              "type": "field_input",
+              "field": "note",
+              "label": "备注",
+              "placeholder": "可选备注"
+            }
+          ]
+        }
+      ]
+    },
+    "edit_tx": {
+      "id": "edit_tx_page",
+      "type": "page",
+      "title": "编辑账单",
+      "children": [
+        {
+          "id": "form_edit_tx",
+          "type": "form",
+          "entity": "transaction",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_tx",
+          "submit_label": "保存修改",
+          "children": [
+            {
+              "id": "edit_tx_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "项目名称"
+            },
+            {
+              "id": "edit_tx_amount",
+              "type": "field_input",
+              "field": "amount",
+              "label": "金额 (元)"
+            },
+            {
+              "id": "edit_tx_kind",
+              "type": "field_input",
+              "field": "kind",
+              "label": "类型"
+            },
+            {
+              "id": "edit_tx_category",
+              "type": "field_input",
+              "field": "category",
+              "label": "分类"
+            },
+            {
+              "id": "edit_tx_spent_at",
+              "type": "field_input",
+              "field": "spent_at",
+              "label": "记账时间"
+            },
+            {
+              "id": "edit_tx_note",
+              "type": "field_input",
+              "field": "note",
+              "label": "备注"
+            }
+          ]
+        },
+        {
+          "id": "btn_delete_tx",
+          "type": "button",
+          "label": "删除这笔账单",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_tx",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "prev_month": {
+      "steps": [
+        {
+          "op": "set_state",
+          "key": "month_offset",
+          "value": "state.month_offset - 1"
+        },
+        {
+          "op": "haptic",
+          "style": "light"
+        }
+      ]
+    },
+    "next_month": {
+      "steps": [
+        {
+          "op": "set_state",
+          "key": "month_offset",
+          "value": "state.month_offset + 1"
+        },
+        {
+          "op": "haptic",
+          "style": "light"
+        }
+      ]
+    },
+    "set_kind_filter": {
+      "steps": [
+        {
+          "op": "set_state",
+          "key": "kind_filter",
+          "value": "args.kind"
+        }
+      ]
+    },
+    "open_create": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_tx",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "open_edit": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_tx",
+          "presentation": "sheet",
+          "params": {
+            "record_id": "args.record_id"
+          }
+        }
+      ]
+    },
+    "create_tx": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "create_tx_title",
+          "message": "请输入项目名称"
+        },
+        {
+          "op": "validate",
+          "condition": "form.amount > 0",
+          "field_id": "create_tx_amount",
+          "message": "金额必须大于 0"
+        },
+        {
+          "op": "insert_record",
+          "entity": "transaction",
+          "data": {
+            "title": "form.title",
+            "amount": "form.amount",
+            "kind": "coalesce(form.kind, 'expense')",
+            "category": "coalesce(form.category, '餐饮')",
+            "spent_at": "coalesce(form.spent_at, now())",
+            "note": "coalesce(form.note, '')"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "已记入账本",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "update_tx": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "edit_tx_title",
+          "message": "请输入项目名称"
+        },
+        {
+          "op": "validate",
+          "condition": "form.amount > 0",
+          "field_id": "edit_tx_amount",
+          "message": "金额必须大于 0"
+        },
+        {
+          "op": "update_record",
+          "entity": "transaction",
+          "record_id": "params.record_id",
+          "data": {
+            "title": "form.title",
+            "amount": "form.amount",
+            "kind": "form.kind",
+            "category": "form.category",
+            "spent_at": "form.spent_at",
+            "note": "coalesce(form.note, '')"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "账单已更新",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "delete_tx": {
+      "confirm": {
+        "title": "确认删除这笔账单？",
+        "message": "删除后本月汇总与分类占比将重新计算。",
+        "confirm_label": "删除",
+        "cancel_label": "取消",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "transaction",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "haptic",
+          "style": "warning"
+        },
+        {
+          "op": "toast",
+          "message": "已删除账单",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    }
+  }
+}

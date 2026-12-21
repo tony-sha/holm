@@ -1,9 +1,10 @@
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use holm_agent_bridge::generate_synthetic_samples;
 use holm_ir::{
     ButtonStyle, DesktopColumn, DesktopLayout, FieldType, FormMode, HolmValue, IslandIr,
-    StackAlignment, TextStyle,
+    StackAlignment, TextStyle, ThemeBanner, ThemeStyle,
 };
 use holm_runtime::{
     build_resolved_arena_with_queries, evaluate_queries, holm_to_storage_json, ir_entity_binding,
@@ -12,14 +13,14 @@ use holm_runtime::{
 use holm_storage::{HolmStorage, RecordFilter};
 
 use crate::assets::{STATIC_CSS, STATIC_INLINE_JS, STATIC_INLINE_JS_SHA256};
-use crate::charts::render_chart_html;
+use crate::charts::render_chart_html_with_theme;
 use crate::error::HtmlError;
 use crate::icons::render_icon_svg;
 use crate::package::{
     HolmIslandPackage, HtmlExportMode, HtmlExportOptions, HtmlExportResult, HtmlLocale,
 };
 use crate::security::{
-    accent_class, build_csp_meta, escape_html, escape_json_for_script, tone_class,
+    build_csp_meta, build_root_theme_classes, escape_html, escape_json_for_script, tone_class,
 };
 use crate::seed_l10n::localize_seed_text;
 
@@ -173,6 +174,10 @@ pub fn export_island_html_from_ir(
             .unwrap_or_else(|| "home".to_string())
     };
 
+    let theme_style = ir.theme.as_ref().map_or(ThemeStyle::Native, |t| t.style);
+    let theme_banner = ir.theme.as_ref().map_or(ThemeBanner::None, |t| t.banner);
+    let chart_counter = Cell::new(0u32);
+
     let mut primary_html = String::new();
     if let Some(root_view) = ir.views.get(&primary_view_key) {
         let arena = build_resolved_arena_with_queries(
@@ -187,7 +192,14 @@ pub fn export_island_html_from_ir(
             1,
             None,
         )?;
-        primary_html = render_arena_root(&arena, ir, opts.locale, &strings);
+        primary_html = render_arena_root(
+            &arena,
+            ir,
+            opts.locale,
+            &strings,
+            theme_style,
+            &chart_counter,
+        );
     }
 
     let mut secondary_views_html = String::new();
@@ -218,6 +230,8 @@ pub fn export_island_html_from_ir(
             ir,
             opts.locale,
             &strings,
+            theme_style,
+            &chart_counter,
         ));
     }
 
@@ -229,7 +243,7 @@ pub fn export_island_html_from_ir(
     let safe_spec_json = escape_json_for_script(&raw_spec_json);
 
     let title = localize_seed_text(&ir.meta.island_id, opts.locale, &ir.meta.name);
-    let accent_cls = accent_class(&ir.meta.accent);
+    let root_classes = build_root_theme_classes(&ir.meta.accent, ir.theme.as_ref());
     let csp_meta = build_csp_meta(STATIC_INLINE_JS_SHA256);
     let mode_pill_cls = match opts.mode {
         HtmlExportMode::TemplateSynthetic => "holm-mode-pill",
@@ -249,7 +263,7 @@ pub fn export_island_html_from_ir(
     html.push_str("<!DOCTYPE html>\n<html lang=\"");
     html.push_str(opts.locale.bcp47());
     html.push_str("\" class=\"");
-    html.push_str(accent_cls);
+    html.push_str(&root_classes);
     html.push_str("\">\n<head>\n<meta charset=\"utf-8\">\n");
     html.push_str(&csp_meta);
     html.push_str("\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"generator\" content=\"Holm Offline HTML Exporter\">\n<title>");
@@ -280,6 +294,9 @@ pub fn export_island_html_from_ir(
 
     // Main content
     html.push_str("<main class=\"holm-shell\">");
+    if theme_banner != ThemeBanner::None {
+        html.push_str("<div class=\"holm-ambient-banner\" aria-hidden=\"true\"></div>");
+    }
     html.push_str(&primary_html);
     if !secondary_views_html.is_empty() {
         html.push_str("<details class=\"holm-details\"><summary>");
@@ -652,6 +669,8 @@ struct NodeCtx<'a> {
     ir: &'a IslandIr,
     locale: HtmlLocale,
     strings: &'a RenderStrings,
+    theme_style: ThemeStyle,
+    chart_counter: &'a Cell<u32>,
 }
 
 impl<'a> NodeCtx<'a> {
@@ -829,7 +848,9 @@ impl<'a> NodeCtx<'a> {
                         y: pt.y,
                     })
                     .collect();
-                render_chart_html(
+                let uid = self.chart_counter.get();
+                self.chart_counter.set(uid.wrapping_add(1));
+                render_chart_html_with_theme(
                     *chart_type,
                     localized_title.as_deref(),
                     y_label.as_deref(),
@@ -837,6 +858,8 @@ impl<'a> NodeCtx<'a> {
                     *tone,
                     &localized_points,
                     self.strings.chart_empty,
+                    self.theme_style,
+                    uid,
                 )
             }
             FlatNodeKind::List { is_empty, .. } => {
@@ -1251,12 +1274,16 @@ fn render_arena_root(
     ir: &IslandIr,
     locale: HtmlLocale,
     strings: &RenderStrings,
+    theme_style: ThemeStyle,
+    chart_counter: &Cell<u32>,
 ) -> String {
     let ctx = NodeCtx {
         arena,
         ir,
         locale,
         strings,
+        theme_style,
+        chart_counter,
     };
     ctx.render_node(arena.root_index, false)
 }
@@ -1267,12 +1294,16 @@ fn render_secondary_view(
     ir: &IslandIr,
     locale: HtmlLocale,
     strings: &RenderStrings,
+    theme_style: ThemeStyle,
+    chart_counter: &Cell<u32>,
 ) -> String {
     let ctx = NodeCtx {
         arena,
         ir,
         locale,
         strings,
+        theme_style,
+        chart_counter,
     };
     let title = arena
         .root()

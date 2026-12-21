@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Build the dependency-free EN/中文 site into build/site, without network access.
+"""Build the dependency-free EN/中文 site and zero-backend template gallery into build/site.
 
+Pure Python, zero Rust, zero network access.
 --verify-release additionally checks the published GitHub assets (read-only).
 """
 import argparse
@@ -14,10 +15,78 @@ import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "site"
+GALLERY_SOURCE = SOURCE / "gallery"
 OUTPUT = ROOT / "build/site"
 REPO = "https://github.com/tony-sha/holm"
 SITE_URL = "https://tony-sha.github.io/holm/"
 OG_IMAGE_URL = SITE_URL + "assets/og-card.png"
+
+GALLERY_COPY = {
+    "en": {
+        "lang": "en",
+        "other_lang": "zh-CN",
+        "language_label": "简体中文",
+        "title": "Holm Template Gallery — Zero-Backend Island Previews",
+        "description": "Explore 6 curated Holm island templates across 6 signature themes. Read-only offline HTML previews with zero network requests and 1-second blueprint cloning.",
+        "og_locale": "en_US",
+        "og_locale_alternate": "zh_CN",
+        "og_image_alt": "Holm Template Gallery — 6 curated local-first island templates with distinct themes.",
+        "skip": "Skip to content",
+        "home": "Holm home",
+        "navigation": "Main navigation",
+        "nav_home": "Home",
+        "nav_gallery": "Gallery",
+        "eyebrow": "CURATED BLUEPRINTS · ZERO BACKEND",
+        "heading": "Start with a crafted island.",
+        "intro": "Six curated local-first templates, each paired with a signature Holm theme style and declarative local reminder rule.",
+        "honesty_note": "Read-only previews with filtering, search & theme toggle — import into Holm App for interactive CRUD.",
+        "filter_label": "Filter templates by theme",
+        "filter_all": "All themes",
+        "grid_label": "Template catalog",
+        "copy_link": "Copy holm:// link",
+        "copied_link": "Copied",
+        "prompt_copy": "Copy this Tier 1 deep link:",
+        "blueprint_eyebrow": "HONEST 3-TIER BLUEPRINTS",
+        "blueprint_title": "Share structures. Never your data.",
+        "blueprint_body": "Official templates share via ~60 B Tier 1 QR deep links. Compact custom islands (≤1,400 B) embed self-contained Tier 2 QR codes. Larger islands honestly downgrade to .holm.html / .holm.json files or clipboard blueprints — zero unscannable codes and zero real records.",
+        "install_cta": "Get Holm for macOS",
+        "footer_note": "Native tools. Local data. Room to grow.",
+        "footer_navigation": "Footer navigation",
+        "footer_privacy": "Privacy",
+    },
+    "zh": {
+        "lang": "zh-CN",
+        "other_lang": "en",
+        "language_label": "English",
+        "title": "Holm 模板画廊 — 零后端小岛蓝图预览",
+        "description": "精选 6 座 Holm 互动模板与 6 套标志性主题皮肤。零后端单文件离线 HTML 只读预览，支持 1 秒深链克隆。",
+        "og_locale": "zh_CN",
+        "og_locale_alternate": "en_US",
+        "og_image_alt": "Holm 模板画廊 — 6 座精选本地优先小岛模板与标志性主题。",
+        "skip": "跳到正文",
+        "home": "Holm 首页",
+        "navigation": "主导航",
+        "nav_home": "首页",
+        "nav_gallery": "模板画廊",
+        "eyebrow": "精选蓝图 · 零后端纯静态",
+        "heading": "从一座打磨好的小岛开始。",
+        "intro": "6 座官方精选本地优先模板，每座配 1 套标志性主题皮肤与声明式纯本地提醒规则。",
+        "honesty_note": "可筛选、搜索与切换主题的只读预览 — 导入 Holm App 后可交互增删改查。",
+        "filter_label": "按主题筛选模板",
+        "filter_all": "全部主题",
+        "grid_label": "模板列表",
+        "copy_link": "复制 holm:// 短链",
+        "copied_link": "已复制",
+        "prompt_copy": "复制 Tier 1 深链：",
+        "blueprint_eyebrow": "诚实三层自适应蓝图协议",
+        "blueprint_title": "只分享结构，零真实数据。",
+        "blueprint_body": "官方模板使用约 60 B 的 Tier 1 短链二维码秒扫克隆；精简自建岛（≤1,400 B）生成离线自包含 Tier 2 二维码；复杂自建岛诚实降级为 .holm.html / .holm.json 或剪贴板文本，绝不生成扫不出的超高密度死码。",
+        "install_cta": "在 Mac 上获取 Holm",
+        "footer_note": "原生工具，本地数据，慢慢生长。",
+        "footer_navigation": "页尾导航",
+        "footer_privacy": "隐私说明",
+    },
+}
 
 
 def software_json_ld(copy, release, canonical_url):
@@ -59,19 +128,24 @@ def write_robots_and_sitemap(output, release):
     )
     lastmod = release.get("release_date")
     lastmod_line = f"    <lastmod>{html.escape(lastmod)}</lastmod>\n" if lastmod else ""
-    alternates = (
-        f'    <xhtml:link rel="alternate" hreflang="en" href="{SITE_URL}"/>\n'
-        f'    <xhtml:link rel="alternate" hreflang="zh-Hans" href="{SITE_URL}zh/"/>\n'
-        f'    <xhtml:link rel="alternate" hreflang="x-default" href="{SITE_URL}"/>\n'
-    )
-    entries = "".join(
-        "  <url>\n"
-        f"    <loc>{loc}</loc>\n"
-        f"{lastmod_line}"
-        f"{alternates}"
-        "  </url>\n"
-        for loc in (SITE_URL, SITE_URL + "zh/")
-    )
+
+    def url_entry(loc, en_href, zh_href):
+        return (
+            "  <url>\n"
+            f"    <loc>{loc}</loc>\n"
+            f"{lastmod_line}"
+            f'    <xhtml:link rel="alternate" hreflang="en" href="{en_href}"/>\n'
+            f'    <xhtml:link rel="alternate" hreflang="zh-Hans" href="{zh_href}"/>\n'
+            f'    <xhtml:link rel="alternate" hreflang="x-default" href="{en_href}"/>\n'
+            "  </url>\n"
+        )
+
+    entries = "".join([
+        url_entry(SITE_URL, SITE_URL, SITE_URL + "zh/"),
+        url_entry(SITE_URL + "zh/", SITE_URL, SITE_URL + "zh/"),
+        url_entry(SITE_URL + "gallery/", SITE_URL + "gallery/", SITE_URL + "zh/gallery/"),
+        url_entry(SITE_URL + "zh/gallery/", SITE_URL + "gallery/", SITE_URL + "zh/gallery/"),
+    ])
     (output / "sitemap.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n'
@@ -105,6 +179,77 @@ def download_block(copy, release, verify):
         copy["released_title"], note, release["dmg_url"], copy["released_link"], release["checksums_url"], copy["checksum_link"], REPO, copy["release_link"])
 
 
+def build_gallery(release):
+    catalog = json.loads((GALLERY_SOURCE / "catalog.json").read_text())
+    gallery_template = string.Template((GALLERY_SOURCE / "template.html").read_text())
+    templates_out = OUTPUT / "gallery/templates"
+    templates_out.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(GALLERY_SOURCE / "gallery.css", OUTPUT / "gallery/gallery.css")
+    shutil.copyfile(GALLERY_SOURCE / "gallery.js", OUTPUT / "gallery/gallery.js")
+    for tpl_file in sorted((GALLERY_SOURCE / "templates").glob("*.html")):
+        shutil.copyfile(tpl_file, templates_out / tpl_file.name)
+
+    for language in ("en", "zh"):
+        copy = GALLERY_COPY[language]
+        canonical_url = SITE_URL + ("zh/gallery/" if language == "zh" else "gallery/")
+        asset_prefix = "../../" if language == "zh" else "../"
+        tpl_prefix = "../../gallery/templates/" if language == "zh" else "templates/"
+        home_href = "../"
+        language_target = "../../gallery/" if language == "zh" else "../zh/gallery/"
+
+        filter_buttons = "\n        ".join(
+            f'<button type="button" data-filter="{html.escape(item["style"], quote=True)}" aria-pressed="false">'
+            f'{html.escape(item[language]["style_label"])}</button>'
+            for item in catalog["templates"]
+        )
+
+        card_parts = []
+        for item in catalog["templates"]:
+            loc = item[language]
+            slug = item["slug"]
+            style = item["style"]
+            accent = item["accent"]
+            preview_href = f"{tpl_prefix}{slug}.{language}.html"
+            deep_link = f"holm://gallery/{slug}?theme={style}&accent={accent}"
+            card_parts.append(
+                f'<article class="tpl-card" data-style="{html.escape(style, quote=True)}">\n'
+                f'        <div class="tpl-swatch swatch-{html.escape(style, quote=True)}">\n'
+                f'          <div class="tpl-badge-row">\n'
+                f'            <span class="tpl-style-pill">{html.escape(loc["style_label"])}</span>\n'
+                f'            <span class="tpl-meta-pill">{html.escape(loc["highlight"])}</span>\n'
+                f'          </div>\n'
+                f'          <div class="tpl-swatch-title">{html.escape(loc["name"])}</div>\n'
+                f'        </div>\n'
+                f'        <div class="tpl-body">\n'
+                f'          <p>{html.escape(loc["tagline"])}</p>\n'
+                f'          <div class="tpl-actions">\n'
+                f'            <a class="tpl-btn primary" href="{html.escape(preview_href, quote=True)}">{html.escape(loc["preview_label"])}</a>\n'
+                f'            <button type="button" class="tpl-btn ghost" data-copy-uri="{html.escape(deep_link, quote=True)}" '
+                f'data-copied-label="{html.escape(copy["copied_link"], quote=True)}" '
+                f'data-prompt-label="{html.escape(copy["prompt_copy"], quote=True)}">{html.escape(copy["copy_link"])}</button>\n'
+                f'          </div>\n'
+                f'          <div class="tpl-uri">{html.escape(deep_link)}</div>\n'
+                f'        </div>\n'
+                f'      </article>'
+            )
+
+        values = {key: html.escape(val, quote=True) for key, val in copy.items()}
+        values.update(
+            site_url=SITE_URL,
+            canonical_url=canonical_url,
+            og_image_url=OG_IMAGE_URL,
+            asset_prefix=asset_prefix,
+            home_href=home_href,
+            language_target=language_target,
+            json_ld=software_json_ld(copy, release, canonical_url),
+            filter_buttons=filter_buttons,
+            template_cards="\n      ".join(card_parts),
+        )
+        out_path = OUTPUT / ("zh/gallery/index.html" if language == "zh" else "gallery/index.html")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(gallery_template.substitute(values))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify-release", action="store_true")
@@ -130,9 +275,10 @@ def main():
         page = OUTPUT / "zh/index.html" if language == "zh" else OUTPUT / "index.html"
         page.parent.mkdir(parents=True, exist_ok=True)
         page.write_text(template.substitute(values))
+    build_gallery(release)
     write_robots_and_sitemap(OUTPUT, release)
     (OUTPUT / ".nojekyll").write_text("")
-    print("Built build/site/index.html, build/site/zh/index.html, robots.txt and sitemap.xml; release state: " + release["status"])
+    print("Built build/site (home EN/ZH, gallery EN/ZH, 12 template previews), robots.txt and sitemap.xml; release state: " + release["status"])
 
 
 if __name__ == "__main__":

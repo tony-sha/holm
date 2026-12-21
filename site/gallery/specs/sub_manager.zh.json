@@ -1,0 +1,403 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "sub_manager",
+    "name": "原声极简订阅管家",
+    "description": "水平条形月费排行、周期续费汇总与提前 3 天到期本地提醒",
+    "icon": "calendar",
+    "accent": "blue",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "native",
+    "accent": "blue",
+    "surface": "clean",
+    "typography": "sans",
+    "density": "comfortable",
+    "banner": "none"
+  },
+  "reminders": [
+    {
+      "id": "renew_lead_3d",
+      "title": "订阅即将续费",
+      "body": "有订阅将在 3 天后自动续费，请确认是否继续保留",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "record_date_lead_time",
+        "entity": "subscription",
+        "date_field": "renew_at",
+        "lead_days": 3,
+        "hour": 10,
+        "minute": 0
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "subscription": {
+        "label": "订阅服务",
+        "fields": {
+          "service": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "monthly_fee": {
+            "field_type": "number",
+            "required": true,
+            "min": 0.01,
+            "max": 100000.0,
+            "index_slot": "num_1"
+          },
+          "category": {
+            "field_type": "enum",
+            "required": true,
+            "default": "软件",
+            "enum_values": ["软件", "云服务", "影音", "阅读", "其他"]
+          },
+          "renew_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          }
+        }
+      }
+    }
+  },
+  "state": {},
+  "queries": {
+    "sub_summary": {
+      "entity": "subscription",
+      "aggregate": {
+        "monthly_total": "round(sum(monthly_fee), 2)",
+        "sub_count": "count()"
+      }
+    },
+    "fee_ranking": {
+      "entity": "subscription",
+      "group_by": "category",
+      "group_alias": "category",
+      "aggregate": {
+        "total": "round(sum(monthly_fee), 2)"
+      },
+      "order_by": {
+        "expr": "total",
+        "direction": "desc"
+      }
+    },
+    "all_subs": {
+      "entity": "subscription",
+      "order_by": {
+        "expr": "monthly_fee",
+        "direction": "desc"
+      },
+      "limit": 50
+    }
+  },
+  "views": {
+    "home": {
+      "id": "sub_home_page",
+      "type": "page",
+      "title": "原声极简订阅管家",
+      "subtitle": "提前 3 天续费提醒 · 清晰掌控固定支出",
+      "desktop_layout": "two_column",
+      "toolbar": [
+        {
+          "id": "toolbar_add_sub",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "添加订阅",
+          "shortcut": "cmd+n",
+          "action": {
+            "action": "open_create"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "sub_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "card_monthly_total",
+              "type": "metric_card",
+              "label": "月度固定总费",
+              "value": "¥{{queries.sub_summary.monthly_total}}",
+              "subtitle": "共 {{queries.sub_summary.sub_count}} 项生效订阅",
+              "tone": "accent"
+            },
+            {
+              "id": "card_sub_count",
+              "type": "metric_card",
+              "label": "活跃订阅数",
+              "value": "{{queries.sub_summary.sub_count}} 项",
+              "subtitle": "到期前 3 天 10:00 提醒",
+              "tone": "positive"
+            }
+          ]
+        },
+        {
+          "id": "sec_fee_ranking",
+          "type": "section",
+          "title": "分类月费排行",
+          "children": [
+            {
+              "id": "chart_fee_hbar",
+              "type": "chart",
+              "chart_type": "horizontal_bar",
+              "data": "queries.fee_ranking",
+              "x": "category",
+              "y": "total",
+              "y_label": "元",
+              "tone": "accent"
+            }
+          ]
+        },
+        {
+          "id": "sec_sub_list",
+          "type": "section",
+          "title": "订阅清单",
+          "children": [
+            {
+              "id": "list_subs",
+              "type": "list",
+              "data": "queries.all_subs",
+              "item_template": {
+                "id": "row_sub",
+                "type": "record_row",
+                "title": "{{item.service}}",
+                "subtitle": "{{item.category}}",
+                "trailing": "¥{{item.monthly_fee}}/月",
+                "on_tap": {
+                  "action": "open_edit",
+                  "params": {
+                    "record_id": "{{item._id}}"
+                  }
+                }
+              },
+              "empty_state": {
+                "id": "empty_subs",
+                "type": "empty_state",
+                "icon": "calendar",
+                "title": "还没有添加订阅",
+                "subtitle": "点击右上角 + 管理云服务、影音与软件续费",
+                "action_label": "添加订阅",
+                "action": {
+                  "action": "open_create"
+                }
+              },
+              "on_delete": {
+                "action": "delete_sub",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_sub": {
+      "id": "create_sub_page",
+      "type": "page",
+      "title": "新增订阅",
+      "children": [
+        {
+          "id": "form_create_sub",
+          "type": "form",
+          "entity": "subscription",
+          "mode": "create",
+          "submit_action": "create_sub",
+          "submit_label": "保存订阅",
+          "children": [
+            {
+              "id": "create_s_name",
+              "type": "field_input",
+              "field": "service",
+              "label": "服务名称"
+            },
+            {
+              "id": "create_s_fee",
+              "type": "field_input",
+              "field": "monthly_fee",
+              "label": "月费 (元)"
+            },
+            {
+              "id": "create_s_cat",
+              "type": "field_input",
+              "field": "category",
+              "label": "分类"
+            },
+            {
+              "id": "create_s_renew",
+              "type": "field_input",
+              "field": "renew_at",
+              "label": "下次续费日期"
+            }
+          ]
+        }
+      ]
+    },
+    "edit_sub": {
+      "id": "edit_sub_page",
+      "type": "page",
+      "title": "编辑订阅",
+      "children": [
+        {
+          "id": "form_edit_sub",
+          "type": "form",
+          "entity": "subscription",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_sub",
+          "submit_label": "保存修改",
+          "children": [
+            {
+              "id": "edit_s_name",
+              "type": "field_input",
+              "field": "service",
+              "label": "服务名称"
+            },
+            {
+              "id": "edit_s_fee",
+              "type": "field_input",
+              "field": "monthly_fee",
+              "label": "月费 (元)"
+            },
+            {
+              "id": "edit_s_cat",
+              "type": "field_input",
+              "field": "category",
+              "label": "分类"
+            },
+            {
+              "id": "edit_s_renew",
+              "type": "field_input",
+              "field": "renew_at",
+              "label": "下次续费日期"
+            }
+          ]
+        },
+        {
+          "id": "btn_delete_sub",
+          "type": "button",
+          "label": "取消记录此订阅",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_sub",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "open_create": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_sub",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "open_edit": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_sub",
+          "presentation": "sheet",
+          "params": {
+            "record_id": "args.record_id"
+          }
+        }
+      ]
+    },
+    "create_sub": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.service) > 0",
+          "field_id": "create_s_name",
+          "message": "请输入服务名称"
+        },
+        {
+          "op": "insert_record",
+          "entity": "subscription",
+          "data": {
+            "service": "form.service",
+            "monthly_fee": "form.monthly_fee",
+            "category": "coalesce(form.category, '软件')",
+            "renew_at": "coalesce(form.renew_at, now())"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "已添加订阅",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "update_sub": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.service) > 0",
+          "field_id": "edit_s_name",
+          "message": "请输入服务名称"
+        },
+        {
+          "op": "update_record",
+          "entity": "subscription",
+          "record_id": "params.record_id",
+          "data": {
+            "service": "form.service",
+            "monthly_fee": "form.monthly_fee",
+            "category": "coalesce(form.category, '软件')",
+            "renew_at": "form.renew_at"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "已更新订阅",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "delete_sub": {
+      "confirm": {
+        "title": "确认删除这项订阅记录？",
+        "message": "删除后月度固定总费将重新计算。",
+        "confirm_label": "删除",
+        "cancel_label": "取消",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "subscription",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "已删除订阅",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    }
+  }
+}

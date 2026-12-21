@@ -1,0 +1,531 @@
+use std::collections::BTreeMap;
+
+use holm_html::charts::render_chart_html_with_theme;
+use holm_html::security::{
+    build_csp_meta, build_root_theme_classes, csp_script_sha256, is_curated_accent,
+    theme_style_class,
+};
+use holm_html::{
+    export_island_html_from_ir, parse_import_payload, HtmlExportOptions, HtmlLocale, STATIC_CSS,
+    STATIC_INLINE_JS, STATIC_INLINE_JS_SHA256,
+};
+use holm_ir::{
+    ActionDef, ActionStep, ChartType, EntitySpec, FieldSpec, FieldType, HolmValue, IslandIr,
+    IslandMeta, QuerySpec, SchemaSpec, ThemeBanner, ThemeDensity, ThemeSpec, ThemeStyle,
+    ThemeSurface, ThemeTypography, ThresholdLine, Tone, ViewNode, ViewNodeKind, IR_VERSION_V0_5,
+};
+use holm_runtime::ChartPoint;
+
+const TEST_NOW_MS: i64 = 1_766_200_000_000;
+const TEST_TZ_SECS: i32 = 8 * 3600;
+
+const ALL_STYLES: [ThemeStyle; 6] = [
+    ThemeStyle::Native,
+    ThemeStyle::EditorialPaper,
+    ThemeStyle::SwissBrutal,
+    ThemeStyle::CyberTelemetry,
+    ThemeStyle::BentoGlass,
+    ThemeStyle::EinkMono,
+];
+
+fn sample_themed_ir(theme: Option<ThemeSpec>) -> IslandIr {
+    let mut fields = BTreeMap::new();
+    fields.insert(
+        "name".to_string(),
+        FieldSpec {
+            field_type: FieldType::Text,
+            required: true,
+            default: None,
+            min: None,
+            max: None,
+            enum_values: None,
+            index_slot: None,
+            deprecated_at: None,
+        },
+    );
+    fields.insert(
+        "val".to_string(),
+        FieldSpec {
+            field_type: FieldType::Number,
+            required: true,
+            default: Some(HolmValue::Float(10.0)),
+            min: Some(0.0),
+            max: Some(100.0),
+            enum_values: None,
+            index_slot: None,
+            deprecated_at: None,
+        },
+    );
+    let mut entities = BTreeMap::new();
+    entities.insert(
+        "entry".to_string(),
+        EntitySpec {
+            label: Some("Entries".to_string()),
+            fields,
+        },
+    );
+
+    let mut queries = BTreeMap::new();
+    let mut agg = BTreeMap::new();
+    agg.insert("total".to_string(), "sum(val)".to_string());
+    queries.insert(
+        "by_name".to_string(),
+        QuerySpec {
+            source_island_id: None,
+            fallback_empty_label: None,
+            entity: "entry".to_string(),
+            filter: None,
+            group_by: Some("name".to_string()),
+            group_alias: Some("name".to_string()),
+            fill_empty_buckets: None,
+            aggregate: agg,
+            compute: BTreeMap::new(),
+            order_by: None,
+            limit: None,
+        },
+    );
+
+    let home = ViewNode {
+        id: "root".to_string(),
+        column: None,
+        kind: ViewNodeKind::Page {
+            title: "Themed Island".to_string(),
+            subtitle: Some("Visual gene check".to_string()),
+            desktop_layout: None,
+            toolbar: Vec::new(),
+            children: vec![
+                ViewNode {
+                    id: "ch_bar".to_string(),
+                    column: None,
+                    kind: ViewNodeKind::Chart {
+                        chart_type: ChartType::Bar,
+                        data: "queries.by_name".to_string(),
+                        x: "name".to_string(),
+                        y: "total".to_string(),
+                        title: Some("Bars".to_string()),
+                        y_label: Some("pts".to_string()),
+                        threshold_line: Some(ThresholdLine {
+                            value: 50.0,
+                            label: Some("Goal".to_string()),
+                            tone: Some(Tone::Warning),
+                        }),
+                        tone: Some(Tone::Accent),
+                    },
+                },
+                ViewNode {
+                    id: "ch_area".to_string(),
+                    column: None,
+                    kind: ViewNodeKind::Chart {
+                        chart_type: ChartType::Area,
+                        data: "queries.by_name".to_string(),
+                        x: "name".to_string(),
+                        y: "total".to_string(),
+                        title: Some("Trend".to_string()),
+                        y_label: Some("pts".to_string()),
+                        threshold_line: None,
+                        tone: Some(Tone::Accent),
+                    },
+                },
+            ],
+        },
+    };
+
+    let mut views = BTreeMap::new();
+    views.insert("home".to_string(), home);
+    let mut actions = BTreeMap::new();
+    actions.insert(
+        "noop".to_string(),
+        ActionDef {
+            confirm: None,
+            steps: vec![ActionStep::Dismiss],
+        },
+    );
+
+    IslandIr {
+        ir_version: IR_VERSION_V0_5.to_string(),
+        meta: IslandMeta {
+            island_id: "theme_demo".to_string(),
+            name: "Theme Demo".to_string(),
+            description: Some("Testing all 6 themes".to_string()),
+            icon: "sparkles".to_string(),
+            accent: "blue".to_string(),
+            capabilities: vec!["local_storage".to_string()],
+        },
+        schema: SchemaSpec { entities },
+        state: BTreeMap::new(),
+        queries,
+        views,
+        actions,
+        integrations: None,
+        theme,
+        reminders: Vec::new(),
+    }
+}
+
+fn srgb_luminance(hex: &str) -> f64 {
+    let h = hex.trim_start_matches('#');
+    assert_eq!(h.len(), 6, "expected 6-digit hex, got {hex}");
+    let ch = |i: usize| {
+        let v = u8::from_str_radix(&h[i..i + 2], 16).expect("hex byte") as f64 / 255.0;
+        if v <= 0.03928 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * ch(0) + 0.7152 * ch(2) + 0.0722 * ch(4)
+}
+
+fn blend_hex(fg: &str, alpha: f64, bg: &str) -> String {
+    let fh = fg.trim_start_matches('#');
+    let bh = bg.trim_start_matches('#');
+    let mix = |i: usize| {
+        let f = u8::from_str_radix(&fh[i..i + 2], 16).expect("fg") as f64;
+        let b = u8::from_str_radix(&bh[i..i + 2], 16).expect("bg") as f64;
+        (f * alpha + b * (1.0 - alpha)).round() as u8
+    };
+    format!("#{:02x}{:02x}{:02x}", mix(0), mix(2), mix(4))
+}
+
+fn contrast_ratio(a: &str, b: &str) -> f64 {
+    let la = srgb_luminance(a);
+    let lb = srgb_luminance(b);
+    let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+#[test]
+fn all_6_themes_export_isomorphic_html_with_strict_csp_and_no_external_urls() {
+    let computed_pin = csp_script_sha256(STATIC_INLINE_JS);
+    assert_eq!(computed_pin, STATIC_INLINE_JS_SHA256);
+    assert!(!STATIC_CSS.contains("http://"));
+    assert!(!STATIC_CSS.contains("https://"));
+    assert!(!STATIC_CSS.contains("url("));
+
+    let expected_csp = build_csp_meta(&computed_pin);
+
+    for style in ALL_STYLES {
+        let theme = ThemeSpec {
+            style,
+            accent: if style == ThemeStyle::EinkMono {
+                Some("amber".to_string())
+            } else {
+                Some("indigo".to_string())
+            },
+            surface: ThemeSurface::Textured,
+            typography: ThemeTypography::Serif,
+            density: ThemeDensity::Compact,
+            banner: ThemeBanner::Grid,
+        };
+        let ir = sample_themed_ir(Some(theme.clone()));
+        let res = export_island_html_from_ir(
+            &ir,
+            None,
+            HtmlExportOptions::template(HtmlLocale::ZhHans, TEST_NOW_MS, TEST_TZ_SECS),
+        )
+        .expect("export themed html");
+        let html = &res.html_content;
+
+        let style_cls = theme_style_class(style);
+        assert!(html.contains(style_cls), "missing {style_cls}");
+        assert!(html.contains("surface-textured"));
+        assert!(html.contains("typo-serif"));
+        assert!(html.contains("density-compact"));
+        assert!(html.contains("banner-grid"));
+        assert!(html.contains("holm-ambient-banner"));
+        assert!(html.contains(&expected_csp));
+        assert!(!html.contains("http://"));
+        assert!(!html.contains("https://"));
+        assert!(!html.contains("style=\""));
+
+        let html_tag_end = html.find("<head>").expect("head tag");
+        let html_header = &html[..html_tag_end];
+        if style == ThemeStyle::EinkMono {
+            assert!(
+                !html_header.contains("accent-amber"),
+                "eink_mono must never emit a chromatic accent class on <html>"
+            );
+            assert!(html.contains("holm-eink-"));
+        } else {
+            assert!(html_header.contains("accent-indigo"));
+        }
+
+        // Round-trip IR preserves ThemeSpec cleanly
+        let parsed = parse_import_payload(html).expect("round-trip themed html");
+        assert_eq!(parsed.theme, Some(theme));
+    }
+}
+
+#[test]
+fn all_5_chart_types_adapt_across_all_6_theme_styles() {
+    let points = vec![
+        ChartPoint {
+            x: HolmValue::Text("A".into()),
+            x_label: "Alpha".into(),
+            y: 40.0,
+        },
+        ChartPoint {
+            x: HolmValue::Text("B".into()),
+            x_label: "Beta".into(),
+            y: 85.0,
+        },
+        ChartPoint {
+            x: HolmValue::Text("C".into()),
+            x_label: "Gamma".into(),
+            y: 60.0,
+        },
+    ];
+    let threshold = ThresholdLine {
+        value: 70.0,
+        label: Some("Target".into()),
+        tone: Some(Tone::Warning),
+    };
+
+    for style in ALL_STYLES {
+        for ct in [
+            ChartType::Bar,
+            ChartType::Line,
+            ChartType::Area,
+            ChartType::Pie,
+            ChartType::HorizontalBar,
+        ] {
+            let html = render_chart_html_with_theme(
+                ct,
+                Some("Metric"),
+                Some("u"),
+                Some(&threshold),
+                Some(Tone::Accent),
+                &points,
+                "empty",
+                style,
+                7,
+            );
+            assert!(html.contains("<svg"), "{style:?}/{ct:?}");
+            assert!(!html.contains("NaN"), "{style:?}/{ct:?}");
+            assert!(!html.contains("style=\""), "{style:?}/{ct:?}");
+
+            if style == ThemeStyle::EinkMono && ct != ChartType::Line {
+                assert!(
+                    html.contains("<pattern id=\"holm-eink-7-0\""),
+                    "eink_mono {ct:?} must define hatch patterns"
+                );
+            }
+            if style == ThemeStyle::BentoGlass && ct == ChartType::Area {
+                assert!(html.contains("linearGradient id=\"holm-bento-grad-7\""));
+            }
+            if style == ThemeStyle::CyberTelemetry
+                && matches!(ct, ChartType::Line | ChartType::Area)
+            {
+                assert!(html.contains("stroke-opacity=\"0.28\" stroke-width=\"6\""));
+            }
+            if style == ThemeStyle::SwissBrutal && ct == ChartType::Bar {
+                assert!(html.contains("rx=\"0.0\""));
+                assert!(html.contains("stroke=\"var(--text-primary)\" stroke-width=\"1.8\""));
+            }
+            if style == ThemeStyle::SwissBrutal && ct == ChartType::Pie {
+                // Solid hard-edged pie omits the donut center hole.
+                assert!(!html.contains("r=\"46.0\""));
+            }
+        }
+    }
+}
+
+#[test]
+fn xss_in_theme_accent_is_neutralized_by_allowlist() {
+    assert!(is_curated_accent("amber"));
+    assert!(!is_curated_accent("#ff0000"));
+    assert!(!is_curated_accent("red;background:url(evil)"));
+
+    let classes = build_root_theme_classes(
+        "red\"><script>alert(1)</script>",
+        Some(&ThemeSpec {
+            style: ThemeStyle::SwissBrutal,
+            accent: Some("purple;onclick=alert(1)".to_string()),
+            ..ThemeSpec::default()
+        }),
+    );
+    assert!(!classes.contains("script"));
+    assert!(!classes.contains("onclick"));
+    assert!(classes.contains("theme-swiss-brutal"));
+    assert!(classes.contains("accent-blue"));
+}
+
+#[test]
+fn all_12_theme_modes_meet_wcag_aa_contrast_matrix() {
+    struct ThemeContrastRow<'a> {
+        name: &'a str,
+        surface: &'a str,
+        card: &'a str,
+        pri: &'a str,
+        sec: &'a str,
+        tert: &'a str,
+        accent: &'a str,
+        accent_fg: &'a str,
+    }
+
+    let card_glass_light = blend_hex("#FFFFFF", 0.72, "#EEF2F9");
+    let card_glass_dark = blend_hex("#1E222E", 0.68, "#181421");
+
+    let matrix = [
+        ThemeContrastRow {
+            name: "native-light",
+            surface: "#F5F5F7",
+            card: "#FFFFFF",
+            pri: "#1D1D1F",
+            sec: "#515154",
+            tert: "#59595E",
+            accent: "#0066CC",
+            accent_fg: "#FFFFFF",
+        },
+        ThemeContrastRow {
+            name: "native-dark",
+            surface: "#111113",
+            card: "#1C1C1F",
+            pri: "#F5F5F7",
+            sec: "#D1D1D6",
+            tert: "#A1A1AA",
+            accent: "#409CFF",
+            accent_fg: "#0B1929",
+        },
+        ThemeContrastRow {
+            name: "editorial-light",
+            surface: "#F6F1E7",
+            card: "#FBF8F1",
+            pri: "#231F1A",
+            sec: "#5E564B",
+            tert: "#635B4F",
+            accent: "#8C3B2B",
+            accent_fg: "#FFFFFF",
+        },
+        ThemeContrastRow {
+            name: "editorial-dark",
+            surface: "#1B1814",
+            card: "#24201A",
+            pri: "#EFE8DA",
+            sec: "#BDB3A2",
+            tert: "#A89E8E",
+            accent: "#E29578",
+            accent_fg: "#1B1814",
+        },
+        ThemeContrastRow {
+            name: "swiss-light",
+            surface: "#FFF8E7",
+            card: "#FFFFFF",
+            pri: "#0F0F0F",
+            sec: "#333333",
+            tert: "#4A4A4A",
+            accent: "#C83200",
+            accent_fg: "#FFFFFF",
+        },
+        ThemeContrastRow {
+            name: "swiss-dark",
+            surface: "#141414",
+            card: "#1E1E1E",
+            pri: "#FFFFFF",
+            sec: "#D4D4D4",
+            tert: "#BDBDBD",
+            accent: "#FF7A45",
+            accent_fg: "#141414",
+        },
+        ThemeContrastRow {
+            name: "cyber-light",
+            surface: "#EBF1F5",
+            card: "#F7FAFC",
+            pri: "#0F2130",
+            sec: "#3D5568",
+            tert: "#435B6E",
+            accent: "#00796B",
+            accent_fg: "#FFFFFF",
+        },
+        ThemeContrastRow {
+            name: "cyber-dark",
+            surface: "#0A0F14",
+            card: "#111922",
+            pri: "#E6F4F1",
+            sec: "#8BA7B3",
+            tert: "#8BA7B3",
+            accent: "#00D4AA",
+            accent_fg: "#0A0F14",
+        },
+        ThemeContrastRow {
+            name: "bento-light",
+            surface: "#EEF2F9",
+            card: &card_glass_light,
+            pri: "#181C26",
+            sec: "#4A5268",
+            tert: "#515A70",
+            accent: "#4338CA",
+            accent_fg: "#FFFFFF",
+        },
+        ThemeContrastRow {
+            name: "bento-dark",
+            surface: "#10131C",
+            card: &card_glass_dark,
+            pri: "#F3F5FA",
+            sec: "#B6BECF",
+            tert: "#A4ADBF",
+            accent: "#818CF8",
+            accent_fg: "#10131C",
+        },
+        ThemeContrastRow {
+            name: "eink-light",
+            surface: "#F4F4F0",
+            card: "#FFFFFF",
+            pri: "#000000",
+            sec: "#404040",
+            tert: "#4A4A4A",
+            accent: "#000000",
+            accent_fg: "#FFFFFF",
+        },
+        ThemeContrastRow {
+            name: "eink-dark",
+            surface: "#121210",
+            card: "#1A1A17",
+            pri: "#F5F5F0",
+            sec: "#C4C4BE",
+            tert: "#B3B3AC",
+            accent: "#F5F5F0",
+            accent_fg: "#121210",
+        },
+    ];
+
+    for row in matrix {
+        // Ensure every tested hex token is actually present (case-insensitive) in STATIC_CSS.
+        if !row.name.starts_with("bento-") {
+            assert!(
+                STATIC_CSS
+                    .to_ascii_lowercase()
+                    .contains(&row.card.to_ascii_lowercase()),
+                "{}: card {} missing from STATIC_CSS",
+                row.name,
+                row.card
+            );
+        }
+        assert!(
+            STATIC_CSS
+                .to_ascii_lowercase()
+                .contains(&row.accent.to_ascii_lowercase()),
+            "{}: accent {} missing from STATIC_CSS",
+            row.name,
+            row.accent
+        );
+        for (label, fg, bg) in [
+            ("pri/surface", row.pri, row.surface),
+            ("pri/card", row.pri, row.card),
+            ("sec/surface", row.sec, row.surface),
+            ("sec/card", row.sec, row.card),
+            ("tert/surface", row.tert, row.surface),
+            ("tert/card", row.tert, row.card),
+            ("accent/surface", row.accent, row.surface),
+            ("accent/card", row.accent, row.card),
+            ("accent_fg/accent", row.accent_fg, row.accent),
+        ] {
+            let ratio = contrast_ratio(fg, bg);
+            assert!(
+                ratio >= 4.5,
+                "{} {label} contrast {ratio:.2} < 4.5 ({fg} on {bg})",
+                row.name
+            );
+        }
+    }
+}

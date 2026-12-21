@@ -63,7 +63,7 @@ fn curated(
     }
 }
 
-/// Returns the static registry of 6 official cloud presets and 3 local discovery presets.
+/// Returns the static registry of 6 official cloud presets and 4 local discovery presets.
 pub fn list_provider_presets() -> Vec<ProviderPresetSpec> {
     vec![
         ProviderPresetSpec {
@@ -324,7 +324,27 @@ pub fn list_provider_presets() -> Vec<ProviderPresetSpec> {
             default_model_id: String::new(),
             curated_models: Vec::new(),
         },
+        ProviderPresetSpec {
+            provider_id: "mlx".to_string(),
+            display_name: "MLX（本机）".to_string(),
+            layer: ProviderLayer::LocalDiscovered,
+            protocol_family: ProtocolFamily::OpenAiCompatible,
+            default_base_url: "http://127.0.0.1:8080/v1".to_string(),
+            requires_api_key: false,
+            env_var_name: None,
+            api_key_help_url: None,
+            default_model_id: String::new(),
+            curated_models: Vec::new(),
+        },
     ]
+}
+
+/// Canonical discovery/probe priority order for local inference engines.
+pub const LOCAL_ENGINE_PROVIDER_IDS: &[&str] = &["magpie", "ollama", "lm_studio", "mlx"];
+
+/// Returns whether `provider_id` refers to a built-in local loopback engine.
+pub fn is_local_provider_id(provider_id: &str) -> bool {
+    LOCAL_ENGINE_PROVIDER_IDS.contains(&provider_id)
 }
 
 /// Looks up a provider preset by exact `provider_id`.

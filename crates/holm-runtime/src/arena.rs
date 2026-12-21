@@ -13,11 +13,20 @@ use holm_storage::HolmStorage;
 use serde::{Deserialize, Serialize};
 
 use crate::error::RuntimeError;
-use crate::query::{evaluate_queries, EvaluatedQueries};
+use crate::query::{evaluate_queries, EvaluatedQueries, QueryDegradation, QueryDegradationStatus};
 use crate::value::{
     entity_field_defaults, expr_to_holm, holm_map_to_expr, hydrate_record, resolve_view_state,
     validate_clock,
 };
+
+/// Standardized placeholder code when a cross-island query's target island is missing or deleted.
+pub const CROSS_ISLAND_TARGET_MISSING_CODE: &str = "cross_island_target_missing";
+/// Standardized placeholder code when a cross-island query's target entity is missing.
+pub const CROSS_ISLAND_ENTITY_MISSING_CODE: &str = "cross_island_entity_missing";
+/// Standardized placeholder code when a cross-island query references a removed target field.
+pub const CROSS_ISLAND_FIELD_MISSING_CODE: &str = "cross_island_field_missing";
+/// Standardized placeholder code when a cross-island query's target schema is incompatible.
+pub const CROSS_ISLAND_SCHEMA_INCOMPATIBLE_CODE: &str = "cross_island_schema_incompatible";
 
 /// Ghost Diff status attached to a resolved arena node.
 pub type DiffStatus = NodeDiffKind;
@@ -334,6 +343,49 @@ impl<'a> ArenaBuilder<'a> {
         }
     }
 
+    fn degradation_placeholder(&self, deg: &QueryDegradation) -> (&'static str, String, String) {
+        let code = match deg.status {
+            QueryDegradationStatus::TargetIslandMissing => CROSS_ISLAND_TARGET_MISSING_CODE,
+            QueryDegradationStatus::TargetEntityMissing => CROSS_ISLAND_ENTITY_MISSING_CODE,
+            QueryDegradationStatus::TargetFieldMissing => CROSS_ISLAND_FIELD_MISSING_CODE,
+            QueryDegradationStatus::TargetSchemaIncompatible | QueryDegradationStatus::None => {
+                CROSS_ISLAND_SCHEMA_INCOMPATIBLE_CODE
+            }
+        };
+        let message = deg
+            .fallback_empty_label
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(deg.message.as_str())
+            .to_string();
+        let fix_prompt = format!(
+            "跨岛查询 `{}` 引用的源小岛 `{}`（实体 `{}`）已移除或变更，请帮我重新绑定或移除该跨岛组件。",
+            deg.query_id, deg.target_island_id, deg.target_entity
+        );
+        (code, message, fix_prompt)
+    }
+
+    fn first_degraded_query_in_template(&self, tmpl: &str) -> Option<&QueryDegradation> {
+        if self.evaluated.degradation_by_query.is_empty() {
+            return None;
+        }
+        let mut cursor = tmpl;
+        while let Some(pos) = cursor.find("queries.") {
+            let rest = &cursor[pos + "queries.".len()..];
+            let qid_len = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            if qid_len > 0 {
+                let qid = &rest[..qid_len];
+                if let Some(deg) = self.evaluated.degradation(qid) {
+                    return Some(deg);
+                }
+            }
+            cursor = &rest[qid_len..];
+        }
+        None
+    }
+
     fn push_placeholder(
         &mut self,
         ir_node_id: &str,
@@ -606,6 +658,18 @@ impl<'a> ArenaBuilder<'a> {
                 subtitle,
                 tone,
             } => {
+                if let Some(deg) = self
+                    .first_degraded_query_in_template(value)
+                    .or_else(|| self.first_degraded_query_in_template(label))
+                    .or_else(|| {
+                        subtitle
+                            .as_deref()
+                            .and_then(|s| self.first_degraded_query_in_template(s))
+                    })
+                {
+                    let (code, message, fix_prompt) = self.degradation_placeholder(deg);
+                    return self.push_placeholder(ir_node_id, row_key, code, message, fix_prompt);
+                }
                 let (Ok(res_label), Ok(res_value), Ok(res_subtitle)) = (
                     self.eval_tmpl(label, ctx),
                     self.eval_tmpl(value, ctx),
@@ -650,6 +714,10 @@ impl<'a> ArenaBuilder<'a> {
                         format!("请将图表 {ir_node_id} 的 data 绑定为 queries.<query_id>"),
                     );
                 };
+                if let Some(deg) = self.evaluated.degradation(query_id) {
+                    let (code, message, fix_prompt) = self.degradation_placeholder(deg);
+                    return self.push_placeholder(ir_node_id, row_key, code, message, fix_prompt);
+                }
                 let Some(rows) = self.evaluated.rows(query_id) else {
                     return self.push_placeholder(
                         ir_node_id,
@@ -738,6 +806,10 @@ impl<'a> ArenaBuilder<'a> {
                         format!("请将列表 {ir_node_id} 的 data 绑定为 queries.<query_id>"),
                     );
                 };
+                if let Some(deg) = self.evaluated.degradation(query_id) {
+                    let (code, message, fix_prompt) = self.degradation_placeholder(deg);
+                    return self.push_placeholder(ir_node_id, row_key, code, message, fix_prompt);
+                }
                 let Some(rows) = self.evaluated.rows(query_id) else {
                     return self.push_placeholder(
                         ir_node_id,
@@ -929,6 +1001,10 @@ impl<'a> ArenaBuilder<'a> {
                 style,
                 tone,
             } => {
+                if let Some(deg) = self.first_degraded_query_in_template(content) {
+                    let (code, message, fix_prompt) = self.degradation_placeholder(deg);
+                    return self.push_placeholder(ir_node_id, row_key, code, message, fix_prompt);
+                }
                 let Ok(res_content) = self.eval_tmpl(content, ctx) else {
                     return self.push_placeholder(
                         ir_node_id,
@@ -1537,5 +1613,140 @@ fn parse_expr_or_prefixed(input: &str) -> Result<Expr, ExprError> {
     match parse_prefixed_expr(input)? {
         Some(expr) => Ok(expr),
         None => parse_expr(input),
+    }
+}
+
+#[cfg(test)]
+mod cross_island_tests {
+    use super::*;
+    use holm_ir::{IslandMeta, QuerySpec, SchemaSpec};
+
+    const NOW_MS: i64 = 1_797_480_000_000;
+    const TZ_OFFSET: i32 = 8 * 3600;
+
+    #[test]
+    fn deleted_source_island_degrades_card_without_blocking_siblings() {
+        let storage = HolmStorage::open_in_memory().expect("open storage");
+        let mut queries = BTreeMap::new();
+        let mut agg = BTreeMap::new();
+        agg.insert("total".to_string(), "sum(amount)".to_string());
+        queries.insert(
+            "ext_ledger".to_string(),
+            QuerySpec {
+                source_island_id: Some("deleted_ledger".to_string()),
+                fallback_empty_label: Some("账本小岛已删除".to_string()),
+                entity: "expense".to_string(),
+                filter: None,
+                group_by: None,
+                group_alias: None,
+                fill_empty_buckets: None,
+                aggregate: agg,
+                compute: BTreeMap::new(),
+                order_by: None,
+                limit: None,
+            },
+        );
+
+        let mut views = BTreeMap::new();
+        views.insert(
+            "home".to_string(),
+            ViewNode {
+                id: "cockpit_page".to_string(),
+                column: None,
+                kind: ViewNodeKind::Page {
+                    title: "驾驶舱".to_string(),
+                    subtitle: None,
+                    desktop_layout: None,
+                    toolbar: Vec::new(),
+                    children: vec![
+                        ViewNode {
+                            id: "local_card".to_string(),
+                            column: None,
+                            kind: ViewNodeKind::MetricCard {
+                                label: "本地状态".to_string(),
+                                value: "正常".to_string(),
+                                subtitle: None,
+                                tone: Some(Tone::Positive),
+                            },
+                        },
+                        ViewNode {
+                            id: "ext_metric".to_string(),
+                            column: None,
+                            kind: ViewNodeKind::MetricCard {
+                                label: "本月支出".to_string(),
+                                value: "{{queries.ext_ledger.total}}".to_string(),
+                                subtitle: None,
+                                tone: None,
+                            },
+                        },
+                        ViewNode {
+                            id: "ext_chart".to_string(),
+                            column: None,
+                            kind: ViewNodeKind::Chart {
+                                chart_type: ChartType::Bar,
+                                data: "queries.ext_ledger".to_string(),
+                                x: "day".to_string(),
+                                y: "total".to_string(),
+                                title: Some("支出趋势".to_string()),
+                                y_label: None,
+                                threshold_line: None,
+                                tone: None,
+                            },
+                        },
+                    ],
+                },
+            },
+        );
+
+        let ir = IslandIr {
+            ir_version: holm_ir::IR_VERSION_V0_5.to_string(),
+            meta: IslandMeta {
+                island_id: "cockpit".to_string(),
+                name: "Cockpit".to_string(),
+                icon: "square.grid.2x2".to_string(),
+                accent: "indigo".to_string(),
+                description: None,
+                capabilities: Vec::new(),
+            },
+            schema: SchemaSpec {
+                entities: BTreeMap::new(),
+            },
+            state: BTreeMap::new(),
+            queries,
+            views,
+            actions: BTreeMap::new(),
+            integrations: None,
+            theme: None,
+            reminders: Vec::new(),
+        };
+
+        let arena = build_resolved_arena(
+            &ir,
+            &storage,
+            "cockpit",
+            "home",
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            EvalClock::new(NOW_MS, TZ_OFFSET),
+            1,
+            None,
+        )
+        .expect("cockpit renders cleanly even when source island is gone");
+
+        let placeholders = arena.error_placeholders();
+        assert_eq!(placeholders.len(), 2);
+        for (_, _, code, message) in placeholders {
+            assert_eq!(code, CROSS_ISLAND_TARGET_MISSING_CODE);
+            assert_eq!(message, "账本小岛已删除");
+        }
+
+        // Local sibling card renders normally.
+        assert!(arena.nodes.iter().any(|n| {
+            n.ir_node_id == "local_card"
+                && matches!(
+                    &n.kind,
+                    FlatNodeKind::MetricCard { value, .. } if value == "正常"
+                )
+        }));
     }
 }

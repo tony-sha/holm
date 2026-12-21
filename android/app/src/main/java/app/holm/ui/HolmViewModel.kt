@@ -1,0 +1,533 @@
+package app.holm.ui
+
+import android.content.Context
+import android.content.res.Configuration
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import app.holm.core.DeepLinkParser
+import app.holm.core.HolmAndroidEngine
+import app.holm.core.HolmDeepLink
+import app.holm.core.LlmConfig
+import app.holm.core.SeedAssets
+import app.holm.network.LlmHttpClient
+import app.holm.shaper.ShaperController
+import app.holm.sync.SyncCoordinator
+import app.holm.theme.HolmThemeSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import uniffi.holm_ffi.FfiActionBinding
+import uniffi.holm_ffi.FfiHolmValue
+import uniffi.holm_ffi.FfiHtmlExportMode
+import uniffi.holm_ffi.FfiImportPreview
+import uniffi.holm_ffi.FfiInsertedRecordRef
+import uniffi.holm_ffi.FfiIslandSnapshot
+import uniffi.holm_ffi.FfiIslandSummary
+import uniffi.holm_ffi.FfiNavigationInstruction
+import uniffi.holm_ffi.FfiRevisionInfo
+
+data class UndoTicket(
+    val islandId: String,
+    val records: List<FfiInsertedRecordRef>,
+    val message: String,
+)
+
+data class RouteEntry(
+    val viewId: String,
+    val params: Map<String, FfiHolmValue> = emptyMap(),
+)
+
+data class PendingImportFile(
+    val content: String,
+    val preview: FfiImportPreview,
+)
+
+data class HolmUiState(
+    val islands: List<FfiIslandSummary> = emptyList(),
+    val activeIslandId: String? = null,
+    val snapshot: FfiIslandSnapshot? = null,
+    val viewStack: List<RouteEntry> = listOf(RouteEntry("home")),
+    val viewState: Map<String, FfiHolmValue> = emptyMap(),
+    val fieldErrors: Map<String, String> = emptyMap(),
+    val themeSpec: HolmThemeSpec = HolmThemeSpec(),
+    val previewThemeSpec: HolmThemeSpec? = null,
+    val revisions: List<FfiRevisionInfo> = emptyList(),
+    val pendingImport: PendingImportFile? = null,
+    val undoTicket: UndoTicket? = null,
+    val bannerMessage: String? = null,
+    val errorMessage: String? = null,
+    val pendingDeepLinkNotice: String? = null,
+    val showShaperSheet: Boolean = false,
+    val shaperInitialPrompt: String = "",
+    val showThemeSheet: Boolean = false,
+    val showModelSheet: Boolean = false,
+    val showSyncSheet: Boolean = false,
+    val showRemindersSheet: Boolean = false,
+    val showHistorySheet: Boolean = false,
+    val showQrScanner: Boolean = false,
+    val deleteTargetIsland: FfiIslandSummary? = null,
+    val loading: Boolean = false,
+) {
+    val activeRoute: RouteEntry get() = viewStack.lastOrNull() ?: RouteEntry("home")
+    val activeIsland: FfiIslandSummary? get() = islands.firstOrNull { it.islandId == activeIslandId }
+    val effectiveTheme: HolmThemeSpec get() = previewThemeSpec ?: themeSpec
+}
+
+class HolmViewModel(
+    val engine: HolmAndroidEngine,
+    val llmClient: LlmHttpClient,
+    val shaperController: ShaperController,
+    val syncCoordinator: SyncCoordinator,
+) : ViewModel() {
+    private val _state = MutableStateFlow(
+        HolmUiState(
+            themeSpec = HolmThemeSpec.fromJson(engine.keyStore.getGlobalThemeJson()),
+        ),
+    )
+    val state: StateFlow<HolmUiState> = _state.asStateFlow()
+
+    private var snapshotSeq: ULong = 1uL
+
+    init {
+        refreshIslands()
+    }
+
+    fun refreshIslands(selectIslandId: String? = null) {
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) {
+                runCatching { engine.listIslands() }.getOrElse { emptyList() }
+            }
+            val currentId = selectIslandId
+                ?: _state.value.activeIslandId?.takeIf { id -> list.any { it.islandId == id } }
+                ?: list.firstOrNull()?.islandId
+            val effectiveThemeJson = currentId?.let { engine.keyStore.getIslandThemeJson(it) }
+                ?: engine.keyStore.getGlobalThemeJson()
+
+            _state.update {
+                it.copy(
+                    islands = list,
+                    activeIslandId = currentId,
+                    themeSpec = HolmThemeSpec.fromJson(effectiveThemeJson),
+                )
+            }
+            if (currentId != null) {
+                loadSnapshot(currentId, RouteEntry("home"), resetStack = true)
+            } else {
+                _state.update { it.copy(snapshot = null) }
+            }
+        }
+    }
+
+    fun restoreStarterSeeds(context: Context, restoredMessage: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(loading = true) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val seeds = SeedAssets.loadAllSeeds(context)
+                    engine.restoreSeeds(seeds)
+                }
+            }
+            result.onSuccess {
+                _state.update { it.copy(bannerMessage = restoredMessage, loading = false) }
+                refreshIslands()
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message, loading = false) }
+            }
+        }
+    }
+
+    fun selectIsland(islandId: String, viewId: String = "home") {
+        val themeJson = engine.keyStore.getIslandThemeJson(islandId) ?: engine.keyStore.getGlobalThemeJson()
+        _state.update {
+            it.copy(
+                activeIslandId = islandId,
+                viewState = emptyMap(),
+                fieldErrors = emptyMap(),
+                themeSpec = HolmThemeSpec.fromJson(themeJson),
+                previewThemeSpec = null,
+            )
+        }
+        loadSnapshot(islandId, RouteEntry(viewId), resetStack = true)
+    }
+
+    fun navigateBackView(): Boolean {
+        val stack = _state.value.viewStack
+        val islandId = _state.value.activeIslandId ?: return false
+        if (stack.size <= 1) return false
+        val newStack = stack.dropLast(1)
+        _state.update { it.copy(viewStack = newStack, fieldErrors = emptyMap()) }
+        loadSnapshot(islandId, newStack.last(), resetStack = false)
+        return true
+    }
+
+    private fun loadSnapshot(islandId: String, route: RouteEntry, resetStack: Boolean) {
+        val seq = ++snapshotSeq
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    engine.loadIslandSnapshot(
+                        islandId = islandId,
+                        viewId = route.viewId,
+                        viewState = _state.value.viewState,
+                        routeParams = route.params,
+                        snapshotSeq = seq,
+                    )
+                }
+            }
+            res.onSuccess { snap ->
+                _state.update { st ->
+                    st.copy(
+                        snapshot = snap,
+                        viewStack = if (resetStack) listOf(route) else st.viewStack,
+                        viewState = snap.resolvedState,
+                    )
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun onStateChange(stateKey: String, value: FfiHolmValue) {
+        val islandId = _state.value.activeIslandId ?: return
+        val newMap = _state.value.viewState.toMutableMap().apply { put(stateKey, value) }
+        _state.update { it.copy(viewState = newMap) }
+        loadSnapshot(islandId, _state.value.activeRoute, resetStack = false)
+    }
+
+    fun executeAction(
+        binding: FfiActionBinding,
+        formDraft: Map<String, FfiHolmValue>,
+        savedToastFallback: String,
+    ) {
+        val islandId = _state.value.activeIslandId ?: return
+        val route = _state.value.activeRoute
+        val seq = ++snapshotSeq
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    engine.executeAction(
+                        islandId = islandId,
+                        actionId = binding.action,
+                        activeViewId = route.viewId,
+                        args = binding.params,
+                        formDraft = formDraft,
+                        viewState = _state.value.viewState,
+                        routeParams = route.params,
+                        snapshotSeq = seq,
+                    )
+                }
+            }
+            res.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }.onSuccess { outcome ->
+                var newStack = _state.value.viewStack
+                var reloadNeeded = false
+                for (nav in outcome.navigation) {
+                    when (nav) {
+                        is FfiNavigationInstruction.Navigate -> {
+                            newStack = newStack + RouteEntry(nav.viewId, nav.params)
+                            reloadNeeded = true
+                        }
+                        FfiNavigationInstruction.Dismiss -> {
+                            if (newStack.size > 1) newStack = newStack.dropLast(1)
+                            reloadNeeded = true
+                        }
+                    }
+                }
+
+                val toastMsg = outcome.toasts.firstOrNull()?.message
+                    ?: if (outcome.mutated && outcome.insertedRecords.isNotEmpty()) savedToastFallback else null
+                val undo = if (outcome.insertedRecords.isNotEmpty()) {
+                    UndoTicket(
+                        islandId = islandId,
+                        records = outcome.insertedRecords,
+                        message = toastMsg ?: savedToastFallback,
+                    )
+                } else null
+
+                _state.update { st ->
+                    st.copy(
+                        viewState = outcome.newState,
+                        fieldErrors = outcome.fieldErrors,
+                        viewStack = newStack,
+                        undoTicket = undo ?: st.undoTicket,
+                        bannerMessage = if (undo == null && toastMsg != null) toastMsg else st.bannerMessage,
+                        snapshot = if (!reloadNeeded && outcome.resolvedArena != null && st.snapshot != null) {
+                            st.snapshot.copy(arena = outcome.resolvedArena!!)
+                        } else st.snapshot,
+                    )
+                }
+
+                if (reloadNeeded || outcome.mutated) {
+                    val refreshed = withContext(Dispatchers.IO) {
+                        runCatching { engine.listIslands() }.getOrNull()
+                    }
+                    if (refreshed != null) {
+                        _state.update { it.copy(islands = refreshed) }
+                    }
+                    if (reloadNeeded) {
+                        loadSnapshot(islandId, newStack.last(), resetStack = false)
+                    }
+                }
+            }
+        }
+    }
+
+    fun undoQuickLog(undoneMessage: String) {
+        val ticket = _state.value.undoTicket ?: return
+        _state.update { it.copy(undoTicket = null) }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    ticket.records.forEach { rec ->
+                        engine.deleteRecord(ticket.islandId, rec.entityId, rec.recordId)
+                    }
+                }
+            }
+            res.onSuccess {
+                _state.update { it.copy(bannerMessage = undoneMessage) }
+                refreshIslands(selectIslandId = ticket.islandId)
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun clearUndo() {
+        _state.update { it.copy(undoTicket = null) }
+    }
+
+    fun requestDeleteIsland(island: FfiIslandSummary) {
+        _state.update { it.copy(deleteTargetIsland = island) }
+    }
+
+    fun dismissDeleteIsland() {
+        _state.update { it.copy(deleteTargetIsland = null) }
+    }
+
+    fun confirmDeleteIsland() {
+        val target = _state.value.deleteTargetIsland ?: return
+        _state.update { it.copy(deleteTargetIsland = null) }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { engine.deleteIsland(target.islandId) }
+            }
+            res.onSuccess {
+                refreshIslands()
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    // --- Theme Studio ---
+    fun setShowThemeSheet(show: Boolean) {
+        _state.update { it.copy(showThemeSheet = show, previewThemeSpec = if (show) it.previewThemeSpec else null) }
+    }
+
+    fun previewTheme(spec: HolmThemeSpec) {
+        _state.update { it.copy(previewThemeSpec = spec) }
+    }
+
+    fun applyTheme(spec: HolmThemeSpec) {
+        val json = spec.toJson()
+        val activeId = _state.value.activeIslandId
+        if (activeId != null) {
+            engine.keyStore.saveIslandThemeJson(activeId, json)
+        } else {
+            engine.keyStore.saveGlobalThemeJson(json)
+        }
+        _state.update {
+            it.copy(
+                themeSpec = spec,
+                previewThemeSpec = null,
+                showThemeSheet = false,
+            )
+        }
+    }
+
+    // --- Shaper ---
+    fun openShaper(initialPrompt: String = "") {
+        _state.update { it.copy(showShaperSheet = true, shaperInitialPrompt = initialPrompt) }
+    }
+
+    fun closeShaper() {
+        _state.update { it.copy(showShaperSheet = false, shaperInitialPrompt = "") }
+    }
+
+    fun commitShaperPreview() {
+        viewModelScope.launch {
+            runCatching { shaperController.commitPreview() }
+                .onSuccess { islandId ->
+                    _state.update { it.copy(showShaperSheet = false, shaperInitialPrompt = "") }
+                    if (islandId != null) refreshIslands(selectIslandId = islandId)
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(errorMessage = err.message) }
+                }
+        }
+    }
+
+    // --- Model Hub ---
+    fun setShowModelSheet(show: Boolean) = _state.update { it.copy(showModelSheet = show) }
+
+    fun saveLlmConfig(config: LlmConfig) {
+        engine.keyStore.saveLlmConfig(config)
+    }
+
+    // --- Sync ---
+    fun setShowSyncSheet(show: Boolean) = _state.update { it.copy(showSyncSheet = show) }
+
+    // --- Reminders ---
+    fun setShowRemindersSheet(show: Boolean) = _state.update { it.copy(showRemindersSheet = show) }
+
+    // --- Time Machine ---
+    fun openHistorySheet() {
+        val id = _state.value.activeIslandId ?: return
+        viewModelScope.launch {
+            val revs = withContext(Dispatchers.IO) {
+                runCatching { engine.listRevisions(id) }.getOrDefault(emptyList())
+            }
+            _state.update { it.copy(revisions = revs, showHistorySheet = true) }
+        }
+    }
+
+    fun closeHistorySheet() = _state.update { it.copy(showHistorySheet = false) }
+
+    fun rollbackTo(targetRevId: String, toastMessage: String) {
+        val id = _state.value.activeIslandId ?: return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { engine.rollbackToRevision(id, targetRevId) }
+            }.onSuccess {
+                _state.update { it.copy(showHistorySheet = false, bannerMessage = toastMessage) }
+                refreshIslands(selectIslandId = id)
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    // --- Import / Export ---
+    fun previewImportContent(content: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { engine.previewImportIslandFile(content) }
+            }.onSuccess { preview ->
+                _state.update { it.copy(pendingImport = PendingImportFile(content, preview)) }
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun dismissImportPreview() = _state.update { it.copy(pendingImport = null) }
+
+    fun commitImportPreview(successMessageFormat: String) {
+        val pending = _state.value.pendingImport ?: return
+        _state.update { it.copy(pendingImport = null) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { engine.commitImportIslandFile(pending.content) }
+            }.onSuccess { summary ->
+                _state.update { it.copy(bannerMessage = String.format(successMessageFormat, summary.name)) }
+                refreshIslands(selectIslandId = summary.islandId)
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    suspend fun buildExportHtml(context: Context, mode: FfiHtmlExportMode): Pair<String, String>? {
+        val id = _state.value.activeIslandId ?: return null
+        val locale = if (isChineseLocale(context)) "zh-CN" else "en"
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val res = engine.exportIslandHtml(id, mode, locale)
+                res.suggestedFileName to res.htmlContent
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }.getOrNull()
+        }
+    }
+
+    suspend fun buildExportPackageJson(): Pair<String, String>? {
+        val id = _state.value.activeIslandId ?: return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val json = engine.exportIslandPackageJson(id)
+                "$id.holm.json" to json
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }.getOrNull()
+        }
+    }
+
+    // --- QR & Deep Links ---
+    fun setShowQrScanner(show: Boolean) = _state.update { it.copy(showQrScanner = show) }
+
+    fun handleIncomingLink(raw: String) {
+        when (val link = DeepLinkParser.parse(raw)) {
+            is HolmDeepLink.OpenIsland -> {
+                if (_state.value.islands.any { it.islandId == link.islandId }) {
+                    selectIsland(link.islandId, link.viewId ?: "home")
+                } else {
+                    _state.update { it.copy(bannerMessage = "Island '${link.islandId}' not found locally") }
+                }
+            }
+            is HolmDeepLink.GalleryTemplate -> {
+                val themeLabel = link.themeStyle ?: "native"
+                _state.update {
+                    it.copy(pendingDeepLinkNotice = "Gallery template '${link.slug}' (theme: $themeLabel)")
+                }
+            }
+            is HolmDeepLink.BlueprintPayload -> {
+                val tierLabel = if (link.exceedsQrLimit) "Tier 3 (>1,400 B)" else "Tier 2 (${link.rawByteLength} B)"
+                _state.update {
+                    it.copy(pendingDeepLinkNotice = "Blueprint received — $tierLabel. Preview wires into v0.3.0 blueprint FFI.")
+                }
+            }
+            is HolmDeepLink.SyncPairing -> {
+                viewModelScope.launch {
+                    withContext(Dispatchers.IO) {
+                        runCatching { engine.importSyncKeyMaterial(link.rawUri) }
+                    }.onSuccess { bundle ->
+                        _state.update {
+                            it.copy(bannerMessage = "Pairing key imported (${bundle.keyFingerprintHex.take(12)})")
+                        }
+                    }.onFailure { err ->
+                        _state.update { it.copy(errorMessage = err.message) }
+                    }
+                }
+            }
+            is HolmDeepLink.Unknown -> {
+                _state.update { it.copy(errorMessage = "Unsupported link or QR payload") }
+            }
+        }
+    }
+
+    fun showBanner(message: String) = _state.update { it.copy(bannerMessage = message) }
+    fun clearMessages() = _state.update { it.copy(bannerMessage = null, errorMessage = null, pendingDeepLinkNotice = null) }
+
+    private fun isChineseLocale(context: Context): Boolean {
+        val cfg: Configuration = context.resources.configuration
+        return cfg.locales[0]?.language?.startsWith("zh") == true
+    }
+
+    class Factory(
+        private val engine: HolmAndroidEngine,
+        private val llmClient: LlmHttpClient,
+        private val shaperController: ShaperController,
+        private val syncCoordinator: SyncCoordinator,
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            HolmViewModel(engine, llmClient, shaperController, syncCoordinator) as T
+    }
+}

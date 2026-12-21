@@ -1,0 +1,392 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "minimal_habits",
+    "name": "墨水屏极简习惯打卡",
+    "description": "纯黑白高对比墨水屏风格、斜线排线柱状图与连续打卡天数统计",
+    "icon": "checkmark.circle.fill",
+    "accent": "neutral",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "eink_mono",
+    "accent": "neutral",
+    "surface": "flat",
+    "typography": "mono",
+    "density": "comfortable",
+    "banner": "none"
+  },
+  "reminders": [
+    {
+      "id": "evening_checkin",
+      "title": "今日习惯打卡",
+      "body": "安静核对今天的习惯清单，保持连续记录",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 20,
+        "minute": 30
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "checkins": {
+        "label": "习惯打卡",
+        "fields": {
+          "habit": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "checked_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          },
+          "duration_min": {
+            "field_type": "number",
+            "required": false,
+            "default": 20,
+            "min": 1.0,
+            "max": 600.0
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "selected_habit": {
+      "field_type": "text",
+      "default": "晨间写作"
+    }
+  },
+  "queries": {
+    "habit_summary": {
+      "entity": "checkins",
+      "filter": "habit == state.selected_habit",
+      "aggregate": {
+        "streak_days": "streak(checked_at)",
+        "total_checkins": "count()"
+      }
+    },
+    "last_7_days": {
+      "entity": "checkins",
+      "filter": "habit == state.selected_habit && days_since(checked_at) < 7",
+      "group_by": "day(checked_at)",
+      "group_alias": "day",
+      "fill_empty_buckets": {
+        "kind": "last_n_days",
+        "days": 7,
+        "field": "checked_at"
+      },
+      "aggregate": {
+        "count": "count()"
+      },
+      "order_by": {
+        "expr": "day",
+        "direction": "asc"
+      }
+    },
+    "recent_checkins": {
+      "entity": "checkins",
+      "filter": "habit == state.selected_habit",
+      "order_by": {
+        "expr": "checked_at",
+        "direction": "desc"
+      },
+      "limit": 30
+    }
+  },
+  "views": {
+    "home": {
+      "id": "habit_home_page",
+      "type": "page",
+      "title": "墨水屏极简习惯打卡",
+      "subtitle": "当前习惯：{{state.selected_habit}}",
+      "desktop_layout": "two_column",
+      "toolbar": [
+        {
+          "id": "toolbar_add_checkin",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "打卡",
+          "shortcut": "cmd+n",
+          "action": {
+            "action": "open_create"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "habit_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "card_streak",
+              "type": "metric_card",
+              "label": "连续打卡",
+              "value": "{{queries.habit_summary.streak_days}} 天",
+              "subtitle": "零干扰黑白专注视图",
+              "tone": "neutral"
+            },
+            {
+              "id": "card_total_checkins",
+              "type": "metric_card",
+              "label": "累计完成",
+              "value": "{{queries.habit_summary.total_checkins}} 次",
+              "subtitle": "每日 20:30 轻提醒",
+              "tone": "neutral"
+            }
+          ]
+        },
+        {
+          "id": "sec_habit_trend",
+          "type": "section",
+          "title": "近 7 日打卡频次",
+          "children": [
+            {
+              "id": "chart_habit_7d",
+              "type": "chart",
+              "chart_type": "bar",
+              "data": "queries.last_7_days",
+              "x": "day",
+              "y": "count",
+              "y_label": "次",
+              "tone": "neutral"
+            }
+          ]
+        },
+        {
+          "id": "sec_checkin_history",
+          "type": "section",
+          "title": "记录",
+          "children": [
+            {
+              "id": "list_checkins",
+              "type": "list",
+              "data": "queries.recent_checkins",
+              "item_template": {
+                "id": "row_checkin",
+                "type": "record_row",
+                "title": "{{item.habit}}",
+                "trailing": "{{item.duration_min}} 分钟",
+                "on_tap": {
+                  "action": "open_edit",
+                  "params": {
+                    "record_id": "{{item._id}}"
+                  }
+                }
+              },
+              "empty_state": {
+                "id": "empty_checkins",
+                "type": "empty_state",
+                "icon": "checkmark.circle",
+                "title": "暂无打卡记录",
+                "subtitle": "点击右上角 + 记录第一次完成",
+                "action_label": "立即打卡",
+                "action": {
+                  "action": "open_create"
+                }
+              },
+              "on_delete": {
+                "action": "delete_checkin",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_checkin": {
+      "id": "create_checkin_page",
+      "type": "page",
+      "title": "新增打卡",
+      "children": [
+        {
+          "id": "form_create_checkin",
+          "type": "form",
+          "entity": "checkins",
+          "mode": "create",
+          "submit_action": "create_checkin",
+          "submit_label": "提交打卡",
+          "children": [
+            {
+              "id": "create_h_name",
+              "type": "field_input",
+              "field": "habit",
+              "label": "习惯"
+            },
+            {
+              "id": "create_h_at",
+              "type": "field_input",
+              "field": "checked_at",
+              "label": "时间"
+            },
+            {
+              "id": "create_h_min",
+              "type": "field_input",
+              "field": "duration_min",
+              "label": "时长 (分钟)"
+            }
+          ]
+        }
+      ]
+    },
+    "edit_checkin": {
+      "id": "edit_checkin_page",
+      "type": "page",
+      "title": "编辑打卡",
+      "children": [
+        {
+          "id": "form_edit_checkin",
+          "type": "form",
+          "entity": "checkins",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_checkin",
+          "submit_label": "保存修改",
+          "children": [
+            {
+              "id": "edit_h_name",
+              "type": "field_input",
+              "field": "habit",
+              "label": "习惯"
+            },
+            {
+              "id": "edit_h_at",
+              "type": "field_input",
+              "field": "checked_at",
+              "label": "时间"
+            },
+            {
+              "id": "edit_h_min",
+              "type": "field_input",
+              "field": "duration_min",
+              "label": "时长 (分钟)"
+            }
+          ]
+        },
+        {
+          "id": "btn_delete_checkin",
+          "type": "button",
+          "label": "删除打卡",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_checkin",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "open_create": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_checkin",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "open_edit": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_checkin",
+          "presentation": "sheet",
+          "params": {
+            "record_id": "args.record_id"
+          }
+        }
+      ]
+    },
+    "create_checkin": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.habit) > 0",
+          "field_id": "create_h_name",
+          "message": "请输入习惯名称"
+        },
+        {
+          "op": "insert_record",
+          "entity": "checkins",
+          "data": {
+            "habit": "form.habit",
+            "checked_at": "coalesce(form.checked_at, now())",
+            "duration_min": "coalesce(form.duration_min, 20)"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "已完成打卡",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "update_checkin": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.habit) > 0",
+          "field_id": "edit_h_name",
+          "message": "请输入习惯名称"
+        },
+        {
+          "op": "update_record",
+          "entity": "checkins",
+          "record_id": "params.record_id",
+          "data": {
+            "habit": "form.habit",
+            "checked_at": "form.checked_at",
+            "duration_min": "coalesce(form.duration_min, 20)"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "已更新打卡",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "delete_checkin": {
+      "confirm": {
+        "title": "确认删除这条打卡？",
+        "message": "删除后连续天数将同步重算。",
+        "confirm_label": "删除",
+        "cancel_label": "取消",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "checkins",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "已删除记录",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    }
+  }
+}

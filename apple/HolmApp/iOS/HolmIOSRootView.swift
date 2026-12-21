@@ -36,6 +36,9 @@ public struct HolmIOSRootView: View {
                         }
                         .toolbar {
                             ToolbarItemGroup(placement: .topBarTrailing) {
+                                let isEnglish = appModel.appLanguage.isEnglish()
+                                let hasIsland = appModel.store.currentIslandId != nil
+
                                 ModelQuickSwitcher(store: appModel.modelHub, compact: true) {
                                     appModel.isSettingsPresented = true
                                 }
@@ -45,61 +48,151 @@ public struct HolmIOSRootView: View {
                                 Button {
                                     Task { await appModel.openShaperForCurrentIsland() }
                                 } label: {
-                                    Label("Shaper", systemImage: "sparkles")
+                                    Label(isEnglish ? "AI Shaper" : "AI 塑形", systemImage: "sparkles")
                                 }
+                                .accessibilityLabel(isEnglish ? "AI Shaper" : "AI 塑形")
 
                                 Menu {
-                                    Button {
-                                        appModel.isTimeMachinePresented = true
-                                    } label: {
-                                        Label("Time Machine 版本历史", systemImage: "clock.arrow.circlepath")
-                                    }
-
-                                    Button {
-                                        Task {
-                                            await appModel.openBatchImport()
-                                        }
-                                    } label: {
-                                        Label(
-                                            appModel.appLanguage.isEnglish() ? "Batch Import Records" : "批量录入 / 导入 CSV",
-                                            systemImage: "square.and.arrow.down.on.square"
-                                        )
-                                    }
-
-                                    Button {
-                                        appModel.isIslandImportFilePickerPresented = true
-                                    } label: {
-                                        Label(
-                                            appModel.appLanguage.isEnglish() ? "Import Island (.html / .json)" : "导入小岛 (.html / .json)",
-                                            systemImage: "tray.and.arrow.down"
-                                        )
-                                    }
-
-                                    Button {
-                                        Task {
-                                            await appModel.exportCurrentIsland()
-                                        }
-                                    } label: {
-                                        Label(
-                                            appModel.appLanguage.isEnglish() ? "Share / Export (HTML / JSON)" : "导出分享 (HTML / JSON)",
-                                            systemImage: "square.and.arrow.up"
-                                        )
-                                    }
-
-                                    Divider()
-
-                                    if appModel.syncCoordinator != nil {
+                                    if let createFormViewId = appModel.currentIslandCreateFormViewId, hasIsland {
                                         Button {
-                                            appModel.openSyncSettings()
+                                            Task {
+                                                await appModel.store.loadSheetView(
+                                                    RouteDestination(viewId: createFormViewId, params: [:])
+                                                )
+                                            }
                                         } label: {
-                                            Label("跨端同步设置", systemImage: "arrow.triangle.2.circlepath.icloud")
+                                            Label(
+                                                isEnglish ? "Quick Log" : "记一笔",
+                                                systemImage: "plus.circle"
+                                            )
                                         }
                                     }
 
-                                    Button {
-                                        appModel.isSettingsPresented = true
-                                    } label: {
-                                        Label("模型与渠道设置", systemImage: "cpu")
+                                    Section(isEnglish ? "Import" : "导入") {
+                                        Button {
+                                            Task { await appModel.openBatchImport() }
+                                        } label: {
+                                            Label(
+                                                isEnglish
+                                                    ? "Batch Import Records (CSV / JSON / Text)…"
+                                                    : "批量导入记录（CSV / JSON / 文本）…",
+                                                systemImage: "tablecells.badge.ellipsis"
+                                            )
+                                        }
+                                        .disabled(!hasIsland)
+
+                                        Button {
+                                            appModel.isIslandImportFilePickerPresented = true
+                                        } label: {
+                                            Label(
+                                                isEnglish
+                                                    ? "Import Island or Blueprint (.html / .holm.json / holm://)…"
+                                                    : "导入小岛或蓝图（.html / .holm.json / holm://）…",
+                                                systemImage: "square.stack.3d.down.forward"
+                                            )
+                                        }
+                                    }
+
+                                    Section(isEnglish ? "Share & Export" : "分享与导出") {
+                                        Button {
+                                            Task { await appModel.exportCurrentIsland() }
+                                        } label: {
+                                            Label(
+                                                isEnglish
+                                                    ? "Export Offline Single-File HTML…"
+                                                    : "导出单文件离线 HTML…",
+                                                systemImage: "doc.richtext"
+                                            )
+                                        }
+                                        .disabled(!hasIsland)
+
+                                        Button {
+                                            Task { await appModel.exportCurrentIsland() }
+                                        } label: {
+                                            Label(
+                                                isEnglish
+                                                    ? "Export Template Package (.holm.json)…"
+                                                    : "导出纯模板包 (.holm.json)…",
+                                                systemImage: "doc.badge.gearshape"
+                                            )
+                                        }
+                                        .disabled(!hasIsland)
+
+                                        Button {
+                                            // Blueprint poster entry reserved for Integrator wiring (WS-E).
+                                        } label: {
+                                            Label(
+                                                isEnglish
+                                                    ? "Create Blueprint Poster (PNG & QR)…"
+                                                    : "生成创意蓝图海报 (PNG & 二维码)…",
+                                                systemImage: "qrcode.viewfinder"
+                                            )
+                                        }
+                                        .disabled(true)
+                                    }
+
+                                    Section(isEnglish ? "Appearance & Automation" : "外观与自动化") {
+                                        Button {
+                                            // Theme Studio entry reserved for Integrator wiring (WS-D).
+                                        } label: {
+                                            Label(
+                                                isEnglish ? "Theme Studio…" : "外观主题 (Theme Studio)…",
+                                                systemImage: "paintpalette"
+                                            )
+                                        }
+                                        .disabled(true)
+
+                                        Button {
+                                            // Reminders entry reserved for Integrator wiring (WS-C).
+                                        } label: {
+                                            Label(
+                                                isEnglish ? "Reminders & Rhythm…" : "提醒与节律…",
+                                                systemImage: "bell.badge"
+                                            )
+                                        }
+                                        .disabled(true)
+
+                                        Button {
+                                            // Archipelago permissions entry reserved for Integrator wiring (WS-B).
+                                        } label: {
+                                            Label(
+                                                isEnglish ? "Cross-Island Links & Permissions…" : "跨岛联动与权限…",
+                                                systemImage: "point.3.connected.trianglepath.dotted"
+                                            )
+                                        }
+                                        .disabled(true)
+                                    }
+
+                                    Section(isEnglish ? "Manage & Settings" : "管理与设置") {
+                                        Button {
+                                            appModel.isTimeMachinePresented = true
+                                        } label: {
+                                            Label(
+                                                isEnglish ? "Revision History (Time Machine)…" : "版本历史 (Time Machine)…",
+                                                systemImage: "clock.arrow.circlepath"
+                                            )
+                                        }
+                                        .disabled(!hasIsland)
+
+                                        if appModel.syncCoordinator != nil {
+                                            Button {
+                                                appModel.openSyncSettings()
+                                            } label: {
+                                                Label(
+                                                    isEnglish ? "Sync Settings…" : "跨端同步设置…",
+                                                    systemImage: "arrow.triangle.2.circlepath.icloud"
+                                                )
+                                            }
+                                        }
+
+                                        Button {
+                                            appModel.isSettingsPresented = true
+                                        } label: {
+                                            Label(
+                                                isEnglish ? "Models & Providers Settings…" : "模型与渠道设置…",
+                                                systemImage: "cpu"
+                                            )
+                                        }
                                     }
 
                                     if let current = appModel.store.currentIslandSummary {
@@ -108,13 +201,13 @@ public struct HolmIOSRootView: View {
                                             appModel.requestDeleteIsland(current)
                                         } label: {
                                             Label(
-                                                appModel.appLanguage.isEnglish() ? "Delete Island…" : "删除小岛…",
+                                                isEnglish ? "Delete Island…" : "删除小岛…",
                                                 systemImage: "trash"
                                             )
                                         }
                                     }
                                 } label: {
-                                    Image(systemName: "ellipsis.circle")
+                                    Label(isEnglish ? "More" : "更多操作", systemImage: "ellipsis.circle")
                                 }
                             }
                         }

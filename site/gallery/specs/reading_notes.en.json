@@ -1,0 +1,442 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "reading_notes",
+    "name": "Reading Notes",
+    "description": "Serif editorial reading log with a 7-day duration line chart and daily 21:00 reminder",
+    "icon": "book.fill",
+    "accent": "brown",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "editorial_paper",
+    "accent": "brown",
+    "surface": "textured",
+    "typography": "serif",
+    "density": "comfortable",
+    "banner": "dots"
+  },
+  "reminders": [
+    {
+      "id": "nightly_reading",
+      "title": "Evening reading time",
+      "body": "Read for 20 minutes and capture one memorable line",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 21,
+        "minute": 0
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "session": {
+        "label": "Reading Sessions",
+        "fields": {
+          "book": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "minutes": {
+            "field_type": "number",
+            "required": true,
+            "min": 1.0,
+            "max": 600.0,
+            "index_slot": "num_1"
+          },
+          "pages": {
+            "field_type": "number",
+            "required": false,
+            "default": 20,
+            "min": 0.0,
+            "max": 2000.0
+          },
+          "read_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          },
+          "quote": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "daily_goal_min": {
+      "field_type": "number",
+      "default": 30
+    }
+  },
+  "queries": {
+    "today_reading": {
+      "entity": "session",
+      "filter": "is_today(read_at)",
+      "aggregate": {
+        "total_min": "round(sum(minutes), 0)",
+        "total_pages": "round(sum(pages), 0)",
+        "sessions": "count()"
+      }
+    },
+    "last_7_days": {
+      "entity": "session",
+      "filter": "days_since(read_at) < 7",
+      "group_by": "day(read_at)",
+      "group_alias": "day",
+      "fill_empty_buckets": {
+        "kind": "last_n_days",
+        "days": 7,
+        "field": "read_at"
+      },
+      "aggregate": {
+        "minutes": "round(sum(minutes), 0)"
+      },
+      "order_by": {
+        "expr": "day",
+        "direction": "asc"
+      }
+    },
+    "recent_sessions": {
+      "entity": "session",
+      "order_by": {
+        "expr": "read_at",
+        "direction": "desc"
+      },
+      "limit": 30
+    }
+  },
+  "views": {
+    "home": {
+      "id": "reading_home_page",
+      "type": "page",
+      "title": "Reading Notes",
+      "subtitle": "Daily goal {{state.daily_goal_min}} min · 21:00 reminder",
+      "desktop_layout": "two_column",
+      "toolbar": [
+        {
+          "id": "toolbar_add_session",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "Log Reading",
+          "shortcut": "cmd+n",
+          "action": {
+            "action": "open_create"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "reading_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "card_today_minutes",
+              "type": "metric_card",
+              "label": "Minutes Today",
+              "value": "{{queries.today_reading.total_min}} min",
+              "subtitle": "Goal {{state.daily_goal_min}} min · {{queries.today_reading.sessions}} sessions",
+              "tone": "accent"
+            },
+            {
+              "id": "card_today_pages",
+              "type": "metric_card",
+              "label": "Pages Today",
+              "value": "{{queries.today_reading.total_pages}} p",
+              "subtitle": "Steady quiet progress",
+              "tone": "positive"
+            }
+          ]
+        },
+        {
+          "id": "sec_reading_trend",
+          "type": "section",
+          "title": "7-Day Reading Trend",
+          "children": [
+            {
+              "id": "chart_reading_7d",
+              "type": "chart",
+              "chart_type": "line",
+              "data": "queries.last_7_days",
+              "x": "day",
+              "y": "minutes",
+              "y_label": "min",
+              "threshold_line": {
+                "value": 30.0,
+                "label": "Daily goal 30 min",
+                "tone": "accent"
+              },
+              "tone": "accent"
+            }
+          ]
+        },
+        {
+          "id": "sec_recent_notes",
+          "type": "section",
+          "title": "Recent Quotes & Notes",
+          "children": [
+            {
+              "id": "list_sessions",
+              "type": "list",
+              "data": "queries.recent_sessions",
+              "item_template": {
+                "id": "row_session",
+                "type": "record_row",
+                "title": "{{item.book}}",
+                "subtitle": "{{item.quote}}",
+                "trailing": "{{item.minutes}} min",
+                "on_tap": {
+                  "action": "open_edit",
+                  "params": {
+                    "record_id": "{{item._id}}"
+                  }
+                }
+              },
+              "empty_state": {
+                "id": "empty_sessions",
+                "type": "empty_state",
+                "icon": "book",
+                "title": "No reading notes yet",
+                "subtitle": "Tap + to save a chapter and highlight",
+                "action_label": "Log Reading",
+                "action": {
+                  "action": "open_create"
+                }
+              },
+              "on_delete": {
+                "action": "delete_session",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_session": {
+      "id": "create_session_page",
+      "type": "page",
+      "title": "New Reading Session",
+      "children": [
+        {
+          "id": "form_create_session",
+          "type": "form",
+          "entity": "session",
+          "mode": "create",
+          "submit_action": "create_session",
+          "submit_label": "Save Note",
+          "children": [
+            {
+              "id": "create_input_book",
+              "type": "field_input",
+              "field": "book",
+              "label": "Book Title",
+              "placeholder": "e.g. The Poetics of Space"
+            },
+            {
+              "id": "create_input_minutes",
+              "type": "field_input",
+              "field": "minutes",
+              "label": "Minutes",
+              "placeholder": "1 - 600"
+            },
+            {
+              "id": "create_input_pages",
+              "type": "field_input",
+              "field": "pages",
+              "label": "Pages",
+              "placeholder": "Default 20"
+            },
+            {
+              "id": "create_input_read_at",
+              "type": "field_input",
+              "field": "read_at",
+              "label": "Time"
+            },
+            {
+              "id": "create_input_quote",
+              "type": "field_input",
+              "field": "quote",
+              "label": "Quote or Note",
+              "placeholder": "Save a favorite passage"
+            }
+          ]
+        }
+      ]
+    },
+    "edit_session": {
+      "id": "edit_session_page",
+      "type": "page",
+      "title": "Edit Reading Session",
+      "children": [
+        {
+          "id": "form_edit_session",
+          "type": "form",
+          "entity": "session",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_session",
+          "submit_label": "Save Changes",
+          "children": [
+            {
+              "id": "edit_input_book",
+              "type": "field_input",
+              "field": "book",
+              "label": "Book Title"
+            },
+            {
+              "id": "edit_input_minutes",
+              "type": "field_input",
+              "field": "minutes",
+              "label": "Minutes"
+            },
+            {
+              "id": "edit_input_pages",
+              "type": "field_input",
+              "field": "pages",
+              "label": "Pages"
+            },
+            {
+              "id": "edit_input_read_at",
+              "type": "field_input",
+              "field": "read_at",
+              "label": "Time"
+            },
+            {
+              "id": "edit_input_quote",
+              "type": "field_input",
+              "field": "quote",
+              "label": "Quote or Note"
+            }
+          ]
+        },
+        {
+          "id": "btn_delete_session",
+          "type": "button",
+          "label": "Delete Note",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_session",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "open_create": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_session",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "open_edit": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_session",
+          "presentation": "sheet",
+          "params": {
+            "record_id": "args.record_id"
+          }
+        }
+      ]
+    },
+    "create_session": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.book) > 0",
+          "field_id": "create_input_book",
+          "message": "Please enter a book title"
+        },
+        {
+          "op": "insert_record",
+          "entity": "session",
+          "data": {
+            "book": "form.book",
+            "minutes": "form.minutes",
+            "pages": "coalesce(form.pages, 20)",
+            "read_at": "coalesce(form.read_at, now())",
+            "quote": "coalesce(form.quote, '')"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Reading note saved",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "update_session": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.book) > 0",
+          "field_id": "edit_input_book",
+          "message": "Please enter a book title"
+        },
+        {
+          "op": "update_record",
+          "entity": "session",
+          "record_id": "params.record_id",
+          "data": {
+            "book": "form.book",
+            "minutes": "form.minutes",
+            "pages": "coalesce(form.pages, 20)",
+            "read_at": "form.read_at",
+            "quote": "coalesce(form.quote, '')"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Reading note updated",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "delete_session": {
+      "confirm": {
+        "title": "Delete this reading note?",
+        "message": "Your reading totals will update immediately.",
+        "confirm_label": "Delete",
+        "cancel_label": "Cancel",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "session",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "Entry deleted",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    }
+  }
+}
