@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Holm</string>
+    <string name="app_tagline">本地优先的个人微应用</string>
+
+    <!-- Navigation & Top Bar (zero-guesswork labeled actions) -->
+    <string name="nav_islands">小岛</string>
+    <string name="nav_back">返回</string>
+    <string name="action_shaper">塑形</string>
+    <string name="action_import">导入</string>
+    <string name="action_share">分享</string>
+    <string name="action_more">更多</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_confirm">确认</string>
+    <string name="action_delete">删除</string>
+    <string name="action_apply">应用</string>
+    <string name="action_save">保存</string>
+    <string name="action_undo">撤回</string>
+    <string name="action_retry">重试</string>
+    <string name="action_close">关闭</string>
+
+    <!-- Import / Share / More Menus -->
+    <string name="menu_import_island_file">导入小岛或蓝图（.html / .holm.json）…</string>
+    <string name="menu_import_records_csv">批量导入记录（CSV / JSON）…</string>
+    <string name="menu_scan_qr">扫描蓝图或配对二维码…</string>
+    <string name="menu_export_html_template">导出离线 HTML（仅模板）…</string>
+    <string name="menu_export_html_archive">导出离线 HTML（含记录）…</string>
+    <string name="menu_export_package_json">导出纯模板包（.holm.json）…</string>
+    <string name="menu_theme_studio">外观主题</string>
+    <string name="menu_reminders">提醒与节律</string>
+    <string name="menu_sync_settings">端到端加密同步</string>
+    <string name="menu_model_settings">AI 模型设置（BYOK）</string>
+    <string name="menu_time_machine">版本历史</string>
+    <string name="menu_delete_island">删除小岛…</string>
+
+    <!-- Hub & Empty State -->
+    <string name="hub_title">我的小岛</string>
+    <string name="hub_new_island">新建小岛</string>
+    <string name="hub_empty_title">还没有小岛</string>
+    <string name="hub_empty_subtitle">一键恢复 3 座内置种子小岛，或使用 Shaper 新建。</string>
+    <string name="hub_restore_seeds">一键恢复种子小岛</string>
+    <string name="hub_record_count">%1$d 条记录</string>
+    <string name="hub_delete_title">确认删除“%1$s”？</string>
+    <string name="hub_delete_message">将永久删除该小岛、修订历史、本地记录以及本机相关的提醒与跨岛授权数据，无法恢复。</string>
+    <string name="hub_seeds_restored">已恢复种子小岛</string>
+
+    <!-- Quick-log Undo & Form -->
+    <string name="toast_record_saved">已保存</string>
+    <string name="toast_record_undone">已撤回本次记录</string>
+    <string name="toast_record_deleted">已删除记录</string>
+    <string name="form_required_error">%1$s 为必填项</string>
+    <string name="form_number_error">%1$s 必须是有效数字</string>
+    <string name="form_min_error">%1$s 不能小于 %2$s</string>
+    <string name="form_max_error">%1$s 不能大于 %2$s</string>
+    <string name="form_submit_default">提交</string>
+    <string name="form_date_pick">选择日期与时间</string>
+    <string name="form_enum_select">选择%1$s</string>
+    <string name="error_placeholder_title">视图节点暂不可用</string>
+    <string name="error_placeholder_action">在 Shaper 中修复</string>
+
+    <!-- Theme Studio -->
+    <string name="theme_studio_title">外观主题</string>
+    <string name="theme_mode_label">明暗模式</string>
+    <string name="theme_mode_system">跟随系统</string>
+    <string name="theme_mode_light">浅色</string>
+    <string name="theme_mode_dark">深色</string>
+    <string name="theme_style_native">原声极简</string>
+    <string name="theme_style_editorial_paper">纸墨志</string>
+    <string name="theme_style_swiss_brutal">波普野兽派</string>
+    <string name="theme_style_cyber_telemetry">暗夜遥测</string>
+    <string name="theme_style_bento_glass">柔光玻璃</string>
+    <string name="theme_style_eink_mono">墨水屏</string>
+    <string name="theme_knob_accent">强调色</string>
+    <string name="theme_knob_surface">质感</string>
+    <string name="theme_knob_typography">字体</string>
+    <string name="theme_knob_density">密度</string>
+    <string name="theme_banner_label">氛围头图</string>
+
+    <!-- Shaper -->
+    <string name="shaper_title">Shaper 塑形</string>
+    <string name="shaper_mode_patch">塑形当前小岛</string>
+    <string name="shaper_mode_create">新建小岛</string>
+    <string name="shaper_prompt_hint">描述你想新增、修改或创建的功能…</string>
+    <string name="shaper_run">开始塑形</string>
+    <string name="shaper_running">后台塑形中…（第 %1$d 次尝试）</string>
+    <string name="shaper_preview_title">Ghost 预览</string>
+    <string name="shaper_apply_changes">应用变更</string>
+    <string name="shaper_discard">丢弃</string>
+    <string name="shaper_no_model_title">请先配置 AI 模型</string>
+    <string name="shaper_no_model_body">在模型设置中填入 OpenAI 兼容接口密钥，或局域网本地服务（Ollama / LM Studio / MLX）。</string>
+    <string name="shaper_open_model_settings">打开模型设置</string>
+    <string name="shaper_unsupported_title">超出当前离线小岛能力边界</string>
+    <string name="shaper_unsupported_note">你可以试试下面这些支持的能力替代方案：</string>
+    <string name="shaper_failed_title">塑形失败</string>
+
+    <!-- Model Settings (BYOK) -->
+    <string name="model_title">AI 模型设置（BYOK）</string>
+    <string name="model_provider_label">渠道预设</string>
+    <string name="model_base_url_label">接口地址（Base URL）</string>
+    <string name="model_id_label">模型 ID</string>
+    <string name="model_api_key_label">API Key</string>
+    <string name="model_api_key_hint">通过 Android Keystore 加密存储</string>
+    <string name="model_save_success">模型配置已保存</string>
+    <string name="model_local_notice">局域网本地端点（Ollama :11434、LM Studio :1234、MLX :8080）无需 API Key。</string>
+    <string name="model_test_connection">测试连接</string>
+    <string name="model_test_ok">连接成功</string>
+
+    <!-- E2EE Sync -->
+    <string name="sync_title">端到端加密同步</string>
+    <string name="sync_generate_key">生成新同步身份密钥</string>
+    <string name="sync_import_key_hint">粘贴 12 词助记词、HLMK1- 恢复码或 holm://pair 链接</string>
+    <string name="sync_import_key">导入密钥</string>
+    <string name="sync_fingerprint">密钥指纹：%1$s</string>
+    <string name="sync_include_v2_prefs">同步全局偏好（batch v2）</string>
+    <string name="sync_pending_ops">待推送变更：%1$d 条</string>
+    <string name="sync_export_blob">导出加密批次（.holmblob）</string>
+    <string name="sync_import_blob">导入加密批次（.holmblob）</string>
+    <string name="sync_rescan_v2">重扫 v2 隔离批次</string>
+    <string name="sync_webdav_url">WebDAV 地址（可选）</string>
+    <string name="sync_webdav_user">用户名</string>
+    <string name="sync_webdav_pass">密码 / 令牌</string>
+    <string name="sync_now">通过 WebDAV 同步</string>
+    <string name="sync_done">同步完成：应用 %1$d 条，推送 %2$d 批</string>
+    <string name="sync_local_only_note">跨岛写授权与提醒去重记录仅存本地，永不进入同步包。</string>
+
+    <!-- Import / Export / Deep Link / QR -->
+    <string name="import_preview_title">导入小岛预览</string>
+    <string name="import_conflict_banner">检测到 ID 冲突，将自动重命名为“%1$s”导入。</string>
+    <string name="import_success">已导入“%1$s”</string>
+    <string name="export_success">已导出 %1$s（%2$d 字节）</string>
+    <string name="qr_scan_title">扫描二维码</string>
+    <string name="qr_scan_hint">对准 holm://gallery、holm://blueprint 或 holm://pair 二维码。</string>
+    <string name="qr_permission_needed">扫码需要相机权限。</string>
+    <string name="qr_grant_permission">授予相机权限</string>
+    <string name="qr_tier3_notice">复杂小岛（&gt;1,400 B）不生成难以扫描的超密二维码，请改用 .holm.html 或 .holm.json 文件分享。</string>
+    <string name="deeplink_gallery_preview">已识别画廊模板：%1$s（主题：%2$s）</string>
+    <string name="deeplink_blueprint_received">已接收蓝图链接（%1$d 字节）。完整预览待 Integrator 接入 v0.3.0 FFI 蓝图接口。</string>
+    <string name="deeplink_pair_imported">已从二维码/链接导入配对密钥。</string>
+
+    <!-- Reminders -->
+    <string name="reminders_title">提醒与节律</string>
+    <string name="reminders_enable">开启本地提醒</string>
+    <string name="reminders_permission_note">仅在你开启提醒时按需申请通知权限，绝不首屏弹窗。</string>
+    <string name="reminders_request_permission">允许通知</string>
+    <string name="reminders_permission_denied">当前未授予通知权限。</string>
+    <string name="reminders_quiet_hours">静默时段（本地时间）</string>
+    <string name="reminders_reconcile">刷新提醒调度</string>
+    <string name="reminders_scheduled_count">已完成提醒调度对齐</string>
+    <string name="reminders_channel_name">Holm 本地提醒</string>
+    <string name="reminders_channel_desc">纯本地设备端定时提醒，零云端推送。</string>
+    <string name="reminders_ffi_note">待 Integrator 合入 v0.3.0 提醒 FFI 后自动连接核心计算队列。</string>
+
+    <!-- Time Machine -->
+    <string name="history_title">版本历史</string>
+    <string name="history_rollback">回滚</string>
+    <string name="history_rolled_back">已回滚到 %1$s</string>
+</resources>

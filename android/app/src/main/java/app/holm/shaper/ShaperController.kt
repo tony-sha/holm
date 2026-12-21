@@ -1,0 +1,184 @@
+package app.holm.shaper
+
+import app.holm.core.HolmAndroidEngine
+import app.holm.network.LlmCallResult
+import app.holm.network.LlmHttpClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import uniffi.holm_ffi.FfiChangeSummaryItem
+import uniffi.holm_ffi.FfiDiagnosticError
+import uniffi.holm_ffi.FfiResolvedArena
+import uniffi.holm_ffi.FfiShapeMode
+import uniffi.holm_ffi.FfiShapeStep
+import uniffi.holm_ffi.FfiUnsupportedAlternative
+
+sealed interface ShaperUiState {
+    data object Idle : ShaperUiState
+
+    data class Running(
+        val sessionId: String?,
+        val attempt: Int,
+        val stageLabel: String,
+    ) : ShaperUiState
+
+    data class PreviewReady(
+        val sessionId: String,
+        val summary: String,
+        val changeItems: List<FfiChangeSummaryItem>,
+        val previewArena: FfiResolvedArena,
+        val degradationNote: String?,
+    ) : ShaperUiState
+
+    data class Unsupported(
+        val reason: String,
+        val alternatives: List<FfiUnsupportedAlternative>,
+    ) : ShaperUiState
+
+    data class Failed(
+        val message: String,
+        val diagnostics: List<FfiDiagnosticError>,
+    ) : ShaperUiState
+
+    data object MissingModel : ShaperUiState
+}
+
+/**
+ * Drives the Rust Shaper inversion-of-control loop (`beginShape` -> `stepShape`) on a
+ * background-surviving coroutine scope so sheet dismissal/rotation never kills in-flight shaping.
+ */
+class ShaperController(
+    private val engine: HolmAndroidEngine,
+    private val llmClient: LlmHttpClient,
+    private val backgroundScope: CoroutineScope,
+) {
+    private val _state = MutableStateFlow<ShaperUiState>(ShaperUiState.Idle)
+    val state: StateFlow<ShaperUiState> = _state.asStateFlow()
+
+    private var activeJob: Job? = null
+    private var activeSessionId: String? = null
+
+    fun startShape(
+        mode: FfiShapeMode,
+        instruction: String,
+    ) {
+        val config = engine.keyStore.getLlmConfig()
+        if (!config.isConfigured) {
+            _state.value = ShaperUiState.MissingModel
+            return
+        }
+        val trimmed = instruction.trim()
+        if (trimmed.isEmpty()) return
+
+        activeJob?.cancel()
+        activeJob = backgroundScope.launch {
+            _state.value = ShaperUiState.Running(sessionId = null, attempt = 1, stageLabel = "Starting")
+            val initialStep = runCatching {
+                withContext(Dispatchers.IO) {
+                    engine.beginShape(mode = mode, instruction = trimmed, injectMemories = true)
+                }
+            }.getOrElse { err ->
+                _state.value = ShaperUiState.Failed(err.message ?: "Failed to start Shaper", emptyList())
+                return@launch
+            }
+            driveLoop(initialStep)
+        }
+    }
+
+    private suspend fun driveLoop(initial: FfiShapeStep) {
+        var step: FfiShapeStep = initial
+        val config = engine.keyStore.getLlmConfig()
+
+        while (true) {
+            when (step) {
+                is FfiShapeStep.NeedLlm -> {
+                    activeSessionId = step.sessionId
+                    _state.value = ShaperUiState.Running(
+                        sessionId = step.sessionId,
+                        attempt = step.attempt.toInt(),
+                        stageLabel = step.stageLabel,
+                    )
+                    when (
+                        val call = llmClient.chatCompletion(
+                            config = config,
+                            systemPrompt = step.systemPrompt,
+                            userPrompt = step.userPrompt,
+                        )
+                    ) {
+                        is LlmCallResult.Failure -> {
+                            _state.value = ShaperUiState.Failed(
+                                message = "${call.error.title}: ${call.error.message}",
+                                diagnostics = emptyList(),
+                            )
+                            return
+                        }
+                        is LlmCallResult.Success -> {
+                            step = runCatching {
+                                withContext(Dispatchers.IO) {
+                                    engine.stepShape(step.sessionId, call.content)
+                                }
+                            }.getOrElse { err ->
+                                _state.value = ShaperUiState.Failed(err.message ?: "Shaper step error", emptyList())
+                                return
+                            }
+                        }
+                    }
+                }
+                is FfiShapeStep.ReadyForPreview -> {
+                    activeSessionId = step.sessionId
+                    _state.value = ShaperUiState.PreviewReady(
+                        sessionId = step.sessionId,
+                        summary = step.summary,
+                        changeItems = step.changeItems,
+                        previewArena = step.previewArena,
+                        degradationNote = step.degradationNote,
+                    )
+                    return
+                }
+                is FfiShapeStep.UnsupportedCapability -> {
+                    activeSessionId = null
+                    _state.value = ShaperUiState.Unsupported(
+                        reason = step.reason,
+                        alternatives = step.alternatives,
+                    )
+                    return
+                }
+                is FfiShapeStep.Failed -> {
+                    activeSessionId = null
+                    _state.value = ShaperUiState.Failed(
+                        message = step.message,
+                        diagnostics = step.diagnostics,
+                    )
+                    return
+                }
+            }
+        }
+    }
+
+    suspend fun commitPreview(): String? {
+        val sessionId = activeSessionId ?: return null
+        val rev = withContext(Dispatchers.IO) {
+            engine.commitShape(sessionId)
+        }
+        activeSessionId = null
+        _state.value = ShaperUiState.Idle
+        return rev.islandId
+    }
+
+    fun discardPreview() {
+        val sessionId = activeSessionId
+        activeJob?.cancel()
+        activeSessionId = null
+        if (sessionId != null) {
+            backgroundScope.launch(Dispatchers.IO) {
+                engine.discardShape(sessionId)
+            }
+        }
+        _state.value = ShaperUiState.Idle
+    }
+}

@@ -1,0 +1,193 @@
+package app.holm.core
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import java.util.Base64
+import java.util.UUID
+
+/**
+ * Abstraction for storing sensitive keys (BYOK API keys, E2EE sync master key, WebDAV password).
+ * Backed by Android Keystore + EncryptedSharedPreferences in production, and a map in JVM tests.
+ */
+interface SecretStore {
+    fun getString(key: String): String?
+    fun putString(key: String, value: String?)
+    fun remove(key: String)
+}
+
+class InMemorySecretStore : SecretStore {
+    private val map = mutableMapOf<String, String>()
+
+    override fun getString(key: String): String? = map[key]
+
+    override fun putString(key: String, value: String?) {
+        if (value == null) map.remove(key) else map[key] = value
+    }
+
+    override fun remove(key: String) {
+        map.remove(key)
+    }
+}
+
+class AndroidEncryptedSecretStore(context: Context) : SecretStore {
+    private val prefs: SharedPreferences = run {
+        val masterKey = MasterKey.Builder(context.applicationContext)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+        EncryptedSharedPreferences.create(
+            context.applicationContext,
+            PREFS_FILE,
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+        )
+    }
+
+    override fun getString(key: String): String? = prefs.getString(key, null)
+
+    override fun putString(key: String, value: String?) {
+        prefs.edit().apply {
+            if (value == null) remove(key) else putString(key, value)
+        }.apply()
+    }
+
+    override fun remove(key: String) {
+        prefs.edit().remove(key).apply()
+    }
+
+    companion object {
+        private const val PREFS_FILE = "holm_encrypted_secrets"
+    }
+}
+
+data class LlmConfig(
+    val providerId: String = "openai",
+    val baseUrl: String = "https://api.openai.com/v1",
+    val modelId: String = "gpt-4o-mini",
+    val protocolFamily: String = "OpenAiCompatible",
+    val apiKey: String = "",
+    val requiresApiKey: Boolean = true,
+) {
+    val isConfigured: Boolean
+        get() = baseUrl.isNotBlank() && modelId.isNotBlank() && (!requiresApiKey || apiKey.isNotBlank())
+}
+
+data class WebDavConfig(
+    val url: String = "",
+    val username: String = "",
+    val password: String = "",
+    val includeGlobalPrefsV2: Boolean = false,
+)
+
+class SecureKeyStore(private val store: SecretStore) {
+    fun getOrCreateDeviceId(): String {
+        val existing = store.getString(KEY_DEVICE_ID)
+        if (!existing.isNullOrBlank()) return existing
+        val generated = "android-" + UUID.randomUUID().toString().replace("-", "").take(16)
+        store.putString(KEY_DEVICE_ID, generated)
+        return generated
+    }
+
+    fun getLlmConfig(): LlmConfig {
+        return LlmConfig(
+            providerId = store.getString(KEY_LLM_PROVIDER) ?: "openai",
+            baseUrl = store.getString(KEY_LLM_BASE_URL) ?: "https://api.openai.com/v1",
+            modelId = store.getString(KEY_LLM_MODEL_ID) ?: "gpt-4o-mini",
+            protocolFamily = store.getString(KEY_LLM_PROTOCOL) ?: "OpenAiCompatible",
+            apiKey = store.getString(KEY_LLM_API_KEY) ?: "",
+            requiresApiKey = (store.getString(KEY_LLM_REQUIRES_KEY) ?: "true").toBoolean(),
+        )
+    }
+
+    fun saveLlmConfig(config: LlmConfig) {
+        store.putString(KEY_LLM_PROVIDER, config.providerId.trim())
+        store.putString(KEY_LLM_BASE_URL, config.baseUrl.trim())
+        store.putString(KEY_LLM_MODEL_ID, config.modelId.trim())
+        store.putString(KEY_LLM_PROTOCOL, config.protocolFamily)
+        store.putString(KEY_LLM_API_KEY, config.apiKey.trim())
+        store.putString(KEY_LLM_REQUIRES_KEY, config.requiresApiKey.toString())
+    }
+
+    fun getSyncMasterKey(): ByteArray? {
+        val encoded = store.getString(KEY_SYNC_MASTER_KEY) ?: return null
+        return runCatching { Base64.getDecoder().decode(encoded) }.getOrNull()
+    }
+
+    fun saveSyncMasterKey(keyBytes: ByteArray) {
+        val encoded = Base64.getEncoder().encodeToString(keyBytes)
+        store.putString(KEY_SYNC_MASTER_KEY, encoded)
+    }
+
+    fun clearSyncMasterKey() {
+        store.remove(KEY_SYNC_MASTER_KEY)
+    }
+
+    fun getWebDavConfig(): WebDavConfig {
+        return WebDavConfig(
+            url = store.getString(KEY_WEBDAV_URL) ?: "",
+            username = store.getString(KEY_WEBDAV_USER) ?: "",
+            password = store.getString(KEY_WEBDAV_PASS) ?: "",
+            includeGlobalPrefsV2 = (store.getString(KEY_SYNC_V2_PREFS) ?: "false").toBoolean(),
+        )
+    }
+
+    fun saveWebDavConfig(config: WebDavConfig) {
+        store.putString(KEY_WEBDAV_URL, config.url.trim())
+        store.putString(KEY_WEBDAV_USER, config.username.trim())
+        store.putString(KEY_WEBDAV_PASS, config.password)
+        store.putString(KEY_SYNC_V2_PREFS, config.includeGlobalPrefsV2.toString())
+    }
+
+    fun getGlobalThemeJson(): String? = store.getString(KEY_GLOBAL_THEME)
+
+    fun saveGlobalThemeJson(json: String) {
+        store.putString(KEY_GLOBAL_THEME, json)
+    }
+
+    fun getIslandThemeJson(islandId: String): String? =
+        store.getString("$KEY_ISLAND_THEME_PREFIX$islandId")
+
+    fun saveIslandThemeJson(islandId: String, json: String?) {
+        store.putString("$KEY_ISLAND_THEME_PREFIX$islandId", json)
+    }
+
+    fun getRemindersEnabled(): Boolean =
+        (store.getString(KEY_REMINDERS_ENABLED) ?: "false").toBoolean()
+
+    fun setRemindersEnabled(enabled: Boolean) {
+        store.putString(KEY_REMINDERS_ENABLED, enabled.toString())
+    }
+
+    fun getQuietHours(): Pair<Int, Int> {
+        val start = store.getString(KEY_QUIET_START_MIN)?.toIntOrNull() ?: (22 * 60)
+        val end = store.getString(KEY_QUIET_END_MIN)?.toIntOrNull() ?: (8 * 60)
+        return start to end
+    }
+
+    fun setQuietHours(startMin: Int, endMin: Int) {
+        store.putString(KEY_QUIET_START_MIN, startMin.coerceIn(0, 1439).toString())
+        store.putString(KEY_QUIET_END_MIN, endMin.coerceIn(0, 1439).toString())
+    }
+
+    companion object {
+        private const val KEY_DEVICE_ID = "device_id"
+        private const val KEY_LLM_PROVIDER = "llm_provider_id"
+        private const val KEY_LLM_BASE_URL = "llm_base_url"
+        private const val KEY_LLM_MODEL_ID = "llm_model_id"
+        private const val KEY_LLM_PROTOCOL = "llm_protocol_family"
+        private const val KEY_LLM_API_KEY = "llm_api_key"
+        private const val KEY_LLM_REQUIRES_KEY = "llm_requires_api_key"
+        private const val KEY_SYNC_MASTER_KEY = "sync_master_key_b64"
+        private const val KEY_WEBDAV_URL = "sync_webdav_url"
+        private const val KEY_WEBDAV_USER = "sync_webdav_user"
+        private const val KEY_WEBDAV_PASS = "sync_webdav_pass"
+        private const val KEY_SYNC_V2_PREFS = "sync_include_global_prefs_v2"
+        private const val KEY_GLOBAL_THEME = "global_theme_spec"
+        private const val KEY_ISLAND_THEME_PREFIX = "island_theme_spec_"
+        private const val KEY_REMINDERS_ENABLED = "reminders_enabled"
+        private const val KEY_QUIET_START_MIN = "reminders_quiet_start_min"
+        private const val KEY_QUIET_END_MIN = "reminders_quiet_end_min"
+    }
+}

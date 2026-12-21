@@ -1,0 +1,9 @@
+# Built native Rust libraries and generated build outputs
+app/src/main/jniLibs/
+**/build/
+.gradle/
+local.properties
+*.apk
+*.aab
+*.keystore
+*.jks

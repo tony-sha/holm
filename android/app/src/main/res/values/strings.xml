@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Holm</string>
+    <string name="app_tagline">Local-first personal mini-apps</string>
+
+    <!-- Navigation & Top Bar (zero-guesswork labeled actions) -->
+    <string name="nav_islands">Islands</string>
+    <string name="nav_back">Back</string>
+    <string name="action_shaper">Shaper</string>
+    <string name="action_import">Import</string>
+    <string name="action_share">Share</string>
+    <string name="action_more">More</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_confirm">Confirm</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_apply">Apply</string>
+    <string name="action_save">Save</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_close">Close</string>
+
+    <!-- Import / Share / More Menus -->
+    <string name="menu_import_island_file">Import island (.html / .holm.json)…</string>
+    <string name="menu_import_records_csv">Batch import records (CSV / JSON)…</string>
+    <string name="menu_scan_qr">Scan blueprint or pairing QR…</string>
+    <string name="menu_export_html_template">Export offline HTML (template only)…</string>
+    <string name="menu_export_html_archive">Export offline HTML (with records)…</string>
+    <string name="menu_export_package_json">Export template package (.holm.json)…</string>
+    <string name="menu_theme_studio">Appearance &amp; Theme</string>
+    <string name="menu_reminders">Reminders &amp; Rhythm</string>
+    <string name="menu_sync_settings">E2EE Sync</string>
+    <string name="menu_model_settings">AI Model (BYOK)</string>
+    <string name="menu_time_machine">Revision History</string>
+    <string name="menu_delete_island">Delete island…</string>
+
+    <!-- Hub & Empty State -->
+    <string name="hub_title">Your Islands</string>
+    <string name="hub_new_island">New Island</string>
+    <string name="hub_empty_title">No islands yet</string>
+    <string name="hub_empty_subtitle">Restore the 3 built-in starter islands or create one with Shaper.</string>
+    <string name="hub_restore_seeds">Restore starter islands</string>
+    <string name="hub_record_count">%1$d records</string>
+    <string name="hub_delete_title">Delete “%1$s”?</string>
+    <string name="hub_delete_message">This permanently removes the island, its revisions, local records, and any local reminder/grant records on this device. This cannot be undone.</string>
+    <string name="hub_seeds_restored">Starter islands restored</string>
+
+    <!-- Quick-log Undo & Form -->
+    <string name="toast_record_saved">Saved</string>
+    <string name="toast_record_undone">Entry undone</string>
+    <string name="toast_record_deleted">Record deleted</string>
+    <string name="form_required_error">%1$s is required</string>
+    <string name="form_number_error">%1$s must be a valid number</string>
+    <string name="form_min_error">%1$s must be at least %2$s</string>
+    <string name="form_max_error">%1$s must be at most %2$s</string>
+    <string name="form_submit_default">Submit</string>
+    <string name="form_date_pick">Select date &amp; time</string>
+    <string name="form_enum_select">Select %1$s</string>
+    <string name="error_placeholder_title">View node unavailable</string>
+    <string name="error_placeholder_action">Fix in Shaper</string>
+
+    <!-- Theme Studio -->
+    <string name="theme_studio_title">Appearance &amp; Theme</string>
+    <string name="theme_mode_label">Color Mode</string>
+    <string name="theme_mode_system">System</string>
+    <string name="theme_mode_light">Light</string>
+    <string name="theme_mode_dark">Dark</string>
+    <string name="theme_style_native">Native</string>
+    <string name="theme_style_editorial_paper">Editorial Paper</string>
+    <string name="theme_style_swiss_brutal">Swiss Brutal</string>
+    <string name="theme_style_cyber_telemetry">Cyber Telemetry</string>
+    <string name="theme_style_bento_glass">Bento Glass</string>
+    <string name="theme_style_eink_mono">E-Ink Mono</string>
+    <string name="theme_knob_accent">Accent</string>
+    <string name="theme_knob_surface">Surface</string>
+    <string name="theme_knob_typography">Typography</string>
+    <string name="theme_knob_density">Density</string>
+    <string name="theme_banner_label">Banner</string>
+
+    <!-- Shaper -->
+    <string name="shaper_title">Shaper</string>
+    <string name="shaper_mode_patch">Refine this island</string>
+    <string name="shaper_mode_create">Create new island</string>
+    <string name="shaper_prompt_hint">Describe what to add, change, or build…</string>
+    <string name="shaper_run">Shape</string>
+    <string name="shaper_running">Shaping in background… (Attempt %1$d)</string>
+    <string name="shaper_preview_title">Ghost Preview</string>
+    <string name="shaper_apply_changes">Apply changes</string>
+    <string name="shaper_discard">Discard</string>
+    <string name="shaper_no_model_title">Configure an AI model first</string>
+    <string name="shaper_no_model_body">Add any OpenAI-compatible API key or local LAN endpoint (Ollama / LM Studio / MLX) in Model Settings.</string>
+    <string name="shaper_open_model_settings">Open Model Settings</string>
+    <string name="shaper_unsupported_title">Beyond current offline island capabilities</string>
+    <string name="shaper_unsupported_note">Try one of these supported alternatives instead:</string>
+    <string name="shaper_failed_title">Shaping failed</string>
+
+    <!-- Model Settings (BYOK) -->
+    <string name="model_title">AI Model (BYOK)</string>
+    <string name="model_provider_label">Provider Preset</string>
+    <string name="model_base_url_label">Base URL</string>
+    <string name="model_id_label">Model ID</string>
+    <string name="model_api_key_label">API Key</string>
+    <string name="model_api_key_hint">Stored encrypted via Android Keystore</string>
+    <string name="model_save_success">Model configuration saved</string>
+    <string name="model_local_notice">Local LAN endpoints (Ollama :11434, LM Studio :1234, MLX :8080) work with no API key.</string>
+    <string name="model_test_connection">Test connection</string>
+    <string name="model_test_ok">Connected successfully</string>
+
+    <!-- E2EE Sync -->
+    <string name="sync_title">E2EE Sync</string>
+    <string name="sync_generate_key">Generate Identity Key</string>
+    <string name="sync_import_key_hint">Paste 12-word mnemonic, HLMK1- code, or holm://pair URI</string>
+    <string name="sync_import_key">Import Key</string>
+    <string name="sync_fingerprint">Key fingerprint: %1$s</string>
+    <string name="sync_include_v2_prefs">Include global preferences (batch v2)</string>
+    <string name="sync_pending_ops">Pending local ops: %1$d</string>
+    <string name="sync_export_blob">Export encrypted batch (.holmblob)</string>
+    <string name="sync_import_blob">Import encrypted batch (.holmblob)</string>
+    <string name="sync_rescan_v2">Rescan v2 quarantined blobs</string>
+    <string name="sync_webdav_url">WebDAV URL (optional)</string>
+    <string name="sync_webdav_user">Username</string>
+    <string name="sync_webdav_pass">Password / Token</string>
+    <string name="sync_now">Sync via WebDAV</string>
+    <string name="sync_done">Synced: %1$d applied, %2$d pushed</string>
+    <string name="sync_local_only_note">Cross-island grants and reminder logs stay strictly local and never enter sync blobs.</string>
+
+    <!-- Import / Export / Deep Link / QR -->
+    <string name="import_preview_title">Import Island Preview</string>
+    <string name="import_conflict_banner">ID conflict detected — will import as “%1$s”.</string>
+    <string name="import_success">Imported “%1$s”</string>
+    <string name="export_success">Exported %1$s (%2$d bytes)</string>
+    <string name="qr_scan_title">Scan QR Code</string>
+    <string name="qr_scan_hint">Point at a holm://gallery, holm://blueprint, or holm://pair QR code.</string>
+    <string name="qr_permission_needed">Camera permission is required to scan QR codes.</string>
+    <string name="qr_grant_permission">Allow Camera</string>
+    <string name="qr_tier3_notice">Complex islands (&gt;1,400 B) cannot fit reliably in a QR code. Share the .holm.html or .holm.json file instead.</string>
+    <string name="deeplink_gallery_preview">Gallery blueprint detected: %1$s (theme: %2$s)</string>
+    <string name="deeplink_blueprint_received">Blueprint link received (%1$d bytes). Preview requires the unified v0.3.0 FFI blueprint handler.</string>
+    <string name="deeplink_pair_imported">Pairing key imported from QR/link.</string>
+
+    <!-- Reminders -->
+    <string name="reminders_title">Reminders &amp; Rhythm</string>
+    <string name="reminders_enable">Enable local reminders</string>
+    <string name="reminders_permission_note">Notifications are requested only when you enable reminders.</string>
+    <string name="reminders_request_permission">Allow Notifications</string>
+    <string name="reminders_permission_denied">Notification permission is currently denied.</string>
+    <string name="reminders_quiet_hours">Quiet hours (local time)</string>
+    <string name="reminders_reconcile">Refresh reminder schedule</string>
+    <string name="reminders_scheduled_count">Scheduled jobs reconciled</string>
+    <string name="reminders_channel_name">Holm Local Reminders</string>
+    <string name="reminders_channel_desc">Purely local on-device scheduled reminders with zero cloud push.</string>
+    <string name="reminders_ffi_note">Schedule calculation connects to Holm Core v0.3.0 reminder FFI once integrated.</string>
+
+    <!-- Time Machine -->
+    <string name="history_title">Revision History</string>
+    <string name="history_rollback">Rollback</string>
+    <string name="history_rolled_back">Rolled back to %1$s</string>
+</resources>
