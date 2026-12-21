@@ -10,6 +10,7 @@ use holm_ir::{
     BucketFillSpec, EntitySpec, HolmValue, IslandIr, OrderSpec, QuerySpec, SortDirection,
 };
 use holm_storage::{HolmStorage, IndexSlotBinding, RecordFilter};
+use serde::{Deserialize, Serialize};
 
 use crate::error::RuntimeError;
 use crate::value::{
@@ -20,11 +21,38 @@ use crate::value::{
 /// Default maximum row count returned by a query when `limit` is omitted.
 pub const DEFAULT_QUERY_LIMIT: usize = 500;
 
+/// Structured degradation status for a cross-island read-only query.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QueryDegradationStatus {
+    #[default]
+    None,
+    TargetIslandMissing,
+    TargetEntityMissing,
+    TargetFieldMissing,
+    TargetSchemaIncompatible,
+}
+
+/// Structured degradation metadata attached when a cross-island query cannot be fulfilled.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueryDegradation {
+    pub query_id: String,
+    pub status: QueryDegradationStatus,
+    pub target_island_id: String,
+    pub target_entity: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing_field: Option<String>,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_empty_label: Option<String>,
+}
+
 /// Evaluated output of all queries in an [`IslandIr`], preserving per-query rows, scalar projections, and refresh policy.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EvaluatedQueries {
     pub rows_by_query: BTreeMap<String, Vec<BTreeMap<String, HolmValue>>>,
     pub scalar_by_query: BTreeMap<String, BTreeMap<String, ExprValue>>,
+    pub degradation_by_query: BTreeMap<String, QueryDegradation>,
     pub refresh_policy: RefreshPolicy,
     pub execution_order: Vec<String>,
 }
@@ -34,6 +62,12 @@ impl EvaluatedQueries {
     #[must_use]
     pub fn rows(&self, query_id: &str) -> Option<&[BTreeMap<String, HolmValue>]> {
         self.rows_by_query.get(query_id).map(Vec::as_slice)
+    }
+
+    /// Returns degradation metadata for `query_id` if a cross-island query degraded gracefully.
+    #[must_use]
+    pub fn degradation(&self, query_id: &str) -> Option<&QueryDegradation> {
+        self.degradation_by_query.get(query_id)
     }
 }
 
@@ -55,24 +89,43 @@ pub fn evaluate_queries(
     let order = topological_query_order(&ir.queries)?;
     let mut rows_by_query = BTreeMap::new();
     let mut scalar_by_query: BTreeMap<String, BTreeMap<String, ExprValue>> = BTreeMap::new();
+    let mut degradation_by_query: BTreeMap<String, QueryDegradation> = BTreeMap::new();
     let mut total_policy = RefreshPolicy::OnMutationOnly;
 
     for qid in &order {
         let spec = &ir.queries[qid];
-        let (rows, policy) = evaluate_single_query(
-            qid,
-            spec,
-            ir,
-            storage,
-            island_id,
-            &state_expr,
-            &params_expr,
-            &scalar_by_query,
-            clock,
-        )?;
+        let (rows, policy, degradation) = if let Some(raw_target) = &spec.source_island_id {
+            evaluate_cross_island_query(
+                qid,
+                spec,
+                raw_target.trim(),
+                ir,
+                storage,
+                island_id,
+                &state_expr,
+                &params_expr,
+                &scalar_by_query,
+                clock,
+            )
+        } else {
+            let (rows, policy) = evaluate_single_query(
+                qid,
+                spec,
+                ir,
+                storage,
+                island_id,
+                &state_expr,
+                &params_expr,
+                &scalar_by_query,
+                clock,
+            )?;
+            (rows, policy, None)
+        };
         total_policy = total_policy.merge(policy);
 
-        if let Some(first_row) = rows.first() {
+        if let Some(deg) = degradation {
+            degradation_by_query.insert(qid.clone(), deg);
+        } else if let Some(first_row) = rows.first() {
             scalar_by_query.insert(qid.clone(), holm_map_to_expr(first_row)?);
         }
         rows_by_query.insert(qid.clone(), rows);
@@ -81,6 +134,7 @@ pub fn evaluate_queries(
     Ok(EvaluatedQueries {
         rows_by_query,
         scalar_by_query,
+        degradation_by_query,
         refresh_policy: total_policy,
         execution_order: order,
     })
@@ -212,6 +266,217 @@ fn collect_expr_query_deps(expr: &Expr, out: &mut BTreeSet<String>) {
             }
         }
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate_cross_island_query(
+    qid: &str,
+    spec: &QuerySpec,
+    target_island_id: &str,
+    caller_ir: &IslandIr,
+    storage: &HolmStorage,
+    caller_island_id: &str,
+    state_expr: &BTreeMap<String, ExprValue>,
+    params_expr: &BTreeMap<String, ExprValue>,
+    scalar_queries: &BTreeMap<String, BTreeMap<String, ExprValue>>,
+    clock: EvalClock,
+) -> (
+    Vec<BTreeMap<String, HolmValue>>,
+    RefreshPolicy,
+    Option<QueryDegradation>,
+) {
+    let make_deg =
+        |status: QueryDegradationStatus, missing_field: Option<String>, message: String| {
+            (
+                Vec::new(),
+                RefreshPolicy::OnMutationOnly,
+                Some(QueryDegradation {
+                    query_id: qid.to_string(),
+                    status,
+                    target_island_id: target_island_id.to_string(),
+                    target_entity: spec.entity.clone(),
+                    missing_field,
+                    message,
+                    fallback_empty_label: spec.fallback_empty_label.clone(),
+                }),
+            )
+        };
+
+    if target_island_id.is_empty() {
+        return make_deg(
+            QueryDegradationStatus::TargetIslandMissing,
+            None,
+            format!("跨岛查询 `{qid}` 未指定有效的源小岛 ID"),
+        );
+    }
+
+    // Disallow self-referencing cross-island queries (prevents trivial cycles).
+    if target_island_id == caller_island_id || target_island_id == caller_ir.meta.island_id {
+        return make_deg(
+            QueryDegradationStatus::TargetSchemaIncompatible,
+            None,
+            format!("跨岛查询 `{qid}` 不能引用当前小岛 `{target_island_id}`"),
+        );
+    }
+
+    // Max hop = 1: disallow chaining a cross-island query on top of another cross-island query.
+    let mut deps = BTreeSet::new();
+    if collect_query_refs_in_spec(spec, &mut deps).is_ok() {
+        for dep in &deps {
+            if let Some(dep_spec) = caller_ir.queries.get(dep) {
+                if dep_spec.source_island_id.is_some() {
+                    return make_deg(
+                        QueryDegradationStatus::TargetSchemaIncompatible,
+                        None,
+                        format!("跨岛查询 `{qid}` 不能链式依赖另一个跨岛查询 `{dep}`"),
+                    );
+                }
+            }
+        }
+    }
+
+    // Load target island head IR strictly read-only; never evaluate target island's queries.
+    let target_head = match storage.get_head_revision(target_island_id) {
+        Ok(rev) => rev,
+        Err(_) => {
+            return make_deg(
+                QueryDegradationStatus::TargetIslandMissing,
+                None,
+                spec.fallback_empty_label
+                    .clone()
+                    .unwrap_or_else(|| format!("源小岛「{target_island_id}」已移除或暂不可用")),
+            );
+        }
+    };
+
+    let target_ir: IslandIr = match serde_json::from_str(&target_head.ir_json) {
+        Ok(ir) => ir,
+        Err(_) => {
+            return make_deg(
+                QueryDegradationStatus::TargetSchemaIncompatible,
+                None,
+                format!("源小岛「{target_island_id}」的结构定义无法解析"),
+            );
+        }
+    };
+
+    let Some(target_entity_spec) = target_ir.schema.entities.get(&spec.entity) else {
+        return make_deg(
+            QueryDegradationStatus::TargetEntityMissing,
+            None,
+            spec.fallback_empty_label.clone().unwrap_or_else(|| {
+                format!(
+                    "源小岛「{}」中已不存在实体 `{}`",
+                    target_ir.meta.name, spec.entity
+                )
+            }),
+        );
+    };
+
+    // Validate referenced fields against the target entity schema before execution.
+    if let Some(missing) = find_missing_cross_island_field(spec, target_entity_spec) {
+        return make_deg(
+            QueryDegradationStatus::TargetFieldMissing,
+            Some(missing.clone()),
+            spec.fallback_empty_label.clone().unwrap_or_else(|| {
+                format!(
+                    "源小岛「{}」的实体 `{}` 已变更，缺少字段 `{missing}`",
+                    target_ir.meta.name, spec.entity
+                )
+            }),
+        );
+    }
+
+    match evaluate_single_query(
+        qid,
+        spec,
+        &target_ir,
+        storage,
+        target_island_id,
+        state_expr,
+        params_expr,
+        scalar_queries,
+        clock,
+    ) {
+        Ok((rows, policy)) => (rows, policy, None),
+        Err(RuntimeError::EntityNotFound { .. }) => make_deg(
+            QueryDegradationStatus::TargetEntityMissing,
+            None,
+            spec.fallback_empty_label.clone().unwrap_or_else(|| {
+                format!(
+                    "源小岛「{}」中已不存在实体 `{}`",
+                    target_ir.meta.name, spec.entity
+                )
+            }),
+        ),
+        Err(err) => make_deg(
+            QueryDegradationStatus::TargetSchemaIncompatible,
+            None,
+            spec.fallback_empty_label.clone().unwrap_or_else(|| {
+                format!(
+                    "源小岛「{}」的数据结构与当前聚合查询不兼容：{err}",
+                    target_ir.meta.name
+                )
+            }),
+        ),
+    }
+}
+
+fn find_missing_cross_island_field(spec: &QuerySpec, entity_spec: &EntitySpec) -> Option<String> {
+    let mut base_fields: BTreeSet<&str> =
+        ["_id", "_created_at", "_updated_at"].into_iter().collect();
+    for k in entity_spec.fields.keys() {
+        base_fields.insert(k.as_str());
+    }
+
+    let check_expr_fields = |raw: &str, allowed: &BTreeSet<String>| -> Option<String> {
+        let ast = parse_query_expr(raw).ok()?;
+        let mut refs = BTreeSet::new();
+        collect_field_refs(&ast, &mut refs);
+        refs.into_iter().find(|f| !allowed.contains(f))
+    };
+
+    let base_owned: BTreeSet<String> = base_fields.iter().map(|s| (*s).to_string()).collect();
+
+    if let Some(ref f) = spec.filter {
+        if let Some(missing) = check_expr_fields(f, &base_owned) {
+            return Some(missing);
+        }
+    }
+    if let Some(ref g) = spec.group_by {
+        if let Some(missing) = check_expr_fields(g, &base_owned) {
+            return Some(missing);
+        }
+    }
+    if let Some(BucketFillSpec::LastNDays {
+        field: Some(ref f), ..
+    }) = spec.fill_empty_buckets
+    {
+        if !base_owned.contains(f) {
+            return Some(f.clone());
+        }
+    }
+    for agg_raw in spec.aggregate.values() {
+        if let Some(missing) = check_expr_fields(agg_raw, &base_owned) {
+            return Some(missing);
+        }
+    }
+
+    let output_cols = query_output_columns(spec, Some(entity_spec));
+    let mut compute_allowed = output_cols.clone();
+    compute_allowed.extend(base_owned.iter().cloned());
+    for comp_raw in spec.compute.values() {
+        if let Some(missing) = check_expr_fields(comp_raw, &compute_allowed) {
+            return Some(missing);
+        }
+    }
+
+    if let Some(ref order) = spec.order_by {
+        if let Some(missing) = check_expr_fields(&order.expr, &output_cols) {
+            return Some(missing);
+        }
+    }
+    None
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -995,4 +1260,308 @@ pub fn query_output_columns(
         }
     }
     cols
+}
+
+#[cfg(test)]
+mod cross_island_tests {
+    use super::*;
+    use holm_ir::{FieldSpec, FieldType, IslandMeta, SchemaSpec, ViewNode, ViewNodeKind};
+
+    const NOW_MS: i64 = 1_797_480_000_000;
+    const TZ_OFFSET: i32 = 8 * 3600;
+
+    fn make_source_ir(island_id: &str, include_amount: bool) -> IslandIr {
+        let mut fields = BTreeMap::new();
+        fields.insert(
+            "title".to_string(),
+            FieldSpec {
+                field_type: FieldType::Text,
+                required: true,
+                min: None,
+                max: None,
+                enum_values: None,
+                default: None,
+                index_slot: None,
+                deprecated_at: None,
+            },
+        );
+        if include_amount {
+            fields.insert(
+                "amount".to_string(),
+                FieldSpec {
+                    field_type: FieldType::Number,
+                    required: true,
+                    min: Some(0.0),
+                    max: None,
+                    enum_values: None,
+                    default: None,
+                    index_slot: None,
+                    deprecated_at: None,
+                },
+            );
+        }
+        let mut entities = BTreeMap::new();
+        entities.insert(
+            "expense".to_string(),
+            EntitySpec {
+                label: None,
+                fields,
+            },
+        );
+        let mut views = BTreeMap::new();
+        views.insert(
+            "home".to_string(),
+            ViewNode {
+                id: "home_page".to_string(),
+                column: None,
+                kind: ViewNodeKind::Page {
+                    title: "Source".to_string(),
+                    subtitle: None,
+                    desktop_layout: None,
+                    toolbar: Vec::new(),
+                    children: Vec::new(),
+                },
+            },
+        );
+        IslandIr {
+            ir_version: holm_ir::IR_VERSION_V0_5.to_string(),
+            meta: IslandMeta {
+                island_id: island_id.to_string(),
+                name: "Ledger".to_string(),
+                icon: "banknote".to_string(),
+                accent: "amber".to_string(),
+                description: None,
+                capabilities: Vec::new(),
+            },
+            schema: SchemaSpec { entities },
+            state: BTreeMap::new(),
+            queries: BTreeMap::new(),
+            views,
+            actions: BTreeMap::new(),
+            integrations: None,
+            theme: None,
+            reminders: Vec::new(),
+        }
+    }
+
+    fn make_dashboard_ir(source_island_id: &str, entity: &str) -> IslandIr {
+        let mut queries = BTreeMap::new();
+        let mut agg = BTreeMap::new();
+        agg.insert("total".to_string(), "sum(amount)".to_string());
+        agg.insert("cnt".to_string(), "count()".to_string());
+        queries.insert(
+            "ext_spend".to_string(),
+            QuerySpec {
+                source_island_id: Some(source_island_id.to_string()),
+                fallback_empty_label: Some("账本暂不可用".to_string()),
+                entity: entity.to_string(),
+                filter: None,
+                group_by: None,
+                group_alias: None,
+                fill_empty_buckets: None,
+                aggregate: agg,
+                compute: BTreeMap::new(),
+                order_by: None,
+                limit: None,
+            },
+        );
+        let mut views = BTreeMap::new();
+        views.insert(
+            "home".to_string(),
+            ViewNode {
+                id: "dash_page".to_string(),
+                column: None,
+                kind: ViewNodeKind::Page {
+                    title: "Cockpit".to_string(),
+                    subtitle: None,
+                    desktop_layout: None,
+                    toolbar: Vec::new(),
+                    children: Vec::new(),
+                },
+            },
+        );
+        IslandIr {
+            ir_version: holm_ir::IR_VERSION_V0_5.to_string(),
+            meta: IslandMeta {
+                island_id: "cockpit".to_string(),
+                name: "Cockpit".to_string(),
+                icon: "square.grid.2x2".to_string(),
+                accent: "indigo".to_string(),
+                description: None,
+                capabilities: Vec::new(),
+            },
+            schema: SchemaSpec {
+                entities: BTreeMap::new(),
+            },
+            state: BTreeMap::new(),
+            queries,
+            views,
+            actions: BTreeMap::new(),
+            integrations: None,
+            theme: None,
+            reminders: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn cross_island_read_aggregation_and_degradation() {
+        let storage = HolmStorage::open_in_memory().expect("open storage");
+        let ledger_ir = make_source_ir("ledger_src", true);
+        let ledger_json = serde_json::to_string(&ledger_ir).expect("serialize ledger");
+        storage
+            .create_island("ledger_src", "Ledger", &ledger_json, "init", NOW_MS)
+            .expect("create ledger");
+
+        let mut p1 = BTreeMap::new();
+        p1.insert("title".to_string(), serde_json::json!("Coffee"));
+        p1.insert("amount".to_string(), serde_json::json!(28));
+        storage
+            .insert_record(
+                "ledger_src",
+                "expense",
+                1,
+                p1,
+                &IndexSlotBinding::default(),
+                NOW_MS,
+            )
+            .expect("insert 1");
+        let mut p2 = BTreeMap::new();
+        p2.insert("title".to_string(), serde_json::json!("Lunch"));
+        p2.insert("amount".to_string(), serde_json::json!(42));
+        storage
+            .insert_record(
+                "ledger_src",
+                "expense",
+                1,
+                p2,
+                &IndexSlotBinding::default(),
+                NOW_MS,
+            )
+            .expect("insert 2");
+
+        let dash_ir = make_dashboard_ir("ledger_src", "expense");
+        let dash_json = serde_json::to_string(&dash_ir).expect("serialize dash");
+        storage
+            .create_island("cockpit", "Cockpit", &dash_json, "init", NOW_MS)
+            .expect("create cockpit");
+
+        let clock = EvalClock::new(NOW_MS, TZ_OFFSET);
+        let ok_res = evaluate_queries(
+            &dash_ir,
+            &storage,
+            "cockpit",
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            clock,
+        )
+        .expect("cross-island query succeeds");
+        assert!(ok_res.degradation("ext_spend").is_none());
+        let rows = ok_res.rows("ext_spend").expect("rows present");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].get("total"), Some(&HolmValue::Float(70.0)));
+        assert_eq!(rows[0].get("cnt"), Some(&HolmValue::Int(2)));
+
+        // Target field removed -> TargetFieldMissing
+        let changed_ir = make_source_ir("ledger_src", false);
+        let changed_json = serde_json::to_string(&changed_ir).expect("serialize changed");
+        storage
+            .commit_revision(
+                "ledger_src",
+                None,
+                &changed_json,
+                None,
+                "drop amount",
+                true,
+                NOW_MS + 1000,
+            )
+            .expect("commit changed");
+        let field_deg = evaluate_queries(
+            &dash_ir,
+            &storage,
+            "cockpit",
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            clock,
+        )
+        .expect("degrades cleanly on missing field");
+        let deg = field_deg.degradation("ext_spend").expect("degradation set");
+        assert_eq!(deg.status, QueryDegradationStatus::TargetFieldMissing);
+        assert_eq!(deg.missing_field.as_deref(), Some("amount"));
+        assert!(field_deg.rows("ext_spend").unwrap().is_empty());
+
+        // Target entity missing -> TargetEntityMissing
+        let wrong_entity_ir = make_dashboard_ir("ledger_src", "missing_entity");
+        let ent_deg = evaluate_queries(
+            &wrong_entity_ir,
+            &storage,
+            "cockpit",
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            clock,
+        )
+        .expect("degrades cleanly on missing entity");
+        assert_eq!(
+            ent_deg.degradation("ext_spend").unwrap().status,
+            QueryDegradationStatus::TargetEntityMissing
+        );
+
+        // Target island deleted -> TargetIslandMissing
+        storage
+            .delete_island("ledger_src", NOW_MS + 2000)
+            .expect("delete ledger");
+        let missing_deg = evaluate_queries(
+            &dash_ir,
+            &storage,
+            "cockpit",
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            clock,
+        )
+        .expect("degrades cleanly on deleted island");
+        let deg = missing_deg.degradation("ext_spend").expect("degradation");
+        assert_eq!(deg.status, QueryDegradationStatus::TargetIslandMissing);
+        assert_eq!(deg.message, "账本暂不可用");
+    }
+
+    #[test]
+    fn cross_island_rejects_self_reference_and_chaining() {
+        let storage = HolmStorage::open_in_memory().expect("open storage");
+        let mut ir = make_dashboard_ir("cockpit", "expense");
+        let mut chained = BTreeMap::new();
+        chained.insert("v".to_string(), "queries.ext_spend.total".to_string());
+        ir.queries.insert(
+            "ext_chain".to_string(),
+            QuerySpec {
+                source_island_id: Some("other_island".to_string()),
+                fallback_empty_label: None,
+                entity: "expense".to_string(),
+                filter: None,
+                group_by: None,
+                group_alias: None,
+                fill_empty_buckets: None,
+                aggregate: BTreeMap::new(),
+                compute: chained,
+                order_by: None,
+                limit: None,
+            },
+        );
+        let clock = EvalClock::new(NOW_MS, TZ_OFFSET);
+        let res = evaluate_queries(
+            &ir,
+            &storage,
+            "cockpit",
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            clock,
+        )
+        .expect("no panic or hard error");
+        assert_eq!(
+            res.degradation("ext_spend").unwrap().status,
+            QueryDegradationStatus::TargetSchemaIncompatible
+        );
+        assert_eq!(
+            res.degradation("ext_chain").unwrap().status,
+            QueryDegradationStatus::TargetSchemaIncompatible
+        );
+    }
 }

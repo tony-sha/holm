@@ -239,7 +239,11 @@ public struct ArenaNodeView: View {
                 context: context
             )
         case let .errorPlaceholder(props):
-            HolmErrorPlaceholderView(node: node, props: props, context: context)
+            if CrossIslandDegradationCode.isCrossIslandDegradation(props.code) {
+                CrossIslandDegradedCardView(node: node, props: props, context: context)
+            } else {
+                HolmErrorPlaceholderView(node: node, props: props, context: context)
+            }
         case let .progressBar(props):
             HolmProgressBarView(node: node, props: props, context: context)
         case let .segmentedControl(props):
