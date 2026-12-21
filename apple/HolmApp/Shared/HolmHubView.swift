@@ -107,6 +107,11 @@ public struct HolmHubListView: View {
                         }
                 }
             }
+            .onMove { source, destination in
+                Task {
+                    await appModel.moveIslands(fromOffsets: source, toOffset: destination)
+                }
+            }
         }
     }
 
@@ -282,6 +287,44 @@ public struct HolmHubListView: View {
 
     @ViewBuilder
     private func islandContextMenuItems(for island: IslandSummary) -> some View {
+        let index = appModel.store.islands.firstIndex { $0.islandId == island.islandId }
+        let isFirst = (index == 0)
+        let isLast = (index == appModel.store.islands.count - 1)
+
+        if appModel.store.islands.count > 1 {
+            Button {
+                Task { await appModel.moveIslandToTop(island.islandId) }
+            } label: {
+                Label(
+                    isEnglish ? "Move to Top" : "置顶",
+                    systemImage: "arrow.up.to.line"
+                )
+            }
+            .disabled(isFirst)
+
+            Button {
+                Task { await appModel.moveIsland(island.islandId, by: -1) }
+            } label: {
+                Label(
+                    isEnglish ? "Move Up" : "上移",
+                    systemImage: "arrow.up"
+                )
+            }
+            .disabled(isFirst)
+
+            Button {
+                Task { await appModel.moveIsland(island.islandId, by: 1) }
+            } label: {
+                Label(
+                    isEnglish ? "Move Down" : "下移",
+                    systemImage: "arrow.down"
+                )
+            }
+            .disabled(isLast)
+
+            Divider()
+        }
+
         Button {
             Task { await appModel.openExport(for: island.islandId) }
         } label: {

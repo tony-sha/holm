@@ -105,6 +105,58 @@ private struct DesktopMenuBarSettingsTab: View {
                     .disabled(!appModel.isMenuBarEnabled)
                 }
 
+                Section(appModel.appLanguage.isEnglish() ? "Global Shortcut (Optional)" : "全局快捷键（默认关闭）") {
+                    Toggle(
+                        appModel.appLanguage.isEnglish() ? "Enable Global Shortcut to Bring Holm Forward" : "启用全局快捷键唤起 Holm",
+                        isOn: Binding(
+                            get: { appModel.globalHotkey.isEnabled },
+                            set: { appModel.globalHotkey.isEnabled = $0 }
+                        )
+                    )
+
+                    Picker(
+                        appModel.appLanguage.isEnglish() ? "Shortcut Combination" : "快捷键组合",
+                        selection: Binding(
+                            get: { appModel.globalHotkey.shortcut ?? .recommended },
+                            set: { appModel.globalHotkey.shortcut = $0 }
+                        )
+                    ) {
+                        ForEach(HotkeyShortcut.presets) { preset in
+                            Text(preset.displayString).tag(preset)
+                        }
+                    }
+                    .disabled(!appModel.globalHotkey.isEnabled)
+
+                    if let errorMsg = appModel.globalHotkey.lastErrorMessage {
+                        Text(errorMsg)
+                            .font(.caption)
+                            .foregroundStyle(DesignTokens.toneColor(.critical))
+                    }
+
+                    HStack {
+                        Button(appModel.appLanguage.isEnglish() ? "Clear Shortcut" : "清除快捷键") {
+                            appModel.globalHotkey.clearShortcut()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Button(appModel.appLanguage.isEnglish() ? "Restore Recommended" : "恢复推荐 (⌃⌥Space)") {
+                            appModel.globalHotkey.resetToRecommended()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+
+                    Text(
+                        appModel.appLanguage.isEnglish()
+                            ? "No Accessibility permission required. Disabled by default so it never interferes with your system shortcuts."
+                            : "无需辅助功能权限，默认关闭，避免干扰你的系统或应用快捷键。"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+
                 Section {
                     Text(
                         appModel.appLanguage.isEnglish()

@@ -29,6 +29,8 @@ sealed interface HolmDeepLink {
     data class OpenIsland(
         val islandId: String,
         val viewId: String?,
+        val isQuickLog: Boolean = false,
+        val quickNote: String? = null,
     ) : HolmDeepLink
 
     data class SyncPairing(
@@ -91,13 +93,23 @@ object DeepLinkParser {
                 }
             }
             "island" -> {
-                if (path.isBlank() || path.contains('/')) {
-                    HolmDeepLink.Unknown(trimmed)
-                } else {
-                    HolmDeepLink.OpenIsland(
-                        islandId = path,
-                        viewId = query["view"]?.takeIf { it.isNotBlank() },
-                    )
+                val segments = path.split('/').filter { it.isNotBlank() }
+                when {
+                    segments.size == 1 -> {
+                        HolmDeepLink.OpenIsland(
+                            islandId = segments[0],
+                            viewId = query["view"]?.takeIf { it.isNotBlank() },
+                        )
+                    }
+                    segments.size == 2 && segments[1] == "quick-log" -> {
+                        HolmDeepLink.OpenIsland(
+                            islandId = segments[0],
+                            viewId = query["view"]?.takeIf { it.isNotBlank() },
+                            isQuickLog = true,
+                            quickNote = query["note"]?.takeIf { it.isNotBlank() },
+                        )
+                    }
+                    else -> HolmDeepLink.Unknown(trimmed)
                 }
             }
             "pair" -> {

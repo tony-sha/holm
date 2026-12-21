@@ -36,6 +36,7 @@ import uniffi.holm_ffi.HolmEngine
 import uniffi.holm_ffi.syncDescribeMasterKey
 import uniffi.holm_ffi.syncGenerateIdentity
 import uniffi.holm_ffi.syncImportKeyMaterial
+import app.holm.widget.IslandOrderHelper
 import java.io.File
 import java.util.TimeZone
 
@@ -58,7 +59,27 @@ class HolmAndroidEngine private constructor(
         return seedJsons.map { json -> engine.installSeedIfEmpty(json) }
     }
 
-    fun listIslands(): List<FfiIslandSummary> = engine.listIslands()
+    @Volatile
+    private var localIslandOrder: List<String> = emptyList()
+
+    fun listIslands(): List<FfiIslandSummary> {
+        val raw = engine.listIslands()
+        val cached = localIslandOrder
+        return if (cached.isEmpty()) {
+            raw
+        } else {
+            IslandOrderHelper.applyOrder(raw, cached) { it.islandId }
+        }
+    }
+
+    /**
+     * Persists a custom island order.
+     * NOTE for Integrator: once `holm_ffi.kt` is regenerated with Phase-0's `reorderIslands`,
+     * delegate directly to `engine.reorderIslands(orderedIslandIds)` here.
+     */
+    fun reorderIslands(orderedIslandIds: List<String>) {
+        localIslandOrder = orderedIslandIds
+    }
 
     fun loadIslandSnapshot(
         islandId: String,

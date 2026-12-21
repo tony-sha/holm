@@ -82,6 +82,10 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.security.crypto)
 
+    // Home screen widgets (Jetpack Glance, zero Google Play Services dependencies)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
+
     // Pure open-source QR scanning (zero Google Play Services dependencies)
     implementation(libs.androidx.camera.core)
     implementation(libs.androidx.camera.camera2)

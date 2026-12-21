@@ -127,6 +127,8 @@ public final class IslandStore {
 
     /// Optional coordinator hook invoked after mutations, viewState changes, island switches, or rollbacks.
     public var onDidChangeIslandState: (@MainActor (_ islandId: String) -> Void)?
+    /// Optional coordinator hook invoked after islands are reordered.
+    public var onDidChangeIslandOrder: (@MainActor () -> Void)?
 
     /// Invoked (on the main actor) after any local write that must be replicated by E2EE sync
     /// (a mutating action or a Time Machine rollback). Wired to `SyncCoordinator.notifyLocalChange()`.
@@ -273,6 +275,63 @@ public final class IslandStore {
         } catch {
             // Silent background refresh intentionally does not toggle isLoading or overwrite errorMessage.
         }
+    }
+
+    /// Reorders islands locally (optimistic) and persists via Phase-0 `reorderIslands` FFI.
+    /// Rolls back cleanly if persistence fails.
+    @discardableResult
+    public func reorderIslands(orderedIslandIds: [String]) async -> Bool {
+        let previous = islands
+        let next = Self.applyIslandOrder(orderedIslandIds: orderedIslandIds, to: previous)
+        guard next != previous else { return true }
+        islands = next
+        do {
+            try await engine.reorderIslands(orderedIslandIds: next.map(\.islandId))
+            onDidChangeIslandOrder?()
+            return true
+        } catch {
+            islands = previous
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Moves islands from SwiftUI `.onMove` offsets and persists the resulting order.
+    @discardableResult
+    public func moveIslands(fromOffsets source: IndexSet, toOffset destination: Int) async -> Bool {
+        guard !source.isEmpty else { return true }
+        var reordered = islands
+        let moving = source.sorted().compactMap { idx -> IslandSummary? in
+            reordered.indices.contains(idx) ? reordered[idx] : nil
+        }
+        for idx in source.sorted(by: >) where reordered.indices.contains(idx) {
+            reordered.remove(at: idx)
+        }
+        let adjustedDestination = max(
+            0,
+            min(destination - source.filter { $0 < destination }.count, reordered.count)
+        )
+        reordered.insert(contentsOf: moving, at: adjustedDestination)
+        return await reorderIslands(orderedIslandIds: reordered.map(\.islandId))
+    }
+
+    /// Matches Rust `reorder_islands` semantics: requested existing IDs first, remaining in prior order.
+    public static func applyIslandOrder(
+        orderedIslandIds: [String],
+        to current: [IslandSummary]
+    ) -> [IslandSummary] {
+        var remaining = Dictionary(uniqueKeysWithValues: current.map { ($0.islandId, $0) })
+        var result: [IslandSummary] = []
+        result.reserveCapacity(current.count)
+        for id in orderedIslandIds {
+            if let item = remaining.removeValue(forKey: id) {
+                result.append(item)
+            }
+        }
+        for item in current where remaining[item.islandId] != nil {
+            result.append(item)
+        }
+        return result
     }
 
     public func arena(for destination: RouteDestination) -> ResolvedArena? {

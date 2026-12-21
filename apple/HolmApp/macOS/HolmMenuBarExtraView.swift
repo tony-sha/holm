@@ -2,14 +2,21 @@
 import HolmKit
 import SwiftUI
 
-/// macOS `MenuBarExtra(.window)` popover displaying the pinned island's key metrics,
-/// quick action chips / primary toggle button, island pin selector, and main window launcher.
+/// macOS `MenuBarExtra(.window)` micro-view (v2):
+/// Displays the pinned (or top-ordered) island's 1–2 core KPIs, up to 3 one-second quick-log buttons,
+/// a single-line quick-note input bar, hotkey hint when enabled, and main window launcher.
 public struct HolmMenuBarExtraView: View {
     @Bindable public var appModel: HolmAppModel
     @Environment(\.openWindow) private var openWindow
+    @State private var quickNoteText: String = ""
+    @FocusState private var isQuickNoteFocused: Bool
 
     public init(appModel: HolmAppModel) {
         self.appModel = appModel
+    }
+
+    private var isEnglish: Bool {
+        appModel.appLanguage.isEnglish()
     }
 
     private var pinnedIslandSelection: Binding<String> {
@@ -26,8 +33,7 @@ public struct HolmMenuBarExtraView: View {
             if let snapshot = appModel.menuBarSnapshot {
                 let accent = DesignTokens.accentColor(named: snapshot.accent)
                 let metrics = extractMetricCards(from: snapshot.arena)
-                let chips = extractQuickChips(from: snapshot.arena)
-                let quickButton = extractPrimaryQuickButton(from: snapshot.arena)
+                let quickActions = extractQuickActions(from: snapshot.arena)
 
                 headerView(snapshot: snapshot, accent: accent)
 
@@ -43,39 +49,38 @@ public struct HolmMenuBarExtraView: View {
                     }
                 }
 
-                if !chips.isEmpty || quickButton != nil {
-                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-                        if !chips.isEmpty {
-                            FlowWrapChipsView(chips: chips, accent: accent) { invocation in
-                                triggerQuickAction(invocation)
-                            }
-                        }
-
-                        if let quickButton {
+                if !quickActions.isEmpty {
+                    HStack(spacing: DesignTokens.Spacing.xs) {
+                        ForEach(quickActions) { item in
                             Button {
-                                triggerQuickAction(quickButton.action)
+                                triggerQuickAction(item.action)
                             } label: {
-                                HStack(spacing: 6) {
-                                    if let icon = quickButton.icon {
+                                HStack(spacing: 4) {
+                                    if let icon = item.icon, !icon.isEmpty {
                                         Image(systemName: IconRegistry.symbolName(for: icon))
+                                            .font(.caption2)
                                     }
-                                    Text(quickButton.label)
+                                    Text(item.label)
+                                        .font(.caption.weight(.medium))
+                                        .lineLimit(1)
                                 }
                                 .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.borderedProminent)
-                            .tint(accent)
+                            .tint(item.isPrimary ? accent : accent.opacity(0.85))
                             .controlSize(.small)
                         }
                     }
                 }
+
+                quickNoteBar(snapshot: snapshot, accent: accent)
 
                 Divider()
             } else {
                 VStack(spacing: DesignTokens.Spacing.sm) {
                     ProgressView()
                         .controlSize(.small)
-                    Text("正在同步小岛状态...")
+                    Text(isEnglish ? "Syncing island summary…" : "正在同步小岛状态…")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -85,12 +90,20 @@ public struct HolmMenuBarExtraView: View {
             footerView
         }
         .padding(DesignTokens.Spacing.md)
-        .frame(width: 320)
+        .frame(width: 332)
         .onAppear {
             if appModel.menuBarSnapshot == nil {
                 Task {
                     await appModel.refreshMenuBarSnapshot()
                 }
+            }
+        }
+        .onChange(of: isQuickNoteFocused) { _, focused in
+            appModel.globalHotkey.isTemporarilySuspended = focused
+        }
+        .onDisappear {
+            if isQuickNoteFocused {
+                appModel.globalHotkey.isTemporarilySuspended = false
             }
         }
     }
@@ -114,6 +127,11 @@ public struct HolmMenuBarExtraView: View {
                     } else {
                         Text(snapshot.pillText)
                     }
+                    if appModel.globalHotkey.isEnabled,
+                       let shortcut = appModel.globalHotkey.shortcut {
+                        Text("· \(shortcut.displayString)")
+                            .foregroundStyle(.tertiary)
+                    }
                 }
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -122,8 +140,8 @@ public struct HolmMenuBarExtraView: View {
             Spacer(minLength: 4)
 
             Menu {
-                Picker("钉选小岛", selection: pinnedIslandSelection) {
-                    Text("跟随当前主窗口小岛").tag("")
+                Picker(isEnglish ? "Pinned Island" : "钉选小岛", selection: pinnedIslandSelection) {
+                    Text(isEnglish ? "Follow top / active island" : "跟随首位或当前小岛").tag("")
                     ForEach(appModel.store.islands) { island in
                         Text(island.name).tag(island.islandId)
                     }
@@ -135,7 +153,38 @@ public struct HolmMenuBarExtraView: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .help("切换菜单栏钉选小岛")
+            .help(isEnglish ? "Switch pinned menu bar island" : "切换菜单栏钉选小岛")
+        }
+    }
+
+    @ViewBuilder
+    private func quickNoteBar(snapshot: MenuBarSnapshot, accent: Color) -> some View {
+        HStack(spacing: DesignTokens.Spacing.xs) {
+            TextField(
+                isEnglish ? "Quick note…" : "快速记一笔…",
+                text: $quickNoteText
+            )
+            .textFieldStyle(.roundedBorder)
+            .font(.caption)
+            .focused($isQuickNoteFocused)
+            .onSubmit {
+                submitQuickNote(islandId: snapshot.islandId)
+            }
+
+            Button {
+                submitQuickNote(islandId: snapshot.islandId)
+            } label: {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(
+                        quickNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? Color.secondary.opacity(0.45)
+                            : accent
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(quickNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .help(isEnglish ? "Open quick log with this note" : "携带这段文字快速记录")
         }
     }
 
@@ -174,8 +223,11 @@ public struct HolmMenuBarExtraView: View {
             Button {
                 HolmMacWindowController.bringMainWindowToFront(openWindow: openWindow)
             } label: {
-                Label("打开 Holm 主窗口", systemImage: "macwindow")
-                    .font(.caption.weight(.medium))
+                Label(
+                    isEnglish ? "Open Holm" : "打开 Holm 主窗口",
+                    systemImage: "macwindow"
+                )
+                .font(.caption.weight(.medium))
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -185,12 +237,28 @@ public struct HolmMenuBarExtraView: View {
             Button {
                 appModel.isMenuBarEnabled = false
             } label: {
-                Text("隐藏图标")
+                Text(isEnglish ? "Hide" : "隐藏图标")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
-            .help("隐藏菜单栏图标（可随时在主窗口 ⌘, 设置中重新开启）")
+            .help(
+                isEnglish
+                    ? "Hide menu bar icon (re-enable anytime in ⌘, Preferences)"
+                    : "隐藏菜单栏图标（可随时在主窗口 ⌘, 偏好设置中重新开启）"
+            )
+        }
+    }
+
+    private func submitQuickNote(islandId: String) {
+        let note = quickNoteText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !note.isEmpty else { return }
+        quickNoteText = ""
+        isQuickNoteFocused = false
+        Task {
+            await appModel.submitMenuBarQuickNote(note, for: islandId) {
+                HolmMacWindowController.bringMainWindowToFront(openWindow: openWindow)
+            }
         }
     }
 
@@ -207,7 +275,7 @@ public struct HolmMenuBarExtraView: View {
         for node in arena.nodes {
             if case let .metricCard(props) = node.kind {
                 result.append(props)
-                if result.count == 4 {
+                if result.count == 2 {
                     break
                 }
             }
@@ -215,66 +283,53 @@ public struct HolmMenuBarExtraView: View {
         return result
     }
 
-    private func extractQuickChips(from arena: ResolvedArena) -> [ChipItemProps] {
-        var result: [ChipItemProps] = []
-        for node in arena.nodes {
-            if case .actionChips = node.kind {
-                for child in arena.children(of: node) {
-                    if case let .chipItem(props) = child.kind {
-                        result.append(props)
-                    }
-                }
-            }
-        }
-        return result
-    }
+    private func extractQuickActions(from arena: ResolvedArena) -> [MenuBarQuickActionItem] {
+        var result: [MenuBarQuickActionItem] = []
 
-    private func extractPrimaryQuickButton(from arena: ResolvedArena) -> ButtonProps? {
         for node in arena.nodes {
             if case let .button(props) = node.kind,
                props.variant != .destructive,
                !props.disabled {
-                return props
+                result.append(
+                    MenuBarQuickActionItem(
+                        id: "btn_\(result.count)",
+                        label: props.label,
+                        icon: props.icon,
+                        action: props.action,
+                        isPrimary: true
+                    )
+                )
+                break
             }
         }
-        return nil
+
+        for node in arena.nodes where result.count < 3 {
+            if case .actionChips = node.kind {
+                for child in arena.children(of: node) where result.count < 3 {
+                    if case let .chipItem(props) = child.kind {
+                        result.append(
+                            MenuBarQuickActionItem(
+                                id: "chip_\(result.count)",
+                                label: props.label,
+                                icon: props.icon,
+                                action: props.action,
+                                isPrimary: false
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        return result
     }
 }
 
-private struct FlowWrapChipsView: View {
-    let chips: [ChipItemProps]
-    let accent: Color
-    let onTap: (ActionInvocation) -> Void
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: DesignTokens.Spacing.xs) {
-                ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
-                    let tone = DesignTokens.toneColor(chip.tone, accent: accent)
-                    Button {
-                        onTap(chip.action)
-                    } label: {
-                        HStack(spacing: 4) {
-                            if let icon = chip.icon {
-                                Image(systemName: IconRegistry.symbolName(for: icon))
-                                    .font(.caption2)
-                            }
-                            Text(chip.label)
-                                .font(.caption.weight(.medium))
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            chip.selected ? tone : tone.opacity(0.12),
-                            in: Capsule()
-                        )
-                        .foregroundStyle(chip.selected ? Color.white : tone)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.vertical, 2)
-        }
-    }
+private struct MenuBarQuickActionItem: Identifiable {
+    let id: String
+    let label: String
+    let icon: String?
+    let action: ActionInvocation
+    let isPrimary: Bool
 }
 #endif

@@ -154,4 +154,20 @@
     <string name="history_title">版本历史</string>
     <string name="history_rollback">回滚</string>
     <string name="history_rolled_back">已回滚到 %1$s</string>
+
+    <!-- Widgets, Shortcuts & Reordering -->
+    <string name="widget_title_small">Holm 小岛速览</string>
+    <string name="widget_title_medium">Holm 小岛卡片</string>
+    <string name="widget_desc_small">在桌面查看置顶小岛的核心指标。</string>
+    <string name="widget_desc_medium">查看置顶小岛指标、进度并一键快速记录。</string>
+    <string name="widget_empty_hint">打开 Holm 后置顶常用小岛，即可在此显示。</string>
+    <string name="widget_quick_log_button">快速记录</string>
+    <string name="shortcut_quick_log_short">快速记录</string>
+    <string name="shortcut_quick_log_long">打开 Holm 快速记一笔</string>
+    <string name="shortcut_open_short">打开 Holm</string>
+    <string name="shortcut_open_long">打开我的小岛列表</string>
+    <string name="hub_reorder_menu">调整小岛顺序</string>
+    <string name="hub_move_to_top">置顶</string>
+    <string name="hub_move_up">上移</string>
+    <string name="hub_move_down">下移</string>
 </resources>

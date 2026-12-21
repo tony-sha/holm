@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -84,6 +85,8 @@ import app.holm.sync.SyncSettingsSheet
 import app.holm.theme.HolmThemeTokens
 import app.holm.theme.LocalHolmTheme
 import app.holm.theme.ThemeStudioSheet
+import app.holm.widget.HolmDynamicShortcuts
+import app.holm.widget.HolmWidgetUpdater
 import uniffi.holm_ffi.FfiHtmlExportMode
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -137,9 +140,17 @@ fun HolmRootApp(
         viewModel.clearMessages()
     }
 
+    LaunchedEffect(state.islands, state.activeIslandId) {
+        if (state.islands.isNotEmpty()) {
+            HolmDynamicShortcuts.publish(context, state.islands)
+        }
+        HolmWidgetUpdater.updateSnapshotAndRefresh(context, viewModel.buildWidgetSnapshot())
+    }
+
     var importMenuExpanded by remember { mutableStateOf(false) }
     var shareMenuExpanded by remember { mutableStateOf(false) }
     var moreMenuExpanded by remember { mutableStateOf(false) }
+    var reorderMenuExpanded by remember { mutableStateOf(false) }
 
     CompositionLocalProvider(LocalHolmTheme provides tokens) {
         MaterialTheme(
@@ -344,32 +355,78 @@ fun HolmRootApp(
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
-                        // Multi-island horizontal strip
-                        LazyRow(
+                        // Multi-island horizontal strip + quick reorder menu
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            items(state.islands, key = { it.islandId }) { island ->
-                                val selected = island.islandId == state.activeIslandId
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { viewModel.selectIsland(island.islandId) },
-                                    leadingIcon = {
+                            LazyRow(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(state.islands, key = { it.islandId }) { island ->
+                                    val selected = island.islandId == state.activeIslandId
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { viewModel.selectIsland(island.islandId) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = IconMapper.fromSymbolName(island.icon),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                "${island.name} (${island.recordCount})",
+                                                maxLines = 1,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                            if (state.islands.size > 1 && state.activeIslandId != null) {
+                                val currentId = state.activeIslandId!!
+                                val currentIndex = state.islands.indexOfFirst { it.islandId == currentId }
+                                Box {
+                                    IconButton(onClick = { reorderMenuExpanded = true }) {
                                         Icon(
-                                            imageVector = IconMapper.fromSymbolName(island.icon),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
+                                            Icons.Outlined.SwapVert,
+                                            contentDescription = stringResource(R.string.hub_reorder_menu),
                                         )
-                                    },
-                                    label = {
-                                        Text(
-                                            "${island.name} (${island.recordCount})",
-                                            maxLines = 1,
+                                    }
+                                    DropdownMenu(
+                                        expanded = reorderMenuExpanded,
+                                        onDismissRequest = { reorderMenuExpanded = false },
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.hub_move_to_top)) },
+                                            enabled = currentIndex > 0,
+                                            onClick = {
+                                                reorderMenuExpanded = false
+                                                viewModel.moveIslandToTop(currentId)
+                                            },
                                         )
-                                    },
-                                )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.hub_move_up)) },
+                                            enabled = currentIndex > 0,
+                                            onClick = {
+                                                reorderMenuExpanded = false
+                                                viewModel.moveIslandBy(currentId, -1)
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.hub_move_down)) },
+                                            enabled = currentIndex in 0 until state.islands.lastIndex,
+                                            onClick = {
+                                                reorderMenuExpanded = false
+                                                viewModel.moveIslandBy(currentId, 1)
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
 

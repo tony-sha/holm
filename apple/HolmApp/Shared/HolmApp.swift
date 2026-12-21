@@ -3,6 +3,7 @@ import AppKit
 #endif
 import Foundation
 import HolmKit
+import HolmWidgetShared
 import Observation
 import SwiftUI
 
@@ -136,6 +137,9 @@ public final class HolmAppModel {
     private var externalDbWatcher: ExternalDbChangeWatcher?
 
     public private(set) var menuBarSnapshot: MenuBarSnapshot?
+    #if os(macOS)
+    public let globalHotkey: GlobalHotkeyManager
+    #endif
 
     public var isMenuBarEnabled: Bool {
         didSet {
@@ -406,6 +410,16 @@ public final class HolmAppModel {
         self.reminderScheduler = scheduler
         let islandStore = IslandStore(engine: service)
         self.store = islandStore
+        #if os(macOS)
+        self.globalHotkey = GlobalHotkeyManager {
+            NSApplication.shared.activate()
+            if let mainWindow = NSApplication.shared.windows.first(where: {
+                $0.identifier == HolmMacWindowController.mainWindowIdentifier
+            }) {
+                mainWindow.makeKeyAndOrderFront(nil)
+            }
+        }
+        #endif
         self.shaperLlmClientOverride = shaperLlmClient
         let creationShaper = ShaperCoordinator(
             engine: service,
@@ -444,6 +458,7 @@ public final class HolmAppModel {
             guard let self else { return }
             Task { @MainActor [weak self] in
                 await self?.reminderScheduler.handleMutation(islandId: changedIslandId)
+                await self?.syncWidgetSnapshot()
             }
             guard self.isMenuBarEnabled else { return }
             let effectiveId = self.effectivePinnedIslandId
@@ -451,6 +466,13 @@ public final class HolmAppModel {
                 Task { @MainActor [weak self] in
                     await self?.refreshMenuBarSnapshot()
                 }
+            }
+        }
+        self.store.onDidChangeIslandOrder = { [weak self] in
+            guard let self else { return }
+            Task { @MainActor [weak self] in
+                await self?.refreshMenuBarSnapshot()
+                await self?.syncWidgetSnapshot()
             }
         }
         self.store.onCrossIslandNavigate = { [weak self] target in
@@ -511,6 +533,8 @@ public final class HolmAppModel {
             if self.isMenuBarEnabled {
                 await self.refreshMenuBarSnapshot()
             }
+            await self.replayPendingWidgetActions()
+            await self.syncWidgetSnapshot()
             #if os(macOS)
             if self.liveClient != nil, self.externalDbWatcher == nil,
                let dbPath = try? Self.defaultDatabasePath() {
@@ -1048,6 +1072,197 @@ public final class HolmAppModel {
         targetShaper.startDemoShaping(islandId: "caffeine_tracker")
     }
 
+    // MARK: - Island Ordering & WidgetKit Snapshot Sync
+
+    @discardableResult
+    public func moveIslands(fromOffsets source: IndexSet, toOffset destination: Int) async -> Bool {
+        await store.moveIslands(fromOffsets: source, toOffset: destination)
+    }
+
+    @discardableResult
+    public func moveIslandToTop(_ islandId: String) async -> Bool {
+        var ids = store.islands.map(\.islandId)
+        guard let idx = ids.firstIndex(of: islandId), idx > 0 else { return true }
+        ids.remove(at: idx)
+        ids.insert(islandId, at: 0)
+        return await store.reorderIslands(orderedIslandIds: ids)
+    }
+
+    @discardableResult
+    public func moveIsland(_ islandId: String, by delta: Int) async -> Bool {
+        var ids = store.islands.map(\.islandId)
+        guard let idx = ids.firstIndex(of: islandId) else { return false }
+        let target = max(0, min(ids.count - 1, idx + delta))
+        guard target != idx else { return true }
+        ids.remove(at: idx)
+        ids.insert(islandId, at: target)
+        return await store.reorderIslands(orderedIslandIds: ids)
+    }
+
+    public func syncWidgetSnapshot() async {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        guard let targetId = effectivePinnedIslandId ?? store.islands.first?.islandId else {
+            WidgetSnapshotWriter.writeSnapshot(.empty(nowMs: nowMs))
+            return
+        }
+        let ordered = store.islands
+        let pinnedSummary: WidgetIslandSummary?
+        if let menuSnap = menuBarSnapshot, menuSnap.islandId == targetId {
+            pinnedSummary = Self.makeWidgetSummary(from: menuSnap)
+        } else if let loaded = try? await engineService.loadMenuBarSnapshot(islandId: targetId) {
+            let localized = SeedLocalizationOverlay.localizedMenuBarSnapshot(loaded, language: appLanguage)
+            pinnedSummary = Self.makeWidgetSummary(from: localized)
+        } else if let item = ordered.first(where: { $0.islandId == targetId }) {
+            let loc = SeedLocalizationOverlay.localizedSummary(item, language: appLanguage)
+            pinnedSummary = WidgetIslandSummary(
+                id: loc.islandId,
+                name: loc.name,
+                icon: IconRegistry.symbolName(for: loc.icon),
+                accent: loc.accent,
+                pillText: appLanguage.isEnglish() ? "\(loc.recordCount) records" : "\(loc.recordCount) 条记录"
+            )
+        } else {
+            pinnedSummary = nil
+        }
+
+        let recent = ordered
+            .filter { $0.islandId != targetId }
+            .prefix(WidgetSnapshot.maxRecentIslands)
+            .map { item -> WidgetIslandSummary in
+                let loc = SeedLocalizationOverlay.localizedSummary(item, language: appLanguage)
+                return WidgetIslandSummary(
+                    id: loc.islandId,
+                    name: loc.name,
+                    icon: IconRegistry.symbolName(for: loc.icon),
+                    accent: loc.accent,
+                    pillText: appLanguage.isEnglish() ? "\(loc.recordCount) records" : "\(loc.recordCount) 条记录"
+                )
+            }
+
+        let snapshot = WidgetSnapshot(
+            updatedAtMs: nowMs,
+            pinnedIsland: pinnedSummary,
+            recentIslands: recent
+        )
+        WidgetSnapshotWriter.writeSnapshot(snapshot)
+    }
+
+    public func replayPendingWidgetActions() async {
+        let pending = WidgetSnapshotWriter.drainPendingActions()
+        guard !pending.isEmpty else { return }
+        var didMutate = false
+        for action in pending {
+            guard store.islands.contains(where: { $0.islandId == action.islandId }) else { continue }
+            guard let actionId = action.actionId, !actionId.isEmpty else { continue }
+            let mappedArgs = action.args.mapValues { HolmValue.text($0) }
+            let invocation = ActionInvocation(actionId: actionId, args: mappedArgs)
+            if let outcome = try? await store.executeAction(
+                invocation,
+                islandId: action.islandId,
+                viewId: "home",
+                params: [:],
+                viewState: [:]
+            ), outcome.mutated {
+                didMutate = true
+            }
+        }
+        if didMutate {
+            await store.refreshIslandsSummaryOnly()
+            if isMenuBarEnabled {
+                await refreshMenuBarSnapshot()
+            }
+            await syncWidgetSnapshot()
+        }
+    }
+
+    private static func makeWidgetSummary(from snapshot: MenuBarSnapshot) -> WidgetIslandSummary {
+        var metrics: [WidgetMetricItem] = []
+        var progress: WidgetProgressItem?
+        var actions: [WidgetQuickAction] = []
+
+        for node in snapshot.arena.nodes {
+            switch node.kind {
+            case let .metricCard(props) where metrics.count < WidgetSnapshot.maxMetricsPerIsland:
+                let toneName: String
+                switch props.tone {
+                case .positive: toneName = "positive"
+                case .warning: toneName = "warning"
+                case .critical: toneName = "critical"
+                case .neutral: toneName = "neutral"
+                default: toneName = "accent"
+                }
+                metrics.append(
+                    WidgetMetricItem(
+                        label: props.label,
+                        value: props.value,
+                        subtitle: props.subtitle,
+                        toneName: toneName
+                    )
+                )
+            case let .progressBar(props) where progress == nil:
+                progress = WidgetProgressItem(
+                    label: props.label,
+                    ratio: props.ratio,
+                    subtitle: props.subtitle
+                )
+            case let .button(props) where actions.count < WidgetSnapshot.maxQuickActionsPerIsland && props.variant != .destructive && !props.disabled:
+                actions.append(
+                    WidgetQuickAction(
+                        id: "btn_\(actions.count)",
+                        label: props.label,
+                        actionId: props.action.actionId,
+                        icon: props.icon.map { IconRegistry.symbolName(for: $0) }
+                    )
+                )
+            case .actionChips where actions.count < WidgetSnapshot.maxQuickActionsPerIsland:
+                for child in snapshot.arena.children(of: node) where actions.count < WidgetSnapshot.maxQuickActionsPerIsland {
+                    if case let .chipItem(props) = child.kind {
+                        actions.append(
+                            WidgetQuickAction(
+                                id: "chip_\(actions.count)",
+                                label: props.label,
+                                actionId: props.action.actionId,
+                                icon: props.icon.map { IconRegistry.symbolName(for: $0) }
+                            )
+                        )
+                    }
+                }
+            default:
+                break
+            }
+        }
+
+        return WidgetIslandSummary(
+            id: snapshot.islandId,
+            name: snapshot.islandName,
+            icon: IconRegistry.symbolName(for: snapshot.sfSymbol),
+            accent: snapshot.accent,
+            pillText: snapshot.pillText,
+            metrics: metrics,
+            progress: progress,
+            quickActions: actions
+        )
+    }
+
+    public func submitMenuBarQuickNote(
+        _ note: String,
+        for islandId: String,
+        onRequireMainWindow: (@MainActor () -> Void)? = nil
+    ) async {
+        onRequireMainWindow?()
+        await selectIsland(islandId)
+        if let createFormViewId = currentIslandCreateFormViewId {
+            await store.loadSheetView(RouteDestination(viewId: createFormViewId, params: [:]))
+        }
+        store.showToast(
+            ToastMessage(
+                message: appLanguage.isEnglish() ? "Draft ready: \(note)" : "已带入速记内容：\(note)",
+                tone: .neutral
+            ),
+            duration: .seconds(4.0)
+        )
+    }
+
     // MARK: - macOS Menu Bar Sync
 
     public func refreshMenuBarSnapshot() async {
@@ -1076,6 +1291,7 @@ public final class HolmAppModel {
                 language: appLanguage
             )
             syncMenuBarMinuteRefresh(policy: snapshot.refreshPolicy)
+            await syncWidgetSnapshot()
         } catch {
             // Keep existing snapshot visible if a transient refresh fails.
         }
@@ -1342,6 +1558,27 @@ public final class HolmAppModel {
         guard url.scheme?.lowercased() == "holm" else { return }
         let host = url.host?.lowercased() ?? ""
         if host == "island" {
+            let pathParts = url.pathComponents.filter { $0 != "/" && !$0.isEmpty }
+            if pathParts.count >= 2, pathParts[1] == "quick-log" {
+                let targetId = pathParts[0]
+                if store.islands.contains(where: { $0.islandId == targetId }) {
+                    await selectIsland(targetId)
+                    if let createFormViewId = currentIslandCreateFormViewId {
+                        await store.loadSheetView(RouteDestination(viewId: createFormViewId, params: [:]))
+                    }
+                    let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                    if let note = items?.first(where: { $0.name == "note" })?.value, !note.isEmpty {
+                        store.showToast(
+                            ToastMessage(
+                                message: appLanguage.isEnglish() ? "Quick log: \(note)" : "快速记录：\(note)",
+                                tone: .neutral
+                            ),
+                            duration: .seconds(4.0)
+                        )
+                    }
+                }
+                return
+            }
             if let deepLink = reminderScheduler.handleDeepLinkURL(url) {
                 await selectIsland(deepLink.islandId)
                 if deepLink.viewId != "home" {
@@ -1752,6 +1989,7 @@ public struct HolmApp: App {
                     if phase == .active {
                         appModel.syncCoordinator?.handleAppBecameActive()
                         appModel.checkExternalDatabaseChangesNow()
+                        Task { await appModel.replayPendingWidgetActions() }
                     }
                 }
         }
@@ -1833,6 +2071,7 @@ public struct HolmApp: App {
                     if phase == .active {
                         appModel.syncCoordinator?.handleAppBecameActive()
                         appModel.checkExternalDatabaseChangesNow()
+                        Task { await appModel.replayPendingWidgetActions() }
                     }
                 }
         }

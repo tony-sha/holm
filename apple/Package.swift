@@ -11,6 +11,10 @@ let package = Package(
     ],
     products: [
         .library(
+            name: "HolmWidgetShared",
+            targets: ["HolmWidgetShared"]
+        ),
+        .library(
             name: "HolmKit",
             targets: ["HolmKit"]
         ),
@@ -37,8 +41,16 @@ let package = Package(
             ]
         ),
         .target(
+            name: "HolmWidgetShared",
+            dependencies: [],
+            path: "HolmWidgetShared/Sources/HolmWidgetShared",
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .target(
             name: "HolmKit",
-            dependencies: ["HolmCoreFFI"],
+            dependencies: ["HolmCoreFFI", "HolmWidgetShared"],
             path: "HolmKit/Sources/HolmKit",
             resources: [
                 .copy("Resources/Seeds"),
@@ -53,6 +65,14 @@ let package = Package(
             dependencies: ["HolmKit"],
             path: "HolmApp",
             exclude: ["iOS", "Resources"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .testTarget(
+            name: "HolmWidgetSharedTests",
+            dependencies: ["HolmWidgetShared"],
+            path: "HolmWidgetShared/Tests/HolmWidgetSharedTests",
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]
