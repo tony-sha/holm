@@ -874,10 +874,12 @@ public struct HolmQuadrantBoardView: View {
     public let tone: SemanticTone
     public let points: [QuadrantPointModel]
     public let context: RenderContext?
+    public let crossFilter: CrossFilterSpec?
     public let onSelectPoint: (@MainActor (QuadrantPointModel) -> Void)?
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.holmCrossFilterStore) private var crossFilterStore
     @State private var inspectedPoint: QuadrantPointModel?
 
     public init(
@@ -886,6 +888,7 @@ public struct HolmQuadrantBoardView: View {
         tone: SemanticTone = .accent,
         points: [QuadrantPointModel],
         context: RenderContext? = nil,
+        crossFilter: CrossFilterSpec? = nil,
         onSelectPoint: (@MainActor (QuadrantPointModel) -> Void)? = nil
     ) {
         self.label = label
@@ -893,6 +896,7 @@ public struct HolmQuadrantBoardView: View {
         self.tone = tone
         self.points = points
         self.context = context
+        self.crossFilter = crossFilter
         self.onSelectPoint = onSelectPoint
     }
 
@@ -1017,6 +1021,11 @@ public struct HolmQuadrantBoardView: View {
                             Button {
                                 guard !(context?.blocksBusinessInteraction ?? false) else { return }
                                 inspectedPoint = (inspectedPoint?.id == pt.id) ? nil : pt
+                                if case let .source(channel, _)? = crossFilter {
+                                    let qIdx = (xn >= 0.5 ? (yn >= 0.5 ? 0 : 3) : (yn >= 0.5 ? 1 : 2))
+                                    let qLabel = labels.indices.contains(qIdx) ? labels[qIdx] : pt.label
+                                    crossFilterStore?.toggle(channel: channel, value: qLabel)
+                                }
                                 if let onSelectPoint {
                                     onSelectPoint(pt)
                                 } else if let tap = pt.onTap, let context {

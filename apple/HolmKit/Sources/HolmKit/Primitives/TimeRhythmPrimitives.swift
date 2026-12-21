@@ -145,18 +145,22 @@ public struct TimelineProps: Sendable, Equatable, Hashable, Codable {
 
 public struct HolmHeatmapGridView: View {
     public let props: HeatmapGridProps
+    public let crossFilter: CrossFilterSpec?
     public let onDayTap: (@MainActor (HeatmapCellModel) -> Void)?
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.holmCrossFilterStore) private var crossFilterStore
     @State private var selectedRange: HeatmapRangeOption
     @State private var selectedDateIso: String?
 
     public init(
         props: HeatmapGridProps,
+        crossFilter: CrossFilterSpec? = nil,
         onDayTap: (@MainActor (HeatmapCellModel) -> Void)? = nil
     ) {
         self.props = props
+        self.crossFilter = crossFilter
         self.onDayTap = onDayTap
         let initialRange: HeatmapRangeOption = props.days <= 31 ? .days28 : (props.days <= 100 ? .days90 : .year)
         self._selectedRange = State(initialValue: initialRange)
@@ -196,9 +200,22 @@ public struct HolmHeatmapGridView: View {
                                     let index = col * rowCount + row
                                     if index < visible.count {
                                         let cell = visible[index]
-                                        let isSelected = cell.dateIso == selectedDateIso
+                                        let isSelected: Bool = {
+                                            if case let .source(channel, _)? = crossFilter,
+                                               let cfVal = crossFilterStore?.value(for: channel) {
+                                                return cfVal == cell.dateIso
+                                            }
+                                            return cell.dateIso == selectedDateIso
+                                        }()
                                         Button {
-                                            selectedDateIso = cell.dateIso
+                                            if selectedDateIso == cell.dateIso {
+                                                selectedDateIso = nil
+                                            } else {
+                                                selectedDateIso = cell.dateIso
+                                            }
+                                            if case let .source(channel, _)? = crossFilter {
+                                                crossFilterStore?.toggle(channel: channel, value: cell.dateIso)
+                                            }
                                             onDayTap?(cell)
                                         } label: {
                                             RoundedRectangle(cornerRadius: theme.heatmapCellCornerRadius)

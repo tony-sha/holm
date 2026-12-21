@@ -15,6 +15,8 @@ public struct ArenaRootView: View {
     public let onOpenBatchImport: (@MainActor () -> Void)?
     /// Shared Point-to-Edit state. `nil` (the default) keeps Ghost Preview and legacy call sites inert.
     public let pointToEdit: PointToEditController?
+    /// Ephemeral Cross-Filter state scoped strictly to this view tree (zero SQLite writes).
+    @State private var crossFilterStore = HolmCrossFilterStore()
 
     public init(
         arena: ResolvedArena,
@@ -100,6 +102,10 @@ public struct ArenaRootView: View {
         .onChange(of: arena.snapshotSeq) { _, _ in
             reconcileSelection()
         }
+        .onChange(of: store.currentIslandId) { _, _ in
+            crossFilterStore.clearAll()
+        }
+        .environment(\.holmCrossFilterStore, crossFilterStore)
     }
 
     private func reconcileSelection() {
@@ -189,6 +195,7 @@ public struct ArenaNodeView: View {
 
     public var body: some View {
         renderedBody
+            .holmNodeStyle(node.nodeStyle)
             .holmSelectionAnchor(node: node, context: context)
             .id(node.renderId)
     }
@@ -251,6 +258,7 @@ public struct ArenaNodeView: View {
         case let .heatmapGrid(props, onDayTap):
             HolmHeatmapGridView(
                 props: props,
+                crossFilter: node.crossFilter,
                 onDayTap: onDayTap.map { binding in
                     { @MainActor cell in
                         guard !context.isPreviewMode else { return }
@@ -313,7 +321,8 @@ public struct ArenaNodeView: View {
                 quadrantLabels: props.quadrantLabels,
                 tone: props.tone,
                 points: props.points,
-                context: context
+                context: context,
+                crossFilter: node.crossFilter
             )
         case let .stampGrid(props, onStamp):
             HolmStampGridView(
@@ -475,17 +484,99 @@ public struct ArenaNodeView: View {
                     }
                 }
             )
-        case .layoutFrame:
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(node.childrenIndices, id: \.self) { childIdx in
-                    let idx = Int(childIdx)
-                    if context.arena.nodes.indices.contains(idx) {
-                        ArenaNodeView(node: context.arena.nodes[idx], context: context)
+        case let .layoutFrame(props):
+            HolmLayoutFrameView(node: node, props: props, context: context)
+        case let .visualPlot(props, onSelect):
+            HolmVisualPlotView(
+                props: props,
+                crossFilter: node.crossFilter,
+                onSelectPoint: onSelect.map { binding in
+                    { @MainActor idx, pt in
+                        guard !context.isPreviewMode else { return }
+                        var args = binding.args
+                        args["index"] = .int(Int64(idx))
+                        args["x"] = .text(pt.x)
+                        args["y"] = .float(pt.y)
+                        Task {
+                            await context.store.triggerAction(
+                                ActionInvocation(actionId: binding.actionId, args: args, confirm: binding.confirm),
+                                overrideViewId: context.viewId
+                            )
+                        }
                     }
                 }
+            )
+        case let .pebbleJar(props, onPebbleTap):
+            if let builder = HolmLivingPrimitiveDelegates.pebbleJarBuilder {
+                builder(props, onPebbleTap, context)
+            } else {
+                HolmLivingPlaceholderCard(
+                    icon: "circle.hexagongrid.fill",
+                    title: props.title ?? (HolmKitL10n.isEnglish() ? "Pebble Jar" : "弹珠罐"),
+                    subtitle: props.overflowCount > 0 ? "+\(props.overflowCount)" : props.jarShape
+                )
             }
-        case .visualPlot, .pebbleJar, .livingScene, .creativeCanvas:
-            EmptyView()
+        case let .livingScene(props):
+            if let builder = HolmLivingPrimitiveDelegates.livingSceneBuilder {
+                builder(props, context)
+            } else {
+                HolmLivingPlaceholderCard(
+                    icon: props.sceneKind == "living_diorama" ? "leaf.fill" : "drop.fill",
+                    title: props.title ?? (HolmKitL10n.isEnglish() ? "Living Scene" : "灵动场景"),
+                    subtitle: props.caption
+                )
+            }
+        case let .creativeCanvas(props, onSaveSketch, onMoveItem):
+            if let builder = HolmLivingPrimitiveDelegates.creativeCanvasBuilder {
+                builder(props, onSaveSketch, onMoveItem, context)
+            } else {
+                HolmLivingPlaceholderCard(
+                    icon: props.canvasKind == "native_sketch" ? "scribble.variable" : "rectangle.on.rectangle.angled",
+                    title: props.title ?? (HolmKitL10n.isEnglish() ? "Creative Canvas" : "创意画布"),
+                    subtitle: props.canvasKind
+                )
+            }
         }
+    }
+}
+
+/// Clean delegation seam allowing the Integrator to wire WS-C's living primitive views
+/// (`PebbleJarView`, `LivingSceneView`, `CreativeCanvasView`) into `ArenaRenderer` in one step.
+public enum HolmLivingPrimitiveDelegates {
+    @MainActor public static var pebbleJarBuilder: ((PebbleJarProps, ActionInvocation?, RenderContext) -> AnyView)?
+    @MainActor public static var livingSceneBuilder: ((LivingSceneProps, RenderContext) -> AnyView)?
+    @MainActor public static var creativeCanvasBuilder: ((CreativeCanvasProps, ActionInvocation?, ActionInvocation?, RenderContext) -> AnyView)?
+}
+
+private struct HolmLivingPlaceholderCard: View {
+    let icon: String
+    let title: String
+    let subtitle: String?
+
+    @Environment(\.holmThemeSpec) private var themeSpec
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
+        HStack(spacing: DesignTokens.Spacing.sm) {
+            Image(systemName: icon)
+                .font(.title3)
+                .foregroundStyle(theme.accentColor)
+                .frame(width: 36, height: 36)
+                .background(theme.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: theme.radiusSM))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(.subheadline, design: theme.headingFontDesign, weight: .semibold))
+                    .foregroundStyle(theme.textPrimaryColor)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(.caption, design: theme.bodyFontDesign))
+                        .foregroundStyle(theme.textSecondaryColor)
+                }
+            }
+            Spacer()
+        }
+        .padding(theme.cardPadding)
+        .holmThemedCard(theme: theme, radius: theme.radiusMD)
     }
 }
