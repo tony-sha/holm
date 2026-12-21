@@ -11,6 +11,7 @@ pub mod primitives_media_v5;
 pub mod primitives_space;
 pub mod primitives_tactile;
 pub mod primitives_time;
+pub mod primitives_v10;
 pub mod render;
 pub mod security;
 pub mod seed_l10n;
