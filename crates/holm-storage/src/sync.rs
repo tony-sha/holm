@@ -424,6 +424,7 @@ impl SyncTx<'_> {
             "DELETE FROM mcp_audit_log WHERE island_id = ?1",
             params![island_id],
         )?;
+        crate::local_v7::cascade_delete_island_agent_rows_conn(self.conn(), island_id)?;
         let orphan_paths = crate::attachments_v5::collect_and_delete_island_attachments_conn(
             self.conn(),
             island_id,

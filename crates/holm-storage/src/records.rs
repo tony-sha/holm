@@ -2,11 +2,71 @@ use std::collections::BTreeMap;
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, params_from_iter, OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::error::{Result, StorageError};
 use crate::types::{op_kind, IndexSlotBinding, OplogEntry, RecordFilter, StoredRecord};
 use crate::HolmStorage;
+
+/// Single operation inside [`HolmStorage::apply_batch_mutations_tx`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum BatchMutationOp {
+    Create {
+        island_id: String,
+        entity: String,
+        schema_rev: i64,
+        fields: BTreeMap<String, Value>,
+        binding: IndexSlotBinding,
+    },
+    Update {
+        island_id: String,
+        entity: String,
+        record_id: String,
+        schema_rev: i64,
+        fields: BTreeMap<String, Value>,
+        binding: IndexSlotBinding,
+    },
+    Delete {
+        island_id: String,
+        entity: String,
+        record_id: String,
+    },
+}
+
+/// Undo snapshot emitted for each applied item in [`HolmStorage::apply_batch_mutations_tx`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum BatchMutationUndoEntry {
+    RevertCreate {
+        island_id: String,
+        entity: String,
+        record_id: String,
+    },
+    RevertUpdate {
+        island_id: String,
+        entity: String,
+        record_id: String,
+        schema_rev: i64,
+        previous_payload: BTreeMap<String, Value>,
+        binding: IndexSlotBinding,
+    },
+    RevertDelete {
+        island_id: String,
+        entity: String,
+        record_id: String,
+    },
+}
+
+/// Result of committing a mixed batch mutation inside a single SQLite transaction.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BatchMutationOutcome {
+    pub created_ids: Vec<String>,
+    pub updated_ids: Vec<String>,
+    pub deleted_ids: Vec<String>,
+    pub undo_entries: Vec<BatchMutationUndoEntry>,
+}
 
 impl HolmStorage {
     /// Insert a new business record with ULID `record_id`, monotonic row & field HLCs,
@@ -636,6 +696,432 @@ impl HolmStorage {
             .into_iter()
             .map(RawRecordRow::into_stored)
             .collect()
+    }
+
+    /// Apply a mixed batch of `create`, `update`, and `delete` operations inside a single
+    /// atomic SQLite transaction with HLC updates, index-slot projections, `oplog` entries, and
+    /// reversible undo snapshots. Rolls back everything on any error.
+    pub fn apply_batch_mutations_tx(
+        &self,
+        ops: &[BatchMutationOp],
+        now_ms: i64,
+    ) -> Result<BatchMutationOutcome> {
+        if ops.is_empty() {
+            return Ok(BatchMutationOutcome {
+                created_ids: Vec::new(),
+                updated_ids: Vec::new(),
+                deleted_ids: Vec::new(),
+                undo_entries: Vec::new(),
+            });
+        }
+
+        let mut inner = self.lock_inner()?;
+        let mut clock = inner.clock.clone();
+        let mut ulid = inner.ulid.clone();
+
+        let mut created_ids = Vec::new();
+        let mut updated_ids = Vec::new();
+        let mut deleted_ids = Vec::new();
+        let mut undo_entries = Vec::with_capacity(ops.len());
+
+        {
+            let tx = inner.conn.transaction()?;
+            for op in ops {
+                match op {
+                    BatchMutationOp::Create {
+                        island_id,
+                        entity,
+                        schema_rev,
+                        fields,
+                        binding,
+                    } => {
+                        if island_id.trim().is_empty() || entity.trim().is_empty() {
+                            return Err(StorageError::InvalidArgument(
+                                "island_id and entity must not be empty".to_string(),
+                            ));
+                        }
+                        let record_id = ulid.next_for_ms(now_ms);
+                        let op_id = ulid.next_for_ms(now_ms);
+                        let hlc_ts = clock.tick(now_ms);
+                        let mut field_hlcs = BTreeMap::new();
+                        for key in fields.keys() {
+                            field_hlcs.insert(key.clone(), hlc_ts.clone());
+                        }
+                        let (idx_text_1, idx_num_1, idx_ts_1) = binding.extract(fields);
+                        let payload_json = serde_json::to_string(fields)?;
+                        let field_hlcs_json = serde_json::to_string(&field_hlcs)?;
+                        let oplog_payload = serde_json::to_string(&json!({
+                            "entity": entity,
+                            "record_id": record_id,
+                            "schema_rev": schema_rev,
+                            "changed_fields": fields,
+                            "field_hlcs": field_hlcs,
+                            "hlc_ts": hlc_ts,
+                            "created_at": now_ms,
+                            "updated_at": now_ms,
+                            "is_create": true,
+                        }))?;
+                        tx.execute(
+                            "INSERT INTO records (
+                                island_id, entity, record_id, schema_rev,
+                                payload_json, field_hlcs_json,
+                                idx_text_1, idx_num_1, idx_ts_1,
+                                hlc_ts, created_at, updated_at, deleted_at
+                             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, NULL)",
+                            params![
+                                island_id,
+                                entity,
+                                record_id,
+                                schema_rev,
+                                payload_json,
+                                field_hlcs_json,
+                                idx_text_1,
+                                idx_num_1,
+                                idx_ts_1,
+                                hlc_ts,
+                                now_ms,
+                                now_ms,
+                            ],
+                        )?;
+                        tx.execute(
+                            "INSERT INTO oplog (op_id, island_id, hlc_ts, op_kind, payload_json, synced_at)
+                             VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+                            params![op_id, island_id, hlc_ts, op_kind::RECORD_UPSERT, oplog_payload],
+                        )?;
+                        created_ids.push(record_id.clone());
+                        undo_entries.push(BatchMutationUndoEntry::RevertCreate {
+                            island_id: island_id.clone(),
+                            entity: entity.clone(),
+                            record_id,
+                        });
+                    }
+                    BatchMutationOp::Update {
+                        island_id,
+                        entity,
+                        record_id,
+                        schema_rev,
+                        fields,
+                        binding,
+                    } => {
+                        let existing = tx
+                            .query_row(
+                                "SELECT island_id, entity, record_id, schema_rev,
+                                        payload_json, field_hlcs_json,
+                                        idx_text_1, idx_num_1, idx_ts_1,
+                                        hlc_ts, created_at, updated_at, deleted_at
+                                 FROM records
+                                 WHERE island_id = ?1 AND entity = ?2 AND record_id = ?3 AND deleted_at IS NULL",
+                                params![island_id, entity, record_id],
+                                read_raw_record_row,
+                            )
+                            .optional()?
+                            .ok_or_else(|| StorageError::RecordNotFound {
+                                island_id: island_id.clone(),
+                                entity: entity.clone(),
+                                record_id: record_id.clone(),
+                            })?;
+                        let previous_payload = existing.payload()?;
+                        let mut merged_payload = previous_payload.clone();
+                        let mut field_hlcs = existing.field_hlcs()?;
+                        let op_id = ulid.next_for_ms(now_ms);
+                        let hlc_ts = clock.tick(now_ms);
+                        let mut changed_fields = BTreeMap::new();
+                        let mut changed_field_hlcs = BTreeMap::new();
+                        for (key, new_val) in fields {
+                            let changed = merged_payload.get(key) != Some(new_val);
+                            merged_payload.insert(key.clone(), new_val.clone());
+                            if changed {
+                                field_hlcs.insert(key.clone(), hlc_ts.clone());
+                                changed_fields.insert(key.clone(), new_val.clone());
+                                changed_field_hlcs.insert(key.clone(), hlc_ts.clone());
+                            }
+                        }
+                        let (idx_text_1, idx_num_1, idx_ts_1) = binding.extract(&merged_payload);
+                        let payload_json = serde_json::to_string(&merged_payload)?;
+                        let field_hlcs_json = serde_json::to_string(&field_hlcs)?;
+                        tx.execute(
+                            "UPDATE records
+                             SET schema_rev = ?1, payload_json = ?2, field_hlcs_json = ?3,
+                                 idx_text_1 = ?4, idx_num_1 = ?5, idx_ts_1 = ?6,
+                                 hlc_ts = ?7, updated_at = ?8
+                             WHERE island_id = ?9 AND entity = ?10 AND record_id = ?11 AND deleted_at IS NULL",
+                            params![
+                                schema_rev,
+                                payload_json,
+                                field_hlcs_json,
+                                idx_text_1,
+                                idx_num_1,
+                                idx_ts_1,
+                                hlc_ts,
+                                now_ms,
+                                island_id,
+                                entity,
+                                record_id,
+                            ],
+                        )?;
+                        let oplog_payload = serde_json::to_string(&json!({
+                            "entity": entity,
+                            "record_id": record_id,
+                            "schema_rev": schema_rev,
+                            "changed_fields": changed_fields,
+                            "field_hlcs": changed_field_hlcs,
+                            "hlc_ts": hlc_ts,
+                            "created_at": existing.created_at,
+                            "updated_at": now_ms,
+                            "is_create": false,
+                        }))?;
+                        tx.execute(
+                            "INSERT INTO oplog (op_id, island_id, hlc_ts, op_kind, payload_json, synced_at)
+                             VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+                            params![op_id, island_id, hlc_ts, op_kind::RECORD_UPSERT, oplog_payload],
+                        )?;
+                        updated_ids.push(record_id.clone());
+                        undo_entries.push(BatchMutationUndoEntry::RevertUpdate {
+                            island_id: island_id.clone(),
+                            entity: entity.clone(),
+                            record_id: record_id.clone(),
+                            schema_rev: existing.schema_rev,
+                            previous_payload,
+                            binding: binding.clone(),
+                        });
+                    }
+                    BatchMutationOp::Delete {
+                        island_id,
+                        entity,
+                        record_id,
+                    } => {
+                        let op_id = ulid.next_for_ms(now_ms);
+                        let hlc_ts = clock.tick(now_ms);
+                        let affected = tx.execute(
+                            "UPDATE records
+                             SET deleted_at = ?1, updated_at = ?1, hlc_ts = ?2, deleted_hlc = ?2
+                             WHERE island_id = ?3 AND entity = ?4 AND record_id = ?5 AND deleted_at IS NULL",
+                            params![now_ms, hlc_ts, island_id, entity, record_id],
+                        )?;
+                        if affected == 0 {
+                            return Err(StorageError::RecordNotFound {
+                                island_id: island_id.clone(),
+                                entity: entity.clone(),
+                                record_id: record_id.clone(),
+                            });
+                        }
+                        let oplog_payload = serde_json::to_string(&json!({
+                            "entity": entity,
+                            "record_id": record_id,
+                            "deleted_at": now_ms,
+                            "hlc_ts": hlc_ts,
+                        }))?;
+                        tx.execute(
+                            "INSERT INTO oplog (op_id, island_id, hlc_ts, op_kind, payload_json, synced_at)
+                             VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+                            params![op_id, island_id, hlc_ts, op_kind::RECORD_DELETE, oplog_payload],
+                        )?;
+                        deleted_ids.push(record_id.clone());
+                        undo_entries.push(BatchMutationUndoEntry::RevertDelete {
+                            island_id: island_id.clone(),
+                            entity: entity.clone(),
+                            record_id: record_id.clone(),
+                        });
+                    }
+                }
+            }
+            tx.commit()?;
+        }
+
+        inner.clock = clock;
+        inner.ulid = ulid;
+        Ok(BatchMutationOutcome {
+            created_ids,
+            updated_ids,
+            deleted_ids,
+            undo_entries,
+        })
+    }
+
+    /// Reverts a batch previously committed by [`HolmStorage::apply_batch_mutations_tx`] in a
+    /// single atomic SQLite transaction (in reverse order).
+    pub fn undo_batch_mutations_tx(
+        &self,
+        undo_entries: &[BatchMutationUndoEntry],
+        now_ms: i64,
+    ) -> Result<usize> {
+        if undo_entries.is_empty() {
+            return Ok(0);
+        }
+        let mut inner = self.lock_inner()?;
+        let mut clock = inner.clock.clone();
+        let mut ulid = inner.ulid.clone();
+        let mut reverted = 0usize;
+
+        {
+            let tx = inner.conn.transaction()?;
+            for entry in undo_entries.iter().rev() {
+                match entry {
+                    BatchMutationUndoEntry::RevertCreate {
+                        island_id,
+                        entity,
+                        record_id,
+                    } => {
+                        let op_id = ulid.next_for_ms(now_ms);
+                        let hlc_ts = clock.tick(now_ms);
+                        let affected = tx.execute(
+                            "UPDATE records
+                             SET deleted_at = ?1, updated_at = ?1, hlc_ts = ?2, deleted_hlc = ?2
+                             WHERE island_id = ?3 AND entity = ?4 AND record_id = ?5 AND deleted_at IS NULL",
+                            params![now_ms, hlc_ts, island_id, entity, record_id],
+                        )?;
+                        if affected > 0 {
+                            let oplog_payload = serde_json::to_string(&json!({
+                                "entity": entity,
+                                "record_id": record_id,
+                                "deleted_at": now_ms,
+                                "hlc_ts": hlc_ts,
+                            }))?;
+                            tx.execute(
+                                "INSERT INTO oplog (op_id, island_id, hlc_ts, op_kind, payload_json, synced_at)
+                                 VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+                                params![op_id, island_id, hlc_ts, op_kind::RECORD_DELETE, oplog_payload],
+                            )?;
+                            reverted += 1;
+                        }
+                    }
+                    BatchMutationUndoEntry::RevertUpdate {
+                        island_id,
+                        entity,
+                        record_id,
+                        schema_rev,
+                        previous_payload,
+                        binding,
+                    } => {
+                        let existing = tx
+                            .query_row(
+                                "SELECT island_id, entity, record_id, schema_rev,
+                                        payload_json, field_hlcs_json,
+                                        idx_text_1, idx_num_1, idx_ts_1,
+                                        hlc_ts, created_at, updated_at, deleted_at
+                                 FROM records
+                                 WHERE island_id = ?1 AND entity = ?2 AND record_id = ?3",
+                                params![island_id, entity, record_id],
+                                read_raw_record_row,
+                            )
+                            .optional()?;
+                        if let Some(existing) = existing {
+                            let op_id = ulid.next_for_ms(now_ms);
+                            let hlc_ts = clock.tick(now_ms);
+                            let mut field_hlcs = BTreeMap::new();
+                            for key in previous_payload.keys() {
+                                field_hlcs.insert(key.clone(), hlc_ts.clone());
+                            }
+                            let (idx_text_1, idx_num_1, idx_ts_1) =
+                                binding.extract(previous_payload);
+                            let payload_json = serde_json::to_string(previous_payload)?;
+                            let field_hlcs_json = serde_json::to_string(&field_hlcs)?;
+                            tx.execute(
+                                "UPDATE records
+                                 SET schema_rev = ?1, payload_json = ?2, field_hlcs_json = ?3,
+                                     idx_text_1 = ?4, idx_num_1 = ?5, idx_ts_1 = ?6,
+                                     hlc_ts = ?7, updated_at = ?8
+                                 WHERE island_id = ?9 AND entity = ?10 AND record_id = ?11",
+                                params![
+                                    schema_rev,
+                                    payload_json,
+                                    field_hlcs_json,
+                                    idx_text_1,
+                                    idx_num_1,
+                                    idx_ts_1,
+                                    hlc_ts,
+                                    now_ms,
+                                    island_id,
+                                    entity,
+                                    record_id,
+                                ],
+                            )?;
+                            let oplog_payload = serde_json::to_string(&json!({
+                                "entity": entity,
+                                "record_id": record_id,
+                                "schema_rev": schema_rev,
+                                "changed_fields": previous_payload,
+                                "field_hlcs": field_hlcs,
+                                "hlc_ts": hlc_ts,
+                                "created_at": existing.created_at,
+                                "updated_at": now_ms,
+                                "is_create": false,
+                            }))?;
+                            tx.execute(
+                                "INSERT INTO oplog (op_id, island_id, hlc_ts, op_kind, payload_json, synced_at)
+                                 VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+                                params![op_id, island_id, hlc_ts, op_kind::RECORD_UPSERT, oplog_payload],
+                            )?;
+                            reverted += 1;
+                        }
+                    }
+                    BatchMutationUndoEntry::RevertDelete {
+                        island_id,
+                        entity,
+                        record_id,
+                    } => {
+                        let existing = tx
+                            .query_row(
+                                "SELECT island_id, entity, record_id, schema_rev,
+                                        payload_json, field_hlcs_json,
+                                        idx_text_1, idx_num_1, idx_ts_1,
+                                        hlc_ts, created_at, updated_at, deleted_at
+                                 FROM records
+                                 WHERE island_id = ?1 AND entity = ?2 AND record_id = ?3 AND deleted_at IS NOT NULL",
+                                params![island_id, entity, record_id],
+                                read_raw_record_row,
+                            )
+                            .optional()?;
+                        if let Some(existing) = existing {
+                            let op_id = ulid.next_for_ms(now_ms);
+                            let hlc_ts = clock.tick(now_ms);
+                            let payload = existing.payload()?;
+                            let mut field_hlcs = BTreeMap::new();
+                            for key in payload.keys() {
+                                field_hlcs.insert(key.clone(), hlc_ts.clone());
+                            }
+                            let field_hlcs_json = serde_json::to_string(&field_hlcs)?;
+                            tx.execute(
+                                "UPDATE records
+                                 SET deleted_at = NULL, deleted_hlc = NULL,
+                                     updated_at = ?1, hlc_ts = ?2, field_hlcs_json = ?3
+                                 WHERE island_id = ?4 AND entity = ?5 AND record_id = ?6",
+                                params![
+                                    now_ms,
+                                    hlc_ts,
+                                    field_hlcs_json,
+                                    island_id,
+                                    entity,
+                                    record_id
+                                ],
+                            )?;
+                            let oplog_payload = serde_json::to_string(&json!({
+                                "entity": entity,
+                                "record_id": record_id,
+                                "schema_rev": existing.schema_rev,
+                                "changed_fields": payload,
+                                "field_hlcs": field_hlcs,
+                                "hlc_ts": hlc_ts,
+                                "created_at": existing.created_at,
+                                "updated_at": now_ms,
+                                "is_create": false,
+                            }))?;
+                            tx.execute(
+                                "INSERT INTO oplog (op_id, island_id, hlc_ts, op_kind, payload_json, synced_at)
+                                 VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+                                params![op_id, island_id, hlc_ts, op_kind::RECORD_UPSERT, oplog_payload],
+                            )?;
+                            reverted += 1;
+                        }
+                    }
+                }
+            }
+            tx.commit()?;
+        }
+
+        inner.clock = clock;
+        inner.ulid = ulid;
+        Ok(reverted)
     }
 
     /// Re-extract `idx_text_1`, `idx_num_1`, `idx_ts_1` from `payload_json` for all records of

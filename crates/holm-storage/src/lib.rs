@@ -4,6 +4,7 @@ mod export;
 mod hlc;
 mod local_v4;
 mod local_v6;
+mod local_v7;
 mod memory;
 mod records;
 mod revisions;
@@ -35,10 +36,15 @@ pub use local_v6::{
     McpAuditLogEntry, McpIslandPermission, NewMcpAuditLogEntry, StoredThemePack,
     MAX_MCP_AUDIT_LOG_ROWS, SCHEMA_V6_DDL,
 };
+pub use local_v7::{
+    AgentMessageRow, AgentOneShotReminderRow, AgentSessionRow, AgentTodoRow, NewAgentMessage,
+    MAX_AGENT_SESSIONS_PER_SCOPE, MAX_AGENT_UI_META_BYTES, SCHEMA_V7_DDL,
+};
 pub use memory::{
     validate_memory_input, MemoryCategory, MemorySyncTx, ShaperMemory, GLOBAL_PREFS_ISLAND_ID,
     MAX_MEMORY_CONTENT_CHARS, MAX_MEMORY_KEY_SLUG_CHARS, META_MEMORY_SYNC_V2_RESCAN_DONE,
 };
+pub use records::{BatchMutationOp, BatchMutationOutcome, BatchMutationUndoEntry};
 pub use schema::{
     SCHEMA_DDL, SCHEMA_V2_DDL, SCHEMA_V3_DDL, SCHEMA_V4_DDL, SCHEMA_V5_DDL, SCHEMA_VERSION,
 };

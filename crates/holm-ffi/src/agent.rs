@@ -1,0 +1,822 @@
+//! Flat UniFFI bindings for HolmAgentCore (v0.5.0 Phase-0).
+//!
+//! Includes safe root-contained `export_html` and `sync_markdown` confirmation execution
+//! (Design v3 P1-2 / P1-3 / P1-4) so `holm-agent-bridge` stays free of `holm-html`.
+
+use std::collections::BTreeMap;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Component, Path, PathBuf};
+
+use holm_agent_bridge::{
+    agent_tool_schemas_json as bridge_agent_tool_schemas_json, build_smart_form_prompt_context,
+    dispatch_agent_tool, extract_smart_form_offline, render_compact_tools_menu, undo_agent_action,
+    validate_and_merge_smart_form_fill, AgentMarkdownConflictPolicy, AgentPendingItem,
+    AgentToolContext, AgentToolProfile, AgentToolSideEffect, AgentUndoEntry, SmartFormFieldSource,
+    SmartFormMode, AGENT_LOOP_SYSTEM_PROMPT,
+};
+use holm_html::{
+    export_island_html as html_export_island, export_island_html_from_ir_with_media,
+    HtmlExportMode, HtmlExportOptions, HtmlLocale,
+};
+use holm_ir::IslandIr;
+use holm_runtime::ir_entity_binding;
+use holm_runtime::markdown_interop::{
+    export_records_to_markdown_folder, sync_markdown_folder, SyncRecordData,
+};
+use holm_storage::{AgentMessageRow, AgentSessionRow, AgentTodoRow, NewAgentMessage};
+use serde_json::Value;
+
+use crate::{FfiMarkdownConflictPolicy, HolmEngine, HolmFfiError};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiAgentToolProfile {
+    Full,
+    Core,
+}
+
+impl From<FfiAgentToolProfile> for AgentToolProfile {
+    fn from(v: FfiAgentToolProfile) -> Self {
+        match v {
+            FfiAgentToolProfile::Full => Self::Full,
+            FfiAgentToolProfile::Core => Self::Core,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiAgentToolSideEffect {
+    Read,
+    WriteUndoable,
+    SandboxPreview,
+    BatchConfirm,
+}
+
+impl From<AgentToolSideEffect> for FfiAgentToolSideEffect {
+    fn from(v: AgentToolSideEffect) -> Self {
+        match v {
+            AgentToolSideEffect::Read => Self::Read,
+            AgentToolSideEffect::WriteUndoable => Self::WriteUndoable,
+            AgentToolSideEffect::SandboxPreview => Self::SandboxPreview,
+            AgentToolSideEffect::BatchConfirm => Self::BatchConfirm,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiAgentToolContext {
+    pub active_island_id: Option<String>,
+    pub focused_node_id: Option<String>,
+    pub focused_record_id: Option<String>,
+    pub attached_image_ref: Option<String>,
+    pub allowed_export_roots: Vec<String>,
+    pub session_id: Option<String>,
+    pub now_ms: i64,
+    pub tz_offset_secs: i32,
+    pub locale: String,
+    pub run_mutation_count: u32,
+    pub platform_uses_file_picker: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiAgentToolOutput {
+    pub ok: bool,
+    pub tool_name: String,
+    pub side_effect: FfiAgentToolSideEffect,
+    pub payload_json: String,
+    pub undo_token: Option<String>,
+    pub preview_id: Option<String>,
+    pub error_code: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiAgentSession {
+    pub session_id: String,
+    pub island_id: Option<String>,
+    pub title: String,
+    pub compact_summary: Option<String>,
+    pub is_active: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+impl From<AgentSessionRow> for FfiAgentSession {
+    fn from(v: AgentSessionRow) -> Self {
+        Self {
+            session_id: v.session_id,
+            island_id: v.island_id,
+            title: v.title,
+            compact_summary: v.compact_summary,
+            is_active: v.is_active,
+            created_at: v.created_at,
+            updated_at: v.updated_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiAgentMessage {
+    pub message_id: String,
+    pub session_id: String,
+    pub seq: i64,
+    pub role: String,
+    pub content_text: String,
+    pub tool_calls_json: Option<String>,
+    pub tool_call_id: Option<String>,
+    pub tool_name: Option<String>,
+    pub ui_meta_json: Option<String>,
+    pub is_compacted: bool,
+    pub created_at: i64,
+}
+
+impl From<AgentMessageRow> for FfiAgentMessage {
+    fn from(v: AgentMessageRow) -> Self {
+        Self {
+            message_id: v.message_id,
+            session_id: v.session_id,
+            seq: v.seq,
+            role: v.role,
+            content_text: v.content_text,
+            tool_calls_json: v.tool_calls_json,
+            tool_call_id: v.tool_call_id,
+            tool_name: v.tool_name,
+            ui_meta_json: v.ui_meta_json,
+            is_compacted: v.is_compacted,
+            created_at: v.created_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiAgentTodo {
+    pub todo_id: String,
+    pub title: String,
+    pub note: Option<String>,
+    pub island_id: Option<String>,
+    pub due_at_ms: Option<i64>,
+    pub status: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub completed_at: Option<i64>,
+}
+
+impl From<AgentTodoRow> for FfiAgentTodo {
+    fn from(v: AgentTodoRow) -> Self {
+        Self {
+            todo_id: v.todo_id,
+            title: v.title,
+            note: v.note,
+            island_id: v.island_id,
+            due_at_ms: v.due_at_ms,
+            status: v.status,
+            created_at: v.created_at,
+            updated_at: v.updated_at,
+            completed_at: v.completed_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiSmartFormMode {
+    FromText,
+    CompleteEmpty,
+    FromImage,
+}
+
+impl From<FfiSmartFormMode> for SmartFormMode {
+    fn from(v: FfiSmartFormMode) -> Self {
+        match v {
+            FfiSmartFormMode::FromText => Self::FromText,
+            FfiSmartFormMode::CompleteEmpty => Self::CompleteEmpty,
+            FfiSmartFormMode::FromImage => Self::FromImage,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiSmartFormFieldSource {
+    Manual,
+    Extracted,
+    Estimated,
+}
+
+impl From<SmartFormFieldSource> for FfiSmartFormFieldSource {
+    fn from(v: SmartFormFieldSource) -> Self {
+        match v {
+            SmartFormFieldSource::Manual => Self::Manual,
+            SmartFormFieldSource::Extracted => Self::Extracted,
+            SmartFormFieldSource::Estimated => Self::Estimated,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiSmartFormFillResult {
+    pub result_json: String,
+    pub diagnostics: Vec<String>,
+    pub is_offline_fallback: bool,
+}
+
+/// Explicitly maps `AgentMarkdownConflictPolicy` to `FfiMarkdownConflictPolicy` (`PreferFile`, `PreferHolm`, `Skip`).
+fn map_agent_md_policy(p: AgentMarkdownConflictPolicy) -> FfiMarkdownConflictPolicy {
+    match p {
+        AgentMarkdownConflictPolicy::PreferFile => FfiMarkdownConflictPolicy::PreferFile,
+        AgentMarkdownConflictPolicy::PreferHolm => FfiMarkdownConflictPolicy::PreferHolm,
+        AgentMarkdownConflictPolicy::Skip => FfiMarkdownConflictPolicy::Skip,
+    }
+}
+
+/// Validates that `target` has no `..` traversal components, no symlink segments, and resides
+/// strictly inside one of `allowed_roots` after canonicalization.
+pub fn validate_path_in_allowed_roots(
+    target: &str,
+    allowed_roots: &[String],
+    require_html_ext: bool,
+) -> Result<PathBuf, HolmFfiError> {
+    if target.trim().is_empty() || allowed_roots.is_empty() {
+        return Err(HolmFfiError::InvalidInput {
+            message: "target path and allowed_roots must not be empty".to_string(),
+        });
+    }
+    let path = Path::new(target);
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(HolmFfiError::InvalidInput {
+            message: "path traversal ('..') is forbidden".to_string(),
+        });
+    }
+    if require_html_ext {
+        let is_html = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("html"));
+        if !is_html {
+            return Err(HolmFfiError::InvalidInput {
+                message: "export_html target must end with .html".to_string(),
+            });
+        }
+    }
+
+    // Refuse symlinks on the target itself if it already exists.
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() {
+            return Err(HolmFfiError::InvalidInput {
+                message: "refusing to write through a symlink".to_string(),
+            });
+        }
+    }
+
+    let candidate_canonical = if path.exists() {
+        fs::canonicalize(path).map_err(|e| HolmFfiError::InvalidInput {
+            message: format!("failed to canonicalize target path: {e}"),
+        })?
+    } else {
+        let parent = path.parent().ok_or_else(|| HolmFfiError::InvalidInput {
+            message: "target path has no parent directory".to_string(),
+        })?;
+        let file_name = path.file_name().ok_or_else(|| HolmFfiError::InvalidInput {
+            message: "target path has no file name".to_string(),
+        })?;
+        if let Ok(meta) = fs::symlink_metadata(parent) {
+            if meta.file_type().is_symlink() {
+                return Err(HolmFfiError::InvalidInput {
+                    message: "refusing to write under a symlink directory".to_string(),
+                });
+            }
+        }
+        let canon_parent = fs::canonicalize(parent).map_err(|e| HolmFfiError::InvalidInput {
+            message: format!("parent directory does not exist or cannot be resolved: {e}"),
+        })?;
+        canon_parent.join(file_name)
+    };
+
+    for root in allowed_roots {
+        if let Ok(canon_root) = fs::canonicalize(Path::new(root)) {
+            if candidate_canonical.starts_with(&canon_root) {
+                return Ok(candidate_canonical);
+            }
+        }
+    }
+
+    Err(HolmFfiError::InvalidInput {
+        message: "target path is outside user-authorized root directories".to_string(),
+    })
+}
+
+fn write_file_no_follow(path: &Path, bytes: &[u8]) -> Result<(), HolmFfiError> {
+    let mut opts = OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        const O_NOFOLLOW: i32 = 0x0100;
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        const O_NOFOLLOW: i32 = 0x0002_0000;
+        opts.custom_flags(O_NOFOLLOW);
+    }
+    let mut file = opts.open(path).map_err(|e| HolmFfiError::Runtime {
+        message: format!("failed to open export file safely: {e}"),
+    })?;
+    file.write_all(bytes).map_err(|e| HolmFfiError::Runtime {
+        message: format!("failed to write export file: {e}"),
+    })?;
+    file.sync_all().map_err(|e| HolmFfiError::Runtime {
+        message: format!("failed to fsync export file: {e}"),
+    })?;
+    Ok(())
+}
+
+#[uniffi::export]
+pub fn agent_system_prompt() -> String {
+    AGENT_LOOP_SYSTEM_PROMPT.to_string()
+}
+
+#[uniffi::export]
+pub fn agent_tool_schemas_json(profile: FfiAgentToolProfile) -> String {
+    bridge_agent_tool_schemas_json(profile.into())
+}
+
+#[uniffi::export]
+pub fn agent_compact_tools_menu(profile: FfiAgentToolProfile) -> String {
+    render_compact_tools_menu(profile.into())
+}
+
+#[uniffi::export]
+impl HolmEngine {
+    pub fn dispatch_agent_tool(
+        &self,
+        ctx: FfiAgentToolContext,
+        tool_name: String,
+        args_json: String,
+    ) -> Result<FfiAgentToolOutput, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        let mut agent_state = self.agent_state.lock().map_err(|_| HolmFfiError::Runtime {
+            message: "agent state lock poisoned".to_string(),
+        })?;
+        let core_ctx = AgentToolContext {
+            active_island_id: ctx.active_island_id,
+            focused_node_id: ctx.focused_node_id,
+            focused_record_id: ctx.focused_record_id,
+            attached_image_ref: ctx.attached_image_ref,
+            attachments_root: storage.attachments_root().map(Path::to_path_buf),
+            allowed_export_roots: ctx
+                .allowed_export_roots
+                .into_iter()
+                .map(PathBuf::from)
+                .collect(),
+            session_id: ctx.session_id,
+            now_ms: ctx.now_ms,
+            tz_offset_secs: ctx.tz_offset_secs,
+            locale: ctx.locale,
+            run_mutation_count: ctx.run_mutation_count,
+            platform_uses_file_picker: ctx.platform_uses_file_picker,
+        };
+        let out = dispatch_agent_tool(
+            &storage,
+            &mut agent_state,
+            &core_ctx,
+            &tool_name,
+            &args_json,
+        );
+        Ok(FfiAgentToolOutput {
+            ok: out.ok,
+            tool_name: out.tool_name,
+            side_effect: out.side_effect.into(),
+            payload_json: out.payload_json,
+            undo_token: out.undo_token,
+            preview_id: out.preview_id,
+            error_code: out.error_code,
+        })
+    }
+
+    pub fn undo_agent_action(&self, undo_token: String, now_ms: i64) -> Result<bool, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        let mut agent_state = self.agent_state.lock().map_err(|_| HolmFfiError::Runtime {
+            message: "agent state lock poisoned".to_string(),
+        })?;
+        undo_agent_action(&storage, &mut agent_state, &undo_token, now_ms)
+            .map_err(|message| HolmFfiError::Runtime { message })
+    }
+
+    pub fn confirm_agent_batch_mutation(
+        &self,
+        preview_id: String,
+        now_ms: i64,
+    ) -> Result<String, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        let mut agent_state = self.agent_state.lock().map_err(|_| HolmFfiError::Runtime {
+            message: "agent state lock poisoned".to_string(),
+        })?;
+        let Some(AgentPendingItem::BatchConfirm { ops, .. }) =
+            agent_state.pending.remove(&preview_id)
+        else {
+            return Err(HolmFfiError::NotFound {
+                message: format!("pending batch preview not found: {preview_id}"),
+            });
+        };
+        let outcome = storage.apply_batch_mutations_tx(&ops, now_ms)?;
+        let undo_token = agent_state.insert_undo(AgentUndoEntry::Batch {
+            entries: outcome.undo_entries,
+        });
+        Ok(undo_token)
+    }
+
+    /// Compiles and safely writes a confirmed `export_html` proposal inside `allowed_roots`.
+    pub fn confirm_agent_export_html(
+        &self,
+        preview_id: String,
+        target_path: String,
+        allowed_roots: Vec<String>,
+        now_ms: i64,
+        tz_offset_secs: i32,
+    ) -> Result<String, HolmFfiError> {
+        let safe_path = validate_path_in_allowed_roots(&target_path, &allowed_roots, true)?;
+        let (island_id, mode, locale) = {
+            let mut agent_state = self.agent_state.lock().map_err(|_| HolmFfiError::Runtime {
+                message: "agent state lock poisoned".to_string(),
+            })?;
+            let Some(AgentPendingItem::ExportHtmlConfirm {
+                island_id,
+                mode,
+                locale,
+                ..
+            }) = agent_state.pending.remove(&preview_id)
+            else {
+                return Err(HolmFfiError::NotFound {
+                    message: format!("pending export_html preview not found: {preview_id}"),
+                });
+            };
+            (island_id, mode, locale)
+        };
+        let storage = self.lock_storage()?;
+        let opts = HtmlExportOptions {
+            mode: if mode == "full_archive" {
+                HtmlExportMode::FullArchive
+            } else {
+                HtmlExportMode::TemplateSynthetic
+            },
+            locale: HtmlLocale::from_tag(&locale),
+            now_ms,
+            tz_offset_secs,
+        };
+        let res = match opts.mode {
+            HtmlExportMode::TemplateSynthetic => html_export_island(&storage, &island_id, opts)?,
+            HtmlExportMode::FullArchive => {
+                let rev = storage.get_head_revision(&island_id)?;
+                let ir: IslandIr =
+                    serde_json::from_str(&rev.ir_json).map_err(|e| HolmFfiError::Runtime {
+                        message: format!("invalid head IR JSON: {e}"),
+                    })?;
+                let mut thumbs = BTreeMap::new();
+                if let Some(root) = storage.attachments_root() {
+                    for att_id in storage.list_island_attachment_ids(&island_id)? {
+                        if let Ok(Some((bytes, _))) =
+                            storage.read_media_attachment_bytes(root, &att_id, true)
+                        {
+                            thumbs.insert(att_id, bytes);
+                        }
+                    }
+                }
+                export_island_html_from_ir_with_media(&ir, Some(&storage), opts, Some(&thumbs))?
+            }
+        };
+        write_file_no_follow(&safe_path, res.html_content.as_bytes())?;
+        Ok(safe_path.to_string_lossy().to_string())
+    }
+
+    /// Executes a confirmed `sync_markdown` proposal inside `allowed_roots`,
+    /// explicitly mapping `AgentMarkdownConflictPolicy` -> `FfiMarkdownConflictPolicy::{PreferFile, PreferHolm, Skip}`.
+    pub fn confirm_agent_sync_markdown(
+        &self,
+        preview_id: String,
+        target_folder: String,
+        allowed_roots: Vec<String>,
+        now_ms: i64,
+    ) -> Result<String, HolmFfiError> {
+        let safe_folder = validate_path_in_allowed_roots(&target_folder, &allowed_roots, false)?;
+        let (island_id, entity, direction, policy) = {
+            let mut agent_state = self.agent_state.lock().map_err(|_| HolmFfiError::Runtime {
+                message: "agent state lock poisoned".to_string(),
+            })?;
+            let Some(AgentPendingItem::SyncMarkdownConfirm {
+                island_id,
+                entity,
+                direction,
+                policy,
+                ..
+            }) = agent_state.pending.remove(&preview_id)
+            else {
+                return Err(HolmFfiError::NotFound {
+                    message: format!("pending sync_markdown preview not found: {preview_id}"),
+                });
+            };
+            (island_id, entity, direction, policy)
+        };
+        let ffi_policy = map_agent_md_policy(policy);
+        let storage = self.lock_storage()?;
+        let head = storage.get_head_revision(&island_id)?;
+        let ir: IslandIr =
+            serde_json::from_str(&head.ir_json).map_err(|e| HolmFfiError::Runtime {
+                message: format!("invalid head IR JSON: {e}"),
+            })?;
+        let spec = ir
+            .schema
+            .entities
+            .get(&entity)
+            .ok_or_else(|| HolmFfiError::NotFound {
+                message: format!("entity not found: {entity}"),
+            })?;
+        let stored_records = storage.list_records(&island_id, &entity, None)?;
+        let sync_records: Vec<SyncRecordData> = stored_records
+            .into_iter()
+            .map(|r| SyncRecordData {
+                record_id: r.record_id,
+                updated_at: r.updated_at,
+                fields: r.payload,
+            })
+            .collect();
+        let report_json = if direction == "export" {
+            let rep = export_records_to_markdown_folder(
+                &safe_folder,
+                &island_id,
+                &entity,
+                spec,
+                &sync_records,
+                now_ms,
+            )
+            .map_err(|e| HolmFfiError::Runtime {
+                message: e.to_string(),
+            })?;
+            serde_json::to_string(&rep).unwrap_or_else(|_| "{}".to_string())
+        } else {
+            let outcome = sync_markdown_folder(
+                &safe_folder,
+                &island_id,
+                &entity,
+                spec,
+                &sync_records,
+                ffi_policy.into(),
+                now_ms,
+            )
+            .map_err(|e| HolmFfiError::Runtime {
+                message: e.to_string(),
+            })?;
+            if !outcome.upserts_to_holm.is_empty() {
+                let binding = ir_entity_binding(&ir, &entity);
+                for upsert in outcome.upserts_to_holm {
+                    if let Some(rec_id) = upsert.existing_record_id {
+                        storage.update_record(
+                            &island_id,
+                            &entity,
+                            &rec_id,
+                            head.schema_rev,
+                            upsert.fields,
+                            &binding,
+                            now_ms,
+                        )?;
+                    } else {
+                        storage.insert_record(
+                            &island_id,
+                            &entity,
+                            head.schema_rev,
+                            upsert.fields,
+                            &binding,
+                            now_ms,
+                        )?;
+                    }
+                }
+            }
+            serde_json::to_string(&outcome.report).unwrap_or_else(|_| "{}".to_string())
+        };
+        Ok(report_json)
+    }
+
+    // --- SQLite v7 session & todo CRUD ---
+
+    pub fn create_agent_session(
+        &self,
+        island_id: Option<String>,
+        title: String,
+        now_ms: i64,
+    ) -> Result<FfiAgentSession, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        Ok(storage
+            .create_agent_session(island_id.as_deref(), &title, now_ms)?
+            .into())
+    }
+
+    pub fn get_active_agent_session(
+        &self,
+        island_id: Option<String>,
+    ) -> Result<Option<FfiAgentSession>, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        Ok(storage
+            .get_active_agent_session(island_id.as_deref())?
+            .map(Into::into))
+    }
+
+    pub fn list_agent_sessions(
+        &self,
+        island_id: Option<String>,
+        limit: u32,
+    ) -> Result<Vec<FfiAgentSession>, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        Ok(storage
+            .list_agent_sessions(island_id.as_deref(), limit)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    pub fn delete_agent_session(&self, session_id: String) -> Result<bool, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        Ok(storage.delete_agent_session(&session_id)?)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn append_agent_message(
+        &self,
+        session_id: String,
+        role: String,
+        content_text: String,
+        tool_calls_json: Option<String>,
+        tool_call_id: Option<String>,
+        tool_name: Option<String>,
+        ui_meta_json: Option<String>,
+        now_ms: i64,
+    ) -> Result<FfiAgentMessage, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        Ok(storage
+            .append_agent_message(NewAgentMessage {
+                session_id: &session_id,
+                role: &role,
+                content_text: &content_text,
+                tool_calls_json: tool_calls_json.as_deref(),
+                tool_call_id: tool_call_id.as_deref(),
+                tool_name: tool_name.as_deref(),
+                ui_meta_json: ui_meta_json.as_deref(),
+                created_at: now_ms,
+            })?
+            .into())
+    }
+
+    pub fn list_agent_messages(
+        &self,
+        session_id: String,
+    ) -> Result<Vec<FfiAgentMessage>, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        Ok(storage
+            .list_agent_messages(&session_id)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    pub fn list_agent_todos(
+        &self,
+        status_filter: Option<String>,
+        island_id: Option<String>,
+        limit: u32,
+    ) -> Result<Vec<FfiAgentTodo>, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        Ok(storage
+            .list_agent_todos(status_filter.as_deref(), island_id.as_deref(), limit)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    pub fn create_agent_todo(
+        &self,
+        title: String,
+        note: Option<String>,
+        island_id: Option<String>,
+        due_at_ms: Option<i64>,
+        now_ms: i64,
+    ) -> Result<FfiAgentTodo, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        Ok(storage
+            .create_agent_todo(
+                &title,
+                note.as_deref(),
+                island_id.as_deref(),
+                due_at_ms,
+                now_ms,
+            )?
+            .into())
+    }
+
+    pub fn update_agent_todo_status(
+        &self,
+        todo_id: String,
+        status: String,
+        now_ms: i64,
+    ) -> Result<bool, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        Ok(storage.update_agent_todo_status(&todo_id, &status, now_ms)?)
+    }
+
+    // --- Smart form fill helpers ---
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn build_smart_form_prompt_context(
+        &self,
+        island_id: String,
+        entity: String,
+        mode: FfiSmartFormMode,
+        user_input: String,
+        current_values_json: String,
+        now_ms: i64,
+        tz_offset_secs: i32,
+    ) -> Result<String, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        let head = storage.get_head_revision(&island_id)?;
+        let ir: IslandIr =
+            serde_json::from_str(&head.ir_json).map_err(|e| HolmFfiError::Runtime {
+                message: format!("invalid head IR JSON: {e}"),
+            })?;
+        let spec = ir
+            .schema
+            .entities
+            .get(&entity)
+            .ok_or_else(|| HolmFfiError::NotFound {
+                message: format!("entity not found: {entity}"),
+            })?;
+        let current: BTreeMap<String, Value> =
+            serde_json::from_str(&current_values_json).unwrap_or_default();
+        let memories = storage.list_shaper_memories(false).unwrap_or_default();
+        Ok(build_smart_form_prompt_context(
+            &entity,
+            spec,
+            mode.into(),
+            &user_input,
+            &current,
+            &memories,
+            now_ms,
+            tz_offset_secs,
+        ))
+    }
+
+    pub fn validate_and_merge_smart_form_fill(
+        &self,
+        island_id: String,
+        entity: String,
+        current_values_json: String,
+        raw_model_json: String,
+    ) -> Result<FfiSmartFormFillResult, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        let head = storage.get_head_revision(&island_id)?;
+        let ir: IslandIr =
+            serde_json::from_str(&head.ir_json).map_err(|e| HolmFfiError::Runtime {
+                message: format!("invalid head IR JSON: {e}"),
+            })?;
+        let spec = ir
+            .schema
+            .entities
+            .get(&entity)
+            .ok_or_else(|| HolmFfiError::NotFound {
+                message: format!("entity not found: {entity}"),
+            })?;
+        let current: BTreeMap<String, Value> =
+            serde_json::from_str(&current_values_json).unwrap_or_default();
+        let res = validate_and_merge_smart_form_fill(spec, &current, &raw_model_json);
+        Ok(FfiSmartFormFillResult {
+            result_json: serde_json::to_string(&res).unwrap_or_else(|_| "{}".to_string()),
+            diagnostics: res.diagnostics,
+            is_offline_fallback: res.is_offline_fallback,
+        })
+    }
+
+    pub fn extract_smart_form_offline(
+        &self,
+        island_id: String,
+        entity: String,
+        current_values_json: String,
+        raw_text: String,
+        now_ms: i64,
+        tz_offset_secs: i32,
+    ) -> Result<FfiSmartFormFillResult, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        let head = storage.get_head_revision(&island_id)?;
+        let ir: IslandIr =
+            serde_json::from_str(&head.ir_json).map_err(|e| HolmFfiError::Runtime {
+                message: format!("invalid head IR JSON: {e}"),
+            })?;
+        let spec = ir
+            .schema
+            .entities
+            .get(&entity)
+            .ok_or_else(|| HolmFfiError::NotFound {
+                message: format!("entity not found: {entity}"),
+            })?;
+        let current: BTreeMap<String, Value> =
+            serde_json::from_str(&current_values_json).unwrap_or_default();
+        let res =
+            extract_smart_form_offline(&entity, spec, &current, &raw_text, now_ms, tz_offset_secs);
+        Ok(FfiSmartFormFillResult {
+            result_json: serde_json::to_string(&res).unwrap_or_else(|_| "{}".to_string()),
+            diagnostics: res.diagnostics,
+            is_offline_fallback: res.is_offline_fallback,
+        })
+    }
+}

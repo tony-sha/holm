@@ -575,3 +575,179 @@ pub fn hub_map_llm_error(
     )
     .into()
 }
+
+// =============================================================================
+// v0.5.0 HolmAgentCore multi-turn, tool-calling, SSE & multimodal codecs
+// =============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiAgentMessageRole {
+    System,
+    User,
+    Assistant,
+    Tool,
+}
+
+impl From<FfiAgentMessageRole> for holm_model_hub::AgentMessageRole {
+    fn from(v: FfiAgentMessageRole) -> Self {
+        match v {
+            FfiAgentMessageRole::System => Self::System,
+            FfiAgentMessageRole::User => Self::User,
+            FfiAgentMessageRole::Assistant => Self::Assistant,
+            FfiAgentMessageRole::Tool => Self::Tool,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiAgentToolCall {
+    pub id: String,
+    pub name: String,
+    pub args_json: String,
+}
+
+impl From<FfiAgentToolCall> for holm_model_hub::AgentToolCall {
+    fn from(v: FfiAgentToolCall) -> Self {
+        Self {
+            id: v.id,
+            name: v.name,
+            args_json: v.args_json,
+        }
+    }
+}
+
+impl From<holm_model_hub::AgentToolCall> for FfiAgentToolCall {
+    fn from(v: holm_model_hub::AgentToolCall) -> Self {
+        Self {
+            id: v.id,
+            name: v.name,
+            args_json: v.args_json,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiAgentChatMessage {
+    pub role: FfiAgentMessageRole,
+    pub content_text: String,
+    pub tool_calls: Vec<FfiAgentToolCall>,
+    pub tool_call_id: Option<String>,
+    pub tool_name: Option<String>,
+    pub image_data_url: Option<String>,
+}
+
+impl From<FfiAgentChatMessage> for holm_model_hub::AgentChatMessage {
+    fn from(v: FfiAgentChatMessage) -> Self {
+        Self {
+            role: v.role.into(),
+            content_text: v.content_text,
+            tool_calls: v.tool_calls.into_iter().map(Into::into).collect(),
+            tool_call_id: v.tool_call_id,
+            tool_name: v.tool_name,
+            image_data_url: v.image_data_url,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiAgentChatRequestParams {
+    pub protocol: FfiProtocolFamily,
+    pub base_url: String,
+    pub model_id: String,
+    pub system_prompt: String,
+    pub messages: Vec<FfiAgentChatMessage>,
+    pub tools_json: Option<String>,
+    pub stream: bool,
+    pub temperature: f64,
+    pub max_tokens: Option<u32>,
+    pub timeout_secs: u32,
+    pub has_api_key: bool,
+    pub is_reasoning_model: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiAgentChatResponse {
+    pub text: String,
+    pub tool_calls: Vec<FfiAgentToolCall>,
+    pub finish_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiAgentSseChunk {
+    pub text_delta: String,
+    pub tool_call_deltas: Vec<FfiAgentToolCall>,
+    pub done: bool,
+    pub finish_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiAgentChatParseOutcome {
+    Parsed { response: FfiAgentChatResponse },
+    Failed { error: FfiLlmMappedError },
+}
+
+#[uniffi::export]
+pub fn hub_build_agent_chat_request(
+    params: FfiAgentChatRequestParams,
+) -> Result<FfiLlmHttpRequestSpec, HolmFfiError> {
+    let inner = holm_model_hub::AgentChatRequestParams {
+        protocol: params.protocol.into(),
+        base_url: params.base_url,
+        model_id: params.model_id,
+        system_prompt: params.system_prompt,
+        messages: params.messages.into_iter().map(Into::into).collect(),
+        tools_json: params.tools_json,
+        stream: params.stream,
+        temperature: params.temperature,
+        max_tokens: params.max_tokens,
+        timeout_secs: params.timeout_secs,
+        has_api_key: params.has_api_key,
+        is_reasoning_model: params.is_reasoning_model,
+    };
+    holm_model_hub::build_agent_chat_request(&inner)
+        .map(Into::into)
+        .map_err(|e| HolmFfiError::InvalidInput {
+            message: e.to_string(),
+        })
+}
+
+#[uniffi::export]
+pub fn hub_parse_agent_chat_response(
+    protocol: FfiProtocolFamily,
+    raw_body: String,
+) -> FfiAgentChatParseOutcome {
+    match holm_model_hub::parse_agent_chat_response(protocol.into(), &raw_body) {
+        Ok(resp) => FfiAgentChatParseOutcome::Parsed {
+            response: FfiAgentChatResponse {
+                text: resp.text,
+                tool_calls: resp.tool_calls.into_iter().map(Into::into).collect(),
+                finish_reason: resp.finish_reason,
+            },
+        },
+        Err(err) => FfiAgentChatParseOutcome::Failed { error: err.into() },
+    }
+}
+
+#[uniffi::export]
+pub fn hub_parse_agent_sse_chunk(
+    protocol: FfiProtocolFamily,
+    data_line: String,
+) -> FfiAgentSseChunk {
+    let chunk = holm_model_hub::parse_agent_sse_chunk(protocol.into(), &data_line);
+    FfiAgentSseChunk {
+        text_delta: chunk.text_delta,
+        tool_call_deltas: chunk.tool_call_deltas.into_iter().map(Into::into).collect(),
+        done: chunk.done,
+        finish_reason: chunk.finish_reason,
+    }
+}
+
+#[uniffi::export]
+pub fn hub_should_fallback_to_json_protocol(http_status: Option<u16>, raw_body: String) -> bool {
+    holm_model_hub::should_fallback_to_json_protocol(http_status, &raw_body)
+}
+
+#[uniffi::export]
+pub fn hub_should_strip_images_on_error(http_status: Option<u16>, raw_body: String) -> bool {
+    holm_model_hub::should_strip_images_on_error(http_status, &raw_body)
+}

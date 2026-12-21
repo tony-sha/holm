@@ -1,8 +1,10 @@
 //! Five-stage Query DAG pipeline, flat Arena `ResolvedViewTree` builder, and declarative Action executor for Holm.
 
 pub mod action;
+pub mod agent_activity;
 pub mod arena;
 pub mod color_extract;
+pub mod dry_run_preview;
 pub mod error;
 pub mod evolution;
 pub mod import;
@@ -26,6 +28,10 @@ pub use action::{
     CrossIslandNavigation, CrossIslandStepOutcome, CrossIslandStepStatus, InsertedRecordRef,
     NavigationInstruction, ToastEffect, MAX_CROSS_ISLAND_DEPTH,
 };
+pub use agent_activity::{
+    collect_recent_activity, redact_attachment_ids, AgentActivityItem, AgentActivityReport,
+    DEFAULT_ACTIVITY_DAYS, DEFAULT_ACTIVITY_LIMIT, MAX_ACTIVITY_DAYS, MAX_ACTIVITY_LIMIT,
+};
 pub use arena::{
     build_resolved_arena, build_resolved_arena_with_queries, ChartPoint, ComparePairItem,
     CoverItem, DiffStatus, FilmstripItem, FlatNodeKind, FlatResolvedNode, HeatmapCell,
@@ -33,6 +39,9 @@ pub use arena::{
     ResolvedActionBinding, ResolvedArena, StampCell, TimelineEntry,
     CROSS_ISLAND_ENTITY_MISSING_CODE, CROSS_ISLAND_FIELD_MISSING_CODE,
     CROSS_ISLAND_SCHEMA_INCOMPATIBLE_CODE, CROSS_ISLAND_TARGET_MISSING_CODE,
+};
+pub use dry_run_preview::{
+    run_dry_run_preview, DryRunPreviewReport, EnumFilterMismatch, ViewHitSummary,
 };
 pub use error::{RuntimeError, StorageErrorKind};
 pub use holm_expr::{EvalClock, RefreshPolicy};
@@ -54,9 +63,10 @@ pub use query::{
 pub use reminders::{
     build_reminder_deep_link, compute_reminder_dedup_key, compute_reminder_schedule,
     defer_for_quiet_hours, evaluate_threshold_reminders, reminder_identifier, validate_reminders,
-    ReminderValidationError, ScheduledReminder, TriggeredReminder, DEFAULT_LEAD_TIME_HOUR,
-    DEFAULT_LEAD_TIME_MINUTE, DEFAULT_SCHEDULE_HORIZON_DAYS, IOS_PENDING_NOTIFICATION_QUOTA,
-    MAX_LEAD_DAYS, MAX_SCHEDULE_HORIZON_DAYS, REMINDER_IDENTIFIER_PREFIX,
+    ReminderValidationError, ScheduledReminder, TriggeredReminder,
+    AGENT_REMINDER_IDENTIFIER_PREFIX, DEFAULT_LEAD_TIME_HOUR, DEFAULT_LEAD_TIME_MINUTE,
+    DEFAULT_SCHEDULE_HORIZON_DAYS, IOS_PENDING_NOTIFICATION_QUOTA, MAX_LEAD_DAYS,
+    MAX_SCHEDULE_HORIZON_DAYS, REMINDER_IDENTIFIER_PREFIX,
 };
 pub use value::{
     coerce_and_validate_field, entity_field_defaults, entity_index_binding, expr_map_to_holm,

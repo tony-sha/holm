@@ -1,0 +1,383 @@
+//! Smart Form Fill contract for Holm v0.5.0 (Design v3 §3.6).
+//!
+//! Purely synchronous, zero-network, never auto-submits, never reads clipboard.
+//! Preserves non-empty manual fields silently (`Manual`), marks `Extracted` vs `Estimated`,
+//! clamps numeric values and quick-adjustment suggestions against schema `min`/`max`, and
+//! leaves the single optional self-heal retry to the host layer (`HolmAgentCore`).
+
+use std::collections::BTreeMap;
+
+use holm_ir::{EntitySpec, FieldType};
+use holm_runtime::quick_capture::parse_quick_capture;
+use holm_storage::ShaperMemory;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::context::estimate_tokens;
+
+/// Hard token cap for preference memories injected into smart form fill prompts.
+pub const SMART_FORM_MEMORY_TOKEN_LIMIT: usize = 150;
+
+/// Smart form fill invocation mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SmartFormMode {
+    FromText,
+    CompleteEmpty,
+    FromImage,
+}
+
+/// Provenance tag attached to each form field after filling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SmartFormFieldSource {
+    Manual,
+    Extracted,
+    Estimated,
+}
+
+/// Quick adjustment chip clamped against schema `min`/`max`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SmartFormQuickAdjustment {
+    pub field: String,
+    pub label: String,
+    pub value: Value,
+}
+
+/// Validated smart form fill result returned to Apple/Android UIs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SmartFormFillResult {
+    pub fields: BTreeMap<String, Value>,
+    pub sources: BTreeMap<String, SmartFormFieldSource>,
+    pub estimation_notes: BTreeMap<String, String>,
+    pub quick_adjustments: Vec<SmartFormQuickAdjustment>,
+    pub diagnostics: Vec<String>,
+    pub is_offline_fallback: bool,
+}
+
+/// Builds a minimal privacy-safe prompt payload containing ONLY current form schema,
+/// current non-empty field values, local time, and `<= 150` est tokens of preference memories.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn build_smart_form_prompt_context(
+    entity_name: &str,
+    entity_spec: &EntitySpec,
+    mode: SmartFormMode,
+    user_input: &str,
+    current_values: &BTreeMap<String, Value>,
+    memories: &[ShaperMemory],
+    now_ms: i64,
+    tz_offset_secs: i32,
+) -> String {
+    let mut mem_lines = Vec::new();
+    let mut used_tokens = 0usize;
+    for mem in memories {
+        if !mem.enabled || mem.deleted_at.is_some() {
+            continue;
+        }
+        let line = format!("- {}", mem.content);
+        let cost = estimate_tokens(&line);
+        if used_tokens + cost > SMART_FORM_MEMORY_TOKEN_LIMIT {
+            break;
+        }
+        used_tokens += cost;
+        mem_lines.push(line);
+    }
+
+    let fields_schema: BTreeMap<String, Value> = entity_spec
+        .fields
+        .iter()
+        .map(|(name, spec)| {
+            (
+                name.clone(),
+                json!({
+                    "type": spec.field_type,
+                    "required": spec.required,
+                    "values": spec.enum_values,
+                    "min": spec.min,
+                    "max": spec.max,
+                }),
+            )
+        })
+        .collect();
+
+    let payload = json!({
+        "entity": entity_name,
+        "mode": mode,
+        "now_ms": now_ms,
+        "tz_offset_secs": tz_offset_secs,
+        "schema": fields_schema,
+        "current_values": current_values,
+        "user_input": user_input,
+        "prefs": mem_lines,
+        "instructions": "Return JSON {\"fields\":{...},\"estimated\":[...],\"notes\":{...},\"quick_adjustments\":[{\"field\":\"...\",\"label\":\"...\",\"value\":...}]}. Never overwrite non-empty current_values."
+    });
+    serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string())
+}
+
+fn strip_numeric_unit(raw: &str) -> Option<f64> {
+    let trimmed = raw.trim();
+    let mut num = String::new();
+    let mut seen_dot = false;
+    for (idx, ch) in trimmed.char_indices() {
+        if ch.is_ascii_digit() || (ch == '-' && idx == 0) {
+            num.push(ch);
+        } else if ch == '.' && !seen_dot {
+            seen_dot = true;
+            num.push(ch);
+        } else if !num.is_empty() {
+            break;
+        }
+    }
+    num.parse::<f64>().ok()
+}
+
+fn clamp_number(v: f64, min: Option<f64>, max: Option<f64>) -> f64 {
+    let mut out = v;
+    if let Some(lo) = min {
+        if out < lo {
+            out = lo;
+        }
+    }
+    if let Some(hi) = max {
+        if out > hi {
+            out = hi;
+        }
+    }
+    out
+}
+
+fn is_empty_value(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => true,
+        Some(Value::String(s)) => s.trim().is_empty(),
+        _ => false,
+    }
+}
+
+/// Validates and merges raw model JSON output with existing `current_values`.
+/// - Silently protects non-empty manual values (`SmartFormFieldSource::Manual`).
+/// - Coerces numbers with units and clamps against `min`/`max`.
+/// - Drops invalid fields/enums and collects `diagnostics` so the host layer can retry once.
+#[must_use]
+pub fn validate_and_merge_smart_form_fill(
+    entity_spec: &EntitySpec,
+    current_values: &BTreeMap<String, Value>,
+    raw_model_json: &str,
+) -> SmartFormFillResult {
+    let mut fields = current_values.clone();
+    let mut sources = BTreeMap::new();
+    let mut estimation_notes = BTreeMap::new();
+    let mut quick_adjustments = Vec::new();
+    let mut diagnostics = Vec::new();
+
+    for (k, v) in current_values {
+        if !is_empty_value(Some(v)) {
+            sources.insert(k.clone(), SmartFormFieldSource::Manual);
+        }
+    }
+
+    let parsed: Value = match serde_json::from_str(raw_model_json) {
+        Ok(v) => v,
+        Err(e) => {
+            diagnostics.push(format!("invalid JSON: {e}"));
+            return SmartFormFillResult {
+                fields,
+                sources,
+                estimation_notes,
+                quick_adjustments,
+                diagnostics,
+                is_offline_fallback: false,
+            };
+        }
+    };
+
+    let estimated_set: Vec<String> = parsed
+        .get("estimated")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+
+    if let Some(notes_obj) = parsed.get("notes").and_then(Value::as_object) {
+        for (k, v) in notes_obj {
+            if let Some(s) = v.as_str() {
+                estimation_notes.insert(k.clone(), s.to_string());
+            }
+        }
+    }
+
+    if let Some(raw_fields) = parsed.get("fields").and_then(Value::as_object) {
+        for (fname, fval) in raw_fields {
+            let Some(spec) = entity_spec.fields.get(fname) else {
+                diagnostics.push(format!("unknown field dropped: {fname}"));
+                continue;
+            };
+            // Silently protect non-empty manual values.
+            if !is_empty_value(current_values.get(fname)) {
+                continue;
+            }
+            let coerced = match spec.field_type {
+                FieldType::Number => {
+                    let num = fval
+                        .as_f64()
+                        .or_else(|| fval.as_str().and_then(strip_numeric_unit));
+                    match num {
+                        Some(n) => {
+                            let clamped = clamp_number(n, spec.min, spec.max);
+                            Some(json!(clamped))
+                        }
+                        None => {
+                            diagnostics.push(format!("invalid number for '{fname}'"));
+                            None
+                        }
+                    }
+                }
+                FieldType::Enum => match fval.as_str() {
+                    Some(s)
+                        if spec
+                            .enum_values
+                            .as_deref()
+                            .is_some_and(|vals| vals.iter().any(|allowed| allowed == s)) =>
+                    {
+                        Some(Value::String(s.to_string()))
+                    }
+                    Some(s) => {
+                        if let Some(matched) = spec.enum_values.as_deref().and_then(|vals| {
+                            vals.iter()
+                                .find(|allowed| allowed.eq_ignore_ascii_case(s.trim()))
+                        }) {
+                            Some(Value::String(matched.clone()))
+                        } else {
+                            diagnostics.push(format!("invalid enum '{s}' for '{fname}'"));
+                            None
+                        }
+                    }
+                    None => {
+                        diagnostics.push(format!("enum '{fname}' must be a string"));
+                        None
+                    }
+                },
+                FieldType::Bool => match fval.as_bool() {
+                    Some(b) => Some(Value::Bool(b)),
+                    None => {
+                        diagnostics.push(format!("invalid bool for '{fname}'"));
+                        None
+                    }
+                },
+                FieldType::Timestamp => match fval {
+                    Value::Number(n) => Some(Value::Number(n.clone())),
+                    Value::String(s) => s.parse::<i64>().ok().map(|ms| json!(ms)),
+                    _ => {
+                        diagnostics.push(format!("invalid timestamp for '{fname}'"));
+                        None
+                    }
+                },
+                FieldType::Text => fval.as_str().map(|s| Value::String(s.trim().to_string())),
+            };
+
+            if let Some(val) = coerced {
+                fields.insert(fname.clone(), val);
+                let src = if estimated_set.iter().any(|e| e == fname) {
+                    SmartFormFieldSource::Estimated
+                } else {
+                    SmartFormFieldSource::Extracted
+                };
+                sources.insert(fname.clone(), src);
+            }
+        }
+    }
+
+    if let Some(adjustments) = parsed.get("quick_adjustments").and_then(Value::as_array) {
+        for adj in adjustments {
+            let Some(field) = adj.get("field").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(label) = adj.get("label").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(spec) = entity_spec.fields.get(field) else {
+                continue;
+            };
+            let Some(raw_val) = adj.get("value") else {
+                continue;
+            };
+            let clamped_val = match spec.field_type {
+                FieldType::Number => raw_val
+                    .as_f64()
+                    .or_else(|| raw_val.as_str().and_then(strip_numeric_unit))
+                    .map(|n| json!(clamp_number(n, spec.min, spec.max))),
+                FieldType::Enum => raw_val
+                    .as_str()
+                    .filter(|s| {
+                        spec.enum_values
+                            .as_deref()
+                            .is_some_and(|vals| vals.iter().any(|v| v == *s))
+                    })
+                    .map(|s| Value::String(s.to_string())),
+                _ => Some(raw_val.clone()),
+            };
+            if let Some(value) = clamped_val {
+                quick_adjustments.push(SmartFormQuickAdjustment {
+                    field: field.to_string(),
+                    label: label.to_string(),
+                    value,
+                });
+            }
+        }
+    }
+
+    SmartFormFillResult {
+        fields,
+        sources,
+        estimation_notes,
+        quick_adjustments,
+        diagnostics,
+        is_offline_fallback: false,
+    }
+}
+
+/// Pure local offline fallback reusing `holm_runtime::quick_capture`.
+#[must_use]
+pub fn extract_smart_form_offline(
+    entity_name: &str,
+    entity_spec: &EntitySpec,
+    current_values: &BTreeMap<String, Value>,
+    raw_text: &str,
+    now_ms: i64,
+    tz_offset_secs: i32,
+) -> SmartFormFillResult {
+    let mut fields = current_values.clone();
+    let mut sources = BTreeMap::new();
+    for (k, v) in current_values {
+        if !is_empty_value(Some(v)) {
+            sources.insert(k.clone(), SmartFormFieldSource::Manual);
+        }
+    }
+
+    let draft = parse_quick_capture(entity_name, entity_spec, raw_text, now_ms, tz_offset_secs);
+    for (k, hv) in draft.fields {
+        if !is_empty_value(current_values.get(&k)) {
+            continue;
+        }
+        if let Ok(val) = holm_runtime::holm_to_storage_json(&hv) {
+            if !is_empty_value(Some(&val)) {
+                fields.insert(k.clone(), val);
+                sources.insert(k, SmartFormFieldSource::Extracted);
+            }
+        }
+    }
+
+    SmartFormFillResult {
+        fields,
+        sources,
+        estimation_notes: BTreeMap::new(),
+        quick_adjustments: Vec::new(),
+        diagnostics: Vec::new(),
+        is_offline_fallback: true,
+    }
+}

@@ -605,6 +605,8 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      */
     func answerLocalDataQuestion(islandId: String, rawQuestion: String, nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiLocalQaAnswer
     
+    func appendAgentMessage(sessionId: String, role: String, contentText: String, toolCallsJson: String?, toolCallId: String?, toolName: String?, uiMetaJson: String?, nowMs: Int64) throws  -> FfiAgentMessage
+    
     /**
      * Applies a 0-second deterministic layout tweak (zero LLM calls), verifies Gate 1–4 +
      * Shadow Dry-Run, and commits a new formal `RevisionRow` with a 5.0s undo duration contract.
@@ -652,6 +654,8 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      */
     func buildSmartColumnMappingPrompt(islandId: String, entity: String, rawInput: String, format: FfiBatchInputFormat) throws  -> String
     
+    func buildSmartFormPromptContext(islandId: String, entity: String, mode: FfiSmartFormMode, userInput: String, currentValuesJson: String, nowMs: Int64, tzOffsetSecs: Int32) throws  -> String
+    
     /**
      * Cancels an in-flight refinement round while preserving any prior validated preview.
      */
@@ -693,6 +697,23 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      */
     func computeReminderSchedule(nowMs: Int64, tzOffsetSecs: Int32, horizonDays: UInt32) throws  -> [FfiScheduledReminder]
     
+    func confirmAgentBatchMutation(previewId: String, nowMs: Int64) throws  -> String
+    
+    /**
+     * Compiles and safely writes a confirmed `export_html` proposal inside `allowed_roots`.
+     */
+    func confirmAgentExportHtml(previewId: String, targetPath: String, allowedRoots: [String], nowMs: Int64, tzOffsetSecs: Int32) throws  -> String
+    
+    /**
+     * Executes a confirmed `sync_markdown` proposal inside `allowed_roots`,
+     * explicitly mapping `AgentMarkdownConflictPolicy` -> `FfiMarkdownConflictPolicy::{PreferFile, PreferHolm, Skip}`.
+     */
+    func confirmAgentSyncMarkdown(previewId: String, targetFolder: String, allowedRoots: [String], nowMs: Int64) throws  -> String
+    
+    func createAgentSession(islandId: String?, title: String, nowMs: Int64) throws  -> FfiAgentSession
+    
+    func createAgentTodo(title: String, note: String?, islandId: String?, dueAtMs: Int64?, nowMs: Int64) throws  -> FfiAgentTodo
+    
     /**
      * Validate Gate 1–4 and atomically create a new island + insert up to 500 records.
      */
@@ -702,6 +723,8 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      * Validate Gate 1–4 and atomically create a new island from a Markdown / Obsidian folder.
      */
     func createIslandFromMarkdownFolder(folderPath: String, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiDataToIslandCommitResult
+    
+    func deleteAgentSession(sessionId: String) throws  -> Bool
     
     /**
      * Permanently deletes an island and all dependent rows in a single atomic transaction,
@@ -735,6 +758,8 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      * Discards an active Shaper session with zero storage side effects.
      */
     func discardShape(sessionId: String) 
+    
+    func dispatchAgentTool(ctx: FfiAgentToolContext, toolName: String, argsJson: String) throws  -> FfiAgentToolOutput
     
     /**
      * Encodes a stored island into a sanitized three-tier adaptive blueprint.
@@ -799,6 +824,8 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      */
     func extractOfflineMemoryCandidates(islandId: String, limit: UInt32, tzOffsetSecs: Int32) throws  -> [FfiOfflineMemoryCandidate]
     
+    func extractSmartFormOffline(islandId: String, entity: String, currentValuesJson: String, rawText: String, nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiSmartFormFillResult
+    
     /**
      * Forks a historical revision into an independent new island (defaults to 0 real records;
      * source island is never modified).
@@ -815,6 +842,8 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      * Returns the declarative pre-confirmation specification (`confirm`) for an action, if any.
      */
     func getActionConfirm(islandId: String, actionId: String) throws  -> FfiConfirmSpec?
+    
+    func getActiveAgentSession(islandId: String?) throws  -> FfiAgentSession?
     
     /**
      * Computes a zero-PII structural summary of an island for local prompt recommendations.
@@ -858,6 +887,12 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      * Returns the `island_id`.
      */
     func installSeedIfEmpty(seedJson: String) throws  -> String
+    
+    func listAgentMessages(sessionId: String) throws  -> [FfiAgentMessage]
+    
+    func listAgentSessions(islandId: String?, limit: UInt32) throws  -> [FfiAgentSession]
+    
+    func listAgentTodos(statusFilter: String?, islandId: String?, limit: UInt32) throws  -> [FfiAgentTodo]
     
     /**
      * Lists local cross-island capability grants, optionally filtered by `source_island_id`.
@@ -1154,10 +1189,16 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      */
     func syncSynthesizeFullOplogBaseline(nowMs: Int64) throws  -> UInt64
     
+    func undoAgentAction(undoToken: String, nowMs: Int64) throws  -> Bool
+    
+    func updateAgentTodoStatus(todoId: String, status: String, nowMs: Int64) throws  -> Bool
+    
     /**
      * Creates or updates a Shaper Memory with privacy leak checks enforced in Rust.
      */
     func upsertShaperMemory(memoryId: String?, category: FfiMemoryCategory, keySlug: String, content: String, enabled: Bool, nowMs: Int64) throws  -> FfiShaperMemory
+    
+    func validateAndMergeSmartFormFill(islandId: String, entity: String, currentValuesJson: String, rawModelJson: String) throws  -> FfiSmartFormFillResult
     
     /**
      * Strongly validates any untrusted quick-capture draft (deterministic or Apple Foundation Models)
@@ -1269,6 +1310,21 @@ open func answerLocalDataQuestion(islandId: String, rawQuestion: String, nowMs: 
         FfiConverterString.lower(rawQuestion),
         FfiConverterInt64.lower(nowMs),
         FfiConverterInt32.lower(tzOffsetSecs),$0
+    )
+})
+}
+    
+open func appendAgentMessage(sessionId: String, role: String, contentText: String, toolCallsJson: String?, toolCallId: String?, toolName: String?, uiMetaJson: String?, nowMs: Int64)throws  -> FfiAgentMessage  {
+    return try  FfiConverterTypeFfiAgentMessage_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_append_agent_message(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterString.lower(role),
+        FfiConverterString.lower(contentText),
+        FfiConverterOptionString.lower(toolCallsJson),
+        FfiConverterOptionString.lower(toolCallId),
+        FfiConverterOptionString.lower(toolName),
+        FfiConverterOptionString.lower(uiMetaJson),
+        FfiConverterInt64.lower(nowMs),$0
     )
 })
 }
@@ -1388,6 +1444,20 @@ open func buildSmartColumnMappingPrompt(islandId: String, entity: String, rawInp
 })
 }
     
+open func buildSmartFormPromptContext(islandId: String, entity: String, mode: FfiSmartFormMode, userInput: String, currentValuesJson: String, nowMs: Int64, tzOffsetSecs: Int32)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_build_smart_form_prompt_context(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(entity),
+        FfiConverterTypeFfiSmartFormMode_lower(mode),
+        FfiConverterString.lower(userInput),
+        FfiConverterString.lower(currentValuesJson),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterInt32.lower(tzOffsetSecs),$0
+    )
+})
+}
+    
     /**
      * Cancels an in-flight refinement round while preserving any prior validated preview.
      */
@@ -1491,6 +1561,67 @@ open func computeReminderSchedule(nowMs: Int64, tzOffsetSecs: Int32, horizonDays
 })
 }
     
+open func confirmAgentBatchMutation(previewId: String, nowMs: Int64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_confirm_agent_batch_mutation(self.uniffiClonePointer(),
+        FfiConverterString.lower(previewId),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Compiles and safely writes a confirmed `export_html` proposal inside `allowed_roots`.
+     */
+open func confirmAgentExportHtml(previewId: String, targetPath: String, allowedRoots: [String], nowMs: Int64, tzOffsetSecs: Int32)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_confirm_agent_export_html(self.uniffiClonePointer(),
+        FfiConverterString.lower(previewId),
+        FfiConverterString.lower(targetPath),
+        FfiConverterSequenceString.lower(allowedRoots),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterInt32.lower(tzOffsetSecs),$0
+    )
+})
+}
+    
+    /**
+     * Executes a confirmed `sync_markdown` proposal inside `allowed_roots`,
+     * explicitly mapping `AgentMarkdownConflictPolicy` -> `FfiMarkdownConflictPolicy::{PreferFile, PreferHolm, Skip}`.
+     */
+open func confirmAgentSyncMarkdown(previewId: String, targetFolder: String, allowedRoots: [String], nowMs: Int64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_confirm_agent_sync_markdown(self.uniffiClonePointer(),
+        FfiConverterString.lower(previewId),
+        FfiConverterString.lower(targetFolder),
+        FfiConverterSequenceString.lower(allowedRoots),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+open func createAgentSession(islandId: String?, title: String, nowMs: Int64)throws  -> FfiAgentSession  {
+    return try  FfiConverterTypeFfiAgentSession_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_create_agent_session(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(islandId),
+        FfiConverterString.lower(title),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+open func createAgentTodo(title: String, note: String?, islandId: String?, dueAtMs: Int64?, nowMs: Int64)throws  -> FfiAgentTodo  {
+    return try  FfiConverterTypeFfiAgentTodo_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_create_agent_todo(self.uniffiClonePointer(),
+        FfiConverterString.lower(title),
+        FfiConverterOptionString.lower(note),
+        FfiConverterOptionString.lower(islandId),
+        FfiConverterOptionInt64.lower(dueAtMs),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
     /**
      * Validate Gate 1–4 and atomically create a new island + insert up to 500 records.
      */
@@ -1521,6 +1652,14 @@ open func createIslandFromMarkdownFolder(folderPath: String, themeOverride: Stri
         FfiConverterOptionString.lower(islandNameOverride),
         FfiConverterInt64.lower(nowMs),
         FfiConverterInt32.lower(tzOffsetSecs),$0
+    )
+})
+}
+    
+open func deleteAgentSession(sessionId: String)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_delete_agent_session(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
     )
 })
 }
@@ -1595,6 +1734,16 @@ open func discardShape(sessionId: String)  {try! rustCall() {
         FfiConverterString.lower(sessionId),$0
     )
 }
+}
+    
+open func dispatchAgentTool(ctx: FfiAgentToolContext, toolName: String, argsJson: String)throws  -> FfiAgentToolOutput  {
+    return try  FfiConverterTypeFfiAgentToolOutput_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_dispatch_agent_tool(self.uniffiClonePointer(),
+        FfiConverterTypeFfiAgentToolContext_lower(ctx),
+        FfiConverterString.lower(toolName),
+        FfiConverterString.lower(argsJson),$0
+    )
+})
 }
     
     /**
@@ -1748,6 +1897,19 @@ open func extractOfflineMemoryCandidates(islandId: String, limit: UInt32, tzOffs
 })
 }
     
+open func extractSmartFormOffline(islandId: String, entity: String, currentValuesJson: String, rawText: String, nowMs: Int64, tzOffsetSecs: Int32)throws  -> FfiSmartFormFillResult  {
+    return try  FfiConverterTypeFfiSmartFormFillResult_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_extract_smart_form_offline(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(entity),
+        FfiConverterString.lower(currentValuesJson),
+        FfiConverterString.lower(rawText),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterInt32.lower(tzOffsetSecs),$0
+    )
+})
+}
+    
     /**
      * Forks a historical revision into an independent new island (defaults to 0 real records;
      * source island is never modified).
@@ -1782,6 +1944,14 @@ open func getActionConfirm(islandId: String, actionId: String)throws  -> FfiConf
     uniffi_holm_ffi_fn_method_holmengine_get_action_confirm(self.uniffiClonePointer(),
         FfiConverterString.lower(islandId),
         FfiConverterString.lower(actionId),$0
+    )
+})
+}
+    
+open func getActiveAgentSession(islandId: String?)throws  -> FfiAgentSession?  {
+    return try  FfiConverterOptionTypeFfiAgentSession.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_get_active_agent_session(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(islandId),$0
     )
 })
 }
@@ -1876,6 +2046,33 @@ open func installSeedIfEmpty(seedJson: String)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_method_holmengine_install_seed_if_empty(self.uniffiClonePointer(),
         FfiConverterString.lower(seedJson),$0
+    )
+})
+}
+    
+open func listAgentMessages(sessionId: String)throws  -> [FfiAgentMessage]  {
+    return try  FfiConverterSequenceTypeFfiAgentMessage.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_list_agent_messages(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+open func listAgentSessions(islandId: String?, limit: UInt32)throws  -> [FfiAgentSession]  {
+    return try  FfiConverterSequenceTypeFfiAgentSession.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_list_agent_sessions(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(islandId),
+        FfiConverterUInt32.lower(limit),$0
+    )
+})
+}
+    
+open func listAgentTodos(statusFilter: String?, islandId: String?, limit: UInt32)throws  -> [FfiAgentTodo]  {
+    return try  FfiConverterSequenceTypeFfiAgentTodo.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_list_agent_todos(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(statusFilter),
+        FfiConverterOptionString.lower(islandId),
+        FfiConverterUInt32.lower(limit),$0
     )
 })
 }
@@ -2617,6 +2814,25 @@ open func syncSynthesizeFullOplogBaseline(nowMs: Int64)throws  -> UInt64  {
 })
 }
     
+open func undoAgentAction(undoToken: String, nowMs: Int64)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_undo_agent_action(self.uniffiClonePointer(),
+        FfiConverterString.lower(undoToken),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+open func updateAgentTodoStatus(todoId: String, status: String, nowMs: Int64)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_update_agent_todo_status(self.uniffiClonePointer(),
+        FfiConverterString.lower(todoId),
+        FfiConverterString.lower(status),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
     /**
      * Creates or updates a Shaper Memory with privacy leak checks enforced in Rust.
      */
@@ -2629,6 +2845,17 @@ open func upsertShaperMemory(memoryId: String?, category: FfiMemoryCategory, key
         FfiConverterString.lower(content),
         FfiConverterBool.lower(enabled),
         FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+open func validateAndMergeSmartFormFill(islandId: String, entity: String, currentValuesJson: String, rawModelJson: String)throws  -> FfiSmartFormFillResult  {
+    return try  FfiConverterTypeFfiSmartFormFillResult_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_validate_and_merge_smart_form_fill(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(entity),
+        FfiConverterString.lower(currentValuesJson),
+        FfiConverterString.lower(rawModelJson),$0
     )
 })
 }
@@ -3075,6 +3302,1130 @@ public func FfiConverterTypeFfiActionRequest_lift(_ buf: RustBuffer) throws -> F
 #endif
 public func FfiConverterTypeFfiActionRequest_lower(_ value: FfiActionRequest) -> RustBuffer {
     return FfiConverterTypeFfiActionRequest.lower(value)
+}
+
+
+public struct FfiAgentChatMessage {
+    public var role: FfiAgentMessageRole
+    public var contentText: String
+    public var toolCalls: [FfiAgentToolCall]
+    public var toolCallId: String?
+    public var toolName: String?
+    public var imageDataUrl: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(role: FfiAgentMessageRole, contentText: String, toolCalls: [FfiAgentToolCall], toolCallId: String?, toolName: String?, imageDataUrl: String?) {
+        self.role = role
+        self.contentText = contentText
+        self.toolCalls = toolCalls
+        self.toolCallId = toolCallId
+        self.toolName = toolName
+        self.imageDataUrl = imageDataUrl
+    }
+}
+
+#if compiler(>=6)
+extension FfiAgentChatMessage: Sendable {}
+#endif
+
+
+extension FfiAgentChatMessage: Equatable, Hashable {
+    public static func ==(lhs: FfiAgentChatMessage, rhs: FfiAgentChatMessage) -> Bool {
+        if lhs.role != rhs.role {
+            return false
+        }
+        if lhs.contentText != rhs.contentText {
+            return false
+        }
+        if lhs.toolCalls != rhs.toolCalls {
+            return false
+        }
+        if lhs.toolCallId != rhs.toolCallId {
+            return false
+        }
+        if lhs.toolName != rhs.toolName {
+            return false
+        }
+        if lhs.imageDataUrl != rhs.imageDataUrl {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(role)
+        hasher.combine(contentText)
+        hasher.combine(toolCalls)
+        hasher.combine(toolCallId)
+        hasher.combine(toolName)
+        hasher.combine(imageDataUrl)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAgentChatMessage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAgentChatMessage {
+        return
+            try FfiAgentChatMessage(
+                role: FfiConverterTypeFfiAgentMessageRole.read(from: &buf), 
+                contentText: FfiConverterString.read(from: &buf), 
+                toolCalls: FfiConverterSequenceTypeFfiAgentToolCall.read(from: &buf), 
+                toolCallId: FfiConverterOptionString.read(from: &buf), 
+                toolName: FfiConverterOptionString.read(from: &buf), 
+                imageDataUrl: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiAgentChatMessage, into buf: inout [UInt8]) {
+        FfiConverterTypeFfiAgentMessageRole.write(value.role, into: &buf)
+        FfiConverterString.write(value.contentText, into: &buf)
+        FfiConverterSequenceTypeFfiAgentToolCall.write(value.toolCalls, into: &buf)
+        FfiConverterOptionString.write(value.toolCallId, into: &buf)
+        FfiConverterOptionString.write(value.toolName, into: &buf)
+        FfiConverterOptionString.write(value.imageDataUrl, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentChatMessage_lift(_ buf: RustBuffer) throws -> FfiAgentChatMessage {
+    return try FfiConverterTypeFfiAgentChatMessage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentChatMessage_lower(_ value: FfiAgentChatMessage) -> RustBuffer {
+    return FfiConverterTypeFfiAgentChatMessage.lower(value)
+}
+
+
+public struct FfiAgentChatRequestParams {
+    public var `protocol`: FfiProtocolFamily
+    public var baseUrl: String
+    public var modelId: String
+    public var systemPrompt: String
+    public var messages: [FfiAgentChatMessage]
+    public var toolsJson: String?
+    public var stream: Bool
+    public var temperature: Double
+    public var maxTokens: UInt32?
+    public var timeoutSecs: UInt32
+    public var hasApiKey: Bool
+    public var isReasoningModel: Bool?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(`protocol`: FfiProtocolFamily, baseUrl: String, modelId: String, systemPrompt: String, messages: [FfiAgentChatMessage], toolsJson: String?, stream: Bool, temperature: Double, maxTokens: UInt32?, timeoutSecs: UInt32, hasApiKey: Bool, isReasoningModel: Bool?) {
+        self.`protocol` = `protocol`
+        self.baseUrl = baseUrl
+        self.modelId = modelId
+        self.systemPrompt = systemPrompt
+        self.messages = messages
+        self.toolsJson = toolsJson
+        self.stream = stream
+        self.temperature = temperature
+        self.maxTokens = maxTokens
+        self.timeoutSecs = timeoutSecs
+        self.hasApiKey = hasApiKey
+        self.isReasoningModel = isReasoningModel
+    }
+}
+
+#if compiler(>=6)
+extension FfiAgentChatRequestParams: Sendable {}
+#endif
+
+
+extension FfiAgentChatRequestParams: Equatable, Hashable {
+    public static func ==(lhs: FfiAgentChatRequestParams, rhs: FfiAgentChatRequestParams) -> Bool {
+        if lhs.`protocol` != rhs.`protocol` {
+            return false
+        }
+        if lhs.baseUrl != rhs.baseUrl {
+            return false
+        }
+        if lhs.modelId != rhs.modelId {
+            return false
+        }
+        if lhs.systemPrompt != rhs.systemPrompt {
+            return false
+        }
+        if lhs.messages != rhs.messages {
+            return false
+        }
+        if lhs.toolsJson != rhs.toolsJson {
+            return false
+        }
+        if lhs.stream != rhs.stream {
+            return false
+        }
+        if lhs.temperature != rhs.temperature {
+            return false
+        }
+        if lhs.maxTokens != rhs.maxTokens {
+            return false
+        }
+        if lhs.timeoutSecs != rhs.timeoutSecs {
+            return false
+        }
+        if lhs.hasApiKey != rhs.hasApiKey {
+            return false
+        }
+        if lhs.isReasoningModel != rhs.isReasoningModel {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(`protocol`)
+        hasher.combine(baseUrl)
+        hasher.combine(modelId)
+        hasher.combine(systemPrompt)
+        hasher.combine(messages)
+        hasher.combine(toolsJson)
+        hasher.combine(stream)
+        hasher.combine(temperature)
+        hasher.combine(maxTokens)
+        hasher.combine(timeoutSecs)
+        hasher.combine(hasApiKey)
+        hasher.combine(isReasoningModel)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAgentChatRequestParams: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAgentChatRequestParams {
+        return
+            try FfiAgentChatRequestParams(
+                protocol: FfiConverterTypeFfiProtocolFamily.read(from: &buf), 
+                baseUrl: FfiConverterString.read(from: &buf), 
+                modelId: FfiConverterString.read(from: &buf), 
+                systemPrompt: FfiConverterString.read(from: &buf), 
+                messages: FfiConverterSequenceTypeFfiAgentChatMessage.read(from: &buf), 
+                toolsJson: FfiConverterOptionString.read(from: &buf), 
+                stream: FfiConverterBool.read(from: &buf), 
+                temperature: FfiConverterDouble.read(from: &buf), 
+                maxTokens: FfiConverterOptionUInt32.read(from: &buf), 
+                timeoutSecs: FfiConverterUInt32.read(from: &buf), 
+                hasApiKey: FfiConverterBool.read(from: &buf), 
+                isReasoningModel: FfiConverterOptionBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiAgentChatRequestParams, into buf: inout [UInt8]) {
+        FfiConverterTypeFfiProtocolFamily.write(value.`protocol`, into: &buf)
+        FfiConverterString.write(value.baseUrl, into: &buf)
+        FfiConverterString.write(value.modelId, into: &buf)
+        FfiConverterString.write(value.systemPrompt, into: &buf)
+        FfiConverterSequenceTypeFfiAgentChatMessage.write(value.messages, into: &buf)
+        FfiConverterOptionString.write(value.toolsJson, into: &buf)
+        FfiConverterBool.write(value.stream, into: &buf)
+        FfiConverterDouble.write(value.temperature, into: &buf)
+        FfiConverterOptionUInt32.write(value.maxTokens, into: &buf)
+        FfiConverterUInt32.write(value.timeoutSecs, into: &buf)
+        FfiConverterBool.write(value.hasApiKey, into: &buf)
+        FfiConverterOptionBool.write(value.isReasoningModel, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentChatRequestParams_lift(_ buf: RustBuffer) throws -> FfiAgentChatRequestParams {
+    return try FfiConverterTypeFfiAgentChatRequestParams.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentChatRequestParams_lower(_ value: FfiAgentChatRequestParams) -> RustBuffer {
+    return FfiConverterTypeFfiAgentChatRequestParams.lower(value)
+}
+
+
+public struct FfiAgentChatResponse {
+    public var text: String
+    public var toolCalls: [FfiAgentToolCall]
+    public var finishReason: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(text: String, toolCalls: [FfiAgentToolCall], finishReason: String?) {
+        self.text = text
+        self.toolCalls = toolCalls
+        self.finishReason = finishReason
+    }
+}
+
+#if compiler(>=6)
+extension FfiAgentChatResponse: Sendable {}
+#endif
+
+
+extension FfiAgentChatResponse: Equatable, Hashable {
+    public static func ==(lhs: FfiAgentChatResponse, rhs: FfiAgentChatResponse) -> Bool {
+        if lhs.text != rhs.text {
+            return false
+        }
+        if lhs.toolCalls != rhs.toolCalls {
+            return false
+        }
+        if lhs.finishReason != rhs.finishReason {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(text)
+        hasher.combine(toolCalls)
+        hasher.combine(finishReason)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAgentChatResponse: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAgentChatResponse {
+        return
+            try FfiAgentChatResponse(
+                text: FfiConverterString.read(from: &buf), 
+                toolCalls: FfiConverterSequenceTypeFfiAgentToolCall.read(from: &buf), 
+                finishReason: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiAgentChatResponse, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterSequenceTypeFfiAgentToolCall.write(value.toolCalls, into: &buf)
+        FfiConverterOptionString.write(value.finishReason, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentChatResponse_lift(_ buf: RustBuffer) throws -> FfiAgentChatResponse {
+    return try FfiConverterTypeFfiAgentChatResponse.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentChatResponse_lower(_ value: FfiAgentChatResponse) -> RustBuffer {
+    return FfiConverterTypeFfiAgentChatResponse.lower(value)
+}
+
+
+public struct FfiAgentMessage {
+    public var messageId: String
+    public var sessionId: String
+    public var seq: Int64
+    public var role: String
+    public var contentText: String
+    public var toolCallsJson: String?
+    public var toolCallId: String?
+    public var toolName: String?
+    public var uiMetaJson: String?
+    public var isCompacted: Bool
+    public var createdAt: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(messageId: String, sessionId: String, seq: Int64, role: String, contentText: String, toolCallsJson: String?, toolCallId: String?, toolName: String?, uiMetaJson: String?, isCompacted: Bool, createdAt: Int64) {
+        self.messageId = messageId
+        self.sessionId = sessionId
+        self.seq = seq
+        self.role = role
+        self.contentText = contentText
+        self.toolCallsJson = toolCallsJson
+        self.toolCallId = toolCallId
+        self.toolName = toolName
+        self.uiMetaJson = uiMetaJson
+        self.isCompacted = isCompacted
+        self.createdAt = createdAt
+    }
+}
+
+#if compiler(>=6)
+extension FfiAgentMessage: Sendable {}
+#endif
+
+
+extension FfiAgentMessage: Equatable, Hashable {
+    public static func ==(lhs: FfiAgentMessage, rhs: FfiAgentMessage) -> Bool {
+        if lhs.messageId != rhs.messageId {
+            return false
+        }
+        if lhs.sessionId != rhs.sessionId {
+            return false
+        }
+        if lhs.seq != rhs.seq {
+            return false
+        }
+        if lhs.role != rhs.role {
+            return false
+        }
+        if lhs.contentText != rhs.contentText {
+            return false
+        }
+        if lhs.toolCallsJson != rhs.toolCallsJson {
+            return false
+        }
+        if lhs.toolCallId != rhs.toolCallId {
+            return false
+        }
+        if lhs.toolName != rhs.toolName {
+            return false
+        }
+        if lhs.uiMetaJson != rhs.uiMetaJson {
+            return false
+        }
+        if lhs.isCompacted != rhs.isCompacted {
+            return false
+        }
+        if lhs.createdAt != rhs.createdAt {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(messageId)
+        hasher.combine(sessionId)
+        hasher.combine(seq)
+        hasher.combine(role)
+        hasher.combine(contentText)
+        hasher.combine(toolCallsJson)
+        hasher.combine(toolCallId)
+        hasher.combine(toolName)
+        hasher.combine(uiMetaJson)
+        hasher.combine(isCompacted)
+        hasher.combine(createdAt)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAgentMessage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAgentMessage {
+        return
+            try FfiAgentMessage(
+                messageId: FfiConverterString.read(from: &buf), 
+                sessionId: FfiConverterString.read(from: &buf), 
+                seq: FfiConverterInt64.read(from: &buf), 
+                role: FfiConverterString.read(from: &buf), 
+                contentText: FfiConverterString.read(from: &buf), 
+                toolCallsJson: FfiConverterOptionString.read(from: &buf), 
+                toolCallId: FfiConverterOptionString.read(from: &buf), 
+                toolName: FfiConverterOptionString.read(from: &buf), 
+                uiMetaJson: FfiConverterOptionString.read(from: &buf), 
+                isCompacted: FfiConverterBool.read(from: &buf), 
+                createdAt: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiAgentMessage, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.messageId, into: &buf)
+        FfiConverterString.write(value.sessionId, into: &buf)
+        FfiConverterInt64.write(value.seq, into: &buf)
+        FfiConverterString.write(value.role, into: &buf)
+        FfiConverterString.write(value.contentText, into: &buf)
+        FfiConverterOptionString.write(value.toolCallsJson, into: &buf)
+        FfiConverterOptionString.write(value.toolCallId, into: &buf)
+        FfiConverterOptionString.write(value.toolName, into: &buf)
+        FfiConverterOptionString.write(value.uiMetaJson, into: &buf)
+        FfiConverterBool.write(value.isCompacted, into: &buf)
+        FfiConverterInt64.write(value.createdAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentMessage_lift(_ buf: RustBuffer) throws -> FfiAgentMessage {
+    return try FfiConverterTypeFfiAgentMessage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentMessage_lower(_ value: FfiAgentMessage) -> RustBuffer {
+    return FfiConverterTypeFfiAgentMessage.lower(value)
+}
+
+
+public struct FfiAgentSession {
+    public var sessionId: String
+    public var islandId: String?
+    public var title: String
+    public var compactSummary: String?
+    public var isActive: Bool
+    public var createdAt: Int64
+    public var updatedAt: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(sessionId: String, islandId: String?, title: String, compactSummary: String?, isActive: Bool, createdAt: Int64, updatedAt: Int64) {
+        self.sessionId = sessionId
+        self.islandId = islandId
+        self.title = title
+        self.compactSummary = compactSummary
+        self.isActive = isActive
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+#if compiler(>=6)
+extension FfiAgentSession: Sendable {}
+#endif
+
+
+extension FfiAgentSession: Equatable, Hashable {
+    public static func ==(lhs: FfiAgentSession, rhs: FfiAgentSession) -> Bool {
+        if lhs.sessionId != rhs.sessionId {
+            return false
+        }
+        if lhs.islandId != rhs.islandId {
+            return false
+        }
+        if lhs.title != rhs.title {
+            return false
+        }
+        if lhs.compactSummary != rhs.compactSummary {
+            return false
+        }
+        if lhs.isActive != rhs.isActive {
+            return false
+        }
+        if lhs.createdAt != rhs.createdAt {
+            return false
+        }
+        if lhs.updatedAt != rhs.updatedAt {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(sessionId)
+        hasher.combine(islandId)
+        hasher.combine(title)
+        hasher.combine(compactSummary)
+        hasher.combine(isActive)
+        hasher.combine(createdAt)
+        hasher.combine(updatedAt)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAgentSession: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAgentSession {
+        return
+            try FfiAgentSession(
+                sessionId: FfiConverterString.read(from: &buf), 
+                islandId: FfiConverterOptionString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                compactSummary: FfiConverterOptionString.read(from: &buf), 
+                isActive: FfiConverterBool.read(from: &buf), 
+                createdAt: FfiConverterInt64.read(from: &buf), 
+                updatedAt: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiAgentSession, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.sessionId, into: &buf)
+        FfiConverterOptionString.write(value.islandId, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterOptionString.write(value.compactSummary, into: &buf)
+        FfiConverterBool.write(value.isActive, into: &buf)
+        FfiConverterInt64.write(value.createdAt, into: &buf)
+        FfiConverterInt64.write(value.updatedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentSession_lift(_ buf: RustBuffer) throws -> FfiAgentSession {
+    return try FfiConverterTypeFfiAgentSession.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentSession_lower(_ value: FfiAgentSession) -> RustBuffer {
+    return FfiConverterTypeFfiAgentSession.lower(value)
+}
+
+
+public struct FfiAgentSseChunk {
+    public var textDelta: String
+    public var toolCallDeltas: [FfiAgentToolCall]
+    public var done: Bool
+    public var finishReason: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(textDelta: String, toolCallDeltas: [FfiAgentToolCall], done: Bool, finishReason: String?) {
+        self.textDelta = textDelta
+        self.toolCallDeltas = toolCallDeltas
+        self.done = done
+        self.finishReason = finishReason
+    }
+}
+
+#if compiler(>=6)
+extension FfiAgentSseChunk: Sendable {}
+#endif
+
+
+extension FfiAgentSseChunk: Equatable, Hashable {
+    public static func ==(lhs: FfiAgentSseChunk, rhs: FfiAgentSseChunk) -> Bool {
+        if lhs.textDelta != rhs.textDelta {
+            return false
+        }
+        if lhs.toolCallDeltas != rhs.toolCallDeltas {
+            return false
+        }
+        if lhs.done != rhs.done {
+            return false
+        }
+        if lhs.finishReason != rhs.finishReason {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(textDelta)
+        hasher.combine(toolCallDeltas)
+        hasher.combine(done)
+        hasher.combine(finishReason)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAgentSseChunk: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAgentSseChunk {
+        return
+            try FfiAgentSseChunk(
+                textDelta: FfiConverterString.read(from: &buf), 
+                toolCallDeltas: FfiConverterSequenceTypeFfiAgentToolCall.read(from: &buf), 
+                done: FfiConverterBool.read(from: &buf), 
+                finishReason: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiAgentSseChunk, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.textDelta, into: &buf)
+        FfiConverterSequenceTypeFfiAgentToolCall.write(value.toolCallDeltas, into: &buf)
+        FfiConverterBool.write(value.done, into: &buf)
+        FfiConverterOptionString.write(value.finishReason, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentSseChunk_lift(_ buf: RustBuffer) throws -> FfiAgentSseChunk {
+    return try FfiConverterTypeFfiAgentSseChunk.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentSseChunk_lower(_ value: FfiAgentSseChunk) -> RustBuffer {
+    return FfiConverterTypeFfiAgentSseChunk.lower(value)
+}
+
+
+public struct FfiAgentTodo {
+    public var todoId: String
+    public var title: String
+    public var note: String?
+    public var islandId: String?
+    public var dueAtMs: Int64?
+    public var status: String
+    public var createdAt: Int64
+    public var updatedAt: Int64
+    public var completedAt: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(todoId: String, title: String, note: String?, islandId: String?, dueAtMs: Int64?, status: String, createdAt: Int64, updatedAt: Int64, completedAt: Int64?) {
+        self.todoId = todoId
+        self.title = title
+        self.note = note
+        self.islandId = islandId
+        self.dueAtMs = dueAtMs
+        self.status = status
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.completedAt = completedAt
+    }
+}
+
+#if compiler(>=6)
+extension FfiAgentTodo: Sendable {}
+#endif
+
+
+extension FfiAgentTodo: Equatable, Hashable {
+    public static func ==(lhs: FfiAgentTodo, rhs: FfiAgentTodo) -> Bool {
+        if lhs.todoId != rhs.todoId {
+            return false
+        }
+        if lhs.title != rhs.title {
+            return false
+        }
+        if lhs.note != rhs.note {
+            return false
+        }
+        if lhs.islandId != rhs.islandId {
+            return false
+        }
+        if lhs.dueAtMs != rhs.dueAtMs {
+            return false
+        }
+        if lhs.status != rhs.status {
+            return false
+        }
+        if lhs.createdAt != rhs.createdAt {
+            return false
+        }
+        if lhs.updatedAt != rhs.updatedAt {
+            return false
+        }
+        if lhs.completedAt != rhs.completedAt {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(todoId)
+        hasher.combine(title)
+        hasher.combine(note)
+        hasher.combine(islandId)
+        hasher.combine(dueAtMs)
+        hasher.combine(status)
+        hasher.combine(createdAt)
+        hasher.combine(updatedAt)
+        hasher.combine(completedAt)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAgentTodo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAgentTodo {
+        return
+            try FfiAgentTodo(
+                todoId: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                note: FfiConverterOptionString.read(from: &buf), 
+                islandId: FfiConverterOptionString.read(from: &buf), 
+                dueAtMs: FfiConverterOptionInt64.read(from: &buf), 
+                status: FfiConverterString.read(from: &buf), 
+                createdAt: FfiConverterInt64.read(from: &buf), 
+                updatedAt: FfiConverterInt64.read(from: &buf), 
+                completedAt: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiAgentTodo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.todoId, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterOptionString.write(value.note, into: &buf)
+        FfiConverterOptionString.write(value.islandId, into: &buf)
+        FfiConverterOptionInt64.write(value.dueAtMs, into: &buf)
+        FfiConverterString.write(value.status, into: &buf)
+        FfiConverterInt64.write(value.createdAt, into: &buf)
+        FfiConverterInt64.write(value.updatedAt, into: &buf)
+        FfiConverterOptionInt64.write(value.completedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentTodo_lift(_ buf: RustBuffer) throws -> FfiAgentTodo {
+    return try FfiConverterTypeFfiAgentTodo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentTodo_lower(_ value: FfiAgentTodo) -> RustBuffer {
+    return FfiConverterTypeFfiAgentTodo.lower(value)
+}
+
+
+public struct FfiAgentToolCall {
+    public var id: String
+    public var name: String
+    public var argsJson: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, name: String, argsJson: String) {
+        self.id = id
+        self.name = name
+        self.argsJson = argsJson
+    }
+}
+
+#if compiler(>=6)
+extension FfiAgentToolCall: Sendable {}
+#endif
+
+
+extension FfiAgentToolCall: Equatable, Hashable {
+    public static func ==(lhs: FfiAgentToolCall, rhs: FfiAgentToolCall) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.name != rhs.name {
+            return false
+        }
+        if lhs.argsJson != rhs.argsJson {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(name)
+        hasher.combine(argsJson)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAgentToolCall: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAgentToolCall {
+        return
+            try FfiAgentToolCall(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                argsJson: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiAgentToolCall, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.argsJson, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentToolCall_lift(_ buf: RustBuffer) throws -> FfiAgentToolCall {
+    return try FfiConverterTypeFfiAgentToolCall.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentToolCall_lower(_ value: FfiAgentToolCall) -> RustBuffer {
+    return FfiConverterTypeFfiAgentToolCall.lower(value)
+}
+
+
+public struct FfiAgentToolContext {
+    public var activeIslandId: String?
+    public var focusedNodeId: String?
+    public var focusedRecordId: String?
+    public var attachedImageRef: String?
+    public var allowedExportRoots: [String]
+    public var sessionId: String?
+    public var nowMs: Int64
+    public var tzOffsetSecs: Int32
+    public var locale: String
+    public var runMutationCount: UInt32
+    public var platformUsesFilePicker: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(activeIslandId: String?, focusedNodeId: String?, focusedRecordId: String?, attachedImageRef: String?, allowedExportRoots: [String], sessionId: String?, nowMs: Int64, tzOffsetSecs: Int32, locale: String, runMutationCount: UInt32, platformUsesFilePicker: Bool) {
+        self.activeIslandId = activeIslandId
+        self.focusedNodeId = focusedNodeId
+        self.focusedRecordId = focusedRecordId
+        self.attachedImageRef = attachedImageRef
+        self.allowedExportRoots = allowedExportRoots
+        self.sessionId = sessionId
+        self.nowMs = nowMs
+        self.tzOffsetSecs = tzOffsetSecs
+        self.locale = locale
+        self.runMutationCount = runMutationCount
+        self.platformUsesFilePicker = platformUsesFilePicker
+    }
+}
+
+#if compiler(>=6)
+extension FfiAgentToolContext: Sendable {}
+#endif
+
+
+extension FfiAgentToolContext: Equatable, Hashable {
+    public static func ==(lhs: FfiAgentToolContext, rhs: FfiAgentToolContext) -> Bool {
+        if lhs.activeIslandId != rhs.activeIslandId {
+            return false
+        }
+        if lhs.focusedNodeId != rhs.focusedNodeId {
+            return false
+        }
+        if lhs.focusedRecordId != rhs.focusedRecordId {
+            return false
+        }
+        if lhs.attachedImageRef != rhs.attachedImageRef {
+            return false
+        }
+        if lhs.allowedExportRoots != rhs.allowedExportRoots {
+            return false
+        }
+        if lhs.sessionId != rhs.sessionId {
+            return false
+        }
+        if lhs.nowMs != rhs.nowMs {
+            return false
+        }
+        if lhs.tzOffsetSecs != rhs.tzOffsetSecs {
+            return false
+        }
+        if lhs.locale != rhs.locale {
+            return false
+        }
+        if lhs.runMutationCount != rhs.runMutationCount {
+            return false
+        }
+        if lhs.platformUsesFilePicker != rhs.platformUsesFilePicker {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(activeIslandId)
+        hasher.combine(focusedNodeId)
+        hasher.combine(focusedRecordId)
+        hasher.combine(attachedImageRef)
+        hasher.combine(allowedExportRoots)
+        hasher.combine(sessionId)
+        hasher.combine(nowMs)
+        hasher.combine(tzOffsetSecs)
+        hasher.combine(locale)
+        hasher.combine(runMutationCount)
+        hasher.combine(platformUsesFilePicker)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAgentToolContext: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAgentToolContext {
+        return
+            try FfiAgentToolContext(
+                activeIslandId: FfiConverterOptionString.read(from: &buf), 
+                focusedNodeId: FfiConverterOptionString.read(from: &buf), 
+                focusedRecordId: FfiConverterOptionString.read(from: &buf), 
+                attachedImageRef: FfiConverterOptionString.read(from: &buf), 
+                allowedExportRoots: FfiConverterSequenceString.read(from: &buf), 
+                sessionId: FfiConverterOptionString.read(from: &buf), 
+                nowMs: FfiConverterInt64.read(from: &buf), 
+                tzOffsetSecs: FfiConverterInt32.read(from: &buf), 
+                locale: FfiConverterString.read(from: &buf), 
+                runMutationCount: FfiConverterUInt32.read(from: &buf), 
+                platformUsesFilePicker: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiAgentToolContext, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.activeIslandId, into: &buf)
+        FfiConverterOptionString.write(value.focusedNodeId, into: &buf)
+        FfiConverterOptionString.write(value.focusedRecordId, into: &buf)
+        FfiConverterOptionString.write(value.attachedImageRef, into: &buf)
+        FfiConverterSequenceString.write(value.allowedExportRoots, into: &buf)
+        FfiConverterOptionString.write(value.sessionId, into: &buf)
+        FfiConverterInt64.write(value.nowMs, into: &buf)
+        FfiConverterInt32.write(value.tzOffsetSecs, into: &buf)
+        FfiConverterString.write(value.locale, into: &buf)
+        FfiConverterUInt32.write(value.runMutationCount, into: &buf)
+        FfiConverterBool.write(value.platformUsesFilePicker, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentToolContext_lift(_ buf: RustBuffer) throws -> FfiAgentToolContext {
+    return try FfiConverterTypeFfiAgentToolContext.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentToolContext_lower(_ value: FfiAgentToolContext) -> RustBuffer {
+    return FfiConverterTypeFfiAgentToolContext.lower(value)
+}
+
+
+public struct FfiAgentToolOutput {
+    public var ok: Bool
+    public var toolName: String
+    public var sideEffect: FfiAgentToolSideEffect
+    public var payloadJson: String
+    public var undoToken: String?
+    public var previewId: String?
+    public var errorCode: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(ok: Bool, toolName: String, sideEffect: FfiAgentToolSideEffect, payloadJson: String, undoToken: String?, previewId: String?, errorCode: String?) {
+        self.ok = ok
+        self.toolName = toolName
+        self.sideEffect = sideEffect
+        self.payloadJson = payloadJson
+        self.undoToken = undoToken
+        self.previewId = previewId
+        self.errorCode = errorCode
+    }
+}
+
+#if compiler(>=6)
+extension FfiAgentToolOutput: Sendable {}
+#endif
+
+
+extension FfiAgentToolOutput: Equatable, Hashable {
+    public static func ==(lhs: FfiAgentToolOutput, rhs: FfiAgentToolOutput) -> Bool {
+        if lhs.ok != rhs.ok {
+            return false
+        }
+        if lhs.toolName != rhs.toolName {
+            return false
+        }
+        if lhs.sideEffect != rhs.sideEffect {
+            return false
+        }
+        if lhs.payloadJson != rhs.payloadJson {
+            return false
+        }
+        if lhs.undoToken != rhs.undoToken {
+            return false
+        }
+        if lhs.previewId != rhs.previewId {
+            return false
+        }
+        if lhs.errorCode != rhs.errorCode {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(ok)
+        hasher.combine(toolName)
+        hasher.combine(sideEffect)
+        hasher.combine(payloadJson)
+        hasher.combine(undoToken)
+        hasher.combine(previewId)
+        hasher.combine(errorCode)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAgentToolOutput: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAgentToolOutput {
+        return
+            try FfiAgentToolOutput(
+                ok: FfiConverterBool.read(from: &buf), 
+                toolName: FfiConverterString.read(from: &buf), 
+                sideEffect: FfiConverterTypeFfiAgentToolSideEffect.read(from: &buf), 
+                payloadJson: FfiConverterString.read(from: &buf), 
+                undoToken: FfiConverterOptionString.read(from: &buf), 
+                previewId: FfiConverterOptionString.read(from: &buf), 
+                errorCode: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiAgentToolOutput, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.ok, into: &buf)
+        FfiConverterString.write(value.toolName, into: &buf)
+        FfiConverterTypeFfiAgentToolSideEffect.write(value.sideEffect, into: &buf)
+        FfiConverterString.write(value.payloadJson, into: &buf)
+        FfiConverterOptionString.write(value.undoToken, into: &buf)
+        FfiConverterOptionString.write(value.previewId, into: &buf)
+        FfiConverterOptionString.write(value.errorCode, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentToolOutput_lift(_ buf: RustBuffer) throws -> FfiAgentToolOutput {
+    return try FfiConverterTypeFfiAgentToolOutput.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentToolOutput_lower(_ value: FfiAgentToolOutput) -> RustBuffer {
+    return FfiConverterTypeFfiAgentToolOutput.lower(value)
 }
 
 
@@ -11562,6 +12913,84 @@ public func FfiConverterTypeFfiShaperMemory_lower(_ value: FfiShaperMemory) -> R
 }
 
 
+public struct FfiSmartFormFillResult {
+    public var resultJson: String
+    public var diagnostics: [String]
+    public var isOfflineFallback: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(resultJson: String, diagnostics: [String], isOfflineFallback: Bool) {
+        self.resultJson = resultJson
+        self.diagnostics = diagnostics
+        self.isOfflineFallback = isOfflineFallback
+    }
+}
+
+#if compiler(>=6)
+extension FfiSmartFormFillResult: Sendable {}
+#endif
+
+
+extension FfiSmartFormFillResult: Equatable, Hashable {
+    public static func ==(lhs: FfiSmartFormFillResult, rhs: FfiSmartFormFillResult) -> Bool {
+        if lhs.resultJson != rhs.resultJson {
+            return false
+        }
+        if lhs.diagnostics != rhs.diagnostics {
+            return false
+        }
+        if lhs.isOfflineFallback != rhs.isOfflineFallback {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(resultJson)
+        hasher.combine(diagnostics)
+        hasher.combine(isOfflineFallback)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiSmartFormFillResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiSmartFormFillResult {
+        return
+            try FfiSmartFormFillResult(
+                resultJson: FfiConverterString.read(from: &buf), 
+                diagnostics: FfiConverterSequenceString.read(from: &buf), 
+                isOfflineFallback: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiSmartFormFillResult, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.resultJson, into: &buf)
+        FfiConverterSequenceString.write(value.diagnostics, into: &buf)
+        FfiConverterBool.write(value.isOfflineFallback, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiSmartFormFillResult_lift(_ buf: RustBuffer) throws -> FfiSmartFormFillResult {
+    return try FfiConverterTypeFfiSmartFormFillResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiSmartFormFillResult_lower(_ value: FfiSmartFormFillResult) -> RustBuffer {
+    return FfiConverterTypeFfiSmartFormFillResult.lower(value)
+}
+
+
 public struct FfiStampCell {
     public var dateIso: String
     public var stamped: Bool
@@ -13001,6 +14430,320 @@ public func FfiConverterTypeFfiUnsupportedAlternative_lift(_ buf: RustBuffer) th
 public func FfiConverterTypeFfiUnsupportedAlternative_lower(_ value: FfiUnsupportedAlternative) -> RustBuffer {
     return FfiConverterTypeFfiUnsupportedAlternative.lower(value)
 }
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiAgentChatParseOutcome {
+    
+    case parsed(response: FfiAgentChatResponse
+    )
+    case failed(error: FfiLlmMappedError
+    )
+}
+
+
+#if compiler(>=6)
+extension FfiAgentChatParseOutcome: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAgentChatParseOutcome: FfiConverterRustBuffer {
+    typealias SwiftType = FfiAgentChatParseOutcome
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAgentChatParseOutcome {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .parsed(response: try FfiConverterTypeFfiAgentChatResponse.read(from: &buf)
+        )
+        
+        case 2: return .failed(error: try FfiConverterTypeFfiLlmMappedError.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiAgentChatParseOutcome, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .parsed(response):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeFfiAgentChatResponse.write(response, into: &buf)
+            
+        
+        case let .failed(error):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeFfiLlmMappedError.write(error, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentChatParseOutcome_lift(_ buf: RustBuffer) throws -> FfiAgentChatParseOutcome {
+    return try FfiConverterTypeFfiAgentChatParseOutcome.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentChatParseOutcome_lower(_ value: FfiAgentChatParseOutcome) -> RustBuffer {
+    return FfiConverterTypeFfiAgentChatParseOutcome.lower(value)
+}
+
+
+extension FfiAgentChatParseOutcome: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiAgentMessageRole {
+    
+    case system
+    case user
+    case assistant
+    case tool
+}
+
+
+#if compiler(>=6)
+extension FfiAgentMessageRole: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAgentMessageRole: FfiConverterRustBuffer {
+    typealias SwiftType = FfiAgentMessageRole
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAgentMessageRole {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .system
+        
+        case 2: return .user
+        
+        case 3: return .assistant
+        
+        case 4: return .tool
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiAgentMessageRole, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .system:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .user:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .assistant:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .tool:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentMessageRole_lift(_ buf: RustBuffer) throws -> FfiAgentMessageRole {
+    return try FfiConverterTypeFfiAgentMessageRole.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentMessageRole_lower(_ value: FfiAgentMessageRole) -> RustBuffer {
+    return FfiConverterTypeFfiAgentMessageRole.lower(value)
+}
+
+
+extension FfiAgentMessageRole: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiAgentToolProfile {
+    
+    case full
+    case core
+}
+
+
+#if compiler(>=6)
+extension FfiAgentToolProfile: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAgentToolProfile: FfiConverterRustBuffer {
+    typealias SwiftType = FfiAgentToolProfile
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAgentToolProfile {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .full
+        
+        case 2: return .core
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiAgentToolProfile, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .full:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .core:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentToolProfile_lift(_ buf: RustBuffer) throws -> FfiAgentToolProfile {
+    return try FfiConverterTypeFfiAgentToolProfile.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentToolProfile_lower(_ value: FfiAgentToolProfile) -> RustBuffer {
+    return FfiConverterTypeFfiAgentToolProfile.lower(value)
+}
+
+
+extension FfiAgentToolProfile: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiAgentToolSideEffect {
+    
+    case read
+    case writeUndoable
+    case sandboxPreview
+    case batchConfirm
+}
+
+
+#if compiler(>=6)
+extension FfiAgentToolSideEffect: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAgentToolSideEffect: FfiConverterRustBuffer {
+    typealias SwiftType = FfiAgentToolSideEffect
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAgentToolSideEffect {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .read
+        
+        case 2: return .writeUndoable
+        
+        case 3: return .sandboxPreview
+        
+        case 4: return .batchConfirm
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiAgentToolSideEffect, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .read:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .writeUndoable:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .sandboxPreview:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .batchConfirm:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentToolSideEffect_lift(_ buf: RustBuffer) throws -> FfiAgentToolSideEffect {
+    return try FfiConverterTypeFfiAgentToolSideEffect.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentToolSideEffect_lower(_ value: FfiAgentToolSideEffect) -> RustBuffer {
+    return FfiConverterTypeFfiAgentToolSideEffect.lower(value)
+}
+
+
+extension FfiAgentToolSideEffect: Equatable, Hashable {}
+
+
+
+
+
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
@@ -17405,6 +19148,160 @@ extension FfiShapeStep: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum FfiSmartFormFieldSource {
+    
+    case manual
+    case extracted
+    case estimated
+}
+
+
+#if compiler(>=6)
+extension FfiSmartFormFieldSource: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiSmartFormFieldSource: FfiConverterRustBuffer {
+    typealias SwiftType = FfiSmartFormFieldSource
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiSmartFormFieldSource {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .manual
+        
+        case 2: return .extracted
+        
+        case 3: return .estimated
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiSmartFormFieldSource, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .manual:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .extracted:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .estimated:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiSmartFormFieldSource_lift(_ buf: RustBuffer) throws -> FfiSmartFormFieldSource {
+    return try FfiConverterTypeFfiSmartFormFieldSource.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiSmartFormFieldSource_lower(_ value: FfiSmartFormFieldSource) -> RustBuffer {
+    return FfiConverterTypeFfiSmartFormFieldSource.lower(value)
+}
+
+
+extension FfiSmartFormFieldSource: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiSmartFormMode {
+    
+    case fromText
+    case completeEmpty
+    case fromImage
+}
+
+
+#if compiler(>=6)
+extension FfiSmartFormMode: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiSmartFormMode: FfiConverterRustBuffer {
+    typealias SwiftType = FfiSmartFormMode
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiSmartFormMode {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .fromText
+        
+        case 2: return .completeEmpty
+        
+        case 3: return .fromImage
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiSmartFormMode, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .fromText:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .completeEmpty:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .fromImage:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiSmartFormMode_lift(_ buf: RustBuffer) throws -> FfiSmartFormMode {
+    return try FfiConverterTypeFfiSmartFormMode.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiSmartFormMode_lower(_ value: FfiSmartFormMode) -> RustBuffer {
+    return FfiConverterTypeFfiSmartFormMode.lower(value)
+}
+
+
+extension FfiSmartFormMode: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum FfiStackAlignment {
     
     case leading
@@ -18949,6 +20846,30 @@ fileprivate struct FfiConverterOptionTypeFfiActionBinding: FfiConverterRustBuffe
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeFfiAgentSession: FfiConverterRustBuffer {
+    typealias SwiftType = FfiAgentSession?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFfiAgentSession.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFfiAgentSession.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeFfiConfirmSpec: FfiConverterRustBuffer {
     typealias SwiftType = FfiConfirmSpec?
 
@@ -19399,6 +21320,131 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterString.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiAgentChatMessage: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiAgentChatMessage]
+
+    public static func write(_ value: [FfiAgentChatMessage], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiAgentChatMessage.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiAgentChatMessage] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiAgentChatMessage]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiAgentChatMessage.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiAgentMessage: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiAgentMessage]
+
+    public static func write(_ value: [FfiAgentMessage], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiAgentMessage.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiAgentMessage] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiAgentMessage]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiAgentMessage.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiAgentSession: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiAgentSession]
+
+    public static func write(_ value: [FfiAgentSession], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiAgentSession.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiAgentSession] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiAgentSession]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiAgentSession.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiAgentTodo: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiAgentTodo]
+
+    public static func write(_ value: [FfiAgentTodo], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiAgentTodo.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiAgentTodo] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiAgentTodo]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiAgentTodo.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiAgentToolCall: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiAgentToolCall]
+
+    public static func write(_ value: [FfiAgentToolCall], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiAgentToolCall.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiAgentToolCall] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiAgentToolCall]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiAgentToolCall.read(from: &buf))
         }
         return seq
     }
@@ -20880,6 +22926,33 @@ fileprivate struct FfiConverterDictionaryStringTypeFfiHolmValue: FfiConverterRus
         return dict
     }
 }
+public func agentCompactToolsMenu(profile: FfiAgentToolProfile) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_holm_ffi_fn_func_agent_compact_tools_menu(
+        FfiConverterTypeFfiAgentToolProfile_lower(profile),$0
+    )
+})
+}
+public func agentSystemPrompt() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_holm_ffi_fn_func_agent_system_prompt($0
+    )
+})
+}
+public func agentToolSchemasJson(profile: FfiAgentToolProfile) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_holm_ffi_fn_func_agent_tool_schemas_json(
+        FfiConverterTypeFfiAgentToolProfile_lower(profile),$0
+    )
+})
+}
+public func hubBuildAgentChatRequest(params: FfiAgentChatRequestParams)throws  -> FfiLlmHttpRequestSpec  {
+    return try  FfiConverterTypeFfiLlmHttpRequestSpec_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_func_hub_build_agent_chat_request(
+        FfiConverterTypeFfiAgentChatRequestParams_lower(params),$0
+    )
+})
+}
 public func hubBuildChatRequest(params: FfiChatRequestParams)throws  -> FfiLlmHttpRequestSpec  {
     return try  FfiConverterTypeFfiLlmHttpRequestSpec_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_func_hub_build_chat_request(
@@ -20955,6 +23028,22 @@ public func hubNormalizeBaseUrl(rawUrl: String)throws  -> String  {
     )
 })
 }
+public func hubParseAgentChatResponse(`protocol`: FfiProtocolFamily, rawBody: String) -> FfiAgentChatParseOutcome  {
+    return try!  FfiConverterTypeFfiAgentChatParseOutcome_lift(try! rustCall() {
+    uniffi_holm_ffi_fn_func_hub_parse_agent_chat_response(
+        FfiConverterTypeFfiProtocolFamily_lower(`protocol`),
+        FfiConverterString.lower(rawBody),$0
+    )
+})
+}
+public func hubParseAgentSseChunk(`protocol`: FfiProtocolFamily, dataLine: String) -> FfiAgentSseChunk  {
+    return try!  FfiConverterTypeFfiAgentSseChunk_lift(try! rustCall() {
+    uniffi_holm_ffi_fn_func_hub_parse_agent_sse_chunk(
+        FfiConverterTypeFfiProtocolFamily_lower(`protocol`),
+        FfiConverterString.lower(dataLine),$0
+    )
+})
+}
 public func hubParseChatResponse(`protocol`: FfiProtocolFamily, rawBody: String) -> FfiChatParseOutcome  {
     return try!  FfiConverterTypeFfiChatParseOutcome_lift(try! rustCall() {
     uniffi_holm_ffi_fn_func_hub_parse_chat_response(
@@ -20974,6 +23063,22 @@ public func hubParseModelsResponse(`protocol`: FfiProtocolFamily, rawBody: Strin
 public func hubParseOllamaTags(rawBody: String) -> FfiModelsParseOutcome  {
     return try!  FfiConverterTypeFfiModelsParseOutcome_lift(try! rustCall() {
     uniffi_holm_ffi_fn_func_hub_parse_ollama_tags(
+        FfiConverterString.lower(rawBody),$0
+    )
+})
+}
+public func hubShouldFallbackToJsonProtocol(httpStatus: UInt16?, rawBody: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_holm_ffi_fn_func_hub_should_fallback_to_json_protocol(
+        FfiConverterOptionUInt16.lower(httpStatus),
+        FfiConverterString.lower(rawBody),$0
+    )
+})
+}
+public func hubShouldStripImagesOnError(httpStatus: UInt16?, rawBody: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_holm_ffi_fn_func_hub_should_strip_images_on_error(
+        FfiConverterOptionUInt16.lower(httpStatus),
         FfiConverterString.lower(rawBody),$0
     )
 })
@@ -21030,6 +23135,18 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
+    if (uniffi_holm_ffi_checksum_func_agent_compact_tools_menu() != 45012) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_func_agent_system_prompt() != 62569) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_func_agent_tool_schemas_json() != 43720) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_func_hub_build_agent_chat_request() != 6778) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_func_hub_build_chat_request() != 41990) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -21057,6 +23174,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_func_hub_normalize_base_url() != 2863) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_func_hub_parse_agent_chat_response() != 6821) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_func_hub_parse_agent_sse_chunk() != 5010) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_func_hub_parse_chat_response() != 62103) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -21064,6 +23187,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_func_hub_parse_ollama_tags() != 10966) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_func_hub_should_fallback_to_json_protocol() != 4092) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_func_hub_should_strip_images_on_error() != 63950) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_func_hub_sniff_api_key() != 28261) {
@@ -21079,6 +23208,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_answer_local_data_question() != 20128) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_append_agent_message() != 41787) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_apply_layout_tweak() != 12817) {
@@ -21108,6 +23240,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_build_smart_column_mapping_prompt() != 39126) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_build_smart_form_prompt_context() != 40327) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_cancel_refine() != 39387) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -21132,10 +23267,28 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_compute_reminder_schedule() != 20286) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_confirm_agent_batch_mutation() != 51980) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_confirm_agent_export_html() != 39107) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_confirm_agent_sync_markdown() != 64159) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_create_agent_session() != 5629) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_create_agent_todo() != 31204) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_create_island_from_data() != 52976) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_create_island_from_markdown_folder() != 40004) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_delete_agent_session() != 11212) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_delete_island() != 38040) {
@@ -21154,6 +23307,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_discard_shape() != 44837) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_dispatch_agent_tool() != 17802) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_encode_island_blueprint() != 48276) {
@@ -21192,6 +23348,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_extract_offline_memory_candidates() != 51082) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_extract_smart_form_offline() != 38317) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_fork_island_from_revision() != 34369) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -21199,6 +23358,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_get_action_confirm() != 61824) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_get_active_agent_session() != 48807) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_get_island_suggestion_context() != 44634) {
@@ -21223,6 +23385,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_install_seed_if_empty() != 34286) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_list_agent_messages() != 1463) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_list_agent_sessions() != 46635) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_list_agent_todos() != 15148) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_list_cross_island_grants() != 50631) {
@@ -21393,7 +23564,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_sync_synthesize_full_oplog_baseline() != 62489) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_undo_agent_action() != 17454) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_update_agent_todo_status() != 6772) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_upsert_shaper_memory() != 54147) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_validate_and_merge_smart_form_fill() != 15630) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_validate_quick_capture_draft() != 42447) {

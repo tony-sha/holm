@@ -54,6 +54,42 @@
           }
         }
       }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "comment" : "Microphone permission description for on-device voice input",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Holm uses the microphone only for on-device voice input to capture notes and ask questions without uploading audio."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Holm 仅在端侧语音输入时使用麦克风，用于快速记录和提问，不会上传音频。"
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription" : {
+      "comment" : "Speech recognition permission description for on-device voice input",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Holm transcribes your voice on-device so your speech never leaves your device."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Holm 仅在设备本地将语音转为文字，内容不会离开你的设备。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

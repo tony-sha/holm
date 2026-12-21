@@ -515,6 +515,312 @@ public protocol HolmEngineClient: Sendable {
         islandId: String,
         nowMs: Int64
     ) async throws -> RevisionInfo
+
+    // MARK: - v0.5.0 Agent Loop Phase-0 Contracts (default implementations in extension; 6 test stubs untouched)
+
+    func dispatchAgentTool(
+        context: AgentToolContextModel,
+        toolName: String,
+        argsJson: String
+    ) async throws -> AgentToolOutputModel
+
+    func undoAgentAction(undoToken: String, nowMs: Int64) async throws -> Bool
+
+    func confirmAgentBatchMutation(previewId: String, nowMs: Int64) async throws -> String
+
+    func confirmAgentExportHtml(
+        previewId: String,
+        targetPath: String,
+        allowedRoots: [String],
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> String
+
+    func confirmAgentSyncMarkdown(
+        previewId: String,
+        targetFolder: String,
+        allowedRoots: [String],
+        nowMs: Int64
+    ) async throws -> String
+
+    func createAgentSession(
+        islandId: String?,
+        title: String,
+        nowMs: Int64
+    ) async throws -> AgentSessionModel
+
+    func getActiveAgentSession(islandId: String?) async throws -> AgentSessionModel?
+
+    func listAgentSessions(islandId: String?, limit: UInt32) async throws -> [AgentSessionModel]
+
+    func deleteAgentSession(sessionId: String) async throws -> Bool
+
+    func appendAgentMessage(
+        sessionId: String,
+        role: String,
+        contentText: String,
+        toolCallsJson: String?,
+        toolCallId: String?,
+        toolName: String?,
+        uiMetaJson: String?,
+        nowMs: Int64
+    ) async throws -> AgentMessageModel
+
+    func listAgentMessages(sessionId: String) async throws -> [AgentMessageModel]
+
+    func listAgentTodos(
+        statusFilter: String?,
+        islandId: String?,
+        limit: UInt32
+    ) async throws -> [AgentTodoModel]
+
+    func createAgentTodo(
+        title: String,
+        note: String?,
+        islandId: String?,
+        dueAtMs: Int64?,
+        nowMs: Int64
+    ) async throws -> AgentTodoModel
+
+    func updateAgentTodoStatus(
+        todoId: String,
+        status: String,
+        nowMs: Int64
+    ) async throws -> Bool
+
+    func buildSmartFormPromptContext(
+        islandId: String,
+        entity: String,
+        mode: SmartFormModeModel,
+        userInput: String,
+        currentValuesJson: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> String
+
+    func validateAndMergeSmartFormFill(
+        islandId: String,
+        entity: String,
+        currentValuesJson: String,
+        rawModelJson: String
+    ) async throws -> SmartFormFillResultModel
+
+    func extractSmartFormOffline(
+        islandId: String,
+        entity: String,
+        currentValuesJson: String,
+        rawText: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> SmartFormFillResultModel
+}
+
+// MARK: - v0.5.0 Agent Loop Phase-0 Mirror Models
+
+public enum AgentToolProfileModel: String, Sendable, Equatable, Codable {
+    case full
+    case core
+}
+
+public enum AgentToolSideEffectModel: String, Sendable, Equatable, Codable {
+    case read
+    case writeUndoable
+    case sandboxPreview
+    case batchConfirm
+}
+
+public struct AgentToolContextModel: Sendable, Equatable, Codable {
+    public let activeIslandId: String?
+    public let focusedNodeId: String?
+    public let focusedRecordId: String?
+    public let attachedImageRef: String?
+    public let allowedExportRoots: [String]
+    public let sessionId: String?
+    public let nowMs: Int64
+    public let tzOffsetSecs: Int32
+    public let locale: String
+    public let runMutationCount: UInt32
+    public let platformUsesFilePicker: Bool
+
+    public init(
+        activeIslandId: String? = nil,
+        focusedNodeId: String? = nil,
+        focusedRecordId: String? = nil,
+        attachedImageRef: String? = nil,
+        allowedExportRoots: [String] = [],
+        sessionId: String? = nil,
+        nowMs: Int64,
+        tzOffsetSecs: Int32,
+        locale: String = "zh-Hans",
+        runMutationCount: UInt32 = 0,
+        platformUsesFilePicker: Bool = false
+    ) {
+        self.activeIslandId = activeIslandId
+        self.focusedNodeId = focusedNodeId
+        self.focusedRecordId = focusedRecordId
+        self.attachedImageRef = attachedImageRef
+        self.allowedExportRoots = allowedExportRoots
+        self.sessionId = sessionId
+        self.nowMs = nowMs
+        self.tzOffsetSecs = tzOffsetSecs
+        self.locale = locale
+        self.runMutationCount = runMutationCount
+        self.platformUsesFilePicker = platformUsesFilePicker
+    }
+}
+
+public struct AgentToolOutputModel: Sendable, Equatable, Codable {
+    public let ok: Bool
+    public let toolName: String
+    public let sideEffect: AgentToolSideEffectModel
+    public let payloadJson: String
+    public let undoToken: String?
+    public let previewId: String?
+    public let errorCode: String?
+
+    public init(
+        ok: Bool,
+        toolName: String,
+        sideEffect: AgentToolSideEffectModel,
+        payloadJson: String,
+        undoToken: String? = nil,
+        previewId: String? = nil,
+        errorCode: String? = nil
+    ) {
+        self.ok = ok
+        self.toolName = toolName
+        self.sideEffect = sideEffect
+        self.payloadJson = payloadJson
+        self.undoToken = undoToken
+        self.previewId = previewId
+        self.errorCode = errorCode
+    }
+}
+
+public struct AgentSessionModel: Sendable, Equatable, Identifiable, Codable {
+    public let sessionId: String
+    public let islandId: String?
+    public let title: String
+    public let compactSummary: String?
+    public let isActive: Bool
+    public let createdAt: Int64
+    public let updatedAt: Int64
+
+    public var id: String { sessionId }
+
+    public init(
+        sessionId: String,
+        islandId: String?,
+        title: String,
+        compactSummary: String?,
+        isActive: Bool,
+        createdAt: Int64,
+        updatedAt: Int64
+    ) {
+        self.sessionId = sessionId
+        self.islandId = islandId
+        self.title = title
+        self.compactSummary = compactSummary
+        self.isActive = isActive
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct AgentMessageModel: Sendable, Equatable, Identifiable, Codable {
+    public let messageId: String
+    public let sessionId: String
+    public let seq: Int64
+    public let role: String
+    public let contentText: String
+    public let toolCallsJson: String?
+    public let toolCallId: String?
+    public let toolName: String?
+    public let uiMetaJson: String?
+    public let isCompacted: Bool
+    public let createdAt: Int64
+
+    public var id: String { messageId }
+
+    public init(
+        messageId: String,
+        sessionId: String,
+        seq: Int64,
+        role: String,
+        contentText: String,
+        toolCallsJson: String?,
+        toolCallId: String?,
+        toolName: String?,
+        uiMetaJson: String?,
+        isCompacted: Bool,
+        createdAt: Int64
+    ) {
+        self.messageId = messageId
+        self.sessionId = sessionId
+        self.seq = seq
+        self.role = role
+        self.contentText = contentText
+        self.toolCallsJson = toolCallsJson
+        self.toolCallId = toolCallId
+        self.toolName = toolName
+        self.uiMetaJson = uiMetaJson
+        self.isCompacted = isCompacted
+        self.createdAt = createdAt
+    }
+}
+
+public struct AgentTodoModel: Sendable, Equatable, Identifiable, Codable {
+    public let todoId: String
+    public let title: String
+    public let note: String?
+    public let islandId: String?
+    public let dueAtMs: Int64?
+    public let status: String
+    public let createdAt: Int64
+    public let updatedAt: Int64
+    public let completedAt: Int64?
+
+    public var id: String { todoId }
+
+    public init(
+        todoId: String,
+        title: String,
+        note: String?,
+        islandId: String?,
+        dueAtMs: Int64?,
+        status: String,
+        createdAt: Int64,
+        updatedAt: Int64,
+        completedAt: Int64?
+    ) {
+        self.todoId = todoId
+        self.title = title
+        self.note = note
+        self.islandId = islandId
+        self.dueAtMs = dueAtMs
+        self.status = status
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.completedAt = completedAt
+    }
+}
+
+public enum SmartFormModeModel: String, Sendable, Equatable, Codable {
+    case fromText
+    case completeEmpty
+    case fromImage
+}
+
+public struct SmartFormFillResultModel: Sendable, Equatable, Codable {
+    public let resultJson: String
+    public let diagnostics: [String]
+    public let isOfflineFallback: Bool
+
+    public init(resultJson: String, diagnostics: [String], isOfflineFallback: Bool) {
+        self.resultJson = resultJson
+        self.diagnostics = diagnostics
+        self.isOfflineFallback = isOfflineFallback
+    }
 }
 
 // MARK: - v0.5.0 Phase-0 Flat Mirror Models
@@ -1370,6 +1676,124 @@ public extension HolmEngineClient {
     func clearIslandThemePack(islandId: String, nowMs: Int64) async throws -> RevisionInfo {
         throw HolmEngineError.coreFailure("当前引擎暂不支持清除主题包")
     }
+
+    // MARK: - v0.5.0 Agent Loop Phase-0 Default Implementations
+
+    func dispatchAgentTool(
+        context: AgentToolContextModel,
+        toolName: String,
+        argsJson: String
+    ) async throws -> AgentToolOutputModel {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持智能对话工具执行")
+    }
+
+    func undoAgentAction(undoToken: String, nowMs: Int64) async throws -> Bool { false }
+
+    func confirmAgentBatchMutation(previewId: String, nowMs: Int64) async throws -> String {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持批量确认提交")
+    }
+
+    func confirmAgentExportHtml(
+        previewId: String,
+        targetPath: String,
+        allowedRoots: [String],
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> String {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持导出确认")
+    }
+
+    func confirmAgentSyncMarkdown(
+        previewId: String,
+        targetFolder: String,
+        allowedRoots: [String],
+        nowMs: Int64
+    ) async throws -> String {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持同步确认")
+    }
+
+    func createAgentSession(
+        islandId: String?,
+        title: String,
+        nowMs: Int64
+    ) async throws -> AgentSessionModel {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持会话存储")
+    }
+
+    func getActiveAgentSession(islandId: String?) async throws -> AgentSessionModel? { nil }
+
+    func listAgentSessions(islandId: String?, limit: UInt32) async throws -> [AgentSessionModel] { [] }
+
+    func deleteAgentSession(sessionId: String) async throws -> Bool { false }
+
+    func appendAgentMessage(
+        sessionId: String,
+        role: String,
+        contentText: String,
+        toolCallsJson: String?,
+        toolCallId: String?,
+        toolName: String?,
+        uiMetaJson: String?,
+        nowMs: Int64
+    ) async throws -> AgentMessageModel {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持消息存储")
+    }
+
+    func listAgentMessages(sessionId: String) async throws -> [AgentMessageModel] { [] }
+
+    func listAgentTodos(
+        statusFilter: String?,
+        islandId: String?,
+        limit: UInt32
+    ) async throws -> [AgentTodoModel] { [] }
+
+    func createAgentTodo(
+        title: String,
+        note: String?,
+        islandId: String?,
+        dueAtMs: Int64?,
+        nowMs: Int64
+    ) async throws -> AgentTodoModel {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持待办存储")
+    }
+
+    func updateAgentTodoStatus(
+        todoId: String,
+        status: String,
+        nowMs: Int64
+    ) async throws -> Bool { false }
+
+    func buildSmartFormPromptContext(
+        islandId: String,
+        entity: String,
+        mode: SmartFormModeModel,
+        userInput: String,
+        currentValuesJson: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> String {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持智能填表")
+    }
+
+    func validateAndMergeSmartFormFill(
+        islandId: String,
+        entity: String,
+        currentValuesJson: String,
+        rawModelJson: String
+    ) async throws -> SmartFormFillResultModel {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持智能填表校验")
+    }
+
+    func extractSmartFormOffline(
+        islandId: String,
+        entity: String,
+        currentValuesJson: String,
+        rawText: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> SmartFormFillResultModel {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持离线智能填表")
+    }
 }
 
 /// Actor wrapper around `HolmEngineClient` guaranteeing serialized request sequence allocation
@@ -2134,6 +2558,76 @@ public actor HolmEngineService: ReminderEngineProtocol, CrossIslandGrantManaging
 
     public func clearIslandThemePack(islandId: String, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) async throws -> RevisionInfo {
         try await client.clearIslandThemePack(islandId: islandId, nowMs: nowMs)
+    }
+
+    // MARK: - v0.5.0 Agent Loop Phase-0 Forwarding
+
+    public func dispatchAgentTool(context: AgentToolContextModel, toolName: String, argsJson: String) async throws -> AgentToolOutputModel {
+        try await client.dispatchAgentTool(context: context, toolName: toolName, argsJson: argsJson)
+    }
+
+    public func undoAgentAction(undoToken: String, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) async throws -> Bool {
+        try await client.undoAgentAction(undoToken: undoToken, nowMs: nowMs)
+    }
+
+    public func confirmAgentBatchMutation(previewId: String, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) async throws -> String {
+        try await client.confirmAgentBatchMutation(previewId: previewId, nowMs: nowMs)
+    }
+
+    public func confirmAgentExportHtml(previewId: String, targetPath: String, allowedRoots: [String], nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000), tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())) async throws -> String {
+        try await client.confirmAgentExportHtml(previewId: previewId, targetPath: targetPath, allowedRoots: allowedRoots, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+    }
+
+    public func confirmAgentSyncMarkdown(previewId: String, targetFolder: String, allowedRoots: [String], nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) async throws -> String {
+        try await client.confirmAgentSyncMarkdown(previewId: previewId, targetFolder: targetFolder, allowedRoots: allowedRoots, nowMs: nowMs)
+    }
+
+    public func createAgentSession(islandId: String?, title: String, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) async throws -> AgentSessionModel {
+        try await client.createAgentSession(islandId: islandId, title: title, nowMs: nowMs)
+    }
+
+    public func getActiveAgentSession(islandId: String?) async throws -> AgentSessionModel? {
+        try await client.getActiveAgentSession(islandId: islandId)
+    }
+
+    public func listAgentSessions(islandId: String?, limit: UInt32 = 20) async throws -> [AgentSessionModel] {
+        try await client.listAgentSessions(islandId: islandId, limit: limit)
+    }
+
+    public func deleteAgentSession(sessionId: String) async throws -> Bool {
+        try await client.deleteAgentSession(sessionId: sessionId)
+    }
+
+    public func appendAgentMessage(sessionId: String, role: String, contentText: String, toolCallsJson: String? = nil, toolCallId: String? = nil, toolName: String? = nil, uiMetaJson: String? = nil, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) async throws -> AgentMessageModel {
+        try await client.appendAgentMessage(sessionId: sessionId, role: role, contentText: contentText, toolCallsJson: toolCallsJson, toolCallId: toolCallId, toolName: toolName, uiMetaJson: uiMetaJson, nowMs: nowMs)
+    }
+
+    public func listAgentMessages(sessionId: String) async throws -> [AgentMessageModel] {
+        try await client.listAgentMessages(sessionId: sessionId)
+    }
+
+    public func listAgentTodos(statusFilter: String? = nil, islandId: String? = nil, limit: UInt32 = 30) async throws -> [AgentTodoModel] {
+        try await client.listAgentTodos(statusFilter: statusFilter, islandId: islandId, limit: limit)
+    }
+
+    public func createAgentTodo(title: String, note: String? = nil, islandId: String? = nil, dueAtMs: Int64? = nil, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) async throws -> AgentTodoModel {
+        try await client.createAgentTodo(title: title, note: note, islandId: islandId, dueAtMs: dueAtMs, nowMs: nowMs)
+    }
+
+    public func updateAgentTodoStatus(todoId: String, status: String, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) async throws -> Bool {
+        try await client.updateAgentTodoStatus(todoId: todoId, status: status, nowMs: nowMs)
+    }
+
+    public func buildSmartFormPromptContext(islandId: String, entity: String, mode: SmartFormModeModel, userInput: String, currentValuesJson: String, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000), tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())) async throws -> String {
+        try await client.buildSmartFormPromptContext(islandId: islandId, entity: entity, mode: mode, userInput: userInput, currentValuesJson: currentValuesJson, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+    }
+
+    public func validateAndMergeSmartFormFill(islandId: String, entity: String, currentValuesJson: String, rawModelJson: String) async throws -> SmartFormFillResultModel {
+        try await client.validateAndMergeSmartFormFill(islandId: islandId, entity: entity, currentValuesJson: currentValuesJson, rawModelJson: rawModelJson)
+    }
+
+    public func extractSmartFormOffline(islandId: String, entity: String, currentValuesJson: String, rawText: String, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000), tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())) async throws -> SmartFormFillResultModel {
+        try await client.extractSmartFormOffline(islandId: islandId, entity: entity, currentValuesJson: currentValuesJson, rawText: rawText, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
     }
 
     private func allocateRequestSeq() -> UInt64 {

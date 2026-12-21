@@ -48,6 +48,10 @@
 	<string>Holm uses the camera only to scan a pairing QR code from your other device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Holm connects to local-network model servers (e.g. Ollama, LM Studio) that you configure.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Holm uses the microphone only for on-device voice input to capture notes and ask questions without uploading audio.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Holm transcribes your voice on-device so your speech never leaves your device.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchScreen</key>

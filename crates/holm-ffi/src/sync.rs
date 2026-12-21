@@ -259,6 +259,7 @@ impl HolmEngine {
         Ok(Arc::new(Self {
             storage: Mutex::new(storage),
             shaper: Mutex::new(ShaperSessionStore::new()),
+            agent_state: Mutex::new(holm_agent_bridge::AgentToolState::new()),
         }))
     }
 }
@@ -276,6 +277,7 @@ impl HolmEngine {
         Ok(Arc::new(Self {
             storage: Mutex::new(storage),
             shaper: Mutex::new(ShaperSessionStore::new()),
+            agent_state: Mutex::new(holm_agent_bridge::AgentToolState::new()),
         }))
     }
 

@@ -1066,3 +1066,764 @@ mod token_usage_tests {
         );
     }
 }
+
+// =============================================================================
+// Multi-turn, tool-calling, SSE & multimodal codecs for HolmAgentCore (v0.5.0)
+// =============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentMessageRole {
+    System,
+    User,
+    Assistant,
+    Tool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentToolCall {
+    pub id: String,
+    pub name: String,
+    pub args_json: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentChatMessage {
+    pub role: AgentMessageRole,
+    pub content_text: String,
+    pub tool_calls: Vec<AgentToolCall>,
+    pub tool_call_id: Option<String>,
+    pub tool_name: Option<String>,
+    pub image_data_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentChatRequestParams {
+    pub protocol: ProtocolFamily,
+    pub base_url: String,
+    pub model_id: String,
+    pub system_prompt: String,
+    pub messages: Vec<AgentChatMessage>,
+    pub tools_json: Option<String>,
+    pub stream: bool,
+    pub temperature: f64,
+    pub max_tokens: Option<u32>,
+    pub timeout_secs: u32,
+    pub has_api_key: bool,
+    pub is_reasoning_model: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentChatResponse {
+    pub text: String,
+    pub tool_calls: Vec<AgentToolCall>,
+    pub finish_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSseChunk {
+    pub text_delta: String,
+    pub tool_call_deltas: Vec<AgentToolCall>,
+    pub done: bool,
+    pub finish_reason: Option<String>,
+}
+
+fn split_data_url(data_url: &str) -> Option<(&str, &str)> {
+    let rest = data_url.strip_prefix("data:")?;
+    let (meta, b64) = rest.split_once(',')?;
+    let mime = meta.strip_suffix(";base64")?;
+    if mime.is_empty() || b64.is_empty() {
+        return None;
+    }
+    Some((mime, b64))
+}
+
+/// Builds a pure-sync multi-turn HTTP request spec supporting OpenAI, Anthropic, and Gemini
+/// tool calls, streaming SSE, and multimodal image data URLs (zero network, zero raw keys).
+pub fn build_agent_chat_request(
+    params: &AgentChatRequestParams,
+) -> Result<LlmHttpRequestSpec, HubCodecError> {
+    let base = normalize_base_url(&params.base_url)?;
+    let model_id = params.model_id.trim();
+    if model_id.is_empty() {
+        return Err(HubCodecError::EmptyModelId);
+    }
+    let timeout_secs = if params.timeout_secs == 0 {
+        90
+    } else {
+        params.timeout_secs
+    };
+    let parsed_tools: Option<Vec<Value>> = params
+        .tools_json
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .and_then(|s| serde_json::from_str::<Vec<Value>>(s).ok())
+        .filter(|arr| !arr.is_empty());
+
+    match params.protocol {
+        ProtocolFamily::OpenAiCompatible => {
+            let mut msgs = Vec::new();
+            if !params.system_prompt.trim().is_empty() {
+                msgs.push(json!({ "role": "system", "content": params.system_prompt }));
+            }
+            for m in &params.messages {
+                match m.role {
+                    AgentMessageRole::System => {
+                        msgs.push(json!({ "role": "system", "content": m.content_text }));
+                    }
+                    AgentMessageRole::User => {
+                        if let Some(ref img_url) = m.image_data_url {
+                            msgs.push(json!({
+                                "role": "user",
+                                "content": [
+                                    { "type": "text", "text": m.content_text },
+                                    { "type": "image_url", "image_url": { "url": img_url } }
+                                ]
+                            }));
+                        } else {
+                            msgs.push(json!({ "role": "user", "content": m.content_text }));
+                        }
+                    }
+                    AgentMessageRole::Assistant => {
+                        let mut obj = Map::new();
+                        obj.insert("role".to_string(), json!("assistant"));
+                        obj.insert("content".to_string(), json!(m.content_text));
+                        if !m.tool_calls.is_empty() {
+                            let calls: Vec<Value> = m
+                                .tool_calls
+                                .iter()
+                                .map(|tc| {
+                                    json!({
+                                        "id": tc.id,
+                                        "type": "function",
+                                        "function": {
+                                            "name": tc.name,
+                                            "arguments": tc.args_json,
+                                        }
+                                    })
+                                })
+                                .collect();
+                            obj.insert("tool_calls".to_string(), Value::Array(calls));
+                        }
+                        msgs.push(Value::Object(obj));
+                    }
+                    AgentMessageRole::Tool => {
+                        msgs.push(json!({
+                            "role": "tool",
+                            "tool_call_id": m.tool_call_id.clone().unwrap_or_default(),
+                            "content": m.content_text,
+                        }));
+                    }
+                }
+            }
+            let mut body = Map::new();
+            body.insert("model".to_string(), json!(model_id));
+            body.insert("messages".to_string(), Value::Array(msgs));
+            if let Some(tools) = parsed_tools {
+                body.insert("tools".to_string(), Value::Array(tools));
+            }
+            if params.stream {
+                body.insert("stream".to_string(), json!(true));
+            }
+            match reasoning_param_policy(model_id, params.is_reasoning_model) {
+                ReasoningParamPolicy::OpenAiReasoning => {
+                    if let Some(mt) = params.max_tokens {
+                        body.insert("max_completion_tokens".to_string(), json!(mt));
+                    }
+                }
+                ReasoningParamPolicy::Standard => {
+                    body.insert("temperature".to_string(), json!(params.temperature));
+                    if let Some(mt) = params.max_tokens {
+                        body.insert("max_tokens".to_string(), json!(mt));
+                    }
+                }
+            }
+            let auth = if params.has_api_key {
+                AuthInjection::BearerAuthorization
+            } else {
+                AuthInjection::None
+            };
+            Ok(LlmHttpRequestSpec {
+                method: HttpMethod::Post,
+                url: format!("{base}/chat/completions"),
+                headers: vec![HttpHeaderEntry {
+                    name: "Content-Type".to_string(),
+                    value: "application/json".to_string(),
+                }],
+                auth_injection: auth,
+                body_json: Some(serde_json::to_string(&body).unwrap_or_else(|_| "{}".to_string())),
+                timeout_secs,
+            })
+        }
+        ProtocolFamily::AnthropicMessages => {
+            let mut msgs = Vec::new();
+            for m in &params.messages {
+                match m.role {
+                    AgentMessageRole::System => {}
+                    AgentMessageRole::User => {
+                        let mut content = Vec::new();
+                        if let Some(ref img_url) = m.image_data_url {
+                            if let Some((mime, b64)) = split_data_url(img_url) {
+                                content.push(json!({
+                                    "type": "image",
+                                    "source": { "type": "base64", "media_type": mime, "data": b64 }
+                                }));
+                            }
+                        }
+                        content.push(json!({ "type": "text", "text": m.content_text }));
+                        msgs.push(json!({ "role": "user", "content": content }));
+                    }
+                    AgentMessageRole::Assistant => {
+                        let mut content = Vec::new();
+                        if !m.content_text.is_empty() {
+                            content.push(json!({ "type": "text", "text": m.content_text }));
+                        }
+                        for tc in &m.tool_calls {
+                            let input_val: Value =
+                                serde_json::from_str(&tc.args_json).unwrap_or_else(|_| json!({}));
+                            content.push(json!({
+                                "type": "tool_use",
+                                "id": tc.id,
+                                "name": tc.name,
+                                "input": input_val,
+                            }));
+                        }
+                        msgs.push(json!({ "role": "assistant", "content": content }));
+                    }
+                    AgentMessageRole::Tool => {
+                        msgs.push(json!({
+                            "role": "user",
+                            "content": [{
+                                "type": "tool_result",
+                                "tool_use_id": m.tool_call_id.clone().unwrap_or_default(),
+                                "content": m.content_text,
+                            }]
+                        }));
+                    }
+                }
+            }
+            let mut body = Map::new();
+            body.insert("model".to_string(), json!(model_id));
+            body.insert(
+                "max_tokens".to_string(),
+                json!(params.max_tokens.unwrap_or(4096)),
+            );
+            if !params.system_prompt.trim().is_empty() {
+                body.insert("system".to_string(), json!(params.system_prompt));
+            }
+            body.insert("messages".to_string(), Value::Array(msgs));
+            if let Some(tools) = parsed_tools {
+                let mapped: Vec<Value> = tools
+                    .into_iter()
+                    .filter_map(|t| {
+                        let f = t.get("function")?;
+                        Some(json!({
+                            "name": f.get("name")?.clone(),
+                            "description": f.get("description").cloned().unwrap_or_else(|| json!("")),
+                            "input_schema": f.get("parameters").cloned().unwrap_or_else(|| json!({"type":"object"})),
+                        }))
+                    })
+                    .collect();
+                if !mapped.is_empty() {
+                    body.insert("tools".to_string(), Value::Array(mapped));
+                }
+            }
+            if params.stream {
+                body.insert("stream".to_string(), json!(true));
+            }
+            Ok(LlmHttpRequestSpec {
+                method: HttpMethod::Post,
+                url: format!("{base}/messages"),
+                headers: vec![
+                    HttpHeaderEntry {
+                        name: "Content-Type".to_string(),
+                        value: "application/json".to_string(),
+                    },
+                    HttpHeaderEntry {
+                        name: "anthropic-version".to_string(),
+                        value: "2023-06-01".to_string(),
+                    },
+                ],
+                auth_injection: if params.has_api_key {
+                    AuthInjection::XApiKey
+                } else {
+                    AuthInjection::None
+                },
+                body_json: Some(serde_json::to_string(&body).unwrap_or_else(|_| "{}".to_string())),
+                timeout_secs,
+            })
+        }
+        ProtocolFamily::GeminiGenerateContent => {
+            let mut contents = Vec::new();
+            for m in &params.messages {
+                match m.role {
+                    AgentMessageRole::System => {}
+                    AgentMessageRole::User => {
+                        let mut parts = Vec::new();
+                        if let Some(ref img_url) = m.image_data_url {
+                            if let Some((mime, b64)) = split_data_url(img_url) {
+                                parts.push(json!({
+                                    "inlineData": { "mimeType": mime, "data": b64 }
+                                }));
+                            }
+                        }
+                        parts.push(json!({ "text": m.content_text }));
+                        contents.push(json!({ "role": "user", "parts": parts }));
+                    }
+                    AgentMessageRole::Assistant => {
+                        let mut parts = Vec::new();
+                        if !m.content_text.is_empty() {
+                            parts.push(json!({ "text": m.content_text }));
+                        }
+                        for tc in &m.tool_calls {
+                            let args_val: Value =
+                                serde_json::from_str(&tc.args_json).unwrap_or_else(|_| json!({}));
+                            parts.push(json!({
+                                "functionCall": { "name": tc.name, "args": args_val }
+                            }));
+                        }
+                        contents.push(json!({ "role": "model", "parts": parts }));
+                    }
+                    AgentMessageRole::Tool => {
+                        let resp_val: Value = serde_json::from_str(&m.content_text)
+                            .unwrap_or_else(|_| json!({ "result": m.content_text }));
+                        contents.push(json!({
+                            "role": "user",
+                            "parts": [{
+                                "functionResponse": {
+                                    "name": m.tool_name.clone().unwrap_or_else(|| "tool".to_string()),
+                                    "response": resp_val,
+                                }
+                            }]
+                        }));
+                    }
+                }
+            }
+            let mut body = Map::new();
+            if !params.system_prompt.trim().is_empty() {
+                body.insert(
+                    "systemInstruction".to_string(),
+                    json!({ "parts": [{ "text": params.system_prompt }] }),
+                );
+            }
+            body.insert("contents".to_string(), Value::Array(contents));
+            if let Some(tools) = parsed_tools {
+                let decls: Vec<Value> = tools
+                    .into_iter()
+                    .filter_map(|t| {
+                        let f = t.get("function")?;
+                        Some(json!({
+                            "name": f.get("name")?.clone(),
+                            "description": f.get("description").cloned().unwrap_or_else(|| json!("")),
+                            "parameters": f.get("parameters").cloned().unwrap_or_else(|| json!({"type":"object"})),
+                        }))
+                    })
+                    .collect();
+                if !decls.is_empty() {
+                    body.insert(
+                        "tools".to_string(),
+                        json!([{ "functionDeclarations": decls }]),
+                    );
+                }
+            }
+            let url = if params.stream {
+                format!("{base}/models/{model_id}:streamGenerateContent?alt=sse")
+            } else {
+                format!("{base}/models/{model_id}:generateContent")
+            };
+            Ok(LlmHttpRequestSpec {
+                method: HttpMethod::Post,
+                url,
+                headers: vec![HttpHeaderEntry {
+                    name: "Content-Type".to_string(),
+                    value: "application/json".to_string(),
+                }],
+                auth_injection: if params.has_api_key {
+                    AuthInjection::XGoogApiKey
+                } else {
+                    AuthInjection::None
+                },
+                body_json: Some(serde_json::to_string(&body).unwrap_or_else(|_| "{}".to_string())),
+                timeout_secs,
+            })
+        }
+    }
+}
+
+/// Parses a non-streaming multi-turn agent response across OpenAI, Anthropic, and Gemini.
+pub fn parse_agent_chat_response(
+    protocol: ProtocolFamily,
+    raw_body: &str,
+) -> Result<AgentChatResponse, LlmMappedError> {
+    let val: Value = serde_json::from_str(raw_body).map_err(|e| {
+        invalid_response_error(
+            "响应格式异常",
+            format!("invalid JSON response: {e}"),
+            "请检查模型服务返回格式是否正确",
+        )
+    })?;
+    match protocol {
+        ProtocolFamily::OpenAiCompatible => {
+            let choice = val
+                .get("choices")
+                .and_then(Value::as_array)
+                .and_then(|arr| arr.first())
+                .ok_or_else(|| {
+                    invalid_response_error(
+                        "响应格式异常",
+                        "missing choices[0]",
+                        "请检查模型服务返回格式是否正确",
+                    )
+                })?;
+            let msg = choice.get("message").ok_or_else(|| {
+                invalid_response_error(
+                    "响应格式异常",
+                    "missing choices[0].message",
+                    "请检查模型服务返回格式是否正确",
+                )
+            })?;
+            let text = msg
+                .get("content")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let mut tool_calls = Vec::new();
+            if let Some(arr) = msg.get("tool_calls").and_then(Value::as_array) {
+                for (idx, tc) in arr.iter().enumerate() {
+                    let id = tc
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| format!("call_{idx}"));
+                    let f = tc.get("function");
+                    let name = f
+                        .and_then(|o| o.get("name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let args_json = match f.and_then(|o| o.get("arguments")) {
+                        Some(Value::String(s)) => s.clone(),
+                        Some(other) => other.to_string(),
+                        None => "{}".to_string(),
+                    };
+                    if !name.is_empty() {
+                        tool_calls.push(AgentToolCall {
+                            id,
+                            name,
+                            args_json,
+                        });
+                    }
+                }
+            }
+            let finish_reason = choice
+                .get("finish_reason")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            Ok(AgentChatResponse {
+                text,
+                tool_calls,
+                finish_reason,
+            })
+        }
+        ProtocolFamily::AnthropicMessages => {
+            let mut text = String::new();
+            let mut tool_calls = Vec::new();
+            if let Some(arr) = val.get("content").and_then(Value::as_array) {
+                for block in arr {
+                    match block.get("type").and_then(Value::as_str) {
+                        Some("text") => {
+                            if let Some(t) = block.get("text").and_then(Value::as_str) {
+                                text.push_str(t);
+                            }
+                        }
+                        Some("tool_use") => {
+                            let id = block
+                                .get("id")
+                                .and_then(Value::as_str)
+                                .unwrap_or("tool_use")
+                                .to_string();
+                            let name = block
+                                .get("name")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            let args_json = block
+                                .get("input")
+                                .map(|v| v.to_string())
+                                .unwrap_or_else(|| "{}".to_string());
+                            if !name.is_empty() {
+                                tool_calls.push(AgentToolCall {
+                                    id,
+                                    name,
+                                    args_json,
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            let finish_reason = val
+                .get("stop_reason")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            Ok(AgentChatResponse {
+                text,
+                tool_calls,
+                finish_reason,
+            })
+        }
+        ProtocolFamily::GeminiGenerateContent => {
+            let mut text = String::new();
+            let mut tool_calls = Vec::new();
+            let cand = val
+                .get("candidates")
+                .and_then(Value::as_array)
+                .and_then(|arr| arr.first());
+            if let Some(parts) = cand
+                .and_then(|c| c.get("content"))
+                .and_then(|c| c.get("parts"))
+                .and_then(Value::as_array)
+            {
+                for (idx, part) in parts.iter().enumerate() {
+                    if let Some(t) = part.get("text").and_then(Value::as_str) {
+                        text.push_str(t);
+                    }
+                    if let Some(fc) = part.get("functionCall") {
+                        let name = fc
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
+                        let args_json = fc
+                            .get("args")
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| "{}".to_string());
+                        if !name.is_empty() {
+                            tool_calls.push(AgentToolCall {
+                                id: format!("gem_call_{idx}"),
+                                name,
+                                args_json,
+                            });
+                        }
+                    }
+                }
+            }
+            let finish_reason = cand
+                .and_then(|c| c.get("finishReason"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            Ok(AgentChatResponse {
+                text,
+                tool_calls,
+                finish_reason,
+            })
+        }
+    }
+}
+
+/// Parses one SSE `data:` payload line across OpenAI, Anthropic, and Gemini.
+#[must_use]
+pub fn parse_agent_sse_chunk(protocol: ProtocolFamily, data_line: &str) -> AgentSseChunk {
+    let trimmed = data_line.trim();
+    if trimmed.is_empty() {
+        return AgentSseChunk {
+            text_delta: String::new(),
+            tool_call_deltas: Vec::new(),
+            done: false,
+            finish_reason: None,
+        };
+    }
+    if trimmed == "[DONE]" {
+        return AgentSseChunk {
+            text_delta: String::new(),
+            tool_call_deltas: Vec::new(),
+            done: true,
+            finish_reason: Some("stop".to_string()),
+        };
+    }
+    let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
+        return AgentSseChunk {
+            text_delta: String::new(),
+            tool_call_deltas: Vec::new(),
+            done: false,
+            finish_reason: None,
+        };
+    };
+    match protocol {
+        ProtocolFamily::OpenAiCompatible => {
+            let choice = val
+                .get("choices")
+                .and_then(Value::as_array)
+                .and_then(|a| a.first());
+            let delta = choice.and_then(|c| c.get("delta"));
+            let text_delta = delta
+                .and_then(|d| d.get("content"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let mut tool_call_deltas = Vec::new();
+            if let Some(arr) = delta
+                .and_then(|d| d.get("tool_calls"))
+                .and_then(Value::as_array)
+            {
+                for (idx, tc) in arr.iter().enumerate() {
+                    let id = tc
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| {
+                            tc.get("index")
+                                .and_then(Value::as_u64)
+                                .map(|i| format!("idx_{i}"))
+                                .unwrap_or_else(|| format!("idx_{idx}"))
+                        });
+                    let f = tc.get("function");
+                    let name = f
+                        .and_then(|o| o.get("name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let args_json = f
+                        .and_then(|o| o.get("arguments"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    tool_call_deltas.push(AgentToolCall {
+                        id,
+                        name,
+                        args_json,
+                    });
+                }
+            }
+            let finish_reason = choice
+                .and_then(|c| c.get("finish_reason"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let done = finish_reason.is_some();
+            AgentSseChunk {
+                text_delta,
+                tool_call_deltas,
+                done,
+                finish_reason,
+            }
+        }
+        ProtocolFamily::AnthropicMessages => {
+            let ev_type = val.get("type").and_then(Value::as_str).unwrap_or("");
+            let mut text_delta = String::new();
+            let mut tool_call_deltas = Vec::new();
+            let mut done = false;
+            let mut finish_reason = None;
+            match ev_type {
+                "content_block_start" => {
+                    if let Some(cb) = val.get("content_block") {
+                        if cb.get("type").and_then(Value::as_str) == Some("tool_use") {
+                            tool_call_deltas.push(AgentToolCall {
+                                id: cb
+                                    .get("id")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_string(),
+                                name: cb
+                                    .get("name")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_string(),
+                                args_json: String::new(),
+                            });
+                        }
+                    }
+                }
+                "content_block_delta" => {
+                    if let Some(d) = val.get("delta") {
+                        match d.get("type").and_then(Value::as_str) {
+                            Some("text_delta") => {
+                                if let Some(t) = d.get("text").and_then(Value::as_str) {
+                                    text_delta.push_str(t);
+                                }
+                            }
+                            Some("input_json_delta") => {
+                                let part = d
+                                    .get("partial_json")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_string();
+                                let idx = val.get("index").and_then(Value::as_u64).unwrap_or(0);
+                                tool_call_deltas.push(AgentToolCall {
+                                    id: format!("idx_{idx}"),
+                                    name: String::new(),
+                                    args_json: part,
+                                });
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                "message_stop" => {
+                    done = true;
+                    finish_reason = Some("stop".to_string());
+                }
+                "message_delta" => {
+                    finish_reason = val
+                        .get("delta")
+                        .and_then(|d| d.get("stop_reason"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    if finish_reason.is_some() {
+                        done = true;
+                    }
+                }
+                _ => {}
+            }
+            AgentSseChunk {
+                text_delta,
+                tool_call_deltas,
+                done,
+                finish_reason,
+            }
+        }
+        ProtocolFamily::GeminiGenerateContent => {
+            let parsed = parse_agent_chat_response(protocol, trimmed).ok();
+            let (text_delta, tool_call_deltas, finish_reason) = match parsed {
+                Some(r) => (r.text, r.tool_calls, r.finish_reason),
+                None => (String::new(), Vec::new(), None),
+            };
+            let done = finish_reason.is_some();
+            AgentSseChunk {
+                text_delta,
+                tool_call_deltas,
+                done,
+                finish_reason,
+            }
+        }
+    }
+}
+
+/// Returns `true` when an HTTP error indicates the provider does not support native `tools[]`
+/// and the host should downgrade to the compact JSON Protocol fallback (Design v3 P1-7).
+#[must_use]
+pub fn should_fallback_to_json_protocol(http_status: Option<u16>, raw_body: &str) -> bool {
+    if !matches!(http_status, Some(400 | 404 | 422 | 501)) {
+        return false;
+    }
+    let lower = raw_body.to_ascii_lowercase();
+    lower.contains("tool")
+        || lower.contains("function_call")
+        || lower.contains("function calling")
+        || lower.contains("tool_choice")
+}
+
+/// Returns `true` when an HTTP 400/422 error indicates a text-only model rejected image inputs
+/// and the host should strip `image_data_url` while keeping the local attachment pending (Design v3 P2-4).
+#[must_use]
+pub fn should_strip_images_on_error(http_status: Option<u16>, raw_body: &str) -> bool {
+    if !matches!(http_status, Some(400 | 422)) {
+        return false;
+    }
+    let lower = raw_body.to_ascii_lowercase();
+    lower.contains("image_url")
+        || lower.contains("multimodal")
+        || lower.contains("vision")
+        || lower.contains("does not support image")
+        || lower.contains("image input")
+}

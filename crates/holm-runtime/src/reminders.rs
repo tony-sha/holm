@@ -34,6 +34,10 @@ pub const MAX_SCHEDULE_HORIZON_DAYS: u32 = 90;
 pub const IOS_PENDING_NOTIFICATION_QUOTA: usize = 64;
 /// Deterministic OS notification identifier prefix owned by Holm.
 pub const REMINDER_IDENTIFIER_PREFIX: &str = "holm.rem.";
+/// Identifier prefix for local one-shot reminders scheduled by HolmAgentCore.
+/// Stays under `holm.rem.` so existing platform `ReminderScheduler` reconciliation removes
+/// cancelled/undone/orphaned notifications with zero changes.
+pub const AGENT_REMINDER_IDENTIFIER_PREFIX: &str = "holm.rem.agent.";
 
 /// Milliseconds per minute.
 const MS_PER_MINUTE: i64 = 60_000;
@@ -245,6 +249,56 @@ pub fn compute_reminder_schedule(
                 }
             }
         }
+    }
+
+    // Merge local-only one-shot reminders from SQLite v7 (`holm.rem.agent.<id>`).
+    let one_shots = storage.list_agent_one_shot_reminders(Some("scheduled"), None)?;
+    for rem in one_shots {
+        if rem.trigger_at_ms < now_ms || rem.trigger_at_ms > horizon_end_ms {
+            continue;
+        }
+        let scope_id = rem
+            .island_id
+            .clone()
+            .unwrap_or_else(|| GLOBAL_REMINDER_SCOPE_ID.to_string());
+        let island_prefs = if rem.island_id.is_some() {
+            storage.get_island_reminder_prefs(&scope_id)?
+        } else {
+            None
+        };
+        let effective = resolve_effective_prefs(global_prefs.as_ref(), island_prefs.as_ref());
+        if !effective.enabled {
+            continue;
+        }
+        let (fire_at_ms, deferred) =
+            defer_for_quiet_hours(rem.trigger_at_ms, offset, effective.quiet_window);
+        let deep_link_url = if rem.island_id.is_some() {
+            build_reminder_deep_link(&scope_id, "home")
+        } else {
+            "holm://todos".to_string()
+        };
+        let identifier = format!("{AGENT_REMINDER_IDENTIFIER_PREFIX}{}", rem.reminder_id);
+        let dedup_key = format!("agent_{}", rem.reminder_id);
+        let target_view_id = if rem.island_id.is_some() {
+            "home".to_string()
+        } else {
+            "todos".to_string()
+        };
+        let window_bucket = format!("once_{}", rem.trigger_at_ms);
+        scheduled.push(ScheduledReminder {
+            identifier,
+            dedup_key,
+            island_id: scope_id,
+            reminder_id: rem.reminder_id,
+            title: rem.title,
+            body: String::new(),
+            target_view_id,
+            deep_link_url,
+            fire_at_ms,
+            window_bucket,
+            deferred_by_quiet_hours: deferred,
+            record_id: None,
+        });
     }
 
     scheduled.sort_by(|a, b| {

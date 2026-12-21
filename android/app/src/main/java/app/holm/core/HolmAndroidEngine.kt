@@ -695,6 +695,140 @@ class HolmAndroidEngine private constructor(
         nowMs: Long = System.currentTimeMillis(),
     ): FfiRevisionInfo = engine.clearIslandThemePack(islandId, nowMs)
 
+    // --- v0.5.0 Agent Loop Phase-0 Engine Contracts ---
+
+    fun agentSystemPrompt(): String = uniffi.holm_ffi.agentSystemPrompt()
+
+    fun agentToolSchemasJson(profile: uniffi.holm_ffi.FfiAgentToolProfile): String =
+        uniffi.holm_ffi.agentToolSchemasJson(profile)
+
+    fun agentCompactToolsMenu(profile: uniffi.holm_ffi.FfiAgentToolProfile): String =
+        uniffi.holm_ffi.agentCompactToolsMenu(profile)
+
+    fun dispatchAgentTool(
+        ctx: uniffi.holm_ffi.FfiAgentToolContext,
+        toolName: String,
+        argsJson: String,
+    ): uniffi.holm_ffi.FfiAgentToolOutput = engine.dispatchAgentTool(ctx, toolName, argsJson)
+
+    fun undoAgentAction(
+        undoToken: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean = engine.undoAgentAction(undoToken, nowMs)
+
+    fun confirmAgentBatchMutation(
+        previewId: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): String = engine.confirmAgentBatchMutation(previewId, nowMs)
+
+    fun confirmAgentExportHtml(
+        previewId: String,
+        targetPath: String,
+        allowedRoots: List<String>,
+        nowMs: Long = System.currentTimeMillis(),
+        tzOffsetSecs: Int = currentTzOffsetSecs(),
+    ): String = engine.confirmAgentExportHtml(previewId, targetPath, allowedRoots, nowMs, tzOffsetSecs)
+
+    fun confirmAgentSyncMarkdown(
+        previewId: String,
+        targetFolder: String,
+        allowedRoots: List<String>,
+        nowMs: Long = System.currentTimeMillis(),
+    ): String = engine.confirmAgentSyncMarkdown(previewId, targetFolder, allowedRoots, nowMs)
+
+    fun createAgentSession(
+        islandId: String?,
+        title: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): uniffi.holm_ffi.FfiAgentSession = engine.createAgentSession(islandId, title, nowMs)
+
+    fun getActiveAgentSession(islandId: String?): uniffi.holm_ffi.FfiAgentSession? =
+        engine.getActiveAgentSession(islandId)
+
+    fun listAgentSessions(islandId: String?, limit: UInt = 20u): List<uniffi.holm_ffi.FfiAgentSession> =
+        engine.listAgentSessions(islandId, limit)
+
+    fun deleteAgentSession(sessionId: String): Boolean = engine.deleteAgentSession(sessionId)
+
+    fun appendAgentMessage(
+        sessionId: String,
+        role: String,
+        contentText: String,
+        toolCallsJson: String? = null,
+        toolCallId: String? = null,
+        toolName: String? = null,
+        uiMetaJson: String? = null,
+        nowMs: Long = System.currentTimeMillis(),
+    ): uniffi.holm_ffi.FfiAgentMessage = engine.appendAgentMessage(
+        sessionId,
+        role,
+        contentText,
+        toolCallsJson,
+        toolCallId,
+        toolName,
+        uiMetaJson,
+        nowMs,
+    )
+
+    fun listAgentMessages(sessionId: String): List<uniffi.holm_ffi.FfiAgentMessage> =
+        engine.listAgentMessages(sessionId)
+
+    fun listAgentTodos(
+        statusFilter: String? = null,
+        islandId: String? = null,
+        limit: UInt = 30u,
+    ): List<uniffi.holm_ffi.FfiAgentTodo> = engine.listAgentTodos(statusFilter, islandId, limit)
+
+    fun createAgentTodo(
+        title: String,
+        note: String? = null,
+        islandId: String? = null,
+        dueAtMs: Long? = null,
+        nowMs: Long = System.currentTimeMillis(),
+    ): uniffi.holm_ffi.FfiAgentTodo = engine.createAgentTodo(title, note, islandId, dueAtMs, nowMs)
+
+    fun updateAgentTodoStatus(
+        todoId: String,
+        status: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean = engine.updateAgentTodoStatus(todoId, status, nowMs)
+
+    fun buildSmartFormPromptContext(
+        islandId: String,
+        entity: String,
+        mode: uniffi.holm_ffi.FfiSmartFormMode,
+        userInput: String,
+        currentValuesJson: String,
+        nowMs: Long = System.currentTimeMillis(),
+        tzOffsetSecs: Int = currentTzOffsetSecs(),
+    ): String = engine.buildSmartFormPromptContext(
+        islandId,
+        entity,
+        mode,
+        userInput,
+        currentValuesJson,
+        nowMs,
+        tzOffsetSecs,
+    )
+
+    fun validateAndMergeSmartFormFill(
+        islandId: String,
+        entity: String,
+        currentValuesJson: String,
+        rawModelJson: String,
+    ): uniffi.holm_ffi.FfiSmartFormFillResult =
+        engine.validateAndMergeSmartFormFill(islandId, entity, currentValuesJson, rawModelJson)
+
+    fun extractSmartFormOffline(
+        islandId: String,
+        entity: String,
+        currentValuesJson: String,
+        rawText: String,
+        nowMs: Long = System.currentTimeMillis(),
+        tzOffsetSecs: Int = currentTzOffsetSecs(),
+    ): uniffi.holm_ffi.FfiSmartFormFillResult =
+        engine.extractSmartFormOffline(islandId, entity, currentValuesJson, rawText, nowMs, tzOffsetSecs)
+
     fun close() {
         engine.close()
     }

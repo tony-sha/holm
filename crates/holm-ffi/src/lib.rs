@@ -4,6 +4,7 @@
 
 uniffi::setup_scaffolding!();
 
+pub mod agent;
 pub mod archipelago;
 pub mod blueprint;
 pub mod error;
@@ -26,7 +27,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use holm_agent_bridge::ShaperSessionStore;
+use holm_agent_bridge::{AgentToolState, ShaperSessionStore};
 use holm_expr::EvalClock;
 use holm_ir::IslandIr;
 use holm_runtime::{
@@ -36,6 +37,7 @@ use holm_runtime::{
 use holm_storage::HolmStorage;
 use holm_validator::{validate_candidate, validate_rollback, DiagnosticError};
 
+pub use agent::*;
 pub use archipelago::*;
 pub use blueprint::*;
 pub use error::HolmFfiError;
@@ -59,6 +61,7 @@ pub use types::*;
 pub struct HolmEngine {
     pub(crate) storage: Mutex<HolmStorage>,
     pub(crate) shaper: Mutex<ShaperSessionStore>,
+    pub(crate) agent_state: Mutex<AgentToolState>,
 }
 
 #[uniffi::export]
@@ -70,6 +73,7 @@ impl HolmEngine {
         Ok(Arc::new(Self {
             storage: Mutex::new(storage),
             shaper: Mutex::new(ShaperSessionStore::new()),
+            agent_state: Mutex::new(AgentToolState::new()),
         }))
     }
 
@@ -80,6 +84,7 @@ impl HolmEngine {
         Ok(Arc::new(Self {
             storage: Mutex::new(storage),
             shaper: Mutex::new(ShaperSessionStore::new()),
+            agent_state: Mutex::new(AgentToolState::new()),
         }))
     }
 

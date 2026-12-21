@@ -400,6 +400,8 @@ pub(crate) fn collect_and_delete_island_attachments_conn(
     )?;
 
     let surviving_ir_ids = collect_active_ir_attachment_ids_conn(conn, Some(island_id))?;
+    let surviving_agent_ids =
+        crate::local_v7::collect_active_agent_message_attachment_ids_conn(conn, Some(island_id))?;
 
     let mut orphan_paths = Vec::new();
     for att_id in candidate_set {
@@ -411,8 +413,10 @@ pub(crate) fn collect_and_delete_island_attachments_conn(
             )
             .optional()?
             .is_some();
-        let still_ref_in_ir = surviving_ir_ids.contains(&att_id.to_ascii_lowercase());
-        if !still_ref_in_records && !still_ref_in_ir {
+        let lower_id = att_id.to_ascii_lowercase();
+        let still_ref_in_ir = surviving_ir_ids.contains(&lower_id);
+        let still_ref_in_agent = surviving_agent_ids.contains(&lower_id);
+        if !still_ref_in_records && !still_ref_in_ir && !still_ref_in_agent {
             if let Some((rel_path, thumb_path)) = conn
                 .query_row(
                     "SELECT rel_path, thumb_path FROM media_attachments WHERE attachment_id = ?1",
@@ -730,9 +734,11 @@ impl HolmStorage {
             )?;
 
             // 2. Collect and delete unreferenced media_attachments older than cutoff_ms,
-            //    preserving any attachment referenced by either `attachment_refs` OR any
-            //    surviving island's current HEAD `revisions.ir_json` (e.g. ImagePinboard base image).
+            //    preserving any attachment referenced by `attachment_refs`, any surviving
+            //    island's current HEAD `revisions.ir_json`, or any active `agent_messages.ui_meta_json`.
             let active_ir_ids = collect_active_ir_attachment_ids_conn(&tx, None)?;
+            let active_agent_ids =
+                crate::local_v7::collect_active_agent_message_attachment_ids_conn(&tx, None)?;
             let orphans: Vec<(String, String, String)> = {
                 let mut stmt = tx.prepare(
                     "SELECT m.attachment_id, m.rel_path, m.thumb_path
@@ -753,7 +759,10 @@ impl HolmStorage {
                     })?
                     .collect::<std::result::Result<Vec<_>, _>>()?;
                 rows.into_iter()
-                    .filter(|(att_id, _, _)| !active_ir_ids.contains(&att_id.to_ascii_lowercase()))
+                    .filter(|(att_id, _, _)| {
+                        let lower = att_id.to_ascii_lowercase();
+                        !active_ir_ids.contains(&lower) && !active_agent_ids.contains(&lower)
+                    })
                     .collect()
             };
 

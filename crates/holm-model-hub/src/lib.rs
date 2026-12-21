@@ -18,8 +18,11 @@ pub use presets::{
     ProviderLayer, ProviderPresetSpec,
 };
 pub use protocol::{
-    build_chat_request, build_models_request, build_probe_request, normalize_base_url,
-    parse_chat_response, parse_models_response, parse_ollama_tags_response, AuthInjection,
-    ChatRequestParams, HttpHeaderEntry, HttpMethod, HubCodecError, LlmHttpRequestSpec,
+    build_agent_chat_request, build_chat_request, build_models_request, build_probe_request,
+    normalize_base_url, parse_agent_chat_response, parse_agent_sse_chunk, parse_chat_response,
+    parse_models_response, parse_ollama_tags_response, should_fallback_to_json_protocol,
+    should_strip_images_on_error, AgentChatMessage, AgentChatRequestParams, AgentChatResponse,
+    AgentMessageRole, AgentSseChunk, AgentToolCall, AuthInjection, ChatRequestParams,
+    HttpHeaderEntry, HttpMethod, HubCodecError, LlmHttpRequestSpec,
 };
 pub use sniff::{mask_api_key, sniff_api_key_prefix, KeySniffMatch, KeySniffResult};
