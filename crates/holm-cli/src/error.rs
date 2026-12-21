@@ -64,6 +64,37 @@ impl CliError {
     }
 
     #[must_use]
+    pub fn validation_failed_with_details(message: impl Into<String>, details: Value) -> Self {
+        Self::with_details("VALIDATION_FAILED", message, details)
+    }
+
+    #[must_use]
+    pub fn revision_conflict(expected: &str, actual: &str) -> Self {
+        Self::with_details(
+            "REVISION_CONFLICT",
+            format!(
+                "Optimistic lock conflict: expected rev_id '{expected}', actual head is '{actual}'"
+            ),
+            json!({
+                "expected_rev_id": expected,
+                "actual_rev_id": actual,
+            }),
+        )
+    }
+
+    #[must_use]
+    pub fn batch_limit_exceeded(count: usize, max: usize) -> Self {
+        Self::with_details(
+            "BATCH_LIMIT_EXCEEDED",
+            format!("batch_add_records received {count} records, exceeding hard limit of {max}"),
+            json!({
+                "received": count,
+                "max_batch_records": max,
+            }),
+        )
+    }
+
+    #[must_use]
     pub fn payload_too_large(byte_len: usize, limit_bytes: usize) -> Self {
         Self::with_details(
             "PAYLOAD_TOO_LARGE",
