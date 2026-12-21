@@ -1248,7 +1248,7 @@ const fn theme_style_label_zh(style: holm_ir::ThemeStyle) -> &'static str {
         holm_ir::ThemeStyle::EinkMono => "墨水屏",
         holm_ir::ThemeStyle::WashiJournal => "和纸手账",
         holm_ir::ThemeStyle::RetroArcade => "复古掌机",
-        holm_ir::ThemeStyle::FilmStudio => "暗房胶片",
+        holm_ir::ThemeStyle::FilmStudio => "胶片暗房",
         holm_ir::ThemeStyle::BotanicalZen => "森系茶室",
         holm_ir::ThemeStyle::BlueprintArch => "建筑蓝图",
         holm_ir::ThemeStyle::WarmClay => "温润陶瓷",

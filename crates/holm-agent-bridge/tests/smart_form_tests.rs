@@ -110,7 +110,24 @@ fn smart_form_protects_manual_values_and_clamps_numbers_and_adjustments() {
     );
     assert_eq!(res.quick_adjustments.len(), 1);
     assert_eq!(res.quick_adjustments[0].value, json!(1000.0));
+    assert!(res.quick_adjustments[0].label.contains("1000"));
     assert!(!res.diagnostics.is_empty());
+
+    // Duplicate field-name labels must be enriched with distinct canonical values.
+    let dup_json = json!({
+        "fields": { "caffeine_mg": 130 },
+        "estimated": ["caffeine_mg"],
+        "notes": {},
+        "quick_adjustments": [
+            { "field": "caffeine_mg", "label": "caffeine_mg", "value": 95 },
+            { "field": "caffeine_mg", "label": "caffeine_mg", "value": 195 }
+        ]
+    })
+    .to_string();
+    let dup_res = validate_and_merge_smart_form_fill(&entity, &current, &dup_json);
+    assert_eq!(dup_res.quick_adjustments.len(), 2);
+    assert_eq!(dup_res.quick_adjustments[0].label, "95 mg");
+    assert_eq!(dup_res.quick_adjustments[1].label, "195 mg");
 
     let offline = extract_smart_form_offline(
         "intake",

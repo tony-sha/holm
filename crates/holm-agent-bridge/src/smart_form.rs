@@ -332,9 +332,10 @@ pub fn validate_and_merge_smart_form_fill(
                 _ => Some(raw_val.clone()),
             };
             if let Some(value) = clamped_val {
+                let display_label = normalize_quick_adjustment_label(field, label, &value);
                 quick_adjustments.push(SmartFormQuickAdjustment {
                     field: field.to_string(),
-                    label: label.to_string(),
+                    label: display_label,
                     value,
                 });
             }
@@ -349,6 +350,73 @@ pub fn validate_and_merge_smart_form_fill(
         diagnostics,
         is_offline_fallback: false,
     }
+}
+
+fn format_adjustment_value(value: &Value) -> String {
+    match value {
+        Value::Number(n) => {
+            if let Some(f) = n.as_f64() {
+                if f.is_finite() && (f - f.round()).abs() < 1e-9 {
+                    format!("{}", f.round() as i64)
+                } else {
+                    let s = format!("{f:.2}");
+                    s.trim_end_matches('0').trim_end_matches('.').to_string()
+                }
+            } else {
+                n.to_string()
+            }
+        }
+        Value::String(s) => s.trim().to_string(),
+        Value::Bool(b) => b.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn infer_unit_from_field_or_label(field: &str, label: &str) -> Option<&'static str> {
+    let lower_label = label.to_ascii_lowercase();
+    let lower_field = field.to_ascii_lowercase();
+    const KNOWN_UNITS: &[(&str, &str)] = &[
+        ("kcal", "kcal"),
+        ("mg", "mg"),
+        ("ml", "ml"),
+        ("kg", "kg"),
+        ("km", "km"),
+        ("min", "min"),
+        ("hrs", "hrs"),
+        ("hr", "h"),
+        ("g", "g"),
+    ];
+    for (token, unit) in KNOWN_UNITS {
+        if lower_label.contains(&format!("({token})"))
+            || lower_label.contains(&format!("（{token}）"))
+            || lower_field.ends_with(&format!("_{token}"))
+        {
+            return Some(*unit);
+        }
+    }
+    None
+}
+
+fn normalize_quick_adjustment_label(field: &str, raw_label: &str, value: &Value) -> String {
+    let trimmed = raw_label.trim();
+    let val_str = format_adjustment_value(value);
+    if val_str.is_empty() {
+        return trimmed.to_string();
+    }
+    let unit = infer_unit_from_field_or_label(field, trimmed);
+    let formatted_with_unit = match unit {
+        Some(u) => format!("{val_str} {u}"),
+        None => val_str.clone(),
+    };
+    let same_as_field =
+        trimmed.is_empty() || trimmed.eq_ignore_ascii_case(field.trim()) || trimmed == field.trim();
+    if same_as_field {
+        return formatted_with_unit;
+    }
+    if trimmed.contains(&val_str) {
+        return trimmed.to_string();
+    }
+    format!("{trimmed} · {formatted_with_unit}")
 }
 
 /// Pure local offline fallback reusing `holm_runtime::quick_capture`.

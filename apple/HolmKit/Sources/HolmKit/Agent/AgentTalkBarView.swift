@@ -889,7 +889,17 @@ public struct AgentTalkBarView: View {
             return isEnglish ? "Add a steering note mid-run…" : "运行中，可继续输入补充或纠偏…"
         }
         if style == .floatingCapsule || style == .compact {
-            return isEnglish ? "Log a note, or ask this week…" : "记一杯咖啡，或问本周摄入…"
+            let lower = (islandName ?? "").lowercased()
+            if lower.contains("咖啡") || lower.contains("coffee") || lower.contains("caffeine") {
+                return isEnglish ? "Log a coffee, or ask this week…" : "记一杯咖啡，或问本周摄入…"
+            }
+            if lower.contains("消费") || lower.contains("账") || lower.contains("expense") || lower.contains("budget") {
+                return isEnglish ? "Log an expense, or ask totals…" : "记一笔开销，或问本周花销…"
+            }
+            if let name = islandName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+                return isEnglish ? "Log to “\(name)” or ask…" : "记一条到「\(name)」，或直接提问…"
+            }
+            return isEnglish ? "Log a note, or ask anything…" : "记一条，或问点什么…"
         }
         return AgentTalkPlaceholder.sample(islandName: islandName, isEnglish: isEnglish)
     }

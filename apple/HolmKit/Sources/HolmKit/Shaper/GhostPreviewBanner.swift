@@ -363,6 +363,6 @@ public struct GhostPreviewBanner: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(HolmKitL10n.isEnglish() ? "Hold to Compare" : "按住对比原版")
         .accessibilityAddTraits(.isButton)
-        .help(HolmKitL10n.isEnglish() ? "Hold to view original; release to return to Ghost preview" : "按住切换为原版视图，松手恢复 Ghost 预览")
+        .help(HolmKitL10n.isEnglish() ? "Hold to view original; release to return to sandbox preview" : "按住切换为原版视图，松手恢复沙箱预览")
     }
 }

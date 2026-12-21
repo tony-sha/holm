@@ -6,7 +6,7 @@
 
 **小小工具，随你而变 —— 面向 macOS 与 iOS 的本地优先、AI 可塑原生应用。**
 
-[![Release](https://img.shields.io/badge/Release-v0.4.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v0.5.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/tony-sha/holm/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/tony-sha/holm/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)](./LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-macOS%2015%2B%20%C2%B7%20iOS%2018%2B%20%C2%B7%20Android%208%2B-0EA5E9?style=flat-square)](#快速上手)
@@ -44,15 +44,15 @@
 
 ## 快速上手
 
-**v0.4.0 预览版（MIT 协议）：** macOS 15+（Apple 芯片）已在 [GitHub 最新 Release](https://github.com/tony-sha/holm/releases/latest) 提供实验性 ad hoc 签名 DMG（`Holm-0.4.0-macos-arm64.dmg`）并附带 Android 预览包（`Holm-0.4.0-android-preview.apk`）（未经 Developer ID 签名或公证，首次启动前请阅读 Gatekeeper 说明）。仓库同时包含 macOS / iOS 18+ 多平台 Xcode 工程（`apple/Holm.xcodeproj`）与原生 Jetpack Compose Android 工程（`android/`），并已补齐 Homebrew Cask、F-Droid 元数据、iOS `PrivacyInfo.xcprivacy` 与 TestFlight 分发基建。请先阅读[安装说明](./docs/launch/INSTALL.md)或访问[双语官方网站](https://tony-sha.github.io/holm/zh/)。
+**v0.5.0 预览版（MIT 协议）：** macOS 15+（Apple 芯片）已在 [GitHub 最新 Release](https://github.com/tony-sha/holm/releases/latest) 提供实验性 ad hoc 签名 DMG（`Holm-0.5.0-macos-arm64.dmg`）并附带 Android 预览包（`Holm-0.5.0-android-preview.apk`）（未经 Developer ID 签名或公证，首次启动前请阅读 Gatekeeper 说明）。仓库同时包含 macOS / iOS 18+ 多平台 Xcode 工程（`apple/Holm.xcodeproj`）与原生 Jetpack Compose Android 工程（`android/`），并已补齐 Homebrew Cask、F-Droid 元数据、iOS `PrivacyInfo.xcprivacy` 与 TestFlight 分发基建。请先阅读[安装说明](./docs/launch/INSTALL.md)或访问[双语官方网站](https://tony-sha.github.io/holm/zh/)。
 
-### v0.4.0 新特性
+### v0.5.0 新特性
 
-- **系统级 1 秒入口与小岛自定义排序**：新增 macOS 菜单栏 v2（含默认关闭的 Carbon 全局快捷键）、零 Rust 的 iOS 桌面小组件与快捷指令（App Intents）、Android Glance 1.1.1 小组件与动态快捷方式，以及全三端小岛排序。
-- **Theme Studio 12 套主题 / 24 组 WCAG AA 配色**：从 6 套扩展至 12 套同源视觉主题（SwiftUI / Jetpack Compose / 离线单文件 HTML），全面达标明暗高对比度。
-- **9 大高表达力创意原语**：新增 `HeatmapGrid`（支持 28 天 / 90 天 / 年度 365 天切换并自动定位近期月份）、`LiveTimer`、`Timeline`、`CoverShelf`、`KanbanBoard`（一键/拖拽跨列推进）、`QuadrantBoard`（边缘自适应与点按气泡）、`StampGrid`、`RandomPicker` 与纯本地 `MediaGallery`（缩略图缓存 + 大图灯箱 + EXIF 方向矫正）。
-- **零 API Key 离线快记与自然偏好记忆**：纯 Rust 毫秒级自然语言快记（人话标签、隐藏空字段、跨岛错位建议、显式点击 AI 语义解析兜底），偏好记忆全面升级为自然语言录入与「为你发现的偏好」自然沉淀收件箱。
-- **官网 12 套双语模板画廊与分发基建**：24 份预构建中英离线 HTML 预览（3×4 对称网格 1:1 覆盖 12 套主题与 9 大创意原语），新增条件化 macOS Developer ID 签名公证、Homebrew Cask、F-Droid 配置、Android R8 Release 构建、`PrivacyInfo.xcprivacy` 与 `THIRD_PARTY_LICENSES.md`。
+- **内置 Pi-Style Agent Loop 与跨岛提问**：零 Node、零网络内核的本地智能对话循环（`SQLite v7` 会话持久化 + 26 工具），支持运行中纠偏、跨岛问答、一键主题/布局沙箱预览、5 秒撤销与无缝衔接塑岛抽屉。
+- **极致降噪智能填表与端侧语音**：表单内一句话填表、去 EXIF 贴图识别、补全空项、快捷微调胶囊与撤销填充，搭配 Apple / Android 端侧离线语音输入。
+- **Obsidian / Markdown 双向互通与 10 秒成岛**：防符号链接穿越的 Markdown/Obsidian 双向同步，以及 CSV/TSV/JSON/MD 自动推导生成可校验原生小岛。
+- **13 工具零网络本地 MCP Server**：独立 `holm-cli` MCP 服务，严格逐岛 `(读/写/结构)` 权限锁、stderr 审计日志与 macOS 外部助手接入设置页。
+- **0 秒布局微调、照片空间化与物理微交互**：拖拽微调布局并支持 5 秒撤销、演化故事与主题包、`ImagePinboard` / `Filmstrip` / `CompareSlider` + 3× 灯箱与主色提取、`TactileDial` 阻尼旋钮、蓄力盖章、3D 盲盒、礼花特效与可选轻音效引擎。
 
 ### 从源码启动 macOS 客户端（日常记录免 API Key）
 
@@ -217,12 +217,16 @@ Holm 将本地隐私视为不可妥协的架构不变量（详见 [`SECURITY.md`
   - 真 Point-to-Edit 与面包屑上溯、确定性 IR 归一化/修复、`holm-eval` 评测引擎与 20 题 Golden Eval v2 套件
 - **v0.2.0：多模型稳态、离线 HTML 流转与本地偏好记忆**
 - **v0.3.0：Android 原生端、Archipelago 跨岛联动、纯本地提醒、主题引擎与模板画廊** *（已发布）*
-- **v0.4.0：系统级 1 秒入口、12 套主题、9 大创意原语、离线快记与自然偏好记忆** *（当前版本）*
+- **v0.4.0：系统级 1 秒入口、12 套主题、9 大创意原语、离线快记与自然偏好记忆** *（已发布）*
   - **系统级入口与全端小岛排序**：macOS 菜单栏 v2（含默认关闭全局快捷键）、零 Rust 的 iOS 小组件与快捷指令、Android Glance 1.1.1 小组件与动态快捷方式，以及全三端自定义排序
   - **12 套主题矩阵与 9 大创意原语**：24 组 WCAG AA 明暗配色同源渲染于 SwiftUI / Compose / 离线 HTML；新增 `HeatmapGrid`（365 天年度切换）、`LiveTimer`、`Timeline`、`CoverShelf`、`KanbanBoard`、`QuadrantBoard`、`StampGrid`、`RandomPicker` 与纯本地 `MediaGallery`
   - **零 API Key 离线快记与自然偏好记忆**：纯 Rust 毫秒级快记（支持显式点击 AI 解析兜底），偏好记忆全面升级为自然语言录入与自动沉淀收件箱（告别手写 `key_slug`）
   - **12 模板双语画廊与分发基建**：24 份预构建中英离线 HTML 预览，新增条件化 Developer ID 签名公证、Homebrew Cask、F-Droid 配置、iOS `PrivacyInfo.xcprivacy`、Android R8 构建与 `THIRD_PARTY_LICENSES.md`
-- **v0.5.0：灵动岛实时活动、Apple Watch 伴侣与更多公式模板** *（规划中）*
+- **v0.5.0：内置 Pi-Style Agent Loop、智能填表、Obsidian 互通、本地 MCP 与物理微交互** *（当前版本）*
+  - **Pi-Style Agent Loop 与跨岛提问**：零 Node、零网络内核（`SQLite v7` + 26 工具），支持运行中纠偏、主题/布局沙箱预览、5 秒撤销与无缝衔接塑岛抽屉
+  - **智能填表与端侧语音**：表单内一句话/去 EXIF 贴图识别、补全空项、快捷微调胶囊、撤销填充与 Apple / Android 端侧离线语音
+  - **Obsidian 双向互通与 10 秒成岛**：安全 Markdown/Obsidian 同步与 CSV/TSV/JSON/MD 自动推导生成原生小岛
+  - **13 工具零网络 MCP 与 0 秒布局微调**：独立 `holm-cli` MCP（逐岛权限锁）、演化故事与主题包、`ImagePinboard`/`Filmstrip`/`CompareSlider`、3× 灯箱、`TactileDial` 与可选轻音效引擎
 - **v0.6.0：Developer ID 签名公证正式版、TestFlight 与 F-Droid 上架** *（规划中）*
 - **v1.0.0：稳定 IR v1 契约、社区模板中心与长期支持** *（规划中）*
 

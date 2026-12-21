@@ -6,7 +6,7 @@
 
 **Small tools. Made yours. Local-first, AI-malleable native apps for macOS & iOS.**
 
-[![Release](https://img.shields.io/badge/Release-v0.4.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v0.5.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/tony-sha/holm/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/tony-sha/holm/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)](./LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-macOS%2015%2B%20%C2%B7%20iOS%2018%2B%20%C2%B7%20Android%208%2B-0EA5E9?style=flat-square)](#quick-start)
@@ -44,15 +44,15 @@
 
 ## Quick Start
 
-**v0.4.0 preview (MIT License):** macOS 15+ on Apple silicon is available as an experimental ad hoc signed DMG (`Holm-0.4.0-macos-arm64.dmg`) alongside an Android preview APK (`Holm-0.4.0-android-preview.apk`) on the [latest GitHub Release](https://github.com/tony-sha/holm/releases/latest) (not Developer ID signed or notarized — review the Gatekeeper notes before launching). The repository includes the multiplatform Xcode project (`apple/Holm.xcodeproj`) for macOS and iOS 18+ plus the native Jetpack Compose Android app (`android/`), alongside Homebrew Cask, F-Droid metadata, and iOS `PrivacyInfo.xcprivacy` / TestFlight packaging readiness. See the [installation guide](./docs/launch/INSTALL.md) or visit the [bilingual website](https://tony-sha.github.io/holm/).
+**v0.5.0 preview (MIT License):** macOS 15+ on Apple silicon is available as an experimental ad hoc signed DMG (`Holm-0.5.0-macos-arm64.dmg`) alongside an Android preview APK (`Holm-0.5.0-android-preview.apk`) on the [latest GitHub Release](https://github.com/tony-sha/holm/releases/latest) (not Developer ID signed or notarized — review the Gatekeeper notes before launching). The repository includes the multiplatform Xcode project (`apple/Holm.xcodeproj`) for macOS and iOS 18+ plus the native Jetpack Compose Android app (`android/`), alongside Homebrew Cask, F-Droid metadata, and iOS `PrivacyInfo.xcprivacy` / TestFlight packaging readiness. See the [installation guide](./docs/launch/INSTALL.md) or visit the [bilingual website](https://tony-sha.github.io/holm/).
 
-### What's New in v0.4.0
+### What's New in v0.5.0
 
-- **1-Second System Entry & Reordering** — macOS `MenuBarExtra` v2 (with opt-in Carbon global hotkey), zero-Rust iOS Widgets + App Intents/Shortcuts, Android Glance 1.1.1 Widgets + dynamic shortcuts, and custom island reordering across all three platforms.
-- **Theme Studio (12 Curated Themes / 24 AA Palettes)** — Expanded from 6 to 12 distinct visual styles shared across SwiftUI, Jetpack Compose, and offline single-file HTML, all tuned for WCAG AA contrast.
-- **9 Expressive Creative Primitives** — `HeatmapGrid` (with 365-day year switching), `LiveTimer`, `Timeline`, `CoverShelf`, `KanbanBoard` (one-tap/drag lane moves), `QuadrantBoard` (edge-adaptive scatter bubbles), `StampGrid`, `RandomPicker`, and local-only `MediaGallery` with EXIF-safe thumbnails and full-res lightbox.
-- **Zero-Key Offline Quick Capture & Natural Memory** — Instant pure-Rust natural-language quick capture with human labels, cross-island suggestions, explicit-click AI parse fallback, and natural-language preference memory with offline auto-discovery inbox (zero `key_slug` forms).
-- **12-Template Bilingual Gallery & Distribution Prep** — 24 prebuilt EN/ZH offline HTML previews (3×4 grid matching all 12 themes and 9 creative primitives), conditional macOS Developer ID signing/notarization, Homebrew Cask recipe, F-Droid metadata, iOS `PrivacyInfo.xcprivacy`, Android R8 release build, and `THIRD_PARTY_LICENSES.md`.
+- **Built-in Pi-Style Agent Loop & Cross-Island Q&A** — Zero-Node, zero-network-in-core local agent loop (`SQLite v7` persisted sessions + 26 guarded tools) supporting live steering, cross-island questions, one-click theme/layout previews, 5-second undo toasts, and seamless handoff to the shaping drawer.
+- **Zero-Noise Smart Form Fill & On-Device Voice** — Inline one-sentence form fill, EXIF-stripped photo extraction, fill-empty-fields, undo, quick-adjustment chips, and Apple/Android on-device voice capture.
+- **Obsidian / Markdown Two-Way Sync & 10-Second Island Creation** — Safe symlink-resistant Markdown/Obsidian sync plus instant CSV/TSV/JSON/MD schema inference into validated native islands.
+- **13-Tool Zero-Network Local MCP Server** — Standalone `holm-cli` MCP server with strict per-island `(read, write, schema)` permission locks, stderr audit logging, and macOS external-assistant configuration UI.
+- **0-Second Layout Tweaks, Rich Media & Tactile Micro-Interactions** — Direct layout editing with 5-second undo, Evolution Story & Theme Packs, `ImagePinboard` / `Filmstrip` / `CompareSlider` + 3× lightbox with dominant-color extraction, `TactileDial`, stamp-press, 3D picker, confetti burst, and optional sensory audio engine.
 
 ### Launch the macOS App Immediately (Zero API Key Required)
 
@@ -218,12 +218,16 @@ Holm treats local privacy as an architectural invariant, not a policy toggle. Se
   - True Point-to-Edit with breadcrumb ascent, deterministic IR normalization/repair, `holm-eval` crate, and 20-case Golden Eval v2 suite
 - **v0.2.0 — Multi-Model Shaper Resilience, Portability & Local AI Memory**
 - **v0.3.0 — Android (Compose), Cross-Island Archipelago, Local Reminders, Theme Studio & Gallery** *(Released)*
-- **v0.4.0 — 1-Second System Entry, 12 Themes, 9 Creative Primitives, Offline Quick Capture & Natural Memory** *(Current)*
+- **v0.4.0 — 1-Second System Entry, 12 Themes, 9 Creative Primitives, Offline Quick Capture & Natural Memory** *(Released)*
   - **System-level entry & island reordering**: macOS `MenuBarExtra` v2 (opt-in global hotkey), zero-Rust iOS Widgets + App Intents/Shortcuts, Android Glance 1.1.1 Widgets + dynamic shortcuts, and custom island reordering across all three platforms
   - **12-theme matrix & 9 creative primitives**: 24 WCAG AA light/dark palettes across SwiftUI, Compose, and offline HTML; `HeatmapGrid` (365-day year switching), `LiveTimer`, `Timeline`, `CoverShelf`, `KanbanBoard`, `QuadrantBoard`, `StampGrid`, `RandomPicker`, and local-only `MediaGallery`
   - **Zero-key offline quick capture & natural preference memory**: Pure-Rust natural-language quick capture with explicit-click AI parse fallback, plus natural-language memory entry and auto-discovery inbox (zero `key_slug` forms)
   - **12-template bilingual gallery & distribution prep**: 24 prebuilt EN/ZH offline HTML previews, conditional Developer ID signing/notarization, Homebrew Cask, F-Droid metadata, iOS `PrivacyInfo.xcprivacy`, Android R8 release build, and `THIRD_PARTY_LICENSES.md`
-- **v0.5.0 — Live Activities, Apple Watch Companion & Richer Formula Templates** *(Planned)*
+- **v0.5.0 — Built-in Pi-Style Agent Loop, Smart Form Fill, Obsidian Sync, Local MCP & Tactile Media** *(Current)*
+  - **Pi-Style Agent Loop & cross-island Q&A**: Zero-Node, zero-network-in-core local loop (`SQLite v7` + 26 tools) with live steering, theme/layout sandbox previews, 5s undo, and drawer handoff
+  - **Smart Form Fill & on-device voice**: Inline text/photo form fill, EXIF stripping, quick-adjustment chips, undo, and Apple/Android on-device speech recognition
+  - **Obsidian bidirectional sync & 10-second island creation**: Safe Markdown/Obsidian sync and CSV/TSV/JSON/MD schema inference into validated native islands
+  - **13-tool zero-network MCP & direct layout editing**: Standalone `holm-cli` MCP server with per-island permission locks, Evolution Story, Theme Packs, `ImagePinboard`/`Filmstrip`/`CompareSlider`, 3× lightbox, `TactileDial`, and sensory audio engine
 - **v0.6.0 — Signed/Notarized Public Binaries, TestFlight & F-Droid Publication** *(Planned)*
 - **v1.0.0 — Stable IR v1 Contract, Community Template Hub & Long-Term Support** *(Planned)*
 

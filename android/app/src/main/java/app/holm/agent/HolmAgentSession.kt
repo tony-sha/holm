@@ -366,21 +366,26 @@ class HolmAgentSession(
         val choice = _state.value.pendingSchemaChoice ?: return
         _state.update { it.copy(pendingSchemaChoice = null) }
         val isZh = isChineseProvider()
-        val followUp = if (addField) {
-            val displayIsland = engine.islandDisplayName(choice.islandId)
-            if (isZh) {
-                "请先在「$displayIsland」中顺手新增字段 ${choice.unknownFields.joinToString("、")}，生成预览后再一并记下：${choice.originalPrompt}"
-            } else {
-                "Add fields ${choice.unknownFields.joinToString(", ")} to $displayIsland with a preview, then save: ${choice.originalPrompt}"
+        if (addField) {
+            scope.launch {
+                val displayIsland = withContext(ioDispatcher) {
+                    engine.islandDisplayName(choice.islandId)
+                }
+                val followUp = if (isZh) {
+                    "请先在「$displayIsland」中顺手新增字段 ${choice.unknownFields.joinToString("、")}，生成预览后再一并记下：${choice.originalPrompt}"
+                } else {
+                    "Add fields ${choice.unknownFields.joinToString(", ")} to $displayIsland with a preview, then save: ${choice.originalPrompt}"
+                }
+                sendMessage(followUp)
             }
         } else {
-            if (isZh) {
+            val followUp = if (isZh) {
                 "不新增字段，把多余信息放进备注并直接记下：${choice.originalPrompt}"
             } else {
                 "Do not add new fields; put extra details in the note field and save: ${choice.originalPrompt}"
             }
+            sendMessage(followUp)
         }
-        sendMessage(followUp)
     }
 
     private suspend fun runLoop(

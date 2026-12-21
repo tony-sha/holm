@@ -135,7 +135,6 @@ public actor HolmAgentSession {
         let runId = UUID()
         activeRunId = runId
         stopRequested = false
-        turnLimit = maxTurns
 
         if let pendingAttachmentId, LocalMediaProcessor.isValidAttachmentId(pendingAttachmentId) {
             self.pendingAttachmentId = pendingAttachmentId
