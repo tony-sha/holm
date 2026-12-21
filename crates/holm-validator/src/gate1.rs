@@ -561,62 +561,40 @@ fn validate_view_node_gate1(
             validate_segmented_options_gate1(&path, options, errors);
         }
         ViewNodeKind::HeatmapGrid {
-            days, scale_max, ..
+            date_field,
+            days,
+            scale_max,
+            ..
         } => {
-            if let Some(d) = days {
-                if !(1..=366).contains(d) {
-                    errors.push(DiagnosticError::sanitized(
-                        1,
-                        format!("{path}.days"),
-                        "invalid_heatmap_days",
-                        "1..=366",
-                        d.to_string(),
-                        "Set heatmap_grid.days between 1 and 366",
-                    ));
-                }
-            }
-            if let Some(s) = scale_max {
-                if !s.is_finite() || *s <= 0.0 {
-                    errors.push(DiagnosticError::sanitized(
-                        1,
-                        format!("{path}.scale_max"),
-                        "invalid_heatmap_scale_max",
-                        "positive finite float",
-                        s.to_string(),
-                        "Set heatmap_grid.scale_max to a positive finite number",
-                    ));
-                }
-            }
+            crate::primitives_time::validate_heatmap_grid_gate1(
+                &path, date_field, *days, *scale_max, errors,
+            );
         }
         ViewNodeKind::LiveTimer {
             default_seconds,
             preset_seconds,
             ..
         } => {
-            if !(1..=14_400).contains(default_seconds) {
-                errors.push(DiagnosticError::sanitized(
-                    1,
-                    format!("{path}.default_seconds"),
-                    "invalid_timer_duration",
-                    "1..=14400",
-                    default_seconds.to_string(),
-                    "Set live_timer.default_seconds between 1 and 14400",
-                ));
-            }
-            if let Some(presets) = preset_seconds {
-                for (i, sec) in presets.iter().enumerate() {
-                    if !(1..=14_400).contains(sec) {
-                        errors.push(DiagnosticError::sanitized(
-                            1,
-                            format!("{path}.preset_seconds[{i}]"),
-                            "invalid_timer_preset",
-                            "1..=14400",
-                            sec.to_string(),
-                            "Set each preset_seconds value between 1 and 14400",
-                        ));
-                    }
-                }
-            }
+            crate::primitives_time::validate_live_timer_gate1(
+                &path,
+                *default_seconds,
+                preset_seconds.as_deref(),
+                errors,
+            );
+        }
+        ViewNodeKind::Timeline {
+            date_field,
+            title,
+            media_field,
+            ..
+        } => {
+            crate::primitives_time::validate_timeline_gate1(
+                &path,
+                date_field,
+                title,
+                media_field.as_deref(),
+                errors,
+            );
         }
         ViewNodeKind::CoverShelf {
             columns: Some(cols),

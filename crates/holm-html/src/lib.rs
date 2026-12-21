@@ -6,6 +6,7 @@ pub mod charts;
 pub mod error;
 pub mod icons;
 pub mod package;
+pub mod primitives_time;
 pub mod render;
 pub mod security;
 pub mod seed_l10n;

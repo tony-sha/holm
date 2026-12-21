@@ -1720,63 +1720,18 @@ impl<'a> ArenaBuilder<'a> {
                 let resolved_tap = on_day_tap
                     .as_ref()
                     .and_then(|b| self.resolve_binding(b, ctx).ok());
-                let mut buckets: BTreeMap<String, (u32, f64)> = BTreeMap::new();
-                for row in &rows {
-                    let key = row
-                        .get(date_field)
-                        .map(holm_value_to_date_iso)
-                        .unwrap_or_default();
-                    if key.is_empty() {
-                        continue;
-                    }
-                    let val = value_field
-                        .as_deref()
-                        .and_then(|f| row.get(f))
-                        .and_then(holm_value_to_finite_f64)
-                        .unwrap_or(1.0);
-                    let entry = buckets.entry(key).or_insert((0, 0.0));
-                    entry.0 = entry.0.saturating_add(1);
-                    entry.1 += val;
-                }
-                let max_val = scale_max
-                    .filter(|v| v.is_finite() && *v > 0.0)
-                    .unwrap_or_else(|| {
-                        buckets
-                            .values()
-                            .map(|(_, v)| *v)
-                            .fold(0.0_f64, f64::max)
-                            .max(1.0)
-                    });
-                let cells = buckets
-                    .into_iter()
-                    .map(|(date_iso, (count, value))| {
-                        let ratio = (value / max_val).clamp(0.0, 1.0);
-                        let level = if value <= 0.0 {
-                            0
-                        } else {
-                            ((ratio * 4.0).ceil() as u8).clamp(1, 4)
-                        };
-                        HeatmapCell {
-                            date_iso,
-                            count,
-                            value,
-                            level,
-                        }
-                    })
-                    .collect();
-                self.push_node(
-                    ir_node_id,
-                    row_key,
-                    FlatNodeKind::HeatmapGrid {
-                        title: res_title,
-                        days: days.unwrap_or(90).clamp(1, 366),
-                        scale_max: max_val,
-                        tone: *tone,
-                        cells,
-                        on_day_tap: resolved_tap,
-                    },
-                    Vec::new(),
-                )
+                let kind = crate::primitives_time::resolve_heatmap_grid(
+                    &rows,
+                    date_field,
+                    value_field.as_deref(),
+                    *scale_max,
+                    *days,
+                    res_title,
+                    *tone,
+                    resolved_tap,
+                    ctx.clock,
+                );
+                self.push_node(ir_node_id, row_key, kind, Vec::new())
             }
             ViewNodeKind::LiveTimer {
                 title,
@@ -1790,24 +1745,15 @@ impl<'a> ArenaBuilder<'a> {
                 let resolved_complete = on_complete
                     .as_ref()
                     .and_then(|b| self.resolve_binding(b, ctx).ok());
-                self.push_node(
-                    ir_node_id,
-                    row_key,
-                    FlatNodeKind::LiveTimer {
-                        title: res_title,
-                        mode: *mode,
-                        default_seconds: (*default_seconds).clamp(1, 14_400),
-                        preset_seconds: preset_seconds
-                            .clone()
-                            .unwrap_or_default()
-                            .into_iter()
-                            .filter(|s| (1..=14_400).contains(s))
-                            .collect(),
-                        tone: *tone,
-                        on_complete: resolved_complete,
-                    },
-                    Vec::new(),
-                )
+                let kind = crate::primitives_time::resolve_live_timer(
+                    res_title,
+                    *mode,
+                    *default_seconds,
+                    preset_seconds.as_deref(),
+                    *tone,
+                    resolved_complete,
+                );
+                self.push_node(ir_node_id, row_key, kind, Vec::new())
             }
             ViewNodeKind::Timeline {
                 data,
@@ -1824,16 +1770,24 @@ impl<'a> ArenaBuilder<'a> {
                     .and_then(|qid| self.evaluated.rows(qid))
                     .map(<[_]>::to_vec)
                     .unwrap_or_default();
-                let mut entries = Vec::with_capacity(rows.len());
+                let mut keyed_entries = Vec::with_capacity(rows.len());
                 for (idx, row) in rows.iter().enumerate() {
                     let mut item_ctx = ctx.clone();
                     if let Ok(fields) = holm_map_to_expr(row) {
                         item_ctx.fields = fields;
                     }
                     let record_id = derive_row_key(row, idx);
+                    let sort_ms = row.get(date_field).and_then(|v| {
+                        crate::primitives_time::value_to_sort_ms(v, ctx.clock.tz_offset_secs)
+                    });
                     let date_label = row
                         .get(date_field)
-                        .map(holm_value_to_date_iso)
+                        .map(|v| {
+                            crate::primitives_time::value_to_local_date_iso(
+                                v,
+                                ctx.clock.tz_offset_secs,
+                            )
+                        })
                         .unwrap_or_default();
                     let res_title = self
                         .eval_tmpl(title, &item_ctx)
@@ -1849,20 +1803,26 @@ impl<'a> ArenaBuilder<'a> {
                     let attachment_id = media_field
                         .as_deref()
                         .and_then(|f| row.get(f))
-                        .and_then(holm_value_to_valid_attachment_id);
+                        .and_then(crate::primitives_time::valid_attachment_id);
                     let resolved_tap = on_tap
                         .as_ref()
                         .and_then(|b| self.resolve_binding(b, &item_ctx).ok());
-                    entries.push(TimelineEntry {
-                        record_id,
-                        date_label,
-                        title: res_title,
-                        subtitle: res_sub,
-                        badge: res_badge,
-                        attachment_id,
-                        on_tap: resolved_tap,
-                    });
+                    keyed_entries.push((
+                        sort_ms,
+                        TimelineEntry {
+                            record_id,
+                            date_label,
+                            title: res_title,
+                            subtitle: res_sub,
+                            badge: res_badge,
+                            attachment_id,
+                            on_tap: resolved_tap,
+                        },
+                    ));
                 }
+                crate::primitives_time::sort_timeline_entries_desc(&mut keyed_entries);
+                let entries: Vec<TimelineEntry> =
+                    keyed_entries.into_iter().map(|(_, entry)| entry).collect();
                 let is_empty = entries.is_empty();
                 let children = if is_empty {
                     empty_state

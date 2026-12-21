@@ -19,13 +19,19 @@ use holm_runtime::ChartPoint;
 const TEST_NOW_MS: i64 = 1_766_200_000_000;
 const TEST_TZ_SECS: i32 = 8 * 3600;
 
-const ALL_STYLES: [ThemeStyle; 6] = [
+const ALL_STYLES: [ThemeStyle; 12] = [
     ThemeStyle::Native,
     ThemeStyle::EditorialPaper,
     ThemeStyle::SwissBrutal,
     ThemeStyle::CyberTelemetry,
     ThemeStyle::BentoGlass,
     ThemeStyle::EinkMono,
+    ThemeStyle::WashiJournal,
+    ThemeStyle::RetroArcade,
+    ThemeStyle::FilmStudio,
+    ThemeStyle::BotanicalZen,
+    ThemeStyle::BlueprintArch,
+    ThemeStyle::WarmClay,
 ];
 
 fn sample_themed_ir(theme: Option<ThemeSpec>) -> IslandIr {
@@ -326,7 +332,128 @@ fn all_5_chart_types_adapt_across_all_6_theme_styles() {
                 // Solid hard-edged pie omits the donut center hole.
                 assert!(!html.contains("r=\"46.0\""));
             }
+            if style == ThemeStyle::RetroArcade && ct == ChartType::Bar {
+                assert!(html.contains("rx=\"0.0\""));
+                assert!(html.contains("stroke=\"var(--text-primary)\" stroke-width=\"1.6\""));
+            }
+            if style == ThemeStyle::WarmClay && ct == ChartType::Area {
+                assert!(html.contains("linearGradient id=\"holm-bento-grad-7\""));
+            }
+            if style == ThemeStyle::FilmStudio && matches!(ct, ChartType::Line | ChartType::Area) {
+                assert!(html.contains("stroke-opacity=\"0.28\" stroke-width=\"6\""));
+            }
+            if style == ThemeStyle::BlueprintArch && ct == ChartType::Bar {
+                assert!(html.contains("stroke=\"var(--accent)\" stroke-width=\"1.0\""));
+            }
         }
+    }
+}
+
+#[test]
+fn time_rhythm_primitives_export_cleanly_with_all_new_themes() {
+    let mut ir = sample_themed_ir(Some(ThemeSpec {
+        style: ThemeStyle::WashiJournal,
+        ..ThemeSpec::default()
+    }));
+    ir.schema.entities.get_mut("entry").unwrap().fields.insert(
+        "logged_at".to_string(),
+        FieldSpec {
+            field_type: FieldType::Timestamp,
+            required: true,
+            default: None,
+            min: None,
+            max: None,
+            enum_values: None,
+            index_slot: Some(holm_ir::IndexSlot::Ts1),
+            deprecated_at: None,
+        },
+    );
+    ir.queries.insert(
+        "entries_ts".to_string(),
+        QuerySpec {
+            source_island_id: None,
+            fallback_empty_label: None,
+            entity: "entry".to_string(),
+            filter: None,
+            group_by: None,
+            group_alias: None,
+            fill_empty_buckets: None,
+            aggregate: BTreeMap::new(),
+            compute: BTreeMap::new(),
+            order_by: None,
+            limit: Some(20),
+        },
+    );
+    if let ViewNodeKind::Page { children, .. } = &mut ir.views.get_mut("home").unwrap().kind {
+        children.push(ViewNode {
+            id: "hm_1".into(),
+            column: None,
+            kind: ViewNodeKind::HeatmapGrid {
+                data: "queries.entries_ts".into(),
+                date_field: "logged_at".into(),
+                value_field: Some("val".into()),
+                scale_max: None,
+                days: Some(90),
+                title: Some("Activity".into()),
+                tone: Some(Tone::Accent),
+                on_day_tap: None,
+            },
+        });
+        children.push(ViewNode {
+            id: "tm_1".into(),
+            column: None,
+            kind: ViewNodeKind::LiveTimer {
+                title: Some("Pomodoro".into()),
+                mode: holm_ir::TimerMode::Countdown,
+                default_seconds: 1500,
+                preset_seconds: Some(vec![300, 900, 1500]),
+                tone: Some(Tone::Positive),
+                on_complete: None,
+            },
+        });
+        children.push(ViewNode {
+            id: "tl_1".into(),
+            column: None,
+            kind: ViewNodeKind::Timeline {
+                data: "queries.entries_ts".into(),
+                date_field: "logged_at".into(),
+                title: "{{name}}".into(),
+                subtitle: Some("Value {{val}}".into()),
+                badge: Some("Log".into()),
+                media_field: None,
+                tone: Some(Tone::Neutral),
+                on_tap: None,
+                empty_state: None,
+            },
+        });
+    }
+
+    for style in [
+        ThemeStyle::WashiJournal,
+        ThemeStyle::RetroArcade,
+        ThemeStyle::FilmStudio,
+        ThemeStyle::BotanicalZen,
+        ThemeStyle::BlueprintArch,
+        ThemeStyle::WarmClay,
+    ] {
+        ir.theme = Some(ThemeSpec {
+            style,
+            ..ThemeSpec::default()
+        });
+        let res = export_island_html_from_ir(
+            &ir,
+            None,
+            HtmlExportOptions::template(HtmlLocale::ZhHans, TEST_NOW_MS, TEST_TZ_SECS),
+        )
+        .expect("export with ws-b primitives");
+        let html = &res.html_content;
+        assert!(html.contains(theme_style_class(style)));
+        assert!(html.contains("data-primitive=\"heatmap_grid\""));
+        assert!(html.contains("data-primitive=\"live_timer\""));
+        assert!(html.contains("data-primitive=\"timeline\""));
+        assert!(!html.contains("style=\""));
+        assert!(!html.contains("http://"));
+        assert!(!html.contains("https://"));
     }
 }
 
@@ -487,7 +614,132 @@ fn all_12_theme_modes_meet_wcag_aa_contrast_matrix() {
             accent: "#F5F5F0",
             accent_fg: "#121210",
         },
+        ThemeContrastRow {
+            name: "washi-light",
+            surface: "#F8F4EC",
+            card: "#FFFCF6",
+            pri: "#26211B",
+            sec: "#5A5044",
+            tert: "#63584B",
+            accent: "#A84432",
+            accent_fg: "#FFFFFF",
+        },
+        ThemeContrastRow {
+            name: "washi-dark",
+            surface: "#1A1714",
+            card: "#24201B",
+            pri: "#F2ECE1",
+            sec: "#C2B7A6",
+            tert: "#ADA18F",
+            accent: "#E59886",
+            accent_fg: "#1A1714",
+        },
+        ThemeContrastRow {
+            name: "arcade-light",
+            surface: "#E9F0DF",
+            card: "#F6FAEF",
+            pri: "#182618",
+            sec: "#3A4D35",
+            tert: "#43573D",
+            accent: "#235A2C",
+            accent_fg: "#FFFFFF",
+        },
+        ThemeContrastRow {
+            name: "arcade-dark",
+            surface: "#0F1612",
+            card: "#17221B",
+            pri: "#D8F3B8",
+            sec: "#9CB88A",
+            tert: "#8CA87B",
+            accent: "#8BD95A",
+            accent_fg: "#0F1612",
+        },
+        ThemeContrastRow {
+            name: "film-light",
+            surface: "#EFECE8",
+            card: "#FAF8F5",
+            pri: "#1E1A18",
+            sec: "#544944",
+            tert: "#5D524C",
+            accent: "#9E2A2B",
+            accent_fg: "#FFFFFF",
+        },
+        ThemeContrastRow {
+            name: "film-dark",
+            surface: "#120F0F",
+            card: "#1C1717",
+            pri: "#F2E9E4",
+            sec: "#C2B2AC",
+            tert: "#B09F99",
+            accent: "#F07167",
+            accent_fg: "#120F0F",
+        },
+        ThemeContrastRow {
+            name: "botanical-light",
+            surface: "#EFF3EE",
+            card: "#F8FAF7",
+            pri: "#1E2A22",
+            sec: "#47584B",
+            tert: "#4F6154",
+            accent: "#2E6044",
+            accent_fg: "#FFFFFF",
+        },
+        ThemeContrastRow {
+            name: "botanical-dark",
+            surface: "#111713",
+            card: "#19221C",
+            pri: "#E8EFE9",
+            sec: "#AEBEB1",
+            tert: "#9BAC9E",
+            accent: "#81C798",
+            accent_fg: "#111713",
+        },
+        ThemeContrastRow {
+            name: "blueprint-light",
+            surface: "#E9F0F8",
+            card: "#F6F9FD",
+            pri: "#0E2744",
+            sec: "#314D6D",
+            tert: "#3B5878",
+            accent: "#0F52BA",
+            accent_fg: "#FFFFFF",
+        },
+        ThemeContrastRow {
+            name: "blueprint-dark",
+            surface: "#0B1B2E",
+            card: "#122742",
+            pri: "#E8F2FC",
+            sec: "#A9C6E2",
+            tert: "#97B6D5",
+            accent: "#7CC4FA",
+            accent_fg: "#0B1B2E",
+        },
+        ThemeContrastRow {
+            name: "clay-light",
+            surface: "#F5ECE6",
+            card: "#FCF7F3",
+            pri: "#2B1F19",
+            sec: "#604B40",
+            tert: "#695347",
+            accent: "#9E4B2F",
+            accent_fg: "#FFFFFF",
+        },
+        ThemeContrastRow {
+            name: "clay-dark",
+            surface: "#1B1411",
+            card: "#261D19",
+            pri: "#F5EAE3",
+            sec: "#CCB5A8",
+            tert: "#BA9F92",
+            accent: "#E79D7F",
+            accent_fg: "#1B1411",
+        },
     ];
+    assert_eq!(
+        matrix.len(),
+        24,
+        "expected 12 themes x 2 modes = 24 palettes"
+    );
 
     for row in matrix {
         // Ensure every tested hex token is actually present (case-insensitive) in STATIC_CSS.

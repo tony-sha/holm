@@ -409,6 +409,56 @@ public struct HolmResolvedTheme: Sendable, Equatable {
     public var borderColor: Color { HolmRGB(hex: borderHex, alpha: borderAlpha).color }
     public var gridLineColor: Color { HolmRGB(hex: gridLineHex, alpha: gridLineAlpha).color }
     public var pieColors: [Color] { chart.piePaletteHex.map { HolmRGB(hex: $0).color } }
+
+    // MARK: - v0.4.0 Signature Visual Traits (12-Theme Parity with crates/holm-html)
+
+    public var usesGridPaper: Bool { spec.style == .washiJournal && spec.surface != .clean && spec.surface != .flat }
+    public var usesPixelDots: Bool { spec.style == .retroArcade && spec.surface != .clean && spec.surface != .flat }
+    public var usesFilmSprockets: Bool { spec.style == .filmStudio && spec.surface != .clean && spec.surface != .flat }
+    public var usesBlueprintGrid: Bool { spec.style == .blueprintArch && spec.surface != .clean && spec.surface != .flat }
+    public var usesClayShadow: Bool { spec.style == .warmClay && spec.surface != .flat }
+    public var usesTapeBadges: Bool { spec.style == .washiJournal }
+
+    public var heatmapCellCornerRadius: CGFloat {
+        switch spec.style {
+        case .retroArcade, .blueprintArch, .swissBrutal, .einkMono: return 0
+        case .filmStudio: return 1
+        case .editorialPaper: return 2
+        case .washiJournal, .native: return 3
+        case .botanicalZen, .cyberTelemetry: return 4
+        case .warmClay, .bentoGlass: return 6
+        }
+    }
+
+    /// Five-step intensity ramp (`0..=4`) for `HeatmapGrid`, locked monochrome on `eink_mono`.
+    public var heatmapLevelColors: [Color] {
+        if isMonochrome {
+            if isDark {
+                return [
+                    HolmRGB(hex: "#1F1F1B").color,
+                    HolmRGB(hex: "#44443E").color,
+                    HolmRGB(hex: "#767670").color,
+                    HolmRGB(hex: "#B3B3AC").color,
+                    HolmRGB(hex: "#F5F5F0").color,
+                ]
+            } else {
+                return [
+                    HolmRGB(hex: "#EFEFE9").color,
+                    HolmRGB(hex: "#C8C8C2").color,
+                    HolmRGB(hex: "#8E8E88").color,
+                    HolmRGB(hex: "#4A4A46").color,
+                    HolmRGB(hex: "#000000").color,
+                ]
+            }
+        }
+        return [
+            subtleColor,
+            accentColor.opacity(isDark ? 0.28 : 0.22),
+            accentColor.opacity(isDark ? 0.50 : 0.44),
+            accentColor.opacity(isDark ? 0.75 : 0.70),
+            accentColor,
+        ]
+    }
 }
 
 // MARK: - Design Tokens
@@ -544,32 +594,32 @@ public enum DesignTokens {
         case (.washiJournal, false):
             ("#F8F4EC", "#FFFCF6", 1.0, "#EFE8DB", "#26211B", "#5A5044", "#63584B",
              "#A84432", "#FFFFFF", "#DDD2C1", 1.0, 1.0, "#5A5044", 0.14,
-             6, 10, 12, 0, 0, false, true, false, false, false, .serif, .default,
+             6, 10, 12, 0, 0, false, false, false, false, false, .serif, .rounded,
              ["#A84432", "#4B6B7A", "#6D7F5D", "#B88442", "#7E5B69", "#695D51", "#8C8276"])
         case (.washiJournal, true):
             ("#1A1714", "#24201B", 1.0, "#2F2922", "#F2ECE1", "#C2B7A6", "#ADA18F",
              "#E59886", "#1A1714", "#3E362C", 1.0, 1.0, "#F2ECE1", 0.10,
-             6, 10, 12, 0, 0, false, true, false, false, false, .serif, .default,
+             6, 10, 12, 0, 0, false, false, false, false, false, .serif, .rounded,
              ["#E59886", "#88B0C2", "#A4BD8E", "#E0B473", "#C79AAE", "#B5A594", "#988F83"])
         case (.retroArcade, false):
             ("#E9F0DF", "#F6FAEF", 1.0, "#DCE6CE", "#182618", "#3A4D35", "#43573D",
              "#235A2C", "#FFFFFF", "#2B4628", 1.0, 2.0, "#182618", 0.18,
-             2, 2, 2, 2, 0, false, false, true, false, false, .monospaced, .monospaced,
+             2, 2, 2, 2, 0, false, false, false, false, false, .monospaced, .monospaced,
              ["#235A2C", "#546E22", "#A14B16", "#2C4D75", "#7B335E", "#3B5239", "#617255"])
         case (.retroArcade, true):
             ("#0F1612", "#17221B", 1.0, "#1F2E24", "#D8F3B8", "#9CB88A", "#8CA87B",
              "#8BD95A", "#0F1612", "#5F9E4A", 0.65, 2.0, "#8BD95A", 0.14,
-             2, 2, 2, 2, 6, false, false, true, false, false, .monospaced, .monospaced,
+             2, 2, 2, 2, 6, false, false, false, false, false, .monospaced, .monospaced,
              ["#8BD95A", "#C4E86B", "#F2A65A", "#6EC6E6", "#E58FD8", "#7BA86C", "#9CB88A"])
         case (.filmStudio, false):
             ("#EFECE8", "#FAF8F5", 1.0, "#E4DFD9", "#1E1A18", "#544944", "#5D524C",
              "#9E2A2B", "#FFFFFF", "#C9BFB6", 1.0, 1.0, "#1E1A18", 0.12,
-             3, 4, 6, 0, 0, false, false, false, false, false, .monospaced, .default,
+             3, 4, 6, 0, 0, false, false, false, false, false, .serif, .default,
              ["#9E2A2B", "#525B66", "#B07D3C", "#3D5A66", "#6D4C52", "#5E5650", "#847B74"])
         case (.filmStudio, true):
             ("#120F0F", "#1C1717", 1.0, "#272020", "#F2E9E4", "#C2B2AC", "#B09F99",
              "#F07167", "#120F0F", "#3B3131", 1.0, 1.0, "#F2E9E4", 0.10,
-             3, 4, 6, 0, 6, false, false, false, false, false, .monospaced, .default,
+             3, 4, 6, 0, 6, false, false, false, false, false, .serif, .default,
              ["#F07167", "#9BB1C4", "#E6B472", "#84A9B8", "#C8959E", "#B2A49C", "#948A84"])
         case (.botanicalZen, false):
             ("#EFF3EE", "#F8FAF7", 1.0, "#E2E9E0", "#1E2A22", "#47584B", "#4F6154",
@@ -953,8 +1003,20 @@ public extension View {
                 }
             }
             .shadow(
-                color: theme.glowShadowRadius > 0 ? theme.accentColor.opacity(0.18) : .clear,
-                radius: theme.glowShadowRadius
+                color: theme.usesClayShadow
+                    ? (theme.isDark ? Color.black.opacity(0.36) : theme.accentColor.opacity(0.11))
+                    : (theme.glowShadowRadius > 0 ? theme.accentColor.opacity(0.18) : .clear),
+                radius: theme.usesClayShadow ? 8 : theme.glowShadowRadius,
+                x: theme.usesClayShadow ? 4 : 0,
+                y: theme.usesClayShadow ? 4 : 0
+            )
+            .shadow(
+                color: theme.usesClayShadow
+                    ? (theme.isDark ? Color.white.opacity(0.05) : Color.white.opacity(0.75))
+                    : .clear,
+                radius: theme.usesClayShadow ? 6 : 0,
+                x: theme.usesClayShadow ? -3 : 0,
+                y: theme.usesClayShadow ? -3 : 0
             )
     }
 }
@@ -973,15 +1035,63 @@ public struct HolmThemeCanvasBackground: View {
 
             if theme.usesAmbientGradient {
                 LinearGradient(
-                    colors: theme.isDark
-                        ? [HolmRGB(hex: "#10131C").color, HolmRGB(hex: "#181421").color]
-                        : [HolmRGB(hex: "#EEF2F9").color, HolmRGB(hex: "#F5EFF7").color],
+                    colors: theme.spec.style == .warmClay
+                        ? (theme.isDark
+                            ? [HolmRGB(hex: "#1B1411").color, HolmRGB(hex: "#241B17").color]
+                            : [HolmRGB(hex: "#F5ECE6").color, HolmRGB(hex: "#EDE0D7").color])
+                        : (theme.isDark
+                            ? [HolmRGB(hex: "#10131C").color, HolmRGB(hex: "#181421").color]
+                            : [HolmRGB(hex: "#EEF2F9").color, HolmRGB(hex: "#F5EFF7").color]),
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
             }
 
-            if theme.usesPaperDots {
+            if theme.usesGridPaper {
+                Canvas { context, size in
+                    let step: CGFloat = 20
+                    var path = Path()
+                    var x: CGFloat = 0
+                    while x <= size.width {
+                        path.move(to: CGPoint(x: x, y: 0))
+                        path.addLine(to: CGPoint(x: x, y: size.height))
+                        x += step
+                    }
+                    var y: CGFloat = 0
+                    while y <= size.height {
+                        path.move(to: CGPoint(x: 0, y: y))
+                        path.addLine(to: CGPoint(x: size.width, y: y))
+                        y += step
+                    }
+                    context.stroke(path, with: .color(theme.gridLineColor.opacity(0.55)), lineWidth: 0.7)
+                }
+            } else if theme.usesPixelDots {
+                Canvas { context, size in
+                    let step: CGFloat = 8
+                    let dotColor = theme.gridLineColor.opacity(0.55)
+                    var y: CGFloat = 4
+                    while y < size.height {
+                        var x: CGFloat = 4
+                        while x < size.width {
+                            context.fill(Path(CGRect(x: x - 0.8, y: y - 0.8, width: 1.6, height: 1.6)), with: .color(dotColor))
+                            x += step
+                        }
+                        y += step
+                    }
+                }
+            } else if theme.usesFilmSprockets {
+                Canvas { context, size in
+                    let step: CGFloat = 22
+                    var path = Path()
+                    var y: CGFloat = 0
+                    while y <= size.height {
+                        path.move(to: CGPoint(x: 0, y: y))
+                        path.addLine(to: CGPoint(x: size.width, y: y))
+                        y += step
+                    }
+                    context.stroke(path, with: .color(theme.accentColor.opacity(theme.isDark ? 0.08 : 0.06)), lineWidth: 0.8)
+                }
+            } else if theme.usesPaperDots {
                 Canvas { context, size in
                     let step: CGFloat = 16
                     let dotColor = theme.textSecondaryColor.opacity(theme.isDark ? 0.14 : 0.16)
@@ -996,7 +1106,7 @@ public struct HolmThemeCanvasBackground: View {
                         y += step
                     }
                 }
-            } else if theme.usesTelemetryGrid {
+            } else if theme.usesTelemetryGrid || theme.usesBlueprintGrid {
                 Canvas { context, size in
                     let step: CGFloat = 24
                     var path = Path()
