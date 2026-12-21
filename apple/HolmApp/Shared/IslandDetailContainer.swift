@@ -12,6 +12,7 @@ public struct IslandDetailContainer: View {
     /// iOS modal exclusion: a form `.sheet` and the Shaper `.sheet` must never be on screen together.
     /// The request is parked here until the form sheet's `onDismiss` fires, then the Shaper opens.
     @State private var pendingShaperLaunch: PendingShaperLaunch?
+    @State private var quickCaptureTarget: (entity: String, hints: [QuickCaptureFieldHint])?
 
     private struct PendingShaperLaunch: Equatable {
         let irNodeId: String
@@ -271,6 +272,48 @@ public struct IslandDetailContainer: View {
                     }
                 )
             } else if let arena = appModel.store.arena {
+                if let islandId = appModel.store.currentIslandId,
+                   let qc = quickCaptureTarget,
+                   !appModel.isShaperPreviewVisible {
+                    QuickCaptureBarView(
+                        islandId: islandId,
+                        entity: qc.entity,
+                        fieldHints: qc.hints,
+                        engine: appModel.engineService,
+                        isEnglish: appModel.appLanguage.isEnglish(),
+                        compact: true,
+                        onSave: { fields, toastReq in
+                            await appModel.saveQuickCaptureFields(
+                                fields,
+                                islandId: islandId,
+                                entity: qc.entity,
+                                toastRequest: toastReq
+                            )
+                        },
+                        onOpenForm: { fields in
+                            Task {
+                                if let createFormViewId = appModel.currentIslandCreateFormViewId {
+                                    await appModel.store.loadSheetView(
+                                        RouteDestination(viewId: createFormViewId, params: [:])
+                                    )
+                                    if let sheetArena = appModel.store.sheetArena {
+                                        for node in sheetArena.nodes {
+                                            if case .form = node.kind {
+                                                let key = FormDraftKey(viewId: createFormViewId, formNodeId: node.irNodeId)
+                                                for (field, value) in fields {
+                                                    appModel.store.formDraftStore.setValue(value, for: key, field: field)
+                                                }
+                                                break
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    )
+                    .padding(.horizontal, DesignTokens.Spacing.md)
+                    .padding(.top, DesignTokens.Spacing.sm)
+                }
                 ArenaRootView(
                     arena: arena,
                     store: appModel.store,
@@ -286,6 +329,13 @@ public struct IslandDetailContainer: View {
                     },
                     pointToEdit: appModel.pointToEdit
                 )
+                .task(id: appModel.store.currentIslandId) {
+                    if let islandId = appModel.store.currentIslandId {
+                        quickCaptureTarget = await appModel.quickCaptureTarget(for: islandId)
+                    } else {
+                        quickCaptureTarget = nil
+                    }
+                }
             } else if appModel.store.isLoading {
                 ProgressView(appModel.appLanguage.isEnglish() ? "Loading island..." : "正在加载小岛...")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

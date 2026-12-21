@@ -63,9 +63,11 @@ import uniffi.holm_ffi.FfiFieldType
 import uniffi.holm_ffi.FfiFlatNodeKind
 import uniffi.holm_ffi.FfiFlatResolvedNode
 import uniffi.holm_ffi.FfiHolmValue
+import uniffi.holm_ffi.FfiPickerStyle
 import uniffi.holm_ffi.FfiResolvedArena
 import uniffi.holm_ffi.FfiStackAlignment
 import uniffi.holm_ffi.FfiTextStyle
+import uniffi.holm_ffi.FfiTimerMode
 import uniffi.holm_ffi.FfiTone
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -686,6 +688,239 @@ private fun RenderNode(
                 value = null,
                 error = serverFieldErrors[kind.field],
                 onValueChange = {},
+            )
+        }
+
+        is FfiFlatNodeKind.HeatmapGrid -> {
+            val isEn = Locale.getDefault().language != "zh"
+            HolmHeatmapGrid(
+                title = kind.title,
+                defaultDays = kind.days.toInt(),
+                cells = kind.cells.map {
+                    HeatmapCellModel(
+                        dateIso = it.dateIso,
+                        count = it.count.toInt(),
+                        value = it.value,
+                        level = it.level.toInt(),
+                    )
+                },
+                modifier = modifier,
+                isEnglish = isEn,
+                onDayTap = kind.onDayTap?.let { binding ->
+                    { cell ->
+                        val params = binding.params + ("date" to FfiHolmValue.Text(cell.dateIso))
+                        callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
+                    }
+                },
+            )
+        }
+
+        is FfiFlatNodeKind.LiveTimer -> {
+            val isEn = Locale.getDefault().language != "zh"
+            HolmLiveTimer(
+                title = kind.title,
+                mode = if (kind.mode == FfiTimerMode.STOPWATCH) HolmTimerMode.STOPWATCH else HolmTimerMode.COUNTDOWN,
+                defaultSeconds = kind.defaultSeconds.toInt(),
+                presetSeconds = kind.presetSeconds.map { it.toInt() },
+                tone = kind.tone?.name?.lowercase() ?: "accent",
+                modifier = modifier,
+                isEnglish = isEn,
+                onComplete = kind.onComplete?.let { binding ->
+                    { elapsedSeconds ->
+                        val params = binding.params + ("elapsed_seconds" to FfiHolmValue.Int(elapsedSeconds.toLong()))
+                        callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
+                    }
+                },
+            )
+        }
+
+        is FfiFlatNodeKind.Timeline -> {
+            val isEn = Locale.getDefault().language != "zh"
+            HolmTimeline(
+                entries = kind.entries.map {
+                    TimelineEntryModel(
+                        recordId = it.recordId,
+                        dateLabel = it.dateLabel,
+                        title = it.title,
+                        subtitle = it.subtitle,
+                        badge = it.badge,
+                        attachmentId = it.attachmentId,
+                    )
+                },
+                tone = kind.tone?.name?.lowercase() ?: "neutral",
+                modifier = modifier,
+                isEnglish = isEn,
+            )
+        }
+
+        is FfiFlatNodeKind.CoverShelf -> {
+            val isEn = Locale.getDefault().language != "zh"
+            HolmCoverShelf(
+                items = kind.items.map {
+                    CoverItemModel(
+                        recordId = it.recordId,
+                        title = it.title,
+                        subtitle = it.subtitle,
+                        coverAttachmentId = it.coverAttachmentId,
+                        coverSeed = it.coverSeed,
+                        badge = it.badge,
+                        progress = it.progress,
+                    )
+                },
+                modifier = modifier,
+                columns = kind.columns.toInt(),
+                isEnglish = isEn,
+                onItemClick = { item ->
+                    val binding = kind.items.firstOrNull { it.recordId == item.recordId }?.onTap
+                    if (binding != null) {
+                        callbacks.onAction(binding, emptyMap())
+                    }
+                },
+            )
+        }
+
+        is FfiFlatNodeKind.KanbanBoard -> {
+            val isEn = Locale.getDefault().language != "zh"
+            HolmKanbanBoard(
+                columns = kind.columns.map {
+                    KanbanColumnModel(
+                        key = it.key,
+                        label = it.label,
+                        count = it.count.toInt(),
+                    )
+                },
+                items = kind.items.map {
+                    KanbanItemModel(
+                        columnKey = it.columnKey,
+                        recordId = it.recordId,
+                        title = it.title,
+                        subtitle = it.subtitle,
+                        trailing = it.trailing,
+                    )
+                },
+                modifier = modifier,
+                isEnglish = isEn,
+                onMoveItem = { recordId, targetGroup ->
+                    val params = kind.onMove.params + mapOf(
+                        "record_id" to FfiHolmValue.Text(recordId),
+                        "target_group" to FfiHolmValue.Text(targetGroup),
+                    )
+                    callbacks.onAction(
+                        FfiActionBinding(kind.onMove.action, params, kind.onMove.confirm),
+                        emptyMap(),
+                    )
+                },
+                onItemClick = { item ->
+                    val binding = kind.items.firstOrNull { it.recordId == item.recordId }?.onTap
+                    if (binding != null) {
+                        callbacks.onAction(binding, emptyMap())
+                    }
+                },
+            )
+        }
+
+        is FfiFlatNodeKind.QuadrantBoard -> {
+            val isEn = Locale.getDefault().language != "zh"
+            HolmQuadrantBoard(
+                label = kind.label,
+                points = kind.points.map {
+                    QuadrantPointModel(
+                        recordId = it.recordId,
+                        label = it.label,
+                        xNorm = it.xNorm,
+                        yNorm = it.yNorm,
+                        rawX = it.rawX,
+                        rawY = it.rawY,
+                    )
+                },
+                modifier = modifier,
+                quadrantLabels = kind.quadrantLabels,
+                isEnglish = isEn,
+                onPointClick = { pt ->
+                    val binding = kind.points.firstOrNull { it.recordId == pt.recordId }?.onTap
+                    if (binding != null) {
+                        callbacks.onAction(binding, emptyMap())
+                    }
+                },
+            )
+        }
+
+        is FfiFlatNodeKind.StampGrid -> {
+            HolmStampGrid(
+                model = StampGridModel(
+                    title = kind.title,
+                    targetCount = kind.targetCount.toInt(),
+                    currentStreak = kind.currentStreak.toInt(),
+                    longestStreak = kind.longestStreak.toInt(),
+                    stampIcon = kind.stampIcon,
+                    tone = kind.tone?.name?.lowercase(),
+                    cells = kind.cells.map {
+                        StampCellModel(
+                            dateIso = it.dateIso,
+                            stamped = it.stamped,
+                            label = it.label,
+                        )
+                    },
+                ),
+                onStamp = { cell ->
+                    val binding = kind.onStamp
+                    if (binding != null) {
+                        val params = binding.params + ("date" to FfiHolmValue.Text(cell.dateIso))
+                        callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
+                    }
+                },
+                modifier = modifier,
+            )
+        }
+
+        is FfiFlatNodeKind.RandomPicker -> {
+            HolmRandomPicker(
+                model = RandomPickerModel(
+                    title = kind.title,
+                    buttonLabel = kind.buttonLabel,
+                    style = if (kind.style == FfiPickerStyle.BLIND_BOX) PickerStyleKind.BLIND_BOX else PickerStyleKind.WHEEL,
+                    tone = kind.tone?.name?.lowercase(),
+                    candidates = kind.candidates.map {
+                        PickerCandidateModel(id = it.id, label = it.label, value = it.value)
+                    },
+                ),
+                onPick = kind.onPick?.let { binding ->
+                    { candidate ->
+                        val params = binding.params + mapOf(
+                            "choice" to FfiHolmValue.Text(candidate.value),
+                            "choice_label" to FfiHolmValue.Text(candidate.label),
+                        )
+                        callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
+                    }
+                },
+                modifier = modifier,
+            )
+        }
+
+        is FfiFlatNodeKind.MediaGallery -> {
+            HolmMediaGallery(
+                model = MediaGalleryModel(
+                    columns = kind.columns.toInt(),
+                    items = kind.items.map {
+                        MediaGalleryItemModel(
+                            recordId = it.recordId,
+                            attachmentId = it.attachmentId,
+                            caption = it.caption,
+                            dateLabel = it.dateLabel,
+                            hasThumb = it.hasThumb,
+                        )
+                    },
+                ),
+                onTapItem = { item ->
+                    val binding = kind.items.firstOrNull { it.recordId == item.recordId }?.onTap
+                    if (binding != null) {
+                        callbacks.onAction(binding, emptyMap())
+                    }
+                },
+                onAddPhoto = kind.onAdd?.let { binding ->
+                    { callbacks.onAction(binding, emptyMap()) }
+                },
+                modifier = modifier,
             )
         }
 

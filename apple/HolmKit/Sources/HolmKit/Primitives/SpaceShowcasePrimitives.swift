@@ -5,7 +5,7 @@ import SwiftUI
 // MARK: - FFI-aligned Immutable Models
 
 /// Flat item model for `HolmCoverShelfView`, mirroring `FfiCoverItem`.
-public struct CoverItemModel: Identifiable, Sendable, Equatable, Hashable {
+public struct CoverItemModel: Identifiable, Sendable, Equatable, Hashable, Codable {
     public let recordId: String
     public let title: String
     public let subtitle: String?
@@ -52,7 +52,7 @@ public struct CoverItemModel: Identifiable, Sendable, Equatable, Hashable {
 }
 
 /// Flat column header metadata for `HolmKanbanBoardView`, mirroring `FfiKanbanColumnMeta`.
-public struct KanbanColumnModel: Identifiable, Sendable, Equatable, Hashable {
+public struct KanbanColumnModel: Identifiable, Sendable, Equatable, Hashable, Codable {
     public let key: String
     public let label: String
     public let count: Int
@@ -71,7 +71,7 @@ public struct KanbanColumnModel: Identifiable, Sendable, Equatable, Hashable {
 }
 
 /// Flat card item for `HolmKanbanBoardView`, mirroring `FfiKanbanItem`.
-public struct KanbanItemModel: Identifiable, Sendable, Equatable, Hashable {
+public struct KanbanItemModel: Identifiable, Sendable, Equatable, Hashable, Codable {
     public let columnKey: String
     public let recordId: String
     public let title: String
@@ -110,7 +110,7 @@ public struct KanbanItemModel: Identifiable, Sendable, Equatable, Hashable {
 }
 
 /// Normalized 2D scatter point for `HolmQuadrantBoardView`, mirroring `FfiQuadrantPoint`.
-public struct QuadrantPointModel: Identifiable, Sendable, Equatable, Hashable {
+public struct QuadrantPointModel: Identifiable, Sendable, Equatable, Hashable, Codable {
     public let recordId: String
     public let label: String
     public let xNorm: Double

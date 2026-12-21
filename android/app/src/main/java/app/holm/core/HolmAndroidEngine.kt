@@ -36,7 +36,18 @@ import uniffi.holm_ffi.HolmEngine
 import uniffi.holm_ffi.syncDescribeMasterKey
 import uniffi.holm_ffi.syncGenerateIdentity
 import uniffi.holm_ffi.syncImportKeyMaterial
+import app.holm.quickcapture.QuickCaptureDraft
+import app.holm.quickcapture.QuickCaptureEngine
+import app.holm.quickcapture.QuickCaptureSource
+import app.holm.quickcapture.QuickCaptureTokenMatch
+import app.holm.quickcapture.QuickCaptureValidationResult
 import app.holm.widget.IslandOrderHelper
+import uniffi.holm_ffi.FfiAttachmentGcReport
+import uniffi.holm_ffi.FfiMediaAttachmentMeta
+import uniffi.holm_ffi.FfiMediaReadResult
+import uniffi.holm_ffi.FfiMediaUsageSummary
+import uniffi.holm_ffi.FfiOfflineMemoryCandidate
+import uniffi.holm_ffi.FfiQuickCaptureSource
 import java.io.File
 import java.util.TimeZone
 
@@ -50,7 +61,7 @@ class HolmAndroidEngine private constructor(
     val keyStore: SecureKeyStore,
     val dbFilePath: String,
     val deviceId: String,
-) {
+) : QuickCaptureEngine {
     private fun currentTzOffsetSecs(): Int = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000
 
     fun installSeedIfEmpty(seedJson: String): String = engine.installSeedIfEmpty(seedJson)
@@ -59,27 +70,122 @@ class HolmAndroidEngine private constructor(
         return seedJsons.map { json -> engine.installSeedIfEmpty(json) }
     }
 
-    @Volatile
-    private var localIslandOrder: List<String> = emptyList()
-
     fun listIslands(): List<FfiIslandSummary> {
-        val raw = engine.listIslands()
-        val cached = localIslandOrder
-        return if (cached.isEmpty()) {
-            raw
-        } else {
-            IslandOrderHelper.applyOrder(raw, cached) { it.islandId }
-        }
+        return engine.listIslands()
     }
 
     /**
-     * Persists a custom island order.
-     * NOTE for Integrator: once `holm_ffi.kt` is regenerated with Phase-0's `reorderIslands`,
-     * delegate directly to `engine.reorderIslands(orderedIslandIds)` here.
+     * Persists a custom island order in SQLite (`islands.sort_order`).
      */
     fun reorderIslands(orderedIslandIds: List<String>) {
-        localIslandOrder = orderedIslandIds
+        engine.reorderIslands(orderedIslandIds)
     }
+
+    // --- v0.4.0 Quick Capture (WS-E) ---
+
+    override fun parseQuickCapture(
+        islandId: String,
+        entity: String,
+        inputText: String,
+        nowMs: Long,
+        tzOffsetSecs: Int,
+    ): QuickCaptureDraft {
+        val res = engine.parseQuickCapture(islandId, entity, inputText, nowMs, tzOffsetSecs)
+        return QuickCaptureDraft(
+            entity = res.entity,
+            rawInput = res.rawInput,
+            fields = res.fields,
+            matchedTokens = res.matchedTokens.map {
+                QuickCaptureTokenMatch(
+                    field = it.field,
+                    matchedText = it.matchedText,
+                    unitHint = it.unitHint,
+                    confidence = it.confidence,
+                )
+            },
+            confidence = res.confidence,
+            missingRequired = res.missingRequired,
+            warnings = res.warnings,
+            source = if (res.source == FfiQuickCaptureSource.ON_DEVICE_AI) {
+                QuickCaptureSource.ON_DEVICE_AI
+            } else {
+                QuickCaptureSource.DETERMINISTIC
+            },
+            latencyUs = res.latencyUs.toLong(),
+        )
+    }
+
+    override fun validateQuickCaptureDraft(
+        islandId: String,
+        entity: String,
+        draftFields: Map<String, FfiHolmValue>,
+        nowMs: Long,
+        tzOffsetSecs: Int,
+    ): QuickCaptureValidationResult {
+        val res = engine.validateQuickCaptureDraft(islandId, entity, draftFields, nowMs, tzOffsetSecs)
+        return QuickCaptureValidationResult(
+            entity = res.entity,
+            valid = res.valid,
+            sanitizedFields = res.sanitizedFields,
+            fieldErrors = res.fieldErrors,
+            missingRequired = res.missingRequired,
+            defaultedFields = res.defaultedFields,
+        )
+    }
+
+    fun extractOfflineMemoryCandidates(
+        islandId: String,
+        limit: UInt = 5u,
+        tzOffsetSecs: Int = currentTzOffsetSecs(),
+    ): List<FfiOfflineMemoryCandidate> =
+        engine.extractOfflineMemoryCandidates(islandId, limit, tzOffsetSecs)
+
+    // --- v0.4.0 Local Media Attachments (WS-D) ---
+
+    fun saveMediaAttachment(
+        attachmentsRoot: String,
+        mainBytes: ByteArray,
+        thumbBytes: ByteArray,
+        width: UInt,
+        height: UInt,
+        nowMs: Long = System.currentTimeMillis(),
+    ): FfiMediaAttachmentMeta =
+        engine.saveMediaAttachment(attachmentsRoot, mainBytes, thumbBytes, width, height, nowMs)
+
+    fun readMediaAttachment(
+        attachmentsRoot: String,
+        attachmentId: String,
+        thumb: Boolean,
+    ): FfiMediaReadResult? =
+        engine.readMediaAttachment(attachmentsRoot, attachmentId, thumb)
+
+    fun getMediaAttachmentPath(
+        attachmentsRoot: String,
+        attachmentId: String,
+        thumb: Boolean,
+    ): String? =
+        engine.getMediaAttachmentPath(attachmentsRoot, attachmentId, thumb)
+
+    fun bindMediaAttachment(
+        islandId: String,
+        entity: String,
+        recordId: String,
+        fieldName: String,
+        attachmentId: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        engine.bindMediaAttachment(islandId, entity, recordId, fieldName, attachmentId, nowMs)
+    }
+
+    fun gcExpiredAttachments(
+        attachmentsRoot: String,
+        nowMs: Long = System.currentTimeMillis(),
+        graceMs: Long,
+    ): FfiAttachmentGcReport =
+        engine.gcExpiredAttachments(attachmentsRoot, nowMs, graceMs)
+
+    fun getMediaUsage(islandId: String? = null): FfiMediaUsageSummary =
+        engine.getMediaUsage(islandId)
 
     fun loadIslandSnapshot(
         islandId: String,

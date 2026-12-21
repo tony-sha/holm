@@ -1886,6 +1886,9 @@ fn validate_view_node_gate2(
         } => {
             let item_cols =
                 check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            crate::primitives_space::validate_space_primitive_gate2(
+                &path, &node.kind, ir, query_cols, errors,
+            );
             if let Some(b) = on_tap {
                 validate_action_binding_gate2(
                     &format!("{path}.on_tap"),
@@ -1921,6 +1924,9 @@ fn validate_view_node_gate2(
         } => {
             let item_cols =
                 check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            crate::primitives_space::validate_space_primitive_gate2(
+                &path, &node.kind, ir, query_cols, errors,
+            );
             validate_action_binding_gate2(
                 &format!("{path}.on_move"),
                 on_move,
@@ -1947,6 +1953,9 @@ fn validate_view_node_gate2(
         ViewNodeKind::QuadrantBoard { data, on_tap, .. } => {
             let item_cols =
                 check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            crate::primitives_space::validate_space_primitive_gate2(
+                &path, &node.kind, ir, query_cols, errors,
+            );
             if let Some(b) = on_tap {
                 validate_action_binding_gate2(
                     &format!("{path}.on_tap"),
@@ -1962,6 +1971,9 @@ fn validate_view_node_gate2(
         }
         ViewNodeKind::StampGrid { data, on_stamp, .. } => {
             check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            crate::primitives_gamify::validate_gamify_node_fields_gate2(
+                &path, ir, &node.kind, query_cols, errors,
+            );
             if let Some(b) = on_stamp {
                 validate_action_binding_gate2(
                     &format!("{path}.on_stamp"),
@@ -1979,6 +1991,9 @@ fn validate_view_node_gate2(
             if let Some(d) = data {
                 check_data_query_ref_gate2(&format!("{path}.data"), d, query_cols, errors);
             }
+            crate::primitives_gamify::validate_gamify_node_fields_gate2(
+                &path, ir, &node.kind, query_cols, errors,
+            );
             if let Some(b) = on_pick {
                 validate_action_binding_gate2(
                     &format!("{path}.on_pick"),
@@ -2001,6 +2016,9 @@ fn validate_view_node_gate2(
         } => {
             let item_cols =
                 check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            crate::primitives_gamify::validate_gamify_node_fields_gate2(
+                &path, ir, &node.kind, query_cols, errors,
+            );
             if let Some(b) = on_tap {
                 validate_action_binding_gate2(
                     &format!("{path}.on_tap"),

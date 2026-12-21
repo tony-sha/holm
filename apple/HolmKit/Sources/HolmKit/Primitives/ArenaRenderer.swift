@@ -248,6 +248,118 @@ public struct ArenaNodeView: View {
             HolmProgressBarView(node: node, props: props, context: context)
         case let .segmentedControl(props):
             HolmSegmentedControlView(node: node, props: props, context: context)
+        case let .heatmapGrid(props, onDayTap):
+            HolmHeatmapGridView(
+                props: props,
+                onDayTap: onDayTap.map { binding in
+                    { @MainActor cell in
+                        guard !context.isPreviewMode else { return }
+                        var args = binding.args
+                        args["date"] = .text(cell.dateIso)
+                        Task {
+                            await context.store.triggerAction(
+                                ActionInvocation(actionId: binding.actionId, args: args, confirm: binding.confirm),
+                                overrideViewId: context.viewId
+                            )
+                        }
+                    }
+                }
+            )
+        case let .liveTimer(props, onComplete):
+            HolmLiveTimerView(
+                props: props,
+                onComplete: onComplete.map { binding in
+                    { @MainActor elapsedSeconds in
+                        guard !context.isPreviewMode else { return }
+                        var args = binding.args
+                        args["elapsed_seconds"] = .int(Int64(elapsedSeconds))
+                        Task {
+                            await context.store.triggerAction(
+                                ActionInvocation(actionId: binding.actionId, args: args, confirm: binding.confirm),
+                                overrideViewId: context.viewId
+                            )
+                        }
+                    }
+                }
+            )
+        case let .timeline(props):
+            HolmTimelineView(props: props)
+        case let .coverShelf(props):
+            HolmCoverShelfView(
+                columns: props.columns,
+                tone: props.tone,
+                items: props.items,
+                context: context
+            )
+        case let .kanbanBoard(props):
+            HolmKanbanBoardView(
+                columns: props.columns,
+                items: props.items,
+                tone: props.tone,
+                onMove: props.onMove,
+                context: context
+            )
+        case let .quadrantBoard(props):
+            HolmQuadrantBoardView(
+                label: props.label,
+                quadrantLabels: props.quadrantLabels,
+                tone: props.tone,
+                points: props.points,
+                context: context
+            )
+        case let .stampGrid(props, onStamp):
+            HolmStampGridView(
+                props: props,
+                accentColor: context.accentColor,
+                isPreviewMode: context.isPreviewMode,
+                onStamp: onStamp.map { binding in
+                    { cell in
+                        var args = binding.args
+                        args["date"] = .text(cell.dateIso)
+                        Task {
+                            await context.store.triggerAction(
+                                ActionInvocation(actionId: binding.actionId, args: args, confirm: binding.confirm),
+                                overrideViewId: context.viewId
+                            )
+                        }
+                    }
+                }
+            )
+        case let .randomPicker(props, onPick):
+            HolmRandomPickerView(
+                props: props,
+                accentColor: context.accentColor,
+                isPreviewMode: context.isPreviewMode,
+                onPick: onPick.map { binding in
+                    { candidate in
+                        var args = binding.args
+                        args["choice"] = .text(candidate.value)
+                        args["choice_label"] = .text(candidate.label)
+                        Task {
+                            await context.store.triggerAction(
+                                ActionInvocation(actionId: binding.actionId, args: args, confirm: binding.confirm),
+                                overrideViewId: context.viewId
+                            )
+                        }
+                    }
+                }
+            )
+        case let .mediaGallery(props, onAdd):
+            HolmMediaGalleryView(
+                props: props,
+                accentColor: context.accentColor,
+                isPreviewMode: context.isPreviewMode,
+                onAddPhoto: onAdd.map { binding in
+                    {
+                        Task {
+                            await context.store.triggerAction(
+                                binding,
+                                overrideViewId: context.viewId
+                            )
+                        }
+                    }
+                }
+            )
         }
     }
 }

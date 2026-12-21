@@ -85,6 +85,12 @@ private fun FfiThemeSpec.toKotlin(): HolmThemeSpec = HolmThemeSpec(
         FfiThemeStyle.CYBER_TELEMETRY -> ThemeStyle.CYBER_TELEMETRY
         FfiThemeStyle.BENTO_GLASS -> ThemeStyle.BENTO_GLASS
         FfiThemeStyle.EINK_MONO -> ThemeStyle.EINK_MONO
+        FfiThemeStyle.WASHI_JOURNAL -> ThemeStyle.WASHI_JOURNAL
+        FfiThemeStyle.RETRO_ARCADE -> ThemeStyle.RETRO_ARCADE
+        FfiThemeStyle.FILM_STUDIO -> ThemeStyle.FILM_STUDIO
+        FfiThemeStyle.BOTANICAL_ZEN -> ThemeStyle.BOTANICAL_ZEN
+        FfiThemeStyle.BLUEPRINT_ARCH -> ThemeStyle.BLUEPRINT_ARCH
+        FfiThemeStyle.WARM_CLAY -> ThemeStyle.WARM_CLAY
     },
     accent = accent,
     surface = when (surface) {
@@ -122,13 +128,12 @@ private fun HolmThemeSpec.toFfi(): FfiThemeSpec = FfiThemeSpec(
         ThemeStyle.CYBER_TELEMETRY -> FfiThemeStyle.CYBER_TELEMETRY
         ThemeStyle.BENTO_GLASS -> FfiThemeStyle.BENTO_GLASS
         ThemeStyle.EINK_MONO -> FfiThemeStyle.EINK_MONO
-        // Interim mapping until Integrator regenerates uniffi/holm_ffi/holm_ffi.kt for v0.4.0.
-        ThemeStyle.WASHI_JOURNAL -> FfiThemeStyle.EDITORIAL_PAPER
-        ThemeStyle.RETRO_ARCADE -> FfiThemeStyle.SWISS_BRUTAL
-        ThemeStyle.FILM_STUDIO -> FfiThemeStyle.EDITORIAL_PAPER
-        ThemeStyle.BOTANICAL_ZEN -> FfiThemeStyle.EDITORIAL_PAPER
-        ThemeStyle.BLUEPRINT_ARCH -> FfiThemeStyle.CYBER_TELEMETRY
-        ThemeStyle.WARM_CLAY -> FfiThemeStyle.BENTO_GLASS
+        ThemeStyle.WASHI_JOURNAL -> FfiThemeStyle.WASHI_JOURNAL
+        ThemeStyle.RETRO_ARCADE -> FfiThemeStyle.RETRO_ARCADE
+        ThemeStyle.FILM_STUDIO -> FfiThemeStyle.FILM_STUDIO
+        ThemeStyle.BOTANICAL_ZEN -> FfiThemeStyle.BOTANICAL_ZEN
+        ThemeStyle.BLUEPRINT_ARCH -> FfiThemeStyle.BLUEPRINT_ARCH
+        ThemeStyle.WARM_CLAY -> FfiThemeStyle.WARM_CLAY
     },
     accent = if (style == ThemeStyle.EINK_MONO) null else accent,
     surface = when (surface) {

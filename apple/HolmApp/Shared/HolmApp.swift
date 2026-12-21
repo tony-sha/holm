@@ -1251,14 +1251,94 @@ public final class HolmAppModel {
     ) async {
         onRequireMainWindow?()
         await selectIsland(islandId)
+
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let tzOffsetSecs = Int32(TimeZone.current.secondsFromGMT())
+        var parsedDraft: QuickCaptureDraft?
+        if let brief = try? await engineService.listIslandSchemaSummary(islandId: islandId),
+           let primaryEntity = brief.entities.first {
+            parsedDraft = try? await engineService.parseQuickCapture(
+                islandId: islandId,
+                entity: primaryEntity.entityId,
+                inputText: note,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs
+            )
+        }
+
         if let createFormViewId = currentIslandCreateFormViewId {
             await store.loadSheetView(RouteDestination(viewId: createFormViewId, params: [:]))
+            if let draft = parsedDraft, let sheetArena = store.sheetArena {
+                for node in sheetArena.nodes {
+                    if case .form = node.kind {
+                        let key = FormDraftKey(viewId: createFormViewId, formNodeId: node.irNodeId)
+                        for (field, value) in draft.fields {
+                            store.formDraftStore.setValue(value, for: key, field: field)
+                        }
+                        break
+                    }
+                }
+            }
+        }
+        let fieldCount = parsedDraft?.fields.count ?? 0
+        let msg: String
+        if fieldCount > 0 {
+            msg = appLanguage.isEnglish()
+                ? "Parsed \(fieldCount) field(s) from quick note"
+                : "已自动拆解 \(fieldCount) 个字段，请确认后保存"
+        } else {
+            msg = appLanguage.isEnglish() ? "Draft ready: \(note)" : "已带入速记内容：\(note)"
+        }
+        store.showToast(ToastMessage(message: msg, tone: .neutral), duration: .seconds(4.0))
+    }
+
+    public func quickCaptureTarget(
+        for islandId: String
+    ) async -> (entity: String, hints: [QuickCaptureFieldHint])? {
+        guard let brief = try? await engineService.listIslandSchemaSummary(islandId: islandId),
+              let first = brief.entities.first else {
+            return nil
+        }
+        let hints = first.fields.map { f in
+            QuickCaptureFieldHint(
+                name: f.name,
+                typeName: f.fieldType,
+                required: f.required,
+                enumValues: f.enumValues ?? []
+            )
+        }
+        return (first.entityId, hints)
+    }
+
+    public func saveQuickCaptureFields(
+        _ fields: [String: HolmValue],
+        islandId: String,
+        entity: String,
+        toastRequest: QuickCaptureUndoToastRequest
+    ) async {
+        await refreshCreateFormViewId(for: islandId)
+        if let createFormViewId = currentIslandCreateFormViewId {
+            await store.loadSheetView(RouteDestination(viewId: createFormViewId, params: [:]))
+            if let sheetArena = store.sheetArena {
+                for node in sheetArena.nodes {
+                    if case let .form(props) = node.kind, props.entity == entity || sheetArena.nodes.count > 0 {
+                        await store.triggerAction(
+                            ActionInvocation(actionId: props.submitActionId, args: [:]),
+                            overrideViewId: createFormViewId,
+                            extraDraftDefaults: fields
+                        )
+                        store.dismissSheet()
+                        store.showToast(
+                            ToastMessage(message: toastRequest.message, tone: .positive),
+                            duration: .seconds(4.0)
+                        )
+                        return
+                    }
+                }
+            }
         }
         store.showToast(
-            ToastMessage(
-                message: appLanguage.isEnglish() ? "Draft ready: \(note)" : "已带入速记内容：\(note)",
-                tone: .neutral
-            ),
+            ToastMessage(message: toastRequest.message, tone: .neutral),
             duration: .seconds(4.0)
         )
     }

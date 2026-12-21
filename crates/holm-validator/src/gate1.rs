@@ -596,98 +596,15 @@ fn validate_view_node_gate1(
                 errors,
             );
         }
-        ViewNodeKind::CoverShelf {
-            columns: Some(cols),
-            ..
-        } if !(2..=5).contains(cols) => {
-            errors.push(DiagnosticError::sanitized(
-                1,
-                format!("{path}.columns"),
-                "invalid_cover_shelf_columns",
-                "2..=5",
-                cols.to_string(),
-                "Set cover_shelf.columns between 2 and 5",
-            ));
+        ViewNodeKind::CoverShelf { .. }
+        | ViewNodeKind::KanbanBoard { .. }
+        | ViewNodeKind::QuadrantBoard { .. } => {
+            crate::primitives_space::validate_space_primitive_gate1(&path, &node.kind, errors);
         }
-        ViewNodeKind::QuadrantBoard {
-            quadrant_labels: Some(labels),
-            ..
-        } if labels.len() != 4 => {
-            errors.push(DiagnosticError::sanitized(
-                1,
-                format!("{path}.quadrant_labels"),
-                "invalid_quadrant_labels_count",
-                "exactly 4 labels",
-                labels.len().to_string(),
-                "Provide exactly 4 strings in quadrant_board.quadrant_labels",
-            ));
-        }
-        ViewNodeKind::StampGrid {
-            target_count,
-            stamp_icon,
-            ..
-        } => {
-            if let Some(tc) = target_count {
-                if !(1..=366).contains(tc) {
-                    errors.push(DiagnosticError::sanitized(
-                        1,
-                        format!("{path}.target_count"),
-                        "invalid_stamp_target_count",
-                        "1..=366",
-                        tc.to_string(),
-                        "Set stamp_grid.target_count between 1 and 366",
-                    ));
-                }
-            }
-            if let Some(icon) = stamp_icon {
-                if !is_whitelisted_icon(icon) {
-                    errors.push(DiagnosticError::sanitized(
-                        1,
-                        format!("{path}.stamp_icon"),
-                        "invalid_icon",
-                        "whitelisted SF Symbol",
-                        icon.clone(),
-                        "Use a whitelisted SF Symbol for stamp_grid.stamp_icon",
-                    ));
-                }
-            }
-        }
-        ViewNodeKind::RandomPicker { data, options, .. } => {
-            if data.is_none() && options.as_ref().is_none_or(Vec::is_empty) {
-                errors.push(DiagnosticError::sanitized(
-                    1,
-                    path.clone(),
-                    "missing_picker_source",
-                    "data query or non-empty options",
-                    "neither provided",
-                    "Provide either `data` or non-empty `options` for random_picker",
-                ));
-            }
-            if let Some(opts) = options {
-                if opts.len() > 64 {
-                    errors.push(DiagnosticError::sanitized(
-                        1,
-                        format!("{path}.options"),
-                        "too_many_picker_options",
-                        "<= 64 options",
-                        opts.len().to_string(),
-                        "Keep random_picker.options to at most 64 items",
-                    ));
-                }
-            }
-        }
-        ViewNodeKind::MediaGallery {
-            columns: Some(cols),
-            ..
-        } if !(2..=4).contains(cols) => {
-            errors.push(DiagnosticError::sanitized(
-                1,
-                format!("{path}.columns"),
-                "invalid_media_gallery_columns",
-                "2..=4",
-                cols.to_string(),
-                "Set media_gallery.columns between 2 and 4",
-            ));
+        ViewNodeKind::StampGrid { .. }
+        | ViewNodeKind::RandomPicker { .. }
+        | ViewNodeKind::MediaGallery { .. } => {
+            crate::primitives_gamify::validate_gamify_node_gate1(&path, &node.kind, errors);
         }
         _ => {}
     }

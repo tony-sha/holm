@@ -8,6 +8,7 @@ public struct CommandPaletteView: View {
     public let defaultCreateFormViewId: String
     public let onSelect: (CommandPaletteItem) -> Void
     public let onSelectRouteIntent: ((CommandPaletteRouteIntent) -> Void)?
+    public let onQuickCapture: ((String) -> Void)?
     public let onDismiss: () -> Void
 
     @State private var query: String = ""
@@ -20,6 +21,7 @@ public struct CommandPaletteView: View {
         defaultCreateFormViewId: String = "create",
         onSelect: @escaping (CommandPaletteItem) -> Void,
         onSelectRouteIntent: ((CommandPaletteRouteIntent) -> Void)? = nil,
+        onQuickCapture: ((String) -> Void)? = nil,
         onDismiss: @escaping () -> Void
     ) {
         self.items = items
@@ -27,6 +29,7 @@ public struct CommandPaletteView: View {
         self.defaultCreateFormViewId = defaultCreateFormViewId
         self.onSelect = onSelect
         self.onSelectRouteIntent = onSelectRouteIntent
+        self.onQuickCapture = onQuickCapture
         self.onDismiss = onDismiss
     }
 
@@ -176,6 +179,32 @@ public struct CommandPaletteView: View {
                     if !results.isEmpty {
                         Divider()
                     }
+                }
+                if let onQuickCapture,
+                   !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Button {
+                        onQuickCapture(trimmed)
+                    } label: {
+                        HStack(spacing: DesignTokens.Spacing.sm) {
+                            Image(systemName: "bolt.fill")
+                                .font(.caption)
+                                .foregroundStyle(DesignTokens.toneColor(.positive))
+                                .frame(width: 20)
+                            Text(isEnglish ? "Quick capture: \"\(trimmed)\"" : "离线速记：「\(trimmed)」")
+                                .font(.subheadline.weight(.medium))
+                                .lineLimit(1)
+                            Spacer()
+                            Text(isEnglish ? "0 Key" : "零密钥")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, DesignTokens.Spacing.md)
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Divider()
                 }
                 ScrollViewReader { proxy in
                     ScrollView {

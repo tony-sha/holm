@@ -896,7 +896,7 @@ public final class IslandStore {
     public func showToast(
         _ toast: ToastMessage,
         actionLabel: String? = nil,
-        duration: Duration = .seconds(2.5),
+        duration: Duration = .seconds(4.0),
         action: (@MainActor @Sendable () async -> Void)? = nil
     ) {
         toastDismissTask?.cancel()

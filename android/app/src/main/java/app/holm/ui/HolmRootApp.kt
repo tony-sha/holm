@@ -79,6 +79,7 @@ import app.holm.primitives.ArenaCallbacks
 import app.holm.primitives.ArenaRenderer
 import app.holm.primitives.IconMapper
 import app.holm.qr.QrScannerSheet
+import app.holm.quickcapture.QuickCaptureBar
 import app.holm.reminders.RemindersSheet
 import app.holm.shaper.ShaperSheet
 import app.holm.sync.SyncSettingsSheet
@@ -433,12 +434,45 @@ fun HolmRootApp(
                         // Active island Arena content
                         val snap = state.snapshot
                         if (snap != null) {
+                            var primaryEntity by remember(snap.islandId) { mutableStateOf<String?>(null) }
+                            LaunchedEffect(snap.islandId) {
+                                primaryEntity = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    runCatching {
+                                        viewModel.engine.listIslandSchemaSummary(snap.islandId)
+                                            .entities.firstOrNull()?.entityId
+                                    }.getOrNull()
+                                }
+                            }
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
                             ) {
+                                primaryEntity?.let { entityId ->
+                                    QuickCaptureBar(
+                                        islandId = snap.islandId,
+                                        entity = entityId,
+                                        engine = viewModel.engine,
+                                        modifier = Modifier.padding(bottom = 10.dp),
+                                        onSave = { fields, undoRequest ->
+                                            val formNode = snap.arena.nodes.firstOrNull {
+                                                val k = it.kind
+                                                k is uniffi.holm_ffi.FfiFlatNodeKind.Form && k.entity == entityId
+                                            }
+                                            val submitActionId = (formNode?.kind as? uniffi.holm_ffi.FfiFlatNodeKind.Form)?.submitAction
+                                            if (submitActionId != null) {
+                                                viewModel.executeAction(
+                                                    uniffi.holm_ffi.FfiActionBinding(submitActionId, emptyMap(), null),
+                                                    fields,
+                                                    undoRequest.message,
+                                                )
+                                            } else {
+                                                viewModel.showBanner(undoRequest.message)
+                                            }
+                                        },
+                                    )
+                                }
                                 ArenaRenderer(
                                     arena = snap.arena,
                                     callbacks = ArenaCallbacks(

@@ -606,6 +606,11 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func beginShape(req: FfiShapeRequest) throws  -> FfiShapeStep
     
     /**
+     * Binds a record field to an indexed 64-hex `attachment_id` in `attachment_refs`.
+     */
+    func bindMediaAttachment(islandId: String, entity: String, recordId: String, fieldName: String, attachmentId: String, nowMs: Int64) throws 
+    
+    /**
      * Channel 2B: builds a privacy-safe prompt containing ONLY `EntitySpec` + pasted text (0 real records).
      */
     func buildBatchExtractPrompt(islandId: String, entity: String, rawText: String) throws  -> String
@@ -705,6 +710,18 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func exportIslandPackageJson(islandId: String) throws  -> String
     
     /**
+     * Mines human-readable offline preference memory candidates from recent local records.
+     * Read-only: never writes into `shaper_memories` without explicit user confirmation.
+     */
+    func extractOfflineMemoryCandidates(islandId: String, limit: UInt32, tzOffsetSecs: Int32) throws  -> [FfiOfflineMemoryCandidate]
+    
+    /**
+     * Runs delayed tombstone GC for soft-deleted and unreferenced local media attachments
+     * older than `grace_ms`, unlinking files strictly after the SQLite transaction commits.
+     */
+    func gcExpiredAttachments(attachmentsRoot: String, nowMs: Int64, graceMs: Int64) throws  -> FfiAttachmentGcReport
+    
+    /**
      * Returns the declarative pre-confirmation specification (`confirm`) for an action, if any.
      */
     func getActionConfirm(islandId: String, actionId: String) throws  -> FfiConfirmSpec?
@@ -718,6 +735,17 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      * Returns the active `FfiThemeSpec` attached to an island's current head revision.
      */
     func getIslandTheme(islandId: String) throws  -> FfiThemeSpec
+    
+    /**
+     * Resolves the canonical on-disk path for a stored attachment or its thumbnail,
+     * returning `None` if missing and rejecting symlinks or path escapes.
+     */
+    func getMediaAttachmentPath(attachmentsRoot: String, attachmentId: String, thumb: Bool) throws  -> String?
+    
+    /**
+     * Returns total and per-island local media disk usage and soft-limit indicators.
+     */
+    func getMediaUsage(islandId: String?) throws  -> FfiMediaUsageSummary
     
     /**
      * Reads local reminder preferences for `scope_id` (`__global__` or an `island_id`).
@@ -797,6 +825,12 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func parseBatchRecordsBytes(islandId: String, entity: String, rawBytes: Data, format: FfiBatchInputFormat, columnOverrides: [String: String], nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiBatchParseResult
     
     /**
+     * Parses Chinese/English natural-language quick capture text into a structured draft
+     * guided by the island's schema (zero network, zero API key).
+     */
+    func parseQuickCapture(islandId: String, entity: String, inputText: String, nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiQuickCaptureDraft
+    
+    /**
      * Channel 2C: parses LLM repair response and revalidates each repaired row deterministically.
      */
     func parseRepairRowsResponse(islandId: String, entity: String, llmRawResponse: String, nowMs: Int64, tzOffsetSecs: Int32) throws  -> [FfiImportRowPreview]
@@ -818,6 +852,12 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func previewImportIslandFile(fileContent: String, nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiImportPreview
     
     /**
+     * Reads verified attachment bytes (main image or JPEG thumbnail) from `attachments_root`,
+     * rejecting invalid IDs, symlinks, and path escapes.
+     */
+    func readMediaAttachment(attachmentsRoot: String, attachmentId: String, thumb: Bool) throws  -> FfiMediaReadResult?
+    
+    /**
      * Records a delivered reminder idempotently into `reminder_fire_log`.
      * Returns `true` when newly inserted, or `false` if already present.
      */
@@ -837,6 +877,12 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      * Losslessly rolls back an island to `target_rev_id` after verifying Gate 2 + Gate 3 Shadow Dry-Run.
      */
     func rollbackToRevision(islandId: String, targetRevId: String, nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiRevisionInfo
+    
+    /**
+     * Atomically validates, writes (`tmp -> fsync -> rename`), and indexes a local media attachment
+     * and its JPEG thumbnail under `attachments_root`.
+     */
+    func saveMediaAttachment(attachmentsRoot: String, mainBytes: Data, thumbBytes: Data, width: UInt32, height: UInt32, nowMs: Int64) throws  -> FfiMediaAttachmentMeta
     
     /**
      * Explicitly grants (`enabled = true`) or revokes (`enabled = false`) a local cross-island capability.
@@ -930,6 +976,12 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      * Creates or updates a Shaper Memory with privacy leak checks enforced in Rust.
      */
     func upsertShaperMemory(memoryId: String?, category: FfiMemoryCategory, keySlug: String, content: String, enabled: Bool, nowMs: Int64) throws  -> FfiShaperMemory
+    
+    /**
+     * Strongly validates any untrusted quick-capture draft (deterministic or Apple Foundation Models)
+     * against the island's schema before persistence.
+     */
+    func validateQuickCaptureDraft(islandId: String, entity: String, draftFields: [String: FfiHolmValue], nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiQuickCaptureValidationResult
     
 }
 /**
@@ -1029,6 +1081,21 @@ open func beginShape(req: FfiShapeRequest)throws  -> FfiShapeStep  {
         FfiConverterTypeFfiShapeRequest_lower(req),$0
     )
 })
+}
+    
+    /**
+     * Binds a record field to an indexed 64-hex `attachment_id` in `attachment_refs`.
+     */
+open func bindMediaAttachment(islandId: String, entity: String, recordId: String, fieldName: String, attachmentId: String, nowMs: Int64)throws   {try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_bind_media_attachment(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(entity),
+        FfiConverterString.lower(recordId),
+        FfiConverterString.lower(fieldName),
+        FfiConverterString.lower(attachmentId),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+}
 }
     
     /**
@@ -1272,6 +1339,34 @@ open func exportIslandPackageJson(islandId: String)throws  -> String  {
 }
     
     /**
+     * Mines human-readable offline preference memory candidates from recent local records.
+     * Read-only: never writes into `shaper_memories` without explicit user confirmation.
+     */
+open func extractOfflineMemoryCandidates(islandId: String, limit: UInt32, tzOffsetSecs: Int32)throws  -> [FfiOfflineMemoryCandidate]  {
+    return try  FfiConverterSequenceTypeFfiOfflineMemoryCandidate.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_extract_offline_memory_candidates(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterUInt32.lower(limit),
+        FfiConverterInt32.lower(tzOffsetSecs),$0
+    )
+})
+}
+    
+    /**
+     * Runs delayed tombstone GC for soft-deleted and unreferenced local media attachments
+     * older than `grace_ms`, unlinking files strictly after the SQLite transaction commits.
+     */
+open func gcExpiredAttachments(attachmentsRoot: String, nowMs: Int64, graceMs: Int64)throws  -> FfiAttachmentGcReport  {
+    return try  FfiConverterTypeFfiAttachmentGcReport_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_gc_expired_attachments(self.uniffiClonePointer(),
+        FfiConverterString.lower(attachmentsRoot),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterInt64.lower(graceMs),$0
+    )
+})
+}
+    
+    /**
      * Returns the declarative pre-confirmation specification (`confirm`) for an action, if any.
      */
 open func getActionConfirm(islandId: String, actionId: String)throws  -> FfiConfirmSpec?  {
@@ -1301,6 +1396,31 @@ open func getIslandTheme(islandId: String)throws  -> FfiThemeSpec  {
     return try  FfiConverterTypeFfiThemeSpec_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_method_holmengine_get_island_theme(self.uniffiClonePointer(),
         FfiConverterString.lower(islandId),$0
+    )
+})
+}
+    
+    /**
+     * Resolves the canonical on-disk path for a stored attachment or its thumbnail,
+     * returning `None` if missing and rejecting symlinks or path escapes.
+     */
+open func getMediaAttachmentPath(attachmentsRoot: String, attachmentId: String, thumb: Bool)throws  -> String?  {
+    return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_get_media_attachment_path(self.uniffiClonePointer(),
+        FfiConverterString.lower(attachmentsRoot),
+        FfiConverterString.lower(attachmentId),
+        FfiConverterBool.lower(thumb),$0
+    )
+})
+}
+    
+    /**
+     * Returns total and per-island local media disk usage and soft-limit indicators.
+     */
+open func getMediaUsage(islandId: String?)throws  -> FfiMediaUsageSummary  {
+    return try  FfiConverterTypeFfiMediaUsageSummary_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_get_media_usage(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(islandId),$0
     )
 })
 }
@@ -1498,6 +1618,22 @@ open func parseBatchRecordsBytes(islandId: String, entity: String, rawBytes: Dat
 }
     
     /**
+     * Parses Chinese/English natural-language quick capture text into a structured draft
+     * guided by the island's schema (zero network, zero API key).
+     */
+open func parseQuickCapture(islandId: String, entity: String, inputText: String, nowMs: Int64, tzOffsetSecs: Int32)throws  -> FfiQuickCaptureDraft  {
+    return try  FfiConverterTypeFfiQuickCaptureDraft_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_parse_quick_capture(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(entity),
+        FfiConverterString.lower(inputText),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterInt32.lower(tzOffsetSecs),$0
+    )
+})
+}
+    
+    /**
      * Channel 2C: parses LLM repair response and revalidates each repaired row deterministically.
      */
 open func parseRepairRowsResponse(islandId: String, entity: String, llmRawResponse: String, nowMs: Int64, tzOffsetSecs: Int32)throws  -> [FfiImportRowPreview]  {
@@ -1554,6 +1690,20 @@ open func previewImportIslandFile(fileContent: String, nowMs: Int64, tzOffsetSec
 }
     
     /**
+     * Reads verified attachment bytes (main image or JPEG thumbnail) from `attachments_root`,
+     * rejecting invalid IDs, symlinks, and path escapes.
+     */
+open func readMediaAttachment(attachmentsRoot: String, attachmentId: String, thumb: Bool)throws  -> FfiMediaReadResult?  {
+    return try  FfiConverterOptionTypeFfiMediaReadResult.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_read_media_attachment(self.uniffiClonePointer(),
+        FfiConverterString.lower(attachmentsRoot),
+        FfiConverterString.lower(attachmentId),
+        FfiConverterBool.lower(thumb),$0
+    )
+})
+}
+    
+    /**
      * Records a delivered reminder idempotently into `reminder_fire_log`.
      * Returns `true` when newly inserted, or `false` if already present.
      */
@@ -1602,6 +1752,23 @@ open func rollbackToRevision(islandId: String, targetRevId: String, nowMs: Int64
         FfiConverterString.lower(targetRevId),
         FfiConverterInt64.lower(nowMs),
         FfiConverterInt32.lower(tzOffsetSecs),$0
+    )
+})
+}
+    
+    /**
+     * Atomically validates, writes (`tmp -> fsync -> rename`), and indexes a local media attachment
+     * and its JPEG thumbnail under `attachments_root`.
+     */
+open func saveMediaAttachment(attachmentsRoot: String, mainBytes: Data, thumbBytes: Data, width: UInt32, height: UInt32, nowMs: Int64)throws  -> FfiMediaAttachmentMeta  {
+    return try  FfiConverterTypeFfiMediaAttachmentMeta_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_save_media_attachment(self.uniffiClonePointer(),
+        FfiConverterString.lower(attachmentsRoot),
+        FfiConverterData.lower(mainBytes),
+        FfiConverterData.lower(thumbBytes),
+        FfiConverterUInt32.lower(width),
+        FfiConverterUInt32.lower(height),
+        FfiConverterInt64.lower(nowMs),$0
     )
 })
 }
@@ -1820,6 +1987,22 @@ open func upsertShaperMemory(memoryId: String?, category: FfiMemoryCategory, key
         FfiConverterString.lower(content),
         FfiConverterBool.lower(enabled),
         FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Strongly validates any untrusted quick-capture draft (deterministic or Apple Foundation Models)
+     * against the island's schema before persistence.
+     */
+open func validateQuickCaptureDraft(islandId: String, entity: String, draftFields: [String: FfiHolmValue], nowMs: Int64, tzOffsetSecs: Int32)throws  -> FfiQuickCaptureValidationResult  {
+    return try  FfiConverterTypeFfiQuickCaptureValidationResult_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_validate_quick_capture_draft(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(entity),
+        FfiConverterDictionaryStringTypeFfiHolmValue.lower(draftFields),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterInt32.lower(tzOffsetSecs),$0
     )
 })
 }
@@ -2239,6 +2422,103 @@ public func FfiConverterTypeFfiActionRequest_lift(_ buf: RustBuffer) throws -> F
 #endif
 public func FfiConverterTypeFfiActionRequest_lower(_ value: FfiActionRequest) -> RustBuffer {
     return FfiConverterTypeFfiActionRequest.lower(value)
+}
+
+
+/**
+ * Flat UniFFI report returned by delayed media attachment garbage collection.
+ */
+public struct FfiAttachmentGcReport {
+    public var removedRefs: UInt64
+    public var removedMetadata: UInt64
+    public var removedFiles: UInt64
+    public var removedTmpFiles: UInt64
+    public var skippedPaths: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(removedRefs: UInt64, removedMetadata: UInt64, removedFiles: UInt64, removedTmpFiles: UInt64, skippedPaths: [String]) {
+        self.removedRefs = removedRefs
+        self.removedMetadata = removedMetadata
+        self.removedFiles = removedFiles
+        self.removedTmpFiles = removedTmpFiles
+        self.skippedPaths = skippedPaths
+    }
+}
+
+#if compiler(>=6)
+extension FfiAttachmentGcReport: Sendable {}
+#endif
+
+
+extension FfiAttachmentGcReport: Equatable, Hashable {
+    public static func ==(lhs: FfiAttachmentGcReport, rhs: FfiAttachmentGcReport) -> Bool {
+        if lhs.removedRefs != rhs.removedRefs {
+            return false
+        }
+        if lhs.removedMetadata != rhs.removedMetadata {
+            return false
+        }
+        if lhs.removedFiles != rhs.removedFiles {
+            return false
+        }
+        if lhs.removedTmpFiles != rhs.removedTmpFiles {
+            return false
+        }
+        if lhs.skippedPaths != rhs.skippedPaths {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(removedRefs)
+        hasher.combine(removedMetadata)
+        hasher.combine(removedFiles)
+        hasher.combine(removedTmpFiles)
+        hasher.combine(skippedPaths)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAttachmentGcReport: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAttachmentGcReport {
+        return
+            try FfiAttachmentGcReport(
+                removedRefs: FfiConverterUInt64.read(from: &buf), 
+                removedMetadata: FfiConverterUInt64.read(from: &buf), 
+                removedFiles: FfiConverterUInt64.read(from: &buf), 
+                removedTmpFiles: FfiConverterUInt64.read(from: &buf), 
+                skippedPaths: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiAttachmentGcReport, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.removedRefs, into: &buf)
+        FfiConverterUInt64.write(value.removedMetadata, into: &buf)
+        FfiConverterUInt64.write(value.removedFiles, into: &buf)
+        FfiConverterUInt64.write(value.removedTmpFiles, into: &buf)
+        FfiConverterSequenceString.write(value.skippedPaths, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAttachmentGcReport_lift(_ buf: RustBuffer) throws -> FfiAttachmentGcReport {
+    return try FfiConverterTypeFfiAttachmentGcReport.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAttachmentGcReport_lower(_ value: FfiAttachmentGcReport) -> RustBuffer {
+    return FfiConverterTypeFfiAttachmentGcReport.lower(value)
 }
 
 
@@ -5870,6 +6150,135 @@ public func FfiConverterTypeFfiLlmMappedError_lower(_ value: FfiLlmMappedError) 
 }
 
 
+/**
+ * Flat UniFFI metadata row for a locally stored media attachment.
+ */
+public struct FfiMediaAttachmentMeta {
+    public var attachmentId: String
+    public var mimeType: String
+    public var byteSize: Int64
+    public var thumbBytes: Int64
+    public var width: Int64
+    public var height: Int64
+    public var relPath: String
+    public var thumbPath: String
+    public var createdAt: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(attachmentId: String, mimeType: String, byteSize: Int64, thumbBytes: Int64, width: Int64, height: Int64, relPath: String, thumbPath: String, createdAt: Int64) {
+        self.attachmentId = attachmentId
+        self.mimeType = mimeType
+        self.byteSize = byteSize
+        self.thumbBytes = thumbBytes
+        self.width = width
+        self.height = height
+        self.relPath = relPath
+        self.thumbPath = thumbPath
+        self.createdAt = createdAt
+    }
+}
+
+#if compiler(>=6)
+extension FfiMediaAttachmentMeta: Sendable {}
+#endif
+
+
+extension FfiMediaAttachmentMeta: Equatable, Hashable {
+    public static func ==(lhs: FfiMediaAttachmentMeta, rhs: FfiMediaAttachmentMeta) -> Bool {
+        if lhs.attachmentId != rhs.attachmentId {
+            return false
+        }
+        if lhs.mimeType != rhs.mimeType {
+            return false
+        }
+        if lhs.byteSize != rhs.byteSize {
+            return false
+        }
+        if lhs.thumbBytes != rhs.thumbBytes {
+            return false
+        }
+        if lhs.width != rhs.width {
+            return false
+        }
+        if lhs.height != rhs.height {
+            return false
+        }
+        if lhs.relPath != rhs.relPath {
+            return false
+        }
+        if lhs.thumbPath != rhs.thumbPath {
+            return false
+        }
+        if lhs.createdAt != rhs.createdAt {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(attachmentId)
+        hasher.combine(mimeType)
+        hasher.combine(byteSize)
+        hasher.combine(thumbBytes)
+        hasher.combine(width)
+        hasher.combine(height)
+        hasher.combine(relPath)
+        hasher.combine(thumbPath)
+        hasher.combine(createdAt)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiMediaAttachmentMeta: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiMediaAttachmentMeta {
+        return
+            try FfiMediaAttachmentMeta(
+                attachmentId: FfiConverterString.read(from: &buf), 
+                mimeType: FfiConverterString.read(from: &buf), 
+                byteSize: FfiConverterInt64.read(from: &buf), 
+                thumbBytes: FfiConverterInt64.read(from: &buf), 
+                width: FfiConverterInt64.read(from: &buf), 
+                height: FfiConverterInt64.read(from: &buf), 
+                relPath: FfiConverterString.read(from: &buf), 
+                thumbPath: FfiConverterString.read(from: &buf), 
+                createdAt: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiMediaAttachmentMeta, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.attachmentId, into: &buf)
+        FfiConverterString.write(value.mimeType, into: &buf)
+        FfiConverterInt64.write(value.byteSize, into: &buf)
+        FfiConverterInt64.write(value.thumbBytes, into: &buf)
+        FfiConverterInt64.write(value.width, into: &buf)
+        FfiConverterInt64.write(value.height, into: &buf)
+        FfiConverterString.write(value.relPath, into: &buf)
+        FfiConverterString.write(value.thumbPath, into: &buf)
+        FfiConverterInt64.write(value.createdAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiMediaAttachmentMeta_lift(_ buf: RustBuffer) throws -> FfiMediaAttachmentMeta {
+    return try FfiConverterTypeFfiMediaAttachmentMeta.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiMediaAttachmentMeta_lower(_ value: FfiMediaAttachmentMeta) -> RustBuffer {
+    return FfiConverterTypeFfiMediaAttachmentMeta.lower(value)
+}
+
+
 public struct FfiMediaGalleryItem {
     public var recordId: String
     public var attachmentId: String?
@@ -5969,6 +6378,192 @@ public func FfiConverterTypeFfiMediaGalleryItem_lift(_ buf: RustBuffer) throws -
 #endif
 public func FfiConverterTypeFfiMediaGalleryItem_lower(_ value: FfiMediaGalleryItem) -> RustBuffer {
     return FfiConverterTypeFfiMediaGalleryItem.lower(value)
+}
+
+
+/**
+ * Flat UniFFI binary payload returned when reading a verified local attachment.
+ */
+public struct FfiMediaReadResult {
+    public var attachmentId: String
+    public var mimeType: String
+    public var isThumb: Bool
+    public var bytes: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(attachmentId: String, mimeType: String, isThumb: Bool, bytes: Data) {
+        self.attachmentId = attachmentId
+        self.mimeType = mimeType
+        self.isThumb = isThumb
+        self.bytes = bytes
+    }
+}
+
+#if compiler(>=6)
+extension FfiMediaReadResult: Sendable {}
+#endif
+
+
+extension FfiMediaReadResult: Equatable, Hashable {
+    public static func ==(lhs: FfiMediaReadResult, rhs: FfiMediaReadResult) -> Bool {
+        if lhs.attachmentId != rhs.attachmentId {
+            return false
+        }
+        if lhs.mimeType != rhs.mimeType {
+            return false
+        }
+        if lhs.isThumb != rhs.isThumb {
+            return false
+        }
+        if lhs.bytes != rhs.bytes {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(attachmentId)
+        hasher.combine(mimeType)
+        hasher.combine(isThumb)
+        hasher.combine(bytes)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiMediaReadResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiMediaReadResult {
+        return
+            try FfiMediaReadResult(
+                attachmentId: FfiConverterString.read(from: &buf), 
+                mimeType: FfiConverterString.read(from: &buf), 
+                isThumb: FfiConverterBool.read(from: &buf), 
+                bytes: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiMediaReadResult, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.attachmentId, into: &buf)
+        FfiConverterString.write(value.mimeType, into: &buf)
+        FfiConverterBool.write(value.isThumb, into: &buf)
+        FfiConverterData.write(value.bytes, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiMediaReadResult_lift(_ buf: RustBuffer) throws -> FfiMediaReadResult {
+    return try FfiConverterTypeFfiMediaReadResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiMediaReadResult_lower(_ value: FfiMediaReadResult) -> RustBuffer {
+    return FfiConverterTypeFfiMediaReadResult.lower(value)
+}
+
+
+/**
+ * Flat UniFFI disk usage summary for local media storage.
+ */
+public struct FfiMediaUsageSummary {
+    public var totalBytes: Int64
+    public var islandBytes: Int64
+    public var attachmentCount: Int64
+    public var islandSoftLimitExceeded: Bool
+    public var globalSoftLimitExceeded: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(totalBytes: Int64, islandBytes: Int64, attachmentCount: Int64, islandSoftLimitExceeded: Bool, globalSoftLimitExceeded: Bool) {
+        self.totalBytes = totalBytes
+        self.islandBytes = islandBytes
+        self.attachmentCount = attachmentCount
+        self.islandSoftLimitExceeded = islandSoftLimitExceeded
+        self.globalSoftLimitExceeded = globalSoftLimitExceeded
+    }
+}
+
+#if compiler(>=6)
+extension FfiMediaUsageSummary: Sendable {}
+#endif
+
+
+extension FfiMediaUsageSummary: Equatable, Hashable {
+    public static func ==(lhs: FfiMediaUsageSummary, rhs: FfiMediaUsageSummary) -> Bool {
+        if lhs.totalBytes != rhs.totalBytes {
+            return false
+        }
+        if lhs.islandBytes != rhs.islandBytes {
+            return false
+        }
+        if lhs.attachmentCount != rhs.attachmentCount {
+            return false
+        }
+        if lhs.islandSoftLimitExceeded != rhs.islandSoftLimitExceeded {
+            return false
+        }
+        if lhs.globalSoftLimitExceeded != rhs.globalSoftLimitExceeded {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(totalBytes)
+        hasher.combine(islandBytes)
+        hasher.combine(attachmentCount)
+        hasher.combine(islandSoftLimitExceeded)
+        hasher.combine(globalSoftLimitExceeded)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiMediaUsageSummary: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiMediaUsageSummary {
+        return
+            try FfiMediaUsageSummary(
+                totalBytes: FfiConverterInt64.read(from: &buf), 
+                islandBytes: FfiConverterInt64.read(from: &buf), 
+                attachmentCount: FfiConverterInt64.read(from: &buf), 
+                islandSoftLimitExceeded: FfiConverterBool.read(from: &buf), 
+                globalSoftLimitExceeded: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiMediaUsageSummary, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.totalBytes, into: &buf)
+        FfiConverterInt64.write(value.islandBytes, into: &buf)
+        FfiConverterInt64.write(value.attachmentCount, into: &buf)
+        FfiConverterBool.write(value.islandSoftLimitExceeded, into: &buf)
+        FfiConverterBool.write(value.globalSoftLimitExceeded, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiMediaUsageSummary_lift(_ buf: RustBuffer) throws -> FfiMediaUsageSummary {
+    return try FfiConverterTypeFfiMediaUsageSummary.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiMediaUsageSummary_lower(_ value: FfiMediaUsageSummary) -> RustBuffer {
+    return FfiConverterTypeFfiMediaUsageSummary.lower(value)
 }
 
 
@@ -6189,6 +6784,127 @@ public func FfiConverterTypeFfiNormalizedModelItem_lift(_ buf: RustBuffer) throw
 #endif
 public func FfiConverterTypeFfiNormalizedModelItem_lower(_ value: FfiNormalizedModelItem) -> RustBuffer {
     return FfiConverterTypeFfiNormalizedModelItem.lower(value)
+}
+
+
+/**
+ * Read-only preference suggestion derived strictly on-device from recent records.
+ */
+public struct FfiOfflineMemoryCandidate {
+    public var category: FfiOfflineMemoryCategory
+    public var keySlug: String
+    public var contentZh: String
+    public var contentEn: String
+    public var reasonZh: String
+    public var reasonEn: String
+    public var evidenceCount: UInt32
+    public var confidence: Double
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(category: FfiOfflineMemoryCategory, keySlug: String, contentZh: String, contentEn: String, reasonZh: String, reasonEn: String, evidenceCount: UInt32, confidence: Double) {
+        self.category = category
+        self.keySlug = keySlug
+        self.contentZh = contentZh
+        self.contentEn = contentEn
+        self.reasonZh = reasonZh
+        self.reasonEn = reasonEn
+        self.evidenceCount = evidenceCount
+        self.confidence = confidence
+    }
+}
+
+#if compiler(>=6)
+extension FfiOfflineMemoryCandidate: Sendable {}
+#endif
+
+
+extension FfiOfflineMemoryCandidate: Equatable, Hashable {
+    public static func ==(lhs: FfiOfflineMemoryCandidate, rhs: FfiOfflineMemoryCandidate) -> Bool {
+        if lhs.category != rhs.category {
+            return false
+        }
+        if lhs.keySlug != rhs.keySlug {
+            return false
+        }
+        if lhs.contentZh != rhs.contentZh {
+            return false
+        }
+        if lhs.contentEn != rhs.contentEn {
+            return false
+        }
+        if lhs.reasonZh != rhs.reasonZh {
+            return false
+        }
+        if lhs.reasonEn != rhs.reasonEn {
+            return false
+        }
+        if lhs.evidenceCount != rhs.evidenceCount {
+            return false
+        }
+        if lhs.confidence != rhs.confidence {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(category)
+        hasher.combine(keySlug)
+        hasher.combine(contentZh)
+        hasher.combine(contentEn)
+        hasher.combine(reasonZh)
+        hasher.combine(reasonEn)
+        hasher.combine(evidenceCount)
+        hasher.combine(confidence)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiOfflineMemoryCandidate: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiOfflineMemoryCandidate {
+        return
+            try FfiOfflineMemoryCandidate(
+                category: FfiConverterTypeFfiOfflineMemoryCategory.read(from: &buf), 
+                keySlug: FfiConverterString.read(from: &buf), 
+                contentZh: FfiConverterString.read(from: &buf), 
+                contentEn: FfiConverterString.read(from: &buf), 
+                reasonZh: FfiConverterString.read(from: &buf), 
+                reasonEn: FfiConverterString.read(from: &buf), 
+                evidenceCount: FfiConverterUInt32.read(from: &buf), 
+                confidence: FfiConverterDouble.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiOfflineMemoryCandidate, into buf: inout [UInt8]) {
+        FfiConverterTypeFfiOfflineMemoryCategory.write(value.category, into: &buf)
+        FfiConverterString.write(value.keySlug, into: &buf)
+        FfiConverterString.write(value.contentZh, into: &buf)
+        FfiConverterString.write(value.contentEn, into: &buf)
+        FfiConverterString.write(value.reasonZh, into: &buf)
+        FfiConverterString.write(value.reasonEn, into: &buf)
+        FfiConverterUInt32.write(value.evidenceCount, into: &buf)
+        FfiConverterDouble.write(value.confidence, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiOfflineMemoryCandidate_lift(_ buf: RustBuffer) throws -> FfiOfflineMemoryCandidate {
+    return try FfiConverterTypeFfiOfflineMemoryCandidate.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiOfflineMemoryCandidate_lower(_ value: FfiOfflineMemoryCandidate) -> RustBuffer {
+    return FfiConverterTypeFfiOfflineMemoryCandidate.lower(value)
 }
 
 
@@ -6511,6 +7227,329 @@ public func FfiConverterTypeFfiQuadrantPoint_lift(_ buf: RustBuffer) throws -> F
 #endif
 public func FfiConverterTypeFfiQuadrantPoint_lower(_ value: FfiQuadrantPoint) -> RustBuffer {
     return FfiConverterTypeFfiQuadrantPoint.lower(value)
+}
+
+
+/**
+ * Structured draft returned by `HolmEngine::parse_quick_capture`.
+ */
+public struct FfiQuickCaptureDraft {
+    public var entity: String
+    public var rawInput: String
+    public var fields: [String: FfiHolmValue]
+    public var matchedTokens: [FfiQuickCaptureTokenMatch]
+    public var confidence: Double
+    public var missingRequired: [String]
+    public var warnings: [String]
+    public var source: FfiQuickCaptureSource
+    public var latencyUs: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(entity: String, rawInput: String, fields: [String: FfiHolmValue], matchedTokens: [FfiQuickCaptureTokenMatch], confidence: Double, missingRequired: [String], warnings: [String], source: FfiQuickCaptureSource, latencyUs: UInt64) {
+        self.entity = entity
+        self.rawInput = rawInput
+        self.fields = fields
+        self.matchedTokens = matchedTokens
+        self.confidence = confidence
+        self.missingRequired = missingRequired
+        self.warnings = warnings
+        self.source = source
+        self.latencyUs = latencyUs
+    }
+}
+
+#if compiler(>=6)
+extension FfiQuickCaptureDraft: Sendable {}
+#endif
+
+
+extension FfiQuickCaptureDraft: Equatable, Hashable {
+    public static func ==(lhs: FfiQuickCaptureDraft, rhs: FfiQuickCaptureDraft) -> Bool {
+        if lhs.entity != rhs.entity {
+            return false
+        }
+        if lhs.rawInput != rhs.rawInput {
+            return false
+        }
+        if lhs.fields != rhs.fields {
+            return false
+        }
+        if lhs.matchedTokens != rhs.matchedTokens {
+            return false
+        }
+        if lhs.confidence != rhs.confidence {
+            return false
+        }
+        if lhs.missingRequired != rhs.missingRequired {
+            return false
+        }
+        if lhs.warnings != rhs.warnings {
+            return false
+        }
+        if lhs.source != rhs.source {
+            return false
+        }
+        if lhs.latencyUs != rhs.latencyUs {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(entity)
+        hasher.combine(rawInput)
+        hasher.combine(fields)
+        hasher.combine(matchedTokens)
+        hasher.combine(confidence)
+        hasher.combine(missingRequired)
+        hasher.combine(warnings)
+        hasher.combine(source)
+        hasher.combine(latencyUs)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiQuickCaptureDraft: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiQuickCaptureDraft {
+        return
+            try FfiQuickCaptureDraft(
+                entity: FfiConverterString.read(from: &buf), 
+                rawInput: FfiConverterString.read(from: &buf), 
+                fields: FfiConverterDictionaryStringTypeFfiHolmValue.read(from: &buf), 
+                matchedTokens: FfiConverterSequenceTypeFfiQuickCaptureTokenMatch.read(from: &buf), 
+                confidence: FfiConverterDouble.read(from: &buf), 
+                missingRequired: FfiConverterSequenceString.read(from: &buf), 
+                warnings: FfiConverterSequenceString.read(from: &buf), 
+                source: FfiConverterTypeFfiQuickCaptureSource.read(from: &buf), 
+                latencyUs: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiQuickCaptureDraft, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.entity, into: &buf)
+        FfiConverterString.write(value.rawInput, into: &buf)
+        FfiConverterDictionaryStringTypeFfiHolmValue.write(value.fields, into: &buf)
+        FfiConverterSequenceTypeFfiQuickCaptureTokenMatch.write(value.matchedTokens, into: &buf)
+        FfiConverterDouble.write(value.confidence, into: &buf)
+        FfiConverterSequenceString.write(value.missingRequired, into: &buf)
+        FfiConverterSequenceString.write(value.warnings, into: &buf)
+        FfiConverterTypeFfiQuickCaptureSource.write(value.source, into: &buf)
+        FfiConverterUInt64.write(value.latencyUs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiQuickCaptureDraft_lift(_ buf: RustBuffer) throws -> FfiQuickCaptureDraft {
+    return try FfiConverterTypeFfiQuickCaptureDraft.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiQuickCaptureDraft_lower(_ value: FfiQuickCaptureDraft) -> RustBuffer {
+    return FfiConverterTypeFfiQuickCaptureDraft.lower(value)
+}
+
+
+/**
+ * Explanation of one field extracted from quick-capture text.
+ */
+public struct FfiQuickCaptureTokenMatch {
+    public var field: String
+    public var matchedText: String
+    public var unitHint: String?
+    public var confidence: Double
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(field: String, matchedText: String, unitHint: String?, confidence: Double) {
+        self.field = field
+        self.matchedText = matchedText
+        self.unitHint = unitHint
+        self.confidence = confidence
+    }
+}
+
+#if compiler(>=6)
+extension FfiQuickCaptureTokenMatch: Sendable {}
+#endif
+
+
+extension FfiQuickCaptureTokenMatch: Equatable, Hashable {
+    public static func ==(lhs: FfiQuickCaptureTokenMatch, rhs: FfiQuickCaptureTokenMatch) -> Bool {
+        if lhs.field != rhs.field {
+            return false
+        }
+        if lhs.matchedText != rhs.matchedText {
+            return false
+        }
+        if lhs.unitHint != rhs.unitHint {
+            return false
+        }
+        if lhs.confidence != rhs.confidence {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(field)
+        hasher.combine(matchedText)
+        hasher.combine(unitHint)
+        hasher.combine(confidence)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiQuickCaptureTokenMatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiQuickCaptureTokenMatch {
+        return
+            try FfiQuickCaptureTokenMatch(
+                field: FfiConverterString.read(from: &buf), 
+                matchedText: FfiConverterString.read(from: &buf), 
+                unitHint: FfiConverterOptionString.read(from: &buf), 
+                confidence: FfiConverterDouble.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiQuickCaptureTokenMatch, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.field, into: &buf)
+        FfiConverterString.write(value.matchedText, into: &buf)
+        FfiConverterOptionString.write(value.unitHint, into: &buf)
+        FfiConverterDouble.write(value.confidence, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiQuickCaptureTokenMatch_lift(_ buf: RustBuffer) throws -> FfiQuickCaptureTokenMatch {
+    return try FfiConverterTypeFfiQuickCaptureTokenMatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiQuickCaptureTokenMatch_lower(_ value: FfiQuickCaptureTokenMatch) -> RustBuffer {
+    return FfiConverterTypeFfiQuickCaptureTokenMatch.lower(value)
+}
+
+
+/**
+ * Validation result returned by `HolmEngine::validate_quick_capture_draft`.
+ */
+public struct FfiQuickCaptureValidationResult {
+    public var entity: String
+    public var valid: Bool
+    public var sanitizedFields: [String: FfiHolmValue]
+    public var fieldErrors: [String: String]
+    public var missingRequired: [String]
+    public var defaultedFields: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(entity: String, valid: Bool, sanitizedFields: [String: FfiHolmValue], fieldErrors: [String: String], missingRequired: [String], defaultedFields: [String]) {
+        self.entity = entity
+        self.valid = valid
+        self.sanitizedFields = sanitizedFields
+        self.fieldErrors = fieldErrors
+        self.missingRequired = missingRequired
+        self.defaultedFields = defaultedFields
+    }
+}
+
+#if compiler(>=6)
+extension FfiQuickCaptureValidationResult: Sendable {}
+#endif
+
+
+extension FfiQuickCaptureValidationResult: Equatable, Hashable {
+    public static func ==(lhs: FfiQuickCaptureValidationResult, rhs: FfiQuickCaptureValidationResult) -> Bool {
+        if lhs.entity != rhs.entity {
+            return false
+        }
+        if lhs.valid != rhs.valid {
+            return false
+        }
+        if lhs.sanitizedFields != rhs.sanitizedFields {
+            return false
+        }
+        if lhs.fieldErrors != rhs.fieldErrors {
+            return false
+        }
+        if lhs.missingRequired != rhs.missingRequired {
+            return false
+        }
+        if lhs.defaultedFields != rhs.defaultedFields {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(entity)
+        hasher.combine(valid)
+        hasher.combine(sanitizedFields)
+        hasher.combine(fieldErrors)
+        hasher.combine(missingRequired)
+        hasher.combine(defaultedFields)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiQuickCaptureValidationResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiQuickCaptureValidationResult {
+        return
+            try FfiQuickCaptureValidationResult(
+                entity: FfiConverterString.read(from: &buf), 
+                valid: FfiConverterBool.read(from: &buf), 
+                sanitizedFields: FfiConverterDictionaryStringTypeFfiHolmValue.read(from: &buf), 
+                fieldErrors: FfiConverterDictionaryStringString.read(from: &buf), 
+                missingRequired: FfiConverterSequenceString.read(from: &buf), 
+                defaultedFields: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiQuickCaptureValidationResult, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.entity, into: &buf)
+        FfiConverterBool.write(value.valid, into: &buf)
+        FfiConverterDictionaryStringTypeFfiHolmValue.write(value.sanitizedFields, into: &buf)
+        FfiConverterDictionaryStringString.write(value.fieldErrors, into: &buf)
+        FfiConverterSequenceString.write(value.missingRequired, into: &buf)
+        FfiConverterSequenceString.write(value.defaultedFields, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiQuickCaptureValidationResult_lift(_ buf: RustBuffer) throws -> FfiQuickCaptureValidationResult {
+    return try FfiConverterTypeFfiQuickCaptureValidationResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiQuickCaptureValidationResult_lower(_ value: FfiQuickCaptureValidationResult) -> RustBuffer {
+    return FfiConverterTypeFfiQuickCaptureValidationResult.lower(value)
 }
 
 
@@ -11525,6 +12564,86 @@ extension FfiNavigationInstruction: Equatable, Hashable {}
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Memory category mirrored for offline candidate suggestions.
+ */
+
+public enum FfiOfflineMemoryCategory {
+    
+    case styleLayout
+    case unitThreshold
+    case favoriteInstruction
+}
+
+
+#if compiler(>=6)
+extension FfiOfflineMemoryCategory: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiOfflineMemoryCategory: FfiConverterRustBuffer {
+    typealias SwiftType = FfiOfflineMemoryCategory
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiOfflineMemoryCategory {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .styleLayout
+        
+        case 2: return .unitThreshold
+        
+        case 3: return .favoriteInstruction
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiOfflineMemoryCategory, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .styleLayout:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .unitThreshold:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .favoriteInstruction:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiOfflineMemoryCategory_lift(_ buf: RustBuffer) throws -> FfiOfflineMemoryCategory {
+    return try FfiConverterTypeFfiOfflineMemoryCategory.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiOfflineMemoryCategory_lower(_ value: FfiOfflineMemoryCategory) -> RustBuffer {
+    return FfiConverterTypeFfiOfflineMemoryCategory.lower(value)
+}
+
+
+extension FfiOfflineMemoryCategory: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum FfiPickerStyle {
     
@@ -11905,6 +13024,79 @@ public func FfiConverterTypeFfiQueryDegradationStatus_lower(_ value: FfiQueryDeg
 
 
 extension FfiQueryDegradationStatus: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Origin of a quick-capture draft across FFI.
+ */
+
+public enum FfiQuickCaptureSource {
+    
+    case deterministic
+    case onDeviceAi
+}
+
+
+#if compiler(>=6)
+extension FfiQuickCaptureSource: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiQuickCaptureSource: FfiConverterRustBuffer {
+    typealias SwiftType = FfiQuickCaptureSource
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiQuickCaptureSource {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .deterministic
+        
+        case 2: return .onDeviceAi
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiQuickCaptureSource, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .deterministic:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .onDeviceAi:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiQuickCaptureSource_lift(_ buf: RustBuffer) throws -> FfiQuickCaptureSource {
+    return try FfiConverterTypeFfiQuickCaptureSource.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiQuickCaptureSource_lower(_ value: FfiQuickCaptureSource) -> RustBuffer {
+    return FfiConverterTypeFfiQuickCaptureSource.lower(value)
+}
+
+
+extension FfiQuickCaptureSource: Equatable, Hashable {}
 
 
 
@@ -13845,6 +15037,30 @@ fileprivate struct FfiConverterOptionTypeFfiCrossIslandNavigation: FfiConverterR
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeFfiMediaReadResult: FfiConverterRustBuffer {
+    typealias SwiftType = FfiMediaReadResult?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFfiMediaReadResult.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFfiMediaReadResult.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeFfiResolvedArena: FfiConverterRustBuffer {
     typealias SwiftType = FfiResolvedArena?
 
@@ -14758,6 +15974,31 @@ fileprivate struct FfiConverterSequenceTypeFfiNormalizedModelItem: FfiConverterR
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiOfflineMemoryCandidate: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiOfflineMemoryCandidate]
+
+    public static func write(_ value: [FfiOfflineMemoryCandidate], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiOfflineMemoryCandidate.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiOfflineMemoryCandidate] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiOfflineMemoryCandidate]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiOfflineMemoryCandidate.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiPickerCandidate: FfiConverterRustBuffer {
     typealias SwiftType = [FfiPickerCandidate]
 
@@ -14825,6 +16066,31 @@ fileprivate struct FfiConverterSequenceTypeFfiQuadrantPoint: FfiConverterRustBuf
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeFfiQuadrantPoint.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiQuickCaptureTokenMatch: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiQuickCaptureTokenMatch]
+
+    public static func write(_ value: [FfiQuickCaptureTokenMatch], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiQuickCaptureTokenMatch.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiQuickCaptureTokenMatch] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiQuickCaptureTokenMatch]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiQuickCaptureTokenMatch.read(from: &buf))
         }
         return seq
     }
@@ -15532,6 +16798,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_begin_shape() != 188) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_bind_media_attachment() != 39976) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_build_batch_extract_prompt() != 7594) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -15589,6 +16858,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_export_island_package_json() != 20295) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_extract_offline_memory_candidates() != 51082) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_gc_expired_attachments() != 39597) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_get_action_confirm() != 61824) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -15596,6 +16871,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_get_island_theme() != 8311) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_get_media_attachment_path() != 24747) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_get_media_usage() != 61424) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_get_reminder_prefs() != 34237) {
@@ -15643,6 +16924,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_parse_batch_records_bytes() != 12214) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_parse_quick_capture() != 64871) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_parse_repair_rows_response() != 29747) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -15655,6 +16939,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_preview_import_island_file() != 890) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_read_media_attachment() != 30229) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_record_reminder_fired() != 6177) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -15665,6 +16952,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_rollback_to_revision() != 36915) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_save_media_attachment() != 26295) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_set_cross_island_grant() != 4337) {
@@ -15719,6 +17009,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_upsert_shaper_memory() != 54147) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_validate_quick_capture_draft() != 42447) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_constructor_holmengine_open() != 13826) {

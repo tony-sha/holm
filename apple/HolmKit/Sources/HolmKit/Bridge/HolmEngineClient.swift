@@ -295,6 +295,166 @@ public protocol HolmEngineClient: Sendable {
         theme: HolmThemeSpec,
         nowMs: Int64
     ) async throws -> RevisionInfo
+
+    // MARK: - v0.4.0 Quick Capture (WS-E) — declared in protocol body for dynamic dispatch
+
+    func parseQuickCapture(
+        islandId: String,
+        entity: String,
+        inputText: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> QuickCaptureDraft
+
+    func validateQuickCaptureDraft(
+        islandId: String,
+        entity: String,
+        draftFields: [String: HolmValue],
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> QuickCaptureValidationResult
+
+    func extractOfflineMemoryCandidates(
+        islandId: String,
+        limit: UInt32,
+        tzOffsetSecs: Int32
+    ) async throws -> [OfflineMemoryCandidate]
+
+    // MARK: - v0.4.0 Local Media Attachments (WS-D) — declared in protocol body for dynamic dispatch
+
+    func saveMediaAttachment(
+        attachmentsRoot: String,
+        mainBytes: Data,
+        thumbBytes: Data,
+        width: UInt32,
+        height: UInt32,
+        nowMs: Int64
+    ) async throws -> MediaAttachmentMeta
+
+    func readMediaAttachment(
+        attachmentsRoot: String,
+        attachmentId: String,
+        thumb: Bool
+    ) async throws -> MediaReadResult?
+
+    func getMediaAttachmentPath(
+        attachmentsRoot: String,
+        attachmentId: String,
+        thumb: Bool
+    ) async throws -> String?
+
+    func bindMediaAttachment(
+        islandId: String,
+        entity: String,
+        recordId: String,
+        fieldName: String,
+        attachmentId: String,
+        nowMs: Int64
+    ) async throws
+
+    func gcExpiredAttachments(
+        attachmentsRoot: String,
+        nowMs: Int64,
+        graceMs: Int64
+    ) async throws -> AttachmentGcSummary
+
+    func getMediaUsage(islandId: String?) async throws -> MediaUsageSummary
+}
+
+/// Flat Swift metadata model mirroring `FfiMediaAttachmentMeta`.
+public struct MediaAttachmentMeta: Sendable, Equatable, Hashable, Codable {
+    public let attachmentId: String
+    public let mimeType: String
+    public let byteSize: Int64
+    public let thumbBytes: Int64
+    public let width: Int64
+    public let height: Int64
+    public let relPath: String
+    public let thumbPath: String
+    public let createdAt: Int64
+
+    public init(
+        attachmentId: String,
+        mimeType: String,
+        byteSize: Int64,
+        thumbBytes: Int64,
+        width: Int64,
+        height: Int64,
+        relPath: String,
+        thumbPath: String,
+        createdAt: Int64
+    ) {
+        self.attachmentId = attachmentId
+        self.mimeType = mimeType
+        self.byteSize = byteSize
+        self.thumbBytes = thumbBytes
+        self.width = width
+        self.height = height
+        self.relPath = relPath
+        self.thumbPath = thumbPath
+        self.createdAt = createdAt
+    }
+}
+
+/// Flat Swift payload mirroring `FfiMediaReadResult`.
+public struct MediaReadResult: Sendable, Equatable, Hashable {
+    public let attachmentId: String
+    public let mimeType: String
+    public let isThumb: Bool
+    public let bytes: Data
+
+    public init(attachmentId: String, mimeType: String, isThumb: Bool, bytes: Data) {
+        self.attachmentId = attachmentId
+        self.mimeType = mimeType
+        self.isThumb = isThumb
+        self.bytes = bytes
+    }
+}
+
+/// Flat Swift report mirroring `FfiAttachmentGcReport`.
+public struct AttachmentGcSummary: Sendable, Equatable, Hashable, Codable {
+    public let removedRefs: UInt64
+    public let removedMetadata: UInt64
+    public let removedFiles: UInt64
+    public let removedTmpFiles: UInt64
+    public let skippedPaths: [String]
+
+    public init(
+        removedRefs: UInt64,
+        removedMetadata: UInt64,
+        removedFiles: UInt64,
+        removedTmpFiles: UInt64,
+        skippedPaths: [String]
+    ) {
+        self.removedRefs = removedRefs
+        self.removedMetadata = removedMetadata
+        self.removedFiles = removedFiles
+        self.removedTmpFiles = removedTmpFiles
+        self.skippedPaths = skippedPaths
+    }
+}
+
+/// Flat Swift usage summary mirroring `FfiMediaUsageSummary`.
+public struct MediaUsageSummary: Sendable, Equatable, Hashable, Codable {
+    public let totalBytes: Int64
+    public let islandBytes: Int64
+    public let attachmentCount: Int64
+    public let islandSoftLimitExceeded: Bool
+    public let globalSoftLimitExceeded: Bool
+
+    public init(
+        totalBytes: Int64,
+        islandBytes: Int64,
+        attachmentCount: Int64,
+        islandSoftLimitExceeded: Bool,
+        globalSoftLimitExceeded: Bool
+    ) {
+        self.totalBytes = totalBytes
+        self.islandBytes = islandBytes
+        self.attachmentCount = attachmentCount
+        self.islandSoftLimitExceeded = islandSoftLimitExceeded
+        self.globalSoftLimitExceeded = globalSoftLimitExceeded
+    }
 }
 
 public extension HolmEngineClient {
@@ -603,11 +763,97 @@ public extension HolmEngineClient {
     ) async throws -> RevisionInfo {
         throw HolmEngineError.coreFailure("当前引擎暂不支持主题持久化")
     }
+
+    // MARK: - v0.4.0 Defaults (stubs only; protocol body guarantees dynamic dispatch)
+
+    func parseQuickCapture(
+        islandId: String,
+        entity: String,
+        inputText: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> QuickCaptureDraft {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持离线快记解析")
+    }
+
+    func validateQuickCaptureDraft(
+        islandId: String,
+        entity: String,
+        draftFields: [String: HolmValue],
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> QuickCaptureValidationResult {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持离线快记校验")
+    }
+
+    func extractOfflineMemoryCandidates(
+        islandId: String,
+        limit: UInt32,
+        tzOffsetSecs: Int32
+    ) async throws -> [OfflineMemoryCandidate] {
+        []
+    }
+
+    func saveMediaAttachment(
+        attachmentsRoot: String,
+        mainBytes: Data,
+        thumbBytes: Data,
+        width: UInt32,
+        height: UInt32,
+        nowMs: Int64
+    ) async throws -> MediaAttachmentMeta {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持本地媒体保存")
+    }
+
+    func readMediaAttachment(
+        attachmentsRoot: String,
+        attachmentId: String,
+        thumb: Bool
+    ) async throws -> MediaReadResult? {
+        nil
+    }
+
+    func getMediaAttachmentPath(
+        attachmentsRoot: String,
+        attachmentId: String,
+        thumb: Bool
+    ) async throws -> String? {
+        nil
+    }
+
+    func bindMediaAttachment(
+        islandId: String,
+        entity: String,
+        recordId: String,
+        fieldName: String,
+        attachmentId: String,
+        nowMs: Int64
+    ) async throws {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持本地媒体绑定")
+    }
+
+    func gcExpiredAttachments(
+        attachmentsRoot: String,
+        nowMs: Int64,
+        graceMs: Int64
+    ) async throws -> AttachmentGcSummary {
+        AttachmentGcSummary(removedRefs: 0, removedMetadata: 0, removedFiles: 0, removedTmpFiles: 0, skippedPaths: [])
+    }
+
+    func getMediaUsage(islandId: String?) async throws -> MediaUsageSummary {
+        MediaUsageSummary(
+            totalBytes: 0,
+            islandBytes: 0,
+            attachmentCount: 0,
+            islandSoftLimitExceeded: false,
+            globalSoftLimitExceeded: false
+        )
+    }
 }
 
 /// Actor wrapper around `HolmEngineClient` guaranteeing serialized request sequence allocation
 /// prior to `await` so late responses never overtake newer requests across the bridge boundary.
-public actor HolmEngineService: ReminderEngineProtocol, CrossIslandGrantManaging {
+public actor HolmEngineService: ReminderEngineProtocol, CrossIslandGrantManaging, QuickCaptureEngineProtocol {
     private let client: any HolmEngineClient
     private var nextRequestSeq: UInt64 = 1
 
@@ -1124,6 +1370,130 @@ public actor HolmEngineService: ReminderEngineProtocol, CrossIslandGrantManaging
         nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
     ) async throws -> RevisionInfo {
         try await client.setIslandTheme(islandId: islandId, theme: theme, nowMs: nowMs)
+    }
+
+    // MARK: - v0.4.0 Quick Capture (WS-E)
+
+    public func parseQuickCapture(
+        islandId: String,
+        entity: String,
+        inputText: String,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())
+    ) async throws -> QuickCaptureDraft {
+        try await client.parseQuickCapture(
+            islandId: islandId,
+            entity: entity,
+            inputText: inputText,
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs
+        )
+    }
+
+    public func validateQuickCaptureDraft(
+        islandId: String,
+        entity: String,
+        draftFields: [String: HolmValue],
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())
+    ) async throws -> QuickCaptureValidationResult {
+        try await client.validateQuickCaptureDraft(
+            islandId: islandId,
+            entity: entity,
+            draftFields: draftFields,
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs
+        )
+    }
+
+    public func extractOfflineMemoryCandidates(
+        islandId: String,
+        limit: UInt32 = 5,
+        tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())
+    ) async throws -> [OfflineMemoryCandidate] {
+        try await client.extractOfflineMemoryCandidates(
+            islandId: islandId,
+            limit: limit,
+            tzOffsetSecs: tzOffsetSecs
+        )
+    }
+
+    // MARK: - v0.4.0 Local Media Attachments (WS-D)
+
+    public func saveMediaAttachment(
+        attachmentsRoot: String,
+        mainBytes: Data,
+        thumbBytes: Data,
+        width: UInt32,
+        height: UInt32,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) async throws -> MediaAttachmentMeta {
+        try await client.saveMediaAttachment(
+            attachmentsRoot: attachmentsRoot,
+            mainBytes: mainBytes,
+            thumbBytes: thumbBytes,
+            width: width,
+            height: height,
+            nowMs: nowMs
+        )
+    }
+
+    public func readMediaAttachment(
+        attachmentsRoot: String,
+        attachmentId: String,
+        thumb: Bool
+    ) async throws -> MediaReadResult? {
+        try await client.readMediaAttachment(
+            attachmentsRoot: attachmentsRoot,
+            attachmentId: attachmentId,
+            thumb: thumb
+        )
+    }
+
+    public func getMediaAttachmentPath(
+        attachmentsRoot: String,
+        attachmentId: String,
+        thumb: Bool
+    ) async throws -> String? {
+        try await client.getMediaAttachmentPath(
+            attachmentsRoot: attachmentsRoot,
+            attachmentId: attachmentId,
+            thumb: thumb
+        )
+    }
+
+    public func bindMediaAttachment(
+        islandId: String,
+        entity: String,
+        recordId: String,
+        fieldName: String,
+        attachmentId: String,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) async throws {
+        try await client.bindMediaAttachment(
+            islandId: islandId,
+            entity: entity,
+            recordId: recordId,
+            fieldName: fieldName,
+            attachmentId: attachmentId,
+            nowMs: nowMs
+        )
+    }
+
+    public func gcExpiredAttachments(
+        attachmentsRoot: String,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        graceMs: Int64
+    ) async throws -> AttachmentGcSummary {
+        try await client.gcExpiredAttachments(
+            attachmentsRoot: attachmentsRoot,
+            nowMs: nowMs,
+            graceMs: graceMs
+        )
+    }
+
+    public func getMediaUsage(islandId: String? = nil) async throws -> MediaUsageSummary {
+        try await client.getMediaUsage(islandId: islandId)
     }
 
     private func allocateRequestSeq() -> UInt64 {

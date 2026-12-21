@@ -258,8 +258,14 @@ pub fn export_island_html_from_ir(
         HtmlExportMode::FullArchive => strings.footer_archive,
     };
 
-    let mut html =
-        String::with_capacity(primary_html.len() + STATIC_CSS.len() + raw_spec_json.len() + 2048);
+    let mut html = String::with_capacity(
+        primary_html.len()
+            + STATIC_CSS.len()
+            + crate::primitives_space::SPACE_PRIMITIVES_CSS.len()
+            + crate::primitives_gamify::GAMIFY_MEDIA_CSS.len()
+            + raw_spec_json.len()
+            + 2048,
+    );
     html.push_str("<!DOCTYPE html>\n<html lang=\"");
     html.push_str(opts.locale.bcp47());
     html.push_str("\" class=\"");
@@ -270,6 +276,8 @@ pub fn export_island_html_from_ir(
     html.push_str(&escape_html(&title));
     html.push_str(" · Holm</title>\n<style>");
     html.push_str(STATIC_CSS);
+    html.push_str(crate::primitives_space::SPACE_PRIMITIVES_CSS);
+    html.push_str(crate::primitives_gamify::GAMIFY_MEDIA_CSS);
     html.push_str("</style>\n</head>\n<body>\n");
 
     // Sticky top bar
@@ -1355,51 +1363,102 @@ impl<'a> NodeCtx<'a> {
                     self.locale,
                 )
             }
-            FlatNodeKind::CoverShelf { items, .. } => {
-                format!(
-                    "<section class=\"holm-section\" data-primitive=\"cover_shelf\"><div class=\"holm-metric-subtitle\">{} items</div></section>",
-                    items.len()
-                )
-            }
-            FlatNodeKind::KanbanBoard { columns, items, .. } => {
-                format!(
-                    "<section class=\"holm-section\" data-primitive=\"kanban_board\"><div class=\"holm-metric-subtitle\">{} columns · {} items</div></section>",
-                    columns.len(),
-                    items.len()
-                )
-            }
-            FlatNodeKind::QuadrantBoard { label, points, .. } => {
-                format!(
-                    "<section class=\"holm-section\" data-primitive=\"quadrant_board\"><h3 class=\"holm-section-title\">{}</h3><div class=\"holm-metric-subtitle\">{} points</div></section>",
-                    escape_html(label),
-                    points.len()
-                )
-            }
-            FlatNodeKind::StampGrid {
-                title,
-                current_streak,
+            FlatNodeKind::CoverShelf {
+                columns,
+                tone,
+                items,
                 ..
             } => {
-                let heading = title.as_deref().unwrap_or("Stamps");
-                format!(
-                    "<section class=\"holm-section\" data-primitive=\"stamp_grid\"><h3 class=\"holm-section-title\">{}</h3><div class=\"holm-metric-subtitle\">streak {current_streak}</div></section>",
-                    escape_html(heading)
+                let uid = self.chart_counter.get();
+                self.chart_counter.set(uid.saturating_add(1));
+                crate::primitives_space::render_cover_shelf_html(
+                    *columns,
+                    *tone,
+                    items,
+                    self.theme_style,
+                    self.locale,
+                    None,
+                    uid,
+                )
+            }
+            FlatNodeKind::KanbanBoard {
+                tone,
+                columns,
+                items,
+                ..
+            } => {
+                let uid = self.chart_counter.get();
+                self.chart_counter.set(uid.saturating_add(1));
+                crate::primitives_space::render_kanban_board_html(
+                    columns,
+                    items,
+                    *tone,
+                    self.locale,
+                    uid,
+                )
+            }
+            FlatNodeKind::QuadrantBoard {
+                label,
+                quadrant_labels,
+                tone,
+                points,
+            } => crate::primitives_space::render_quadrant_board_html(
+                &self.loc(label),
+                quadrant_labels,
+                points,
+                *tone,
+                self.theme_style,
+                self.locale,
+            ),
+            FlatNodeKind::StampGrid {
+                title,
+                target_count,
+                current_streak,
+                longest_streak,
+                stamp_icon,
+                tone,
+                cells,
+                ..
+            } => {
+                let loc_title = title.as_deref().map(|t| self.loc(t));
+                crate::primitives_gamify::render_stamp_grid_html(
+                    loc_title.as_deref(),
+                    *target_count,
+                    *current_streak,
+                    *longest_streak,
+                    stamp_icon,
+                    *tone,
+                    cells,
+                    self.locale == HtmlLocale::En,
                 )
             }
             FlatNodeKind::RandomPicker {
-                title, candidates, ..
+                title,
+                button_label,
+                style,
+                tone,
+                candidates,
+                ..
             } => {
-                let heading = title.as_deref().unwrap_or("Picker");
-                format!(
-                    "<section class=\"holm-section\" data-primitive=\"random_picker\"><h3 class=\"holm-section-title\">{}</h3><div class=\"holm-metric-subtitle\">{} options</div></section>",
-                    escape_html(heading),
-                    candidates.len()
+                let loc_title = title.as_deref().map(|t| self.loc(t));
+                let loc_btn = self.loc(button_label);
+                crate::primitives_gamify::render_random_picker_html(
+                    loc_title.as_deref(),
+                    &loc_btn,
+                    *style,
+                    *tone,
+                    candidates,
+                    self.locale == HtmlLocale::En,
                 )
             }
-            FlatNodeKind::MediaGallery { items, .. } => {
-                format!(
-                    "<section class=\"holm-section\" data-primitive=\"media_gallery\"><div class=\"holm-metric-subtitle\">{} items</div></section>",
-                    items.len()
+            FlatNodeKind::MediaGallery { columns, items, .. } => {
+                crate::primitives_gamify::render_media_gallery_html(
+                    *columns,
+                    items,
+                    None,
+                    None,
+                    self.theme_style,
+                    self.locale == HtmlLocale::En,
                 )
             }
         }

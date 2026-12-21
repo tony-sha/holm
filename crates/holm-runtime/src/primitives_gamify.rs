@@ -297,7 +297,7 @@ pub fn build_media_gallery_items(
     date_field: Option<&str>,
     tz_offset_secs: i32,
     available_thumb_ids: &BTreeSet<String>,
-    on_tap_builder: impl Fn(usize, &BTreeMap<String, HolmValue>) -> Option<ResolvedActionBinding>,
+    mut on_tap_builder: impl FnMut(usize, &BTreeMap<String, HolmValue>) -> Option<ResolvedActionBinding>,
 ) -> Vec<MediaGalleryItem> {
     rows.iter()
         .enumerate()

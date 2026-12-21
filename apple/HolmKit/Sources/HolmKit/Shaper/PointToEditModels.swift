@@ -182,6 +182,15 @@ extension FlatNodeKind {
         case .errorPlaceholder: "error_placeholder"
         case .progressBar: "progress_bar"
         case .segmentedControl: "segmented_control"
+        case .heatmapGrid: "heatmap_grid"
+        case .liveTimer: "live_timer"
+        case .timeline: "timeline"
+        case .coverShelf: "cover_shelf"
+        case .kanbanBoard: "kanban_board"
+        case .quadrantBoard: "quadrant_board"
+        case .stampGrid: "stamp_grid"
+        case .randomPicker: "random_picker"
+        case .mediaGallery: "media_gallery"
         }
     }
 
@@ -218,6 +227,15 @@ extension FlatNodeKind {
         case .errorPlaceholder: return "降级占位"
         case let .progressBar(props): return pick(props.label, fallback: "进度条")
         case let .segmentedControl(props): return pick(props.label, fallback: "分段切换器")
+        case let .heatmapGrid(props, _): return pick(props.title, fallback: "热力图")
+        case let .liveTimer(props, _): return pick(props.title, fallback: "计时器")
+        case .timeline: return "时间轴"
+        case .coverShelf: return "封面书架"
+        case .kanbanBoard: return "泳道看板"
+        case let .quadrantBoard(props): return pick(props.label, fallback: "四象限")
+        case let .stampGrid(props, _): return pick(props.title, fallback: "印章墙")
+        case let .randomPicker(props, _): return pick(props.title, fallback: "随机抽签")
+        case .mediaGallery: return "媒体画廊"
         }
     }
 }

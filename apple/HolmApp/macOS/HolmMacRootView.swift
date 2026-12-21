@@ -297,6 +297,14 @@ public struct HolmMacRootView: View {
                     onSelectRouteIntent: { intent in
                         handleRouteIntent(intent)
                     },
+                    onQuickCapture: appModel.store.currentIslandId.map { islandId in
+                        { text in
+                            appModel.isCommandPalettePresented = false
+                            Task {
+                                await appModel.submitMenuBarQuickNote(text, for: islandId)
+                            }
+                        }
+                    },
                     onDismiss: {
                         appModel.isCommandPalettePresented = false
                     }

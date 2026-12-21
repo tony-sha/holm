@@ -5,8 +5,11 @@ pub mod arena;
 pub mod error;
 pub mod import;
 pub mod menubar;
+pub mod primitives_gamify;
+pub mod primitives_space;
 pub mod primitives_time;
 pub mod query;
+pub mod quick_capture;
 pub mod reminders;
 pub mod value;
 

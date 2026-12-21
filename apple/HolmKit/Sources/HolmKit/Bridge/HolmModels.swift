@@ -731,6 +731,61 @@ public struct ErrorPlaceholderProps: Sendable, Equatable, Hashable, Codable {
     }
 }
 
+public struct CoverShelfProps: Sendable, Equatable, Hashable, Codable {
+    public let columns: Int
+    public let tone: SemanticTone
+    public let isEmpty: Bool
+    public let items: [CoverItemModel]
+
+    public init(columns: Int = 3, tone: SemanticTone = .neutral, isEmpty: Bool = false, items: [CoverItemModel]) {
+        self.columns = max(2, min(5, columns))
+        self.tone = tone
+        self.isEmpty = isEmpty
+        self.items = items
+    }
+}
+
+public struct KanbanBoardProps: Sendable, Equatable, Hashable, Codable {
+    public let groupField: String
+    public let tone: SemanticTone
+    public let columns: [KanbanColumnModel]
+    public let items: [KanbanItemModel]
+    public let onMove: ActionInvocation
+
+    public init(
+        groupField: String,
+        tone: SemanticTone = .neutral,
+        columns: [KanbanColumnModel],
+        items: [KanbanItemModel],
+        onMove: ActionInvocation
+    ) {
+        self.groupField = groupField
+        self.tone = tone
+        self.columns = columns
+        self.items = items
+        self.onMove = onMove
+    }
+}
+
+public struct QuadrantBoardProps: Sendable, Equatable, Hashable, Codable {
+    public let label: String
+    public let quadrantLabels: [String]
+    public let tone: SemanticTone
+    public let points: [QuadrantPointModel]
+
+    public init(
+        label: String,
+        quadrantLabels: [String],
+        tone: SemanticTone = .neutral,
+        points: [QuadrantPointModel]
+    ) {
+        self.label = label
+        self.quadrantLabels = quadrantLabels
+        self.tone = tone
+        self.points = points
+    }
+}
+
 /// Discriminated union of flat resolved UI primitive payloads.
 public enum FlatNodeKind: Sendable, Equatable, Hashable, Codable {
     case page(PageProps)
@@ -754,6 +809,16 @@ public enum FlatNodeKind: Sendable, Equatable, Hashable, Codable {
     case errorPlaceholder(ErrorPlaceholderProps)
     case progressBar(ProgressBarProps)
     case segmentedControl(SegmentedControlProps)
+    // v0.4.0 creative interactive primitives (9)
+    case heatmapGrid(HeatmapGridProps, onDayTap: ActionInvocation?)
+    case liveTimer(LiveTimerProps, onComplete: ActionInvocation?)
+    case timeline(TimelineProps)
+    case coverShelf(CoverShelfProps)
+    case kanbanBoard(KanbanBoardProps)
+    case quadrantBoard(QuadrantBoardProps)
+    case stampGrid(StampGridProps, onStamp: ActionInvocation?)
+    case randomPicker(RandomPickerProps, onPick: ActionInvocation?)
+    case mediaGallery(MediaGalleryProps, onAdd: ActionInvocation?)
 }
 
 public enum DiffStatus: String, Sendable, Equatable, Hashable, Codable {

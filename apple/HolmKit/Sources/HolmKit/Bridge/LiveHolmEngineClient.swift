@@ -667,6 +667,242 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         }
     }
 
+    // MARK: - v0.4.0 Quick Capture (WS-E)
+
+    public func parseQuickCapture(
+        islandId: String,
+        entity: String,
+        inputText: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> QuickCaptureDraft {
+        do {
+            let draft = try engine.parseQuickCapture(
+                islandId: islandId,
+                entity: entity,
+                inputText: inputText,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs
+            )
+            return QuickCaptureDraft(
+                entity: draft.entity,
+                rawInput: draft.rawInput,
+                fields: draft.fields.mapValues(Self.fromFfiValue),
+                matchedTokens: draft.matchedTokens.map {
+                    QuickCaptureTokenMatch(
+                        field: $0.field,
+                        matchedText: $0.matchedText,
+                        unitHint: $0.unitHint,
+                        confidence: $0.confidence
+                    )
+                },
+                confidence: draft.confidence,
+                missingRequired: draft.missingRequired,
+                warnings: draft.warnings,
+                source: draft.source == .onDeviceAi ? .onDeviceAi : .deterministic,
+                latencyUs: draft.latencyUs
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func validateQuickCaptureDraft(
+        islandId: String,
+        entity: String,
+        draftFields: [String: HolmValue],
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> QuickCaptureValidationResult {
+        do {
+            let res = try engine.validateQuickCaptureDraft(
+                islandId: islandId,
+                entity: entity,
+                draftFields: draftFields.mapValues(Self.toFfiValue),
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs
+            )
+            return QuickCaptureValidationResult(
+                entity: res.entity,
+                valid: res.valid,
+                sanitizedFields: res.sanitizedFields.mapValues(Self.fromFfiValue),
+                fieldErrors: res.fieldErrors,
+                missingRequired: res.missingRequired,
+                defaultedFields: res.defaultedFields
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func extractOfflineMemoryCandidates(
+        islandId: String,
+        limit: UInt32,
+        tzOffsetSecs: Int32
+    ) async throws -> [OfflineMemoryCandidate] {
+        do {
+            return try engine.extractOfflineMemoryCandidates(
+                islandId: islandId,
+                limit: limit,
+                tzOffsetSecs: tzOffsetSecs
+            ).map { item in
+                let category: OfflineMemoryCategory
+                switch item.category {
+                case .styleLayout: category = .styleLayout
+                case .unitThreshold: category = .unitThreshold
+                case .favoriteInstruction: category = .favoriteInstruction
+                }
+                return OfflineMemoryCandidate(
+                    category: category,
+                    keySlug: item.keySlug,
+                    contentZh: item.contentZh,
+                    contentEn: item.contentEn,
+                    reasonZh: item.reasonZh,
+                    reasonEn: item.reasonEn,
+                    evidenceCount: item.evidenceCount,
+                    confidence: item.confidence
+                )
+            }
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    // MARK: - v0.4.0 Local Media Attachments (WS-D)
+
+    public func saveMediaAttachment(
+        attachmentsRoot: String,
+        mainBytes: Data,
+        thumbBytes: Data,
+        width: UInt32,
+        height: UInt32,
+        nowMs: Int64
+    ) async throws -> MediaAttachmentMeta {
+        do {
+            let meta = try engine.saveMediaAttachment(
+                attachmentsRoot: attachmentsRoot,
+                mainBytes: mainBytes,
+                thumbBytes: thumbBytes,
+                width: width,
+                height: height,
+                nowMs: nowMs
+            )
+            return MediaAttachmentMeta(
+                attachmentId: meta.attachmentId,
+                mimeType: meta.mimeType,
+                byteSize: meta.byteSize,
+                thumbBytes: meta.thumbBytes,
+                width: meta.width,
+                height: meta.height,
+                relPath: meta.relPath,
+                thumbPath: meta.thumbPath,
+                createdAt: meta.createdAt
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func readMediaAttachment(
+        attachmentsRoot: String,
+        attachmentId: String,
+        thumb: Bool
+    ) async throws -> MediaReadResult? {
+        do {
+            guard let res = try engine.readMediaAttachment(
+                attachmentsRoot: attachmentsRoot,
+                attachmentId: attachmentId,
+                thumb: thumb
+            ) else {
+                return nil
+            }
+            return MediaReadResult(
+                attachmentId: res.attachmentId,
+                mimeType: res.mimeType,
+                isThumb: res.isThumb,
+                bytes: res.bytes
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func getMediaAttachmentPath(
+        attachmentsRoot: String,
+        attachmentId: String,
+        thumb: Bool
+    ) async throws -> String? {
+        do {
+            return try engine.getMediaAttachmentPath(
+                attachmentsRoot: attachmentsRoot,
+                attachmentId: attachmentId,
+                thumb: thumb
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func bindMediaAttachment(
+        islandId: String,
+        entity: String,
+        recordId: String,
+        fieldName: String,
+        attachmentId: String,
+        nowMs: Int64
+    ) async throws {
+        do {
+            try engine.bindMediaAttachment(
+                islandId: islandId,
+                entity: entity,
+                recordId: recordId,
+                fieldName: fieldName,
+                attachmentId: attachmentId,
+                nowMs: nowMs
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func gcExpiredAttachments(
+        attachmentsRoot: String,
+        nowMs: Int64,
+        graceMs: Int64
+    ) async throws -> AttachmentGcSummary {
+        do {
+            let report = try engine.gcExpiredAttachments(
+                attachmentsRoot: attachmentsRoot,
+                nowMs: nowMs,
+                graceMs: graceMs
+            )
+            return AttachmentGcSummary(
+                removedRefs: report.removedRefs,
+                removedMetadata: report.removedMetadata,
+                removedFiles: report.removedFiles,
+                removedTmpFiles: report.removedTmpFiles,
+                skippedPaths: report.skippedPaths
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func getMediaUsage(islandId: String?) async throws -> MediaUsageSummary {
+        do {
+            let summary = try engine.getMediaUsage(islandId: islandId)
+            return MediaUsageSummary(
+                totalBytes: summary.totalBytes,
+                islandBytes: summary.islandBytes,
+                attachmentCount: summary.attachmentCount,
+                islandSoftLimitExceeded: summary.islandSoftLimitExceeded,
+                globalSoftLimitExceeded: summary.globalSoftLimitExceeded
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
     // MARK: - v0.3.0 Archipelago (WS-B)
 
     public func listCrossIslandGrants(sourceIslandId: String?) async throws -> [CrossIslandGrantRecord] {
@@ -1459,26 +1695,120 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 suggestedFixPrompt: suggestedFixPrompt
             ))
 
-        // Phase-0 minimal compatibility branches for the 9 v0.4.0 creative primitives.
-        // WS-B / WS-C / WS-D will replace these with full typed FlatNodeKind cases.
-        case let .heatmapGrid(title, _, _, _, cells, _):
-            kind = .section(SectionProps(title: title, subtitle: "\(cells.count) cells"))
-        case let .liveTimer(title, _, defaultSeconds, _, _, _):
-            kind = .section(SectionProps(title: title, subtitle: "\(defaultSeconds)s"))
-        case let .timeline(_, _, _, entries):
-            kind = .section(SectionProps(title: "Timeline", subtitle: "\(entries.count) entries"))
-        case let .coverShelf(_, _, _, items):
-            kind = .section(SectionProps(title: "Cover Shelf", subtitle: "\(items.count) items"))
-        case let .kanbanBoard(_, _, columns, items, _):
-            kind = .section(SectionProps(title: "Kanban Board", subtitle: "\(columns.count) cols · \(items.count) items"))
-        case let .quadrantBoard(label, _, _, points):
-            kind = .section(SectionProps(title: label, subtitle: "\(points.count) points"))
-        case let .stampGrid(title, _, currentStreak, _, _, _, _, _):
-            kind = .section(SectionProps(title: title, subtitle: "streak \(currentStreak)"))
-        case let .randomPicker(title, _, _, _, candidates, _):
-            kind = .section(SectionProps(title: title, subtitle: "\(candidates.count) options"))
-        case let .mediaGallery(_, _, items, _):
-            kind = .section(SectionProps(title: "Media Gallery", subtitle: "\(items.count) items"))
+        // Full typed v0.4.0 creative interactive primitive mappings (9 primitives).
+        case let .heatmapGrid(title, days, scaleMax, tone, cells, onDayTap):
+            kind = .heatmapGrid(
+                HeatmapGridProps(
+                    title: title,
+                    days: days,
+                    scaleMax: scaleMax,
+                    tone: tone.map(Self.mapTone) ?? .accent,
+                    cells: cells.map {
+                        HeatmapCellModel(dateIso: $0.dateIso, count: $0.count, value: $0.value, level: $0.level)
+                    }
+                ),
+                onDayTap: onDayTap.map(Self.mapActionBinding)
+            )
+        case let .liveTimer(title, mode, defaultSeconds, presetSeconds, tone, onComplete):
+            kind = .liveTimer(
+                LiveTimerProps(
+                    title: title,
+                    mode: mode == .stopwatch ? .stopwatch : .countdown,
+                    defaultSeconds: defaultSeconds,
+                    presetSeconds: presetSeconds,
+                    tone: tone.map(Self.mapTone) ?? .accent
+                ),
+                onComplete: onComplete.map(Self.mapActionBinding)
+            )
+        case let .timeline(dateField, tone, _, entries):
+            kind = .timeline(
+                TimelineProps(
+                    dateField: dateField,
+                    tone: tone.map(Self.mapTone) ?? .neutral,
+                    entries: entries.map {
+                        TimelineEntryModel(
+                            recordId: $0.recordId,
+                            dateLabel: $0.dateLabel,
+                            title: $0.title,
+                            subtitle: $0.subtitle,
+                            badge: $0.badge,
+                            attachmentId: $0.attachmentId
+                        )
+                    }
+                )
+            )
+        case let .coverShelf(columns, tone, isEmpty, items):
+            kind = .coverShelf(
+                CoverShelfProps(
+                    columns: Int(columns),
+                    tone: tone.map(Self.mapTone) ?? .neutral,
+                    isEmpty: isEmpty,
+                    items: items.map(CoverItemModel.init(ffi:))
+                )
+            )
+        case let .kanbanBoard(groupField, tone, columns, items, onMove):
+            kind = .kanbanBoard(
+                KanbanBoardProps(
+                    groupField: groupField,
+                    tone: tone.map(Self.mapTone) ?? .neutral,
+                    columns: columns.map(KanbanColumnModel.init(ffi:)),
+                    items: items.map(KanbanItemModel.init(ffi:)),
+                    onMove: Self.mapActionBinding(onMove)
+                )
+            )
+        case let .quadrantBoard(label, quadrantLabels, tone, points):
+            kind = .quadrantBoard(
+                QuadrantBoardProps(
+                    label: label,
+                    quadrantLabels: quadrantLabels,
+                    tone: tone.map(Self.mapTone) ?? .neutral,
+                    points: points.map(QuadrantPointModel.init(ffi:))
+                )
+            )
+        case let .stampGrid(title, targetCount, currentStreak, longestStreak, stampIcon, tone, cells, onStamp):
+            kind = .stampGrid(
+                StampGridProps(
+                    title: title,
+                    targetCount: Int(targetCount),
+                    currentStreak: Int(currentStreak),
+                    longestStreak: Int(longestStreak),
+                    stampIcon: stampIcon,
+                    tone: tone.map(Self.mapTone),
+                    cells: cells.map {
+                        StampGridCellModel(dateIso: $0.dateIso, stamped: $0.stamped, label: $0.label)
+                    }
+                ),
+                onStamp: onStamp.map(Self.mapActionBinding)
+            )
+        case let .randomPicker(title, buttonLabel, style, tone, candidates, onPick):
+            kind = .randomPicker(
+                RandomPickerProps(
+                    title: title,
+                    buttonLabel: buttonLabel,
+                    style: style == .blindBox ? .blindBox : .wheel,
+                    tone: tone.map(Self.mapTone),
+                    candidates: candidates.map {
+                        PickerCandidateModel(id: $0.id, label: $0.label, value: $0.value)
+                    }
+                ),
+                onPick: onPick.map(Self.mapActionBinding)
+            )
+        case let .mediaGallery(columns, _, items, onAdd):
+            kind = .mediaGallery(
+                MediaGalleryProps(
+                    columns: Int(columns),
+                    items: items.map {
+                        MediaGalleryItemModel(
+                            recordId: $0.recordId,
+                            attachmentId: $0.attachmentId,
+                            caption: $0.caption,
+                            dateLabel: $0.dateLabel,
+                            hasThumb: $0.hasThumb
+                        )
+                    }
+                ),
+                onAdd: onAdd.map(Self.mapActionBinding)
+            )
         }
 
         return FlatResolvedNode(

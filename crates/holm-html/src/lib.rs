@@ -6,6 +6,8 @@ pub mod charts;
 pub mod error;
 pub mod icons;
 pub mod package;
+pub mod primitives_gamify;
+pub mod primitives_space;
 pub mod primitives_time;
 pub mod render;
 pub mod security;

@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - v0.4.0 WS-D Gamification & Local Media Primitive Models
 
 /// Single calendar cell rendered inside `HolmStampGridView`.
-public struct StampGridCellModel: Identifiable, Sendable, Equatable {
+public struct StampGridCellModel: Identifiable, Sendable, Equatable, Hashable, Codable {
     public let dateIso: String
     public let stamped: Bool
     public let label: String
@@ -18,7 +18,7 @@ public struct StampGridCellModel: Identifiable, Sendable, Equatable {
 }
 
 /// Pure Swift props mirroring `FlatNodeKind::StampGrid`.
-public struct StampGridProps: Sendable, Equatable {
+public struct StampGridProps: Sendable, Equatable, Hashable, Codable {
     public let title: String?
     public let targetCount: Int
     public let currentStreak: Int
@@ -47,13 +47,13 @@ public struct StampGridProps: Sendable, Equatable {
 }
 
 /// Presentation style for `HolmRandomPickerView`.
-public enum PickerStyleKind: String, Sendable, Equatable, Codable {
+public enum PickerStyleKind: String, Sendable, Equatable, Hashable, Codable {
     case wheel
     case blindBox = "blind_box"
 }
 
 /// Single candidate entry rendered inside `HolmRandomPickerView`.
-public struct PickerCandidateModel: Identifiable, Sendable, Equatable {
+public struct PickerCandidateModel: Identifiable, Sendable, Equatable, Hashable, Codable {
     public let id: String
     public let label: String
     public let value: String
@@ -66,7 +66,7 @@ public struct PickerCandidateModel: Identifiable, Sendable, Equatable {
 }
 
 /// Pure Swift props mirroring `FlatNodeKind::RandomPicker`.
-public struct RandomPickerProps: Sendable, Equatable {
+public struct RandomPickerProps: Sendable, Equatable, Hashable, Codable {
     public let title: String?
     public let buttonLabel: String
     public let style: PickerStyleKind
@@ -89,7 +89,7 @@ public struct RandomPickerProps: Sendable, Equatable {
 }
 
 /// Single photo card item rendered inside `HolmMediaGalleryView`.
-public struct MediaGalleryItemModel: Identifiable, Sendable, Equatable {
+public struct MediaGalleryItemModel: Identifiable, Sendable, Equatable, Hashable, Codable {
     public let recordId: String
     public let attachmentId: String?
     public let caption: String?
@@ -114,7 +114,7 @@ public struct MediaGalleryItemModel: Identifiable, Sendable, Equatable {
 }
 
 /// Pure Swift props mirroring `FlatNodeKind::MediaGallery`.
-public struct MediaGalleryProps: Sendable, Equatable {
+public struct MediaGalleryProps: Sendable, Equatable, Hashable, Codable {
     public let columns: Int
     public let items: [MediaGalleryItemModel]
 

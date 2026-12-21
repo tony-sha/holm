@@ -759,7 +759,9 @@ public enum SeedLocalizationOverlay {
                 min: p.min,
                 max: p.max
             ))
-        case .vStack, .hStack, .metricGrid, .list, .actionChips, .errorPlaceholder:
+        case .vStack, .hStack, .metricGrid, .list, .actionChips, .errorPlaceholder,
+             .heatmapGrid, .liveTimer, .timeline, .coverShelf, .kanbanBoard,
+             .quadrantBoard, .stampGrid, .randomPicker, .mediaGallery:
             return kind
         }
     }

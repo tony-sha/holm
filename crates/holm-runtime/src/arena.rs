@@ -1860,49 +1860,32 @@ impl<'a> ArenaBuilder<'a> {
                     .and_then(|qid| self.evaluated.rows(qid))
                     .map(<[_]>::to_vec)
                     .unwrap_or_default();
-                let mut items = Vec::with_capacity(rows.len());
-                for (idx, row) in rows.iter().enumerate() {
-                    let mut item_ctx = ctx.clone();
-                    if let Ok(fields) = holm_map_to_expr(row) {
-                        item_ctx.fields = fields;
-                    }
-                    let record_id = derive_row_key(row, idx);
-                    let res_title = self
-                        .eval_tmpl(title, &item_ctx)
-                        .unwrap_or_else(|_| title.clone());
-                    let res_sub = self
-                        .eval_opt_tmpl(subtitle.as_deref(), &item_ctx)
-                        .ok()
-                        .flatten();
-                    let res_badge = self
-                        .eval_opt_tmpl(badge.as_deref(), &item_ctx)
-                        .ok()
-                        .flatten();
-                    let res_progress = progress
-                        .as_deref()
-                        .and_then(|p| self.eval_opt_progress(p, &item_ctx).ok())
-                        .map(|v| v.clamp(0.0, 1.0));
-                    let cover_attachment_id = cover_field
-                        .as_deref()
-                        .and_then(|f| row.get(f))
-                        .and_then(holm_value_to_valid_attachment_id);
-                    let cover_seed =
-                        format!("{}:{}", res_title, res_sub.as_deref().unwrap_or_default());
-                    let resolved_tap = on_tap
-                        .as_ref()
-                        .and_then(|b| self.resolve_binding(b, &item_ctx).ok());
-                    items.push(CoverItem {
-                        record_id,
-                        title: res_title,
-                        subtitle: res_sub,
-                        cover_attachment_id,
-                        cover_seed,
-                        badge: res_badge,
-                        progress: res_progress,
-                        on_tap: resolved_tap,
-                    });
-                }
-                let is_empty = items.is_empty();
+                let accent = self
+                    .ir
+                    .theme
+                    .as_ref()
+                    .and_then(|t| t.accent.as_deref())
+                    .or(Some(self.ir.meta.accent.as_str()));
+                let resolved = crate::primitives_space::evaluate_cover_shelf(
+                    &crate::primitives_space::CoverShelfEvalInput {
+                        rows: &rows,
+                        title,
+                        subtitle: subtitle.as_deref(),
+                        cover_field: cover_field.as_deref(),
+                        badge: badge.as_deref(),
+                        progress: progress.as_deref(),
+                        columns: *columns,
+                        tone: *tone,
+                    },
+                    ctx,
+                    accent,
+                    |item_ctx, _row| {
+                        on_tap
+                            .as_ref()
+                            .and_then(|b| self.resolve_binding(b, item_ctx).ok())
+                    },
+                );
+                let is_empty = resolved.is_empty;
                 let children = if is_empty {
                     empty_state
                         .as_ref()
@@ -1915,10 +1898,10 @@ impl<'a> ArenaBuilder<'a> {
                     ir_node_id,
                     row_key,
                     FlatNodeKind::CoverShelf {
-                        columns: columns.unwrap_or(3).clamp(2, 5),
-                        tone: *tone,
+                        columns: resolved.columns,
+                        tone: resolved.tone,
                         is_empty,
-                        items,
+                        items: resolved.items,
                     },
                     children,
                 )
@@ -1933,55 +1916,11 @@ impl<'a> ArenaBuilder<'a> {
                 on_move,
                 on_tap,
             } => {
-                let rows = parse_query_data_ref(data)
-                    .and_then(|qid| self.evaluated.rows(qid))
+                let qid = parse_query_data_ref(data);
+                let rows = qid
+                    .and_then(|id| self.evaluated.rows(id))
                     .map(<[_]>::to_vec)
                     .unwrap_or_default();
-                let mut col_counts: BTreeMap<String, u32> = BTreeMap::new();
-                let mut items = Vec::with_capacity(rows.len());
-                for (idx, row) in rows.iter().enumerate() {
-                    let mut item_ctx = ctx.clone();
-                    if let Ok(fields) = holm_map_to_expr(row) {
-                        item_ctx.fields = fields;
-                    }
-                    let column_key = row
-                        .get(group_field)
-                        .map(holm_value_to_display_str)
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or_else(|| "default".to_string());
-                    *col_counts.entry(column_key.clone()).or_insert(0) += 1;
-                    let record_id = derive_row_key(row, idx);
-                    let res_title = self
-                        .eval_tmpl(title, &item_ctx)
-                        .unwrap_or_else(|_| title.clone());
-                    let res_sub = self
-                        .eval_opt_tmpl(subtitle.as_deref(), &item_ctx)
-                        .ok()
-                        .flatten();
-                    let res_trailing = self
-                        .eval_opt_tmpl(trailing.as_deref(), &item_ctx)
-                        .ok()
-                        .flatten();
-                    let resolved_tap = on_tap
-                        .as_ref()
-                        .and_then(|b| self.resolve_binding(b, &item_ctx).ok());
-                    items.push(KanbanItem {
-                        column_key,
-                        record_id,
-                        title: res_title,
-                        subtitle: res_sub,
-                        trailing: res_trailing,
-                        on_tap: resolved_tap,
-                    });
-                }
-                let columns = col_counts
-                    .into_iter()
-                    .map(|(key, count)| KanbanColumnMeta {
-                        label: key.clone(),
-                        key,
-                        count,
-                    })
-                    .collect();
                 let resolved_move =
                     self.resolve_binding(on_move, ctx)
                         .unwrap_or_else(|_| ResolvedActionBinding {
@@ -1989,15 +1928,34 @@ impl<'a> ArenaBuilder<'a> {
                             params: BTreeMap::new(),
                             confirm: None,
                         });
+                let resolved = crate::primitives_space::evaluate_kanban_board(
+                    &crate::primitives_space::KanbanBoardEvalInput {
+                        ir: self.ir,
+                        query_id: qid,
+                        rows: &rows,
+                        group_field,
+                        title,
+                        subtitle: subtitle.as_deref(),
+                        trailing: trailing.as_deref(),
+                        tone: *tone,
+                        on_move: resolved_move,
+                    },
+                    ctx,
+                    |item_ctx, _row| {
+                        on_tap
+                            .as_ref()
+                            .and_then(|b| self.resolve_binding(b, item_ctx).ok())
+                    },
+                );
                 self.push_node(
                     ir_node_id,
                     row_key,
                     FlatNodeKind::KanbanBoard {
-                        group_field: group_field.clone(),
-                        tone: *tone,
-                        columns,
-                        items,
-                        on_move: resolved_move,
+                        group_field: resolved.group_field,
+                        tone: resolved.tone,
+                        columns: resolved.columns,
+                        items: resolved.items,
+                        on_move: resolved.on_move,
                     },
                     Vec::new(),
                 )
@@ -2019,86 +1977,34 @@ impl<'a> ArenaBuilder<'a> {
                     .and_then(|qid| self.evaluated.rows(qid))
                     .map(<[_]>::to_vec)
                     .unwrap_or_default();
-                let mut raw_points = Vec::with_capacity(rows.len());
-                for (idx, row) in rows.iter().enumerate() {
-                    let Some(rx) = row.get(x_field).and_then(holm_value_to_finite_f64) else {
-                        continue;
-                    };
-                    let Some(ry) = row.get(y_field).and_then(holm_value_to_finite_f64) else {
-                        continue;
-                    };
-                    let mut item_ctx = ctx.clone();
-                    if let Ok(fields) = holm_map_to_expr(row) {
-                        item_ctx.fields = fields;
-                    }
-                    let record_id = derive_row_key(row, idx);
-                    let res_label = self
-                        .eval_tmpl(label, &item_ctx)
-                        .unwrap_or_else(|_| label.clone());
-                    let resolved_tap = on_tap
-                        .as_ref()
-                        .and_then(|b| self.resolve_binding(b, &item_ctx).ok());
-                    raw_points.push((record_id, res_label, rx, ry, resolved_tap));
-                }
-                let xlo = x_min.filter(|v| v.is_finite()).unwrap_or_else(|| {
-                    raw_points.iter().map(|p| p.2).fold(f64::INFINITY, f64::min)
-                });
-                let xhi = x_max.filter(|v| v.is_finite()).unwrap_or_else(|| {
-                    raw_points
-                        .iter()
-                        .map(|p| p.2)
-                        .fold(f64::NEG_INFINITY, f64::max)
-                });
-                let ylo = y_min.filter(|v| v.is_finite()).unwrap_or_else(|| {
-                    raw_points.iter().map(|p| p.3).fold(f64::INFINITY, f64::min)
-                });
-                let yhi = y_max.filter(|v| v.is_finite()).unwrap_or_else(|| {
-                    raw_points
-                        .iter()
-                        .map(|p| p.3)
-                        .fold(f64::NEG_INFINITY, f64::max)
-                });
-                let norm = |v: f64, lo: f64, hi: f64| -> f64 {
-                    if !lo.is_finite() || !hi.is_finite() || (hi - lo).abs() < f64::EPSILON {
-                        0.5
-                    } else {
-                        ((v - lo) / (hi - lo)).clamp(0.0, 1.0)
-                    }
-                };
-                let points = raw_points
-                    .into_iter()
-                    .map(
-                        |(record_id, pt_label, rx, ry, resolved_tap)| QuadrantPoint {
-                            record_id,
-                            label: pt_label,
-                            x_norm: norm(rx, xlo, xhi),
-                            y_norm: norm(ry, ylo, yhi),
-                            raw_x: rx,
-                            raw_y: ry,
-                            on_tap: resolved_tap,
-                        },
-                    )
-                    .collect();
-                let res_label = self.eval_tmpl(label, ctx).unwrap_or_else(|_| label.clone());
-                let qlabels = quadrant_labels
-                    .clone()
-                    .filter(|v| v.len() == 4)
-                    .unwrap_or_else(|| {
-                        vec![
-                            "Q1".to_string(),
-                            "Q2".to_string(),
-                            "Q3".to_string(),
-                            "Q4".to_string(),
-                        ]
-                    });
+                let resolved = crate::primitives_space::evaluate_quadrant_board(
+                    &crate::primitives_space::QuadrantBoardEvalInput {
+                        rows: &rows,
+                        x_field,
+                        y_field,
+                        label,
+                        x_min: *x_min,
+                        x_max: *x_max,
+                        y_min: *y_min,
+                        y_max: *y_max,
+                        quadrant_labels: quadrant_labels.as_deref(),
+                        tone: *tone,
+                    },
+                    ctx,
+                    |item_ctx, _row| {
+                        on_tap
+                            .as_ref()
+                            .and_then(|b| self.resolve_binding(b, item_ctx).ok())
+                    },
+                );
                 self.push_node(
                     ir_node_id,
                     row_key,
                     FlatNodeKind::QuadrantBoard {
-                        label: res_label,
-                        quadrant_labels: qlabels,
-                        tone: *tone,
-                        points,
+                        label: resolved.label,
+                        quadrant_labels: resolved.quadrant_labels,
+                        tone: resolved.tone,
+                        points: resolved.points,
                     },
                     Vec::new(),
                 )
@@ -2120,37 +2026,25 @@ impl<'a> ArenaBuilder<'a> {
                 let resolved_stamp = on_stamp
                     .as_ref()
                     .and_then(|b| self.resolve_binding(b, ctx).ok());
-                let mut stamped_dates: std::collections::BTreeSet<String> =
-                    std::collections::BTreeSet::new();
-                for row in &rows {
-                    if let Some(d) = row.get(date_field).map(holm_value_to_date_iso) {
-                        if !d.is_empty() {
-                            stamped_dates.insert(d);
-                        }
-                    }
-                }
-                let cells: Vec<StampCell> = stamped_dates
-                    .iter()
-                    .map(|d| StampCell {
-                        date_iso: d.clone(),
-                        stamped: true,
-                        label: d.clone(),
-                    })
-                    .collect();
-                let count = cells.len() as u32;
+                let grid = crate::primitives_gamify::compute_stamp_grid(
+                    &rows,
+                    date_field,
+                    *target_count,
+                    ctx.clock,
+                );
                 self.push_node(
                     ir_node_id,
                     row_key,
                     FlatNodeKind::StampGrid {
                         title: res_title,
-                        target_count: target_count.unwrap_or(30).clamp(1, 366),
-                        current_streak: count,
-                        longest_streak: count,
+                        target_count: grid.target_count,
+                        current_streak: grid.current_streak,
+                        longest_streak: grid.longest_streak,
                         stamp_icon: stamp_icon
                             .clone()
                             .unwrap_or_else(|| "seal.fill".to_string()),
                         tone: *tone,
-                        cells,
+                        cells: grid.cells,
                         on_stamp: resolved_stamp,
                     },
                     Vec::new(),
@@ -2175,40 +2069,15 @@ impl<'a> ArenaBuilder<'a> {
                 let resolved_pick = on_pick
                     .as_ref()
                     .and_then(|b| self.resolve_binding(b, ctx).ok());
-                let candidates: Vec<PickerCandidate> = if let Some(opts) = options {
-                    opts.iter()
-                        .take(64)
-                        .enumerate()
-                        .map(|(i, s)| PickerCandidate {
-                            id: format!("opt_{i}"),
-                            label: s.clone(),
-                            value: s.clone(),
-                        })
-                        .collect()
-                } else if let Some(data_ref) = data {
-                    let rows = parse_query_data_ref(data_ref)
-                        .and_then(|qid| self.evaluated.rows(qid))
-                        .map(<[_]>::to_vec)
-                        .unwrap_or_default();
-                    rows.iter()
-                        .take(64)
-                        .enumerate()
-                        .map(|(i, row)| {
-                            let val = label_field
-                                .as_deref()
-                                .and_then(|f| row.get(f))
-                                .map(holm_value_to_display_str)
-                                .unwrap_or_else(|| format!("#{}", i + 1));
-                            PickerCandidate {
-                                id: derive_row_key(row, i),
-                                label: val.clone(),
-                                value: val,
-                            }
-                        })
-                        .collect()
-                } else {
-                    Vec::new()
-                };
+                let rows = data
+                    .as_deref()
+                    .and_then(parse_query_data_ref)
+                    .and_then(|qid| self.evaluated.rows(qid));
+                let candidates = crate::primitives_gamify::resolve_picker_candidates(
+                    options.as_deref(),
+                    rows,
+                    label_field.as_deref(),
+                );
                 self.push_node(
                     ir_node_id,
                     row_key,
@@ -2237,36 +2106,37 @@ impl<'a> ArenaBuilder<'a> {
                     .and_then(|qid| self.evaluated.rows(qid))
                     .map(<[_]>::to_vec)
                     .unwrap_or_default();
-                let mut items = Vec::with_capacity(rows.len());
-                for (idx, row) in rows.iter().enumerate() {
-                    let mut item_ctx = ctx.clone();
-                    if let Ok(fields) = holm_map_to_expr(row) {
-                        item_ctx.fields = fields;
+                let empty_thumbs = std::collections::BTreeSet::new();
+                let mut items = crate::primitives_gamify::build_media_gallery_items(
+                    &rows,
+                    media_field,
+                    caption.as_deref(),
+                    date_field.as_deref(),
+                    ctx.clock.tz_offset_secs,
+                    &empty_thumbs,
+                    |idx, row| {
+                        let mut item_ctx = ctx.clone();
+                        if let Ok(fields) = holm_map_to_expr(row) {
+                            item_ctx.fields = fields;
+                        }
+                        let _ = idx;
+                        on_tap
+                            .as_ref()
+                            .and_then(|b| self.resolve_binding(b, &item_ctx).ok())
+                    },
+                );
+                // If `caption` is a `{{...}}` template, resolve it against the row context.
+                if let Some(cap_tmpl) = caption.as_deref() {
+                    if cap_tmpl.contains("{{") || cap_tmpl.contains("expr(") {
+                        for (row, item) in rows.iter().zip(items.iter_mut()) {
+                            let mut item_ctx = ctx.clone();
+                            if let Ok(fields) = holm_map_to_expr(row) {
+                                item_ctx.fields = fields;
+                            }
+                            item.caption =
+                                self.eval_opt_tmpl(Some(cap_tmpl), &item_ctx).ok().flatten();
+                        }
                     }
-                    let record_id = derive_row_key(row, idx);
-                    let attachment_id = row
-                        .get(media_field)
-                        .and_then(holm_value_to_valid_attachment_id);
-                    let res_caption = self
-                        .eval_opt_tmpl(caption.as_deref(), &item_ctx)
-                        .ok()
-                        .flatten();
-                    let date_label = date_field
-                        .as_deref()
-                        .and_then(|f| row.get(f))
-                        .map(holm_value_to_date_iso)
-                        .filter(|s| !s.is_empty());
-                    let resolved_tap = on_tap
-                        .as_ref()
-                        .and_then(|b| self.resolve_binding(b, &item_ctx).ok());
-                    items.push(MediaGalleryItem {
-                        record_id,
-                        attachment_id,
-                        caption: res_caption,
-                        date_label,
-                        has_thumb: false,
-                        on_tap: resolved_tap,
-                    });
                 }
                 let is_empty = items.is_empty();
                 let children = if is_empty {
@@ -2400,51 +2270,6 @@ fn parse_expr_or_prefixed(input: &str) -> Result<Expr, ExprError> {
     match parse_prefixed_expr(input)? {
         Some(expr) => Ok(expr),
         None => parse_expr(input),
-    }
-}
-
-fn holm_value_to_date_iso(val: &HolmValue) -> String {
-    match val {
-        HolmValue::TimestampMs(ms) => chrono::DateTime::from_timestamp_millis(*ms)
-            .map(|dt| dt.format("%Y-%m-%d").to_string())
-            .unwrap_or_default(),
-        HolmValue::Text(s) => {
-            if s.len() >= 10 {
-                s[..10].to_string()
-            } else {
-                s.clone()
-            }
-        }
-        _ => String::new(),
-    }
-}
-
-fn holm_value_to_finite_f64(val: &HolmValue) -> Option<f64> {
-    match val {
-        HolmValue::Int(i) => Some(*i as f64),
-        HolmValue::Float(f) if f.is_finite() => Some(*f),
-        HolmValue::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
-        _ => None,
-    }
-}
-
-fn holm_value_to_display_str(val: &HolmValue) -> String {
-    match val {
-        HolmValue::Null => String::new(),
-        HolmValue::Text(s) => s.clone(),
-        other => other.to_string(),
-    }
-}
-
-fn holm_value_to_valid_attachment_id(val: &HolmValue) -> Option<String> {
-    let s = val.as_str()?.trim();
-    if s.len() == 64
-        && s.bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    {
-        Some(s.to_string())
-    } else {
-        None
     }
 }
 
