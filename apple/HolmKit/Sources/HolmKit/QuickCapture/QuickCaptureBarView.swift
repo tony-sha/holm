@@ -550,10 +550,11 @@ public struct QuickCaptureBarView: View {
         qaAnswer = nil
         polishedHeadline = nil
         showAmbiguousChoices = false
+        // Clear stale draft and intent immediately before debounce sleep so fast edits never reuse old LOG state (P1-2).
+        resolution = nil
+        intentResult = nil
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            resolution = nil
-            intentResult = nil
             lockedMode = nil
             isParsing = false
             return
@@ -569,11 +570,12 @@ public struct QuickCaptureBarView: View {
     @MainActor
     private func runClassifyAndParse(for text: String) async {
         if let activeTalkEngine {
-            if let classified = try? await activeTalkEngine.classifyTalkIntent(
-                islandId: islandId,
-                rawInput: text,
-                lockedMode: lockedMode
-            ) {
+            do {
+                let classified = try await activeTalkEngine.classifyTalkIntent(
+                    islandId: islandId,
+                    rawInput: text,
+                    lockedMode: lockedMode
+                )
                 guard !Task.isCancelled, inputText.trimmingCharacters(in: .whitespacesAndNewlines) == text else {
                     return
                 }
@@ -583,6 +585,19 @@ public struct QuickCaptureBarView: View {
                     isParsing = false
                     return
                 }
+            } catch {
+                guard !Task.isCancelled, inputText.trimmingCharacters(in: .whitespacesAndNewlines) == text else {
+                    return
+                }
+                // Fail closed: never fall back to LOG auto-save when intent classification fails (P1-2).
+                resolution = nil
+                intentResult = nil
+                showAmbiguousChoices = true
+                errorText = isEnglish
+                    ? "Could not confirm your intent right now — nothing was saved. Please pick Log or Ask."
+                    : "暂时无法识别意图，已安全暂停写入，请手动选择「记一笔」或「仅统计查询」。"
+                isParsing = false
+                return
             }
         }
         await runParse(for: text)
@@ -593,19 +608,19 @@ public struct QuickCaptureBarView: View {
         let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        // Clear stale draft & intent before async re-classify so old LOG intent is never reused (Review-P1-1).
+        // Clear stale draft & intent before async re-classify so old LOG intent is never reused (Review-P1-1 / P1-2).
         intentResult = nil
         var activeMode = lockedMode ?? .log
         if let activeTalkEngine {
-            let latest = try? await activeTalkEngine.classifyTalkIntent(
-                islandId: islandId,
-                rawInput: trimmed,
-                lockedMode: lockedMode
-            )
-            guard inputText.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else {
-                return
-            }
-            if let latest {
+            do {
+                let latest = try await activeTalkEngine.classifyTalkIntent(
+                    islandId: islandId,
+                    rawInput: trimmed,
+                    lockedMode: lockedMode
+                )
+                guard inputText.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else {
+                    return
+                }
                 intentResult = latest
                 if TalkIntentGuards.shouldShowAmbiguousChoices(result: latest) {
                     resolution = nil
@@ -613,6 +628,18 @@ public struct QuickCaptureBarView: View {
                     return
                 }
                 activeMode = lockedMode ?? latest.mode
+            } catch {
+                guard inputText.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else {
+                    return
+                }
+                // Fail closed: never default to LOG on classifier error (P1-2).
+                resolution = nil
+                intentResult = nil
+                showAmbiguousChoices = true
+                errorText = isEnglish
+                    ? "Could not confirm your intent right now — nothing was saved. Please pick Log or Ask."
+                    : "暂时无法识别意图，已安全暂停写入，请手动选择「记一笔」或「仅统计查询」。"
+                return
             }
         }
 

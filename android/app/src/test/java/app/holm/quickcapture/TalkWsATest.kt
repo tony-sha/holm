@@ -2,6 +2,7 @@ package app.holm.quickcapture
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -130,6 +131,22 @@ class TalkWsATest {
                     reasonEn = "Log",
                     locked = false,
                 ),
+            ),
+        )
+    }
+
+    @Test
+    fun classifyFailureFallbackFailsClosedAndNeverWrites() {
+        val fallback = TalkIntentGuards.safeFallbackIntentOnError()
+        assertNotEquals(FfiTalkMode.LOG, fallback.mode)
+        assertEquals(FfiIntentConfidence.AMBIGUOUS, fallback.confidence)
+        assertTrue(TalkIntentGuards.blocksDirectWrite(fallback))
+        assertTrue(TalkIntentGuards.shouldShowAmbiguousChoices(fallback))
+        assertFalse(
+            TalkIntentGuards.canCommitLogDraft(
+                draftRawInput = "咖啡 28",
+                submittedText = "咖啡 28",
+                latestIntent = fallback,
             ),
         )
     }

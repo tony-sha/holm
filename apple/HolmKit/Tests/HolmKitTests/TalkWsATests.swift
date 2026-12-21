@@ -147,4 +147,18 @@ struct TalkWsATests {
             latestIntent: logIntent
         ))
     }
+
+    @Test("Classifier failure fallback fails closed and never permits direct write (P1-2)")
+    func classifyFailureFallbackBlocksWrite() {
+        let fallback = TalkIntentGuards.safeFallbackIntentOnError()
+        #expect(fallback.mode != .log)
+        #expect(fallback.confidence == .ambiguous)
+        #expect(TalkIntentGuards.blocksDirectWrite(result: fallback))
+        #expect(TalkIntentGuards.shouldShowAmbiguousChoices(result: fallback))
+        #expect(!TalkIntentGuards.canCommitLogDraft(
+            draftRawInput: "咖啡 28",
+            submittedText: "咖啡 28",
+            latestIntent: fallback
+        ))
+    }
 }

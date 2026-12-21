@@ -1281,17 +1281,11 @@ fn build_draft_ir(
                             record_id: "args.record_id".to_string(),
                             data: BTreeMap::from([(
                                 sf.field_name.clone(),
-                                "args.value".to_string(),
+                                "args.target_group".to_string(),
                             )]),
                         }],
                     },
                 );
-                let default_group = sf
-                    .enum_values
-                    .as_deref()
-                    .and_then(|v| v.first())
-                    .map(|s| s.replace('\'', ""))
-                    .unwrap_or_else(|| "待办".to_string());
                 home_children.push(ViewNode {
                     id: "primary_kanban".to_string(),
                     column: None,
@@ -1306,7 +1300,10 @@ fn build_draft_ir(
                             action: "move_status".to_string(),
                             params: BTreeMap::from([
                                 ("record_id".to_string(), "{{item._id}}".to_string()),
-                                ("value".to_string(), format!("'{default_group}'")),
+                                (
+                                    "target_group".to_string(),
+                                    format!("{{{{item.{}}}}}", sf.field_name),
+                                ),
                             ]),
                         },
                         on_tap: None,

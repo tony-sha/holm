@@ -550,6 +550,18 @@ public enum TalkIntentGuards {
         }
         return true
     }
+
+    /// Fail-closed fallback when `classifyTalkIntent` throws: never returns `.log` (P1-2).
+    public static func safeFallbackIntentOnError() -> TalkIntentResult {
+        TalkIntentResult(
+            mode: .ask,
+            confidence: .ambiguous,
+            score: 0.0,
+            reasonZh: "暂时无法识别意图，已安全暂停写入，请手动选择「记一笔」或「仅统计查询」。",
+            reasonEn: "Could not confirm your intent right now — nothing was saved. Please pick Log or Ask.",
+            locked: false
+        )
+    }
 }
 
 /// Plain-language bilingual UI copy for the unified Talk entry bar (zero technical jargon).

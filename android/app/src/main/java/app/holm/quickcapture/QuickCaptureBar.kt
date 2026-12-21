@@ -153,18 +153,30 @@ fun QuickCaptureBar(
         delay(QuickCaptureConstants.PREVIEW_DEBOUNCE_MS)
 
         if (activeTalkEngine != null) {
-            val classified = runCatching {
+            val classified = try {
                 withContext(Dispatchers.IO) {
                     activeTalkEngine.classifyTalkIntent(islandId, trimmed, lockedMode)
                 }
-            }.getOrNull()
-            if (classified != null) {
-                intentResult = classified
-                if (classified.mode != FfiTalkMode.LOG || TalkIntentGuards.shouldShowAmbiguousChoices(classified)) {
-                    draft = null
-                    validation = null
-                    return@LaunchedEffect
+            } catch (err: CancellationException) {
+                throw err
+            } catch (_: Throwable) {
+                // Fail closed: never fall through to LOG auto-save on classifier exception (P1-2).
+                draft = null
+                validation = null
+                intentResult = null
+                showAmbiguousChoices = true
+                errorText = if (isChinese) {
+                    "暂时无法识别意图，已安全暂停写入，请手动选择「记一笔」或「仅统计查询」。"
+                } else {
+                    "Could not confirm your intent right now — nothing was saved. Please pick Log or Ask."
                 }
+                return@LaunchedEffect
+            }
+            intentResult = classified
+            if (classified.mode != FfiTalkMode.LOG || TalkIntentGuards.shouldShowAmbiguousChoices(classified)) {
+                draft = null
+                validation = null
+                return@LaunchedEffect
             }
         }
 
@@ -239,11 +251,24 @@ fun QuickCaptureBar(
     fun submitCurrent() {
         val trimmed = inputText.trim()
         if (trimmed.isEmpty()) return
-        // Re-classify synchronously against the exact submitted text before dispatching (Review-P1-1).
+        // Re-classify synchronously against the exact submitted text before dispatching (Review-P1-1 / P1-2).
         val latestIntent = if (activeTalkEngine != null) {
-            runCatching {
+            try {
                 activeTalkEngine.classifyTalkIntent(islandId, trimmed, lockedMode)
-            }.getOrNull()?.also { intentResult = it }
+                    .also { intentResult = it }
+            } catch (_: Throwable) {
+                // Fail closed: never default to LOG on classifier error (P1-2).
+                draft = null
+                validation = null
+                intentResult = null
+                showAmbiguousChoices = true
+                errorText = if (isChinese) {
+                    "暂时无法识别意图，已安全暂停写入，请手动选择「记一笔」或「仅统计查询」。"
+                } else {
+                    "Could not confirm your intent right now — nothing was saved. Please pick Log or Ask."
+                }
+                return
+            }
         } else {
             intentResult
         }

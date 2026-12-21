@@ -181,7 +181,7 @@ public struct HolmLightboxView: View {
             }
         }
         #if os(macOS)
-        .frame(minWidth: 560, minHeight: 440)
+        .frame(minWidth: 280, minHeight: 280)
         #endif
         .focusable()
         .onKeyPress(.escape) {

@@ -785,6 +785,42 @@ impl HolmStorage {
         })
     }
 
+    /// Collects all distinct 64-hex attachment IDs referenced by an island's `attachment_refs`
+    /// and its current HEAD `revisions.ir_json`, sorted deterministically.
+    pub fn list_island_attachment_ids(&self, island_id: &str) -> Result<Vec<String>> {
+        let inner = self.lock_inner()?;
+        let mut ids = std::collections::BTreeSet::new();
+        {
+            let mut stmt = inner.conn.prepare(
+                "SELECT DISTINCT attachment_id FROM attachment_refs WHERE island_id = ?1",
+            )?;
+            let rows = stmt.query_map(params![island_id], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                let id = row?;
+                if is_valid_attachment_id(&id) {
+                    ids.insert(id);
+                }
+            }
+        }
+        if let Some(ir_json) = inner
+            .conn
+            .query_row(
+                "SELECT r.ir_json
+                 FROM islands i
+                 JOIN revisions r ON r.rev_id = i.head_rev_id
+                 WHERE i.island_id = ?1",
+                params![island_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+        {
+            let mut ir_ids = std::collections::HashSet::new();
+            extract_hex64_attachment_ids(&ir_json, &mut ir_ids);
+            ids.extend(ir_ids);
+        }
+        Ok(ids.into_iter().collect())
+    }
+
     /// Reads verified attachment bytes (main image or JPEG thumbnail) from `root`, rejecting
     /// invalid IDs, symlinks, canonical path escapes, and oversized files.
     pub fn read_media_attachment_bytes(

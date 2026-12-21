@@ -382,12 +382,15 @@ object TalkIntentGuards {
         return true
     }
 
-    /** Formats a numeric QA metric cleanly without redundant `.0` tails. */
-    fun formatCleanQaNumber(value: Double): String {
-        if (!value.isFinite()) return ""
-        val asLong = value.toLong()
-        return if (value == asLong.toDouble()) asLong.toString() else String.format(java.util.Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
-    }
+    /** Fail-closed fallback when `classifyTalkIntent` throws: never returns `LOG` (P1-2). */
+    fun safeFallbackIntentOnError(): FfiTalkIntentResult = FfiTalkIntentResult(
+        mode = FfiTalkMode.ASK,
+        confidence = FfiIntentConfidence.AMBIGUOUS,
+        score = 0.0,
+        reasonZh = "暂时无法识别意图，已安全暂停写入，请手动选择「记一笔」或「仅统计查询」。",
+        reasonEn = "Could not confirm your intent right now — nothing was saved. Please pick Log or Ask.",
+        locked = false,
+    )
 }
 
 /** Plain-language bilingual UI copy for the unified Talk entry bar (zero technical jargon). */
