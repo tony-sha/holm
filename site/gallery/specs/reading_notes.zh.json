@@ -3,7 +3,7 @@
   "meta": {
     "island_id": "reading_notes",
     "name": "纸墨志读书笔记",
-    "description": "衬线排版读书记录、近 7 日阅读时长折线图与每日 21:00 阅读节律提醒",
+    "description": "衬线排版读书记录、近 7 日阅读时长折线图与每日 21:00 阅读提醒",
     "icon": "book.fill",
     "accent": "brown",
     "capabilities": ["local_storage"]

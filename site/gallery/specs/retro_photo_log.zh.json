@@ -1,0 +1,151 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "retro_photo_log",
+    "name": "复古像素随手拍",
+    "description": "复古掌机风格纯本地相册与像素打卡墙，零云端上传，图片仅保存在本机。",
+    "icon": "sparkles",
+    "accent": "green",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "retro_arcade",
+    "accent": "green",
+    "surface": "flat",
+    "typography": "mono",
+    "density": "comfortable",
+    "banner": "dots"
+  },
+  "reminders": [
+    {
+      "id": "photo_daily",
+      "title": "记录今日一帧",
+      "body": "留下一张只属于本机的日常快照，完成今日像素打卡。",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 20,
+        "minute": 0
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "shots": {
+        "label": "像素相片",
+        "fields": {
+          "caption": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "photo_id": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "taken_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          }
+        }
+      }
+    }
+  },
+  "state": {},
+  "queries": {
+    "all_shots": {
+      "entity": "shots",
+      "order_by": {
+        "expr": "taken_at",
+        "direction": "desc"
+      },
+      "limit": 60
+    },
+    "shots_summary": {
+      "entity": "shots",
+      "aggregate": {
+        "total_shots": "count()"
+      }
+    }
+  },
+  "views": {
+    "home": {
+      "id": "retro_home_page",
+      "type": "page",
+      "title": "复古像素随手拍",
+      "subtitle": "复古掌机 · 纯本地相册与打卡墙",
+      "desktop_layout": "two_column",
+      "children": [
+        {
+          "id": "retro_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "card_shot_count",
+              "type": "metric_card",
+              "label": "已收藏快照",
+              "value": "{{queries.shots_summary.total_shots}}",
+              "tone": "positive"
+            },
+            {
+              "id": "card_shot_privacy",
+              "type": "metric_card",
+              "label": "存储方式",
+              "value": "仅限本机",
+              "tone": "neutral"
+            }
+          ]
+        },
+        {
+          "id": "retro_gallery",
+          "type": "media_gallery",
+          "data": "queries.all_shots",
+          "media_field": "photo_id",
+          "caption": "{{item.caption}}",
+          "date_field": "taken_at",
+          "columns": 3,
+          "on_add": {
+            "action": "quick_log_shot"
+          }
+        },
+        {
+          "id": "retro_stamps",
+          "type": "stamp_grid",
+          "data": "queries.all_shots",
+          "date_field": "taken_at",
+          "title": "每日拍照打卡墙",
+          "target_count": 21,
+          "stamp_icon": "star.fill",
+          "tone": "positive",
+          "on_stamp": {
+            "action": "quick_log_shot"
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "quick_log_shot": {
+      "steps": [
+        {
+          "op": "insert_record",
+          "entity": "shots",
+          "data": {
+            "caption": "'今日像素快照'",
+            "photo_id": "''",
+            "taken_at": "now()"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "已记录今日一帧",
+          "tone": "positive"
+        }
+      ]
+    }
+  }
+}

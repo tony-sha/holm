@@ -663,6 +663,12 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func deleteIsland(islandId: String, nowMs: Int64) throws 
     
     /**
+     * Permanently deletes an island inside a single atomic transaction and unlinks orphaned local
+     * media files strictly post-commit under `attachments_root`, returning any skipped paths.
+     */
+    func deleteIslandWithAttachments(islandId: String, attachmentsRoot: String, nowMs: Int64) throws  -> [String]
+    
+    /**
      * Soft-deletes a single exact record identified by `(island_id, entity_id, record_id)`,
      * emitting a `record_delete` sync tombstone in `oplog`.
      */
@@ -765,7 +771,7 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func listCrossIslandGrants(sourceIslandId: String?) throws  -> [FfiCrossIslandGrant]
     
     /**
-     * Lists the 6 built-in curated gallery templates.
+     * Lists the curated built-in gallery templates (12 templates covering all 12 themes).
      */
     func listGalleryTemplates()  -> [FfiGalleryTemplateInfo]
     
@@ -1229,6 +1235,20 @@ open func deleteIsland(islandId: String, nowMs: Int64)throws   {try rustCallWith
 }
     
     /**
+     * Permanently deletes an island inside a single atomic transaction and unlinks orphaned local
+     * media files strictly post-commit under `attachments_root`, returning any skipped paths.
+     */
+open func deleteIslandWithAttachments(islandId: String, attachmentsRoot: String, nowMs: Int64)throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_delete_island_with_attachments(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(attachmentsRoot),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
      * Soft-deletes a single exact record identified by `(island_id, entity_id, record_id)`,
      * emitting a `record_delete` sync tombstone in `oplog`.
      */
@@ -1461,7 +1481,7 @@ open func listCrossIslandGrants(sourceIslandId: String?)throws  -> [FfiCrossIsla
 }
     
     /**
-     * Lists the 6 built-in curated gallery templates.
+     * Lists the curated built-in gallery templates (12 templates covering all 12 themes).
      */
 open func listGalleryTemplates() -> [FfiGalleryTemplateInfo]  {
     return try!  FfiConverterSequenceTypeFfiGalleryTemplateInfo.lift(try! rustCall() {
@@ -16831,6 +16851,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_delete_island() != 38040) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_delete_island_with_attachments() != 8745) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_delete_record() != 42781) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -16888,7 +16911,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_list_cross_island_grants() != 50631) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_holm_ffi_checksum_method_holmengine_list_gallery_templates() != 51036) {
+    if (uniffi_holm_ffi_checksum_method_holmengine_list_gallery_templates() != 39553) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_list_island_reminders() != 17207) {

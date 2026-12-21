@@ -112,7 +112,7 @@ pub const GALLERY_TEMPLATES: &[GalleryTemplateMeta] = &[
         slug: "caffeine_rhythm",
         style: ThemeStyle::BentoGlass,
         accent: "indigo",
-        zh_name: "柔光玻璃咖啡因节律",
+        zh_name: "柔光玻璃咖啡因追踪",
         en_name: "Caffeine Rhythm",
         zh_json: include_str!("../../../site/gallery/specs/caffeine_rhythm.zh.json"),
         en_json: include_str!("../../../site/gallery/specs/caffeine_rhythm.en.json"),
@@ -170,6 +170,24 @@ pub const GALLERY_TEMPLATES: &[GalleryTemplateMeta] = &[
         en_name: "Dinner Blind Box",
         zh_json: include_str!("../../../site/gallery/specs/dinner_wheel.zh.json"),
         en_json: include_str!("../../../site/gallery/specs/dinner_wheel.en.json"),
+    },
+    GalleryTemplateMeta {
+        slug: "vinyl_shelf",
+        style: ThemeStyle::FilmStudio,
+        accent: "red",
+        zh_name: "黑胶与书架陈列",
+        en_name: "Vinyl & Book Shelf",
+        zh_json: include_str!("../../../site/gallery/specs/vinyl_shelf.zh.json"),
+        en_json: include_str!("../../../site/gallery/specs/vinyl_shelf.en.json"),
+    },
+    GalleryTemplateMeta {
+        slug: "retro_photo_log",
+        style: ThemeStyle::RetroArcade,
+        accent: "green",
+        zh_name: "复古像素随手拍",
+        en_name: "Retro Photo Log",
+        zh_json: include_str!("../../../site/gallery/specs/retro_photo_log.zh.json"),
+        en_json: include_str!("../../../site/gallery/specs/retro_photo_log.en.json"),
     },
 ];
 
@@ -400,6 +418,11 @@ pub fn sanitize_ir_for_blueprint(
 }
 
 fn redact_in_place(target: &mut String, counter: &mut u32) {
+    if contains_sha256_or_local_media_path(target) {
+        *target = String::new();
+        *counter = counter.saturating_add(1);
+        return;
+    }
     let redacted = redact_snippet_tokens(target);
     if redacted != *target {
         *target = redacted;

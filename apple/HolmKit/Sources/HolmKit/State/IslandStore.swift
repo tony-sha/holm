@@ -600,13 +600,14 @@ public final class IslandStore {
         islandId: String,
         viewId: String = "home",
         params: [String: HolmValue] = [:],
-        viewState: [String: HolmValue]
+        viewState: [String: HolmValue],
+        formDraft: [String: HolmValue] = [:]
     ) async throws -> ActionOutcome {
         let outcome = try await engine.executeAction(
             islandId: islandId,
             actionId: invocation.actionId,
             args: invocation.args,
-            formDraft: [:],
+            formDraft: formDraft,
             viewId: viewId,
             params: params,
             viewState: viewState

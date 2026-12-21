@@ -1347,7 +1347,7 @@ public actor PreviewMockEngineClient: HolmEngineClient {
 
     public func listGalleryTemplates() async throws -> [GalleryTemplateInfo] {
         [
-            GalleryTemplateInfo(slug: "caffeine_rhythm", style: "bento_glass", accent: "amber", zhName: "咖啡因节律", enName: "Caffeine Rhythm"),
+            GalleryTemplateInfo(slug: "caffeine_rhythm", style: "bento_glass", accent: "amber", zhName: "咖啡因追踪", enName: "Caffeine Rhythm"),
             GalleryTemplateInfo(slug: "reading_notes", style: "editorial_paper", accent: "brown", zhName: "纸墨读书志", enName: "Reading Notes"),
             GalleryTemplateInfo(slug: "monthly_budget", style: "swiss_brutal", accent: "orange", zhName: "波普月度预算", enName: "Monthly Budget"),
             GalleryTemplateInfo(slug: "fitness_pr", style: "cyber_telemetry", accent: "cyan", zhName: "暗夜健身 PR", enName: "Fitness PR"),

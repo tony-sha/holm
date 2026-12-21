@@ -3,7 +3,10 @@ package app.holm.media
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -112,8 +115,17 @@ object LocalMediaProcessor {
 
         val sampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, MAX_MAIN_LONG_EDGE)
         val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
+        val orientation = runCatching {
+            ExifInterface(ByteArrayInputStream(rawBytes))
+                .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+        val rawDecoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
             ?: error("无法解码所选图片。")
+        val decoded = applyExifOrientation(rawDecoded, orientation)
+        if (decoded !== rawDecoded) {
+            rawDecoded.recycle()
+        }
 
         try {
             val mainBitmap = scaleDownIfNeeded(decoded, MAX_MAIN_LONG_EDGE)
@@ -134,6 +146,27 @@ object LocalMediaProcessor {
         } finally {
             decoded.recycle()
         }
+    }
+
+    private fun applyExifOrientation(src: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.postScale(-1f, 1f)
+            }
+            else -> return src
+        }
+        return Bitmap.createBitmap(src, 0, 0, src.width, src.height, matrix, true)
     }
 
     internal fun computeScaledSize(width: Int, height: Int, maxLongEdge: Int): Pair<Int, Int> {

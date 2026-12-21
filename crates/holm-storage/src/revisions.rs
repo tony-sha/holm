@@ -417,10 +417,37 @@ impl HolmStorage {
 
     /// Permanently delete an island and all of its dependent rows (`revision_branches`, `revisions`,
     /// `records`, `sync_pending_ops`, `attachment_refs`, unreferenced `media_attachments`, `islands`)
-    /// inside a single atomic transaction, and append an `island_delete` tombstone entry to `oplog`.
+    /// inside a single atomic transaction, append an `island_delete` tombstone entry to `oplog`,
+    /// and unlink any orphaned local media files strictly after commit when this storage has a
+    /// sibling `attachments/` directory.
     pub fn delete_island(&self, island_id: &str, now_ms: i64) -> Result<()> {
-        let _ = self.delete_island_with_orphans(island_id, now_ms)?;
+        let outcome = self.delete_island_with_orphans(island_id, now_ms)?;
+        if !outcome.orphan_paths.is_empty() {
+            if let Some(root) = self.attachments_root() {
+                if root.exists() {
+                    let _ = crate::attachments_v5::unlink_safe_paths(root, &outcome.orphan_paths);
+                }
+            }
+        }
         Ok(())
+    }
+
+    /// Permanently delete an island inside a single atomic transaction and unlink orphaned local
+    /// media files strictly post-commit under the caller-provided `attachments_root`.
+    pub fn delete_island_with_attachments(
+        &self,
+        attachments_root: &std::path::Path,
+        island_id: &str,
+        now_ms: i64,
+    ) -> Result<Vec<String>> {
+        let outcome = self.delete_island_with_orphans(island_id, now_ms)?;
+        if outcome.orphan_paths.is_empty() || !attachments_root.exists() {
+            return Ok(Vec::new());
+        }
+        Ok(crate::attachments_v5::unlink_safe_paths(
+            attachments_root,
+            &outcome.orphan_paths,
+        ))
     }
 
     /// Permanently delete an island inside a single atomic transaction and return any local media

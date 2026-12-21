@@ -1153,17 +1153,49 @@ public final class HolmAppModel {
         var didMutate = false
         for action in pending {
             guard store.islands.contains(where: { $0.islandId == action.islandId }) else { continue }
-            guard let actionId = action.actionId, !actionId.isEmpty else { continue }
-            let mappedArgs = action.args.mapValues { HolmValue.text($0) }
-            let invocation = ActionInvocation(actionId: actionId, args: mappedArgs)
-            if let outcome = try? await store.executeAction(
-                invocation,
-                islandId: action.islandId,
-                viewId: "home",
-                params: [:],
-                viewState: [:]
-            ), outcome.mutated {
-                didMutate = true
+            if let actionId = action.actionId, !actionId.isEmpty {
+                let mappedArgs = action.args.mapValues { HolmValue.text($0) }
+                let invocation = ActionInvocation(actionId: actionId, args: mappedArgs)
+                if let outcome = try? await store.executeAction(
+                    invocation,
+                    islandId: action.islandId,
+                    viewId: "home",
+                    params: [:],
+                    viewState: [:]
+                ), outcome.mutated {
+                    didMutate = true
+                }
+            } else if let rawNote = action.quickNote?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !rawNote.isEmpty {
+                let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                let tzOffsetSecs = Int32(TimeZone.current.secondsFromGMT())
+                guard let target = await quickCaptureTarget(for: action.islandId) else { continue }
+                guard let draft = try? await engineService.parseQuickCapture(
+                    islandId: action.islandId,
+                    entity: target.entity,
+                    inputText: rawNote,
+                    nowMs: nowMs,
+                    tzOffsetSecs: tzOffsetSecs
+                ) else {
+                    continue
+                }
+                let toastRequest = QuickCaptureUndoToastRequest.saved(
+                    summary: rawNote,
+                    isEnglish: appLanguage.isEnglish()
+                )
+                if draft.missingRequired.isEmpty {
+                    let saved = await saveQuickCaptureFields(
+                        draft.fields,
+                        islandId: action.islandId,
+                        entity: target.entity,
+                        toastRequest: toastRequest
+                    )
+                    if saved {
+                        didMutate = true
+                    }
+                } else {
+                    await submitMenuBarQuickNote(rawNote, for: action.islandId)
+                }
             }
         }
         if didMutate {
@@ -1310,37 +1342,132 @@ public final class HolmAppModel {
         return (first.entityId, hints)
     }
 
+    @discardableResult
     public func saveQuickCaptureFields(
         _ fields: [String: HolmValue],
         islandId: String,
         entity: String,
         toastRequest: QuickCaptureUndoToastRequest
-    ) async {
+    ) async -> Bool {
         await refreshCreateFormViewId(for: islandId)
-        if let createFormViewId = currentIslandCreateFormViewId {
-            await store.loadSheetView(RouteDestination(viewId: createFormViewId, params: [:]))
-            if let sheetArena = store.sheetArena {
-                for node in sheetArena.nodes {
-                    if case let .form(props) = node.kind, props.entity == entity || sheetArena.nodes.count > 0 {
-                        await store.triggerAction(
-                            ActionInvocation(actionId: props.submitActionId, args: [:]),
-                            overrideViewId: createFormViewId,
-                            extraDraftDefaults: fields
-                        )
-                        store.dismissSheet()
-                        store.showToast(
-                            ToastMessage(message: toastRequest.message, tone: .positive),
-                            duration: .seconds(4.0)
-                        )
-                        return
-                    }
+        guard let createFormViewId = currentIslandCreateFormViewId else {
+            store.showToast(
+                ToastMessage(
+                    message: appLanguage.isEnglish()
+                        ? "This island has no create form available for quick capture."
+                        : "当前小岛未找到可写入的新增表单，已保留你的输入。",
+                    tone: .critical
+                ),
+                duration: .seconds(4.0)
+            )
+            return false
+        }
+
+        let targetFormNode: (submitActionId: String, formNodeId: String)?
+        do {
+            let sheetArena = try await engineService.loadIslandSnapshot(
+                islandId: islandId,
+                viewId: createFormViewId,
+                params: [:],
+                viewState: [:]
+            )
+            var matched: (String, String)?
+            for node in sheetArena.nodes {
+                if case let .form(props) = node.kind, props.entity == entity {
+                    matched = (props.submitActionId, node.irNodeId)
+                    break
                 }
             }
+            targetFormNode = matched
+        } catch {
+            store.showToast(
+                ToastMessage(
+                    message: appLanguage.isEnglish()
+                        ? "Failed to load form: \(error.localizedDescription)"
+                        : "读取表单失败：\(error.localizedDescription)",
+                    tone: .critical
+                ),
+                duration: .seconds(4.0)
+            )
+            return false
         }
-        store.showToast(
-            ToastMessage(message: toastRequest.message, tone: .neutral),
-            duration: .seconds(4.0)
-        )
+
+        guard let targetFormNode else {
+            store.showToast(
+                ToastMessage(
+                    message: appLanguage.isEnglish()
+                        ? "No matching form found for \(entity). Your note was kept."
+                        : "未找到与「\(entity)」匹配的录入表单，已保留你的输入。",
+                    tone: .critical
+                ),
+                duration: .seconds(4.0)
+            )
+            return false
+        }
+
+        do {
+            let outcome = try await store.executeAction(
+                ActionInvocation(actionId: targetFormNode.submitActionId, args: [:]),
+                islandId: islandId,
+                viewId: createFormViewId,
+                params: [:],
+                viewState: [:],
+                formDraft: fields
+            )
+            guard outcome.succeeded, outcome.mutated, outcome.fieldErrors.isEmpty else {
+                let firstError = outcome.fieldErrors.first?.message
+                    ?? (appLanguage.isEnglish()
+                        ? "Could not save this entry. Please review in the form."
+                        : "未能保存这条记录，请检查字段或前往表单细改。")
+                store.showToast(
+                    ToastMessage(message: firstError, tone: .critical),
+                    duration: .seconds(4.0)
+                )
+                return false
+            }
+            if store.presentedSheet?.viewId == createFormViewId {
+                store.dismissSheet()
+            }
+            if store.currentIslandId == islandId {
+                await store.reloadCurrentIsland()
+            }
+            let inserted = outcome.insertedRecords
+            let toastMsg = ToastMessage(message: toastRequest.message, tone: .positive)
+            if inserted.isEmpty {
+                store.showToast(toastMsg, duration: .seconds(4.0))
+            } else {
+                let undoLabel = appLanguage.isEnglish() ? "Undo" : "撤回"
+                store.showToast(
+                    toastMsg,
+                    actionLabel: undoLabel,
+                    duration: .seconds(4.0)
+                ) { [weak self] in
+                    guard let self else { return }
+                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                    for rec in inserted {
+                        try? await self.engineService.deleteRecord(
+                            islandId: islandId,
+                            entityId: rec.entityId,
+                            recordId: rec.recordId,
+                            nowMs: nowMs
+                        )
+                    }
+                    await self.store.reloadCurrentIsland()
+                }
+            }
+            return true
+        } catch {
+            store.showToast(
+                ToastMessage(
+                    message: appLanguage.isEnglish()
+                        ? "Save failed: \(error.localizedDescription)"
+                        : "保存失败：\(error.localizedDescription)",
+                    tone: .critical
+                ),
+                duration: .seconds(4.0)
+            )
+            return false
+        }
     }
 
     // MARK: - macOS Menu Bar Sync

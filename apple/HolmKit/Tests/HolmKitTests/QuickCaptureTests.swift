@@ -299,4 +299,69 @@ struct QuickCaptureTests {
             }
         }
     }
+
+    @Test("P1-2: IslandStore.executeAction forwards formDraft and surfaces non-mutating failure honestly")
+    @MainActor
+    func executeActionForwardsFormDraftAndSurfacesFailure() async throws {
+        let mock = CapturingQuickCaptureEngine(outcome: ActionOutcome(
+            succeeded: false,
+            fieldErrors: [FieldError(field: "mg", message: "数值超出范围")],
+            mutated: false
+        ))
+        let store = IslandStore(engine: HolmEngineService(client: mock))
+        var mutatedCount = 0
+        store.onLocalMutated = { mutatedCount += 1 }
+
+        let outcome = try await store.executeAction(
+            ActionInvocation(actionId: "create_entry", args: [:]),
+            islandId: "caffeine",
+            viewId: "create",
+            viewState: [:],
+            formDraft: ["drink": .text("Latte"), "mg": .int(9999)]
+        )
+        let captured = await mock.lastFormDraft
+        #expect(captured["drink"] == .text("Latte"))
+        #expect(captured["mg"] == .int(9999))
+        #expect(!outcome.succeeded)
+        #expect(!outcome.mutated)
+        #expect(outcome.fieldErrors.count == 1)
+        #expect(mutatedCount == 0)
+    }
+}
+
+private actor CapturingQuickCaptureEngine: HolmEngineClient {
+    let outcome: ActionOutcome
+    var lastFormDraft: [String: HolmValue] = [:]
+
+    init(outcome: ActionOutcome) {
+        self.outcome = outcome
+    }
+
+    func listIslands() async throws -> [IslandSummary] { [] }
+    func loadIslandSnapshot(islandId: String, viewId: String, params: [String: HolmValue], viewState: [String: HolmValue], snapshotSeq: UInt64, nowMs: Int64, tzOffsetSecs: Int32) async throws -> ResolvedArena {
+        ResolvedArena(snapshotSeq: snapshotSeq, refreshPolicy: .onMutationOnly, rootIndex: 0, nodes: [])
+    }
+    func executeAction(islandId: String, actionId: String, args: [String: HolmValue], formDraft: [String: HolmValue], viewId: String, params: [String: HolmValue], viewState: [String: HolmValue], snapshotSeq: UInt64, nowMs: Int64, tzOffsetSecs: Int32) async throws -> ActionOutcome {
+        lastFormDraft = formDraft
+        return outcome
+    }
+    func beginShape(islandId: String?, targetIrNodeId: String?, userInstruction: String) async throws -> ShapeStep {
+        throw HolmEngineError.coreFailure("unused")
+    }
+    func stepShape(sessionId: String, rawLlmOutput: String) async throws -> ShapeStep {
+        throw HolmEngineError.coreFailure("unused")
+    }
+    func commitShape(sessionId: String) async throws -> RevisionInfo {
+        throw HolmEngineError.coreFailure("unused")
+    }
+    func discardShape(sessionId: String) async throws {}
+    func listRevisions(islandId: String) async throws -> [RevisionInfo] { [] }
+    func rollbackToRevision(islandId: String, revId: String) async throws -> RevisionInfo {
+        throw HolmEngineError.coreFailure("unused")
+    }
+    func exportIslandJson(islandId: String) async throws -> String { "{}" }
+    func deleteIsland(islandId: String, nowMs: Int64) async throws {}
+    func reorderIslands(orderedIslandIds: [String]) async throws {}
+    func deleteRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws {}
+    func restoreBuiltInSeeds() async throws -> [String] { [] }
 }

@@ -349,6 +349,7 @@ public struct ThemeStudioView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
             }
 
             knobPickerRow(title: isEnglish ? "Typography" : "字体气质") {
@@ -364,6 +365,7 @@ public struct ThemeStudioView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
             }
 
             knobPickerRow(title: isEnglish ? "Density" : "布局密度") {
@@ -379,6 +381,7 @@ public struct ThemeStudioView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
             }
 
             knobPickerRow(title: isEnglish ? "Ambient Banner" : "氛围头图") {
@@ -394,6 +397,7 @@ public struct ThemeStudioView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
             }
         }
         .padding(14)

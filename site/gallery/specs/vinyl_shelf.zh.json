@@ -5,16 +5,16 @@
     "name": "黑胶与书架陈列",
     "description": "用立体封面墙陈列唱片与藏书，搭配三列状态看板一键流转「想收 / 在听 / 已收」",
     "icon": "bookmark.fill",
-    "accent": "indigo",
+    "accent": "red",
     "capabilities": ["local_storage"]
   },
   "theme": {
-    "style": "bento_glass",
-    "accent": "indigo",
-    "surface": "glass",
-    "typography": "rounded",
+    "style": "film_studio",
+    "accent": "red",
+    "surface": "textured",
+    "typography": "serif",
     "density": "comfortable",
-    "banner": "wash"
+    "banner": "horizon"
   },
   "schema": {
     "entities": {

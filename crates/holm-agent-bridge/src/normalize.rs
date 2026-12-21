@@ -1654,6 +1654,15 @@ const PRIMITIVE_TYPES: &[&str] = &[
     "segmented_control",
     "form",
     "field_input",
+    "heatmap_grid",
+    "live_timer",
+    "timeline",
+    "cover_shelf",
+    "kanban_board",
+    "quadrant_board",
+    "stamp_grid",
+    "random_picker",
+    "media_gallery",
 ];
 
 /// Fixed alias table `(collapsed spelling, canonical type, implied chart_type)`.
@@ -1674,6 +1683,27 @@ const PRIMITIVE_ALIASES: &[(&str, &str, Option<&str>)] = &[
     ("row", "h_stack", None),
     ("column", "v_stack", None),
     ("card", "metric_card", None),
+    ("heatmap", "heatmap_grid", None),
+    ("calendarheatmap", "heatmap_grid", None),
+    ("timer", "live_timer", None),
+    ("pomodoro", "live_timer", None),
+    ("countdown", "live_timer", None),
+    ("stopwatch", "live_timer", None),
+    ("shelf", "cover_shelf", None),
+    ("bookshelf", "cover_shelf", None),
+    ("vinylshelf", "cover_shelf", None),
+    ("kanban", "kanban_board", None),
+    ("swimlane", "kanban_board", None),
+    ("quadrant", "quadrant_board", None),
+    ("quadrants", "quadrant_board", None),
+    ("stampwall", "stamp_grid", None),
+    ("stamps", "stamp_grid", None),
+    ("picker", "random_picker", None),
+    ("wheel", "random_picker", None),
+    ("blindbox", "random_picker", None),
+    ("gallery", "media_gallery", None),
+    ("photogallery", "media_gallery", None),
+    ("photos", "media_gallery", None),
 ];
 
 fn collapse(s: &str) -> String {
@@ -3399,6 +3429,94 @@ fn promote_segmented_options(map: &mut Map<String, Value>, path: &str, log: &mut
     }
 }
 
+fn rename_alias_key(
+    obj: &mut Map<String, Value>,
+    from: &str,
+    to: &str,
+    path: &str,
+    log: &mut RepairLog,
+) {
+    if !obj.contains_key(to) && obj.contains_key(from) {
+        if let Some(val) = obj.remove(from) {
+            if log.apply(
+                "alias_creative_primitive_field",
+                &join_key(path, to),
+                from,
+                to,
+            ) {
+                obj.insert(to.to_string(), val);
+            }
+        }
+    }
+}
+
+fn normalize_creative_primitive_fields(
+    obj: &mut Map<String, Value>,
+    node_type: &str,
+    path: &str,
+    log: &mut RepairLog,
+) {
+    let aliases: &[(&str, &str)] = match node_type {
+        "heatmap_grid" => &[
+            ("date_key", "date_field"),
+            ("timestamp_field", "date_field"),
+            ("day_field", "date_field"),
+            ("metric_field", "value_field"),
+            ("count_field", "value_field"),
+            ("range_days", "days"),
+            ("max_value", "scale_max"),
+        ],
+        "live_timer" => &[
+            ("duration_seconds", "default_seconds"),
+            ("seconds", "default_seconds"),
+            ("default_duration", "default_seconds"),
+            ("presets", "preset_seconds"),
+            ("preset_durations", "preset_seconds"),
+        ],
+        "timeline" => &[
+            ("date_key", "date_field"),
+            ("timestamp_field", "date_field"),
+            ("image_field", "media_field"),
+            ("photo_field", "media_field"),
+        ],
+        "cover_shelf" => &[
+            ("image_field", "cover_field"),
+            ("artwork_field", "cover_field"),
+            ("cols", "columns"),
+        ],
+        "kanban_board" => &[
+            ("column_field", "group_field"),
+            ("lane_field", "group_field"),
+            ("status_field", "group_field"),
+        ],
+        "quadrant_board" => &[("labels", "quadrant_labels"), ("title", "label")],
+        "stamp_grid" => &[
+            ("date_key", "date_field"),
+            ("timestamp_field", "date_field"),
+            ("target", "target_count"),
+            ("goal", "target_count"),
+            ("count", "target_count"),
+            ("icon", "stamp_icon"),
+        ],
+        "random_picker" => &[
+            ("choices", "options"),
+            ("items", "options"),
+            ("cta", "button_label"),
+            ("action_label", "button_label"),
+        ],
+        "media_gallery" => &[
+            ("image_field", "media_field"),
+            ("photo_field", "media_field"),
+            ("attachment_field", "media_field"),
+            ("cols", "columns"),
+        ],
+        _ => &[],
+    };
+    for &(from, to) in aliases {
+        rename_alias_key(obj, from, to, path, log);
+    }
+}
+
 fn normalize_view_node_json(
     node: &mut Value,
     _expected_type: Option<&str>,
@@ -3459,6 +3577,8 @@ fn normalize_view_node_json(
         .unwrap_or("node")
         .to_string();
 
+    normalize_creative_primitive_fields(obj, &node_type, path, log);
+
     if obj
         .get("id")
         .and_then(Value::as_str)
@@ -3475,7 +3595,17 @@ fn normalize_view_node_json(
     }
 
     // Promote shorthand string action bindings (`"action": "open_create"` -> `{"action": "open_create"}`).
-    for binding_key in ["action", "on_tap", "on_delete"] {
+    for binding_key in [
+        "action",
+        "on_tap",
+        "on_delete",
+        "on_day_tap",
+        "on_complete",
+        "on_move",
+        "on_stamp",
+        "on_pick",
+        "on_add",
+    ] {
         if let Some(Value::String(action_id)) = obj.get(binding_key).cloned() {
             if log.apply(
                 "repair_envelope_fields",
@@ -6777,5 +6907,54 @@ mod tests {
             .repairs
             .iter()
             .any(|r| r.code == "fold_sibling_action_params"));
+    }
+
+    #[test]
+    fn creative_primitives_normalize_type_and_field_aliases() {
+        let raw = json!({
+            "kind": "create_island",
+            "views": {
+                "home": {
+                    "id": "home",
+                    "type": "page",
+                    "title": "Demo",
+                    "children": [
+                        { "id": "hm", "type": "heatmap", "data": "queries.logs", "date_key": "ts", "range_days": 90, "on_day_tap": "open_day" },
+                        { "id": "tm", "type": "pomodoro", "duration_seconds": 1500, "presets": [300, 1500], "on_complete": "log_focus" },
+                        { "id": "kb", "type": "kanban", "data": "queries.tasks", "status_field": "stage", "title": "{{item.title}}", "on_move": "move_task" },
+                        { "id": "st", "type": "stamp_wall", "data": "queries.logs", "timestamp_field": "ts", "goal": 30, "on_stamp": "add_stamp" },
+                        { "id": "pk", "type": "blind_box", "choices": ["A", "B"], "cta": "Go", "on_pick": "pick_one" },
+                        { "id": "mg", "type": "photos", "data": "queries.pics", "photo_field": "img", "cols": 3, "on_add": "add_pic" }
+                    ]
+                }
+            }
+        });
+        let out = normalize_value(raw, &NormalizeContext::default());
+        let ch = out.value["views"]["home"]["children"]
+            .as_array()
+            .expect("children");
+        assert_eq!(ch[0]["type"], "heatmap_grid");
+        assert_eq!(ch[0]["date_field"], "ts");
+        assert_eq!(ch[0]["days"], 90);
+        assert_eq!(ch[0]["on_day_tap"]["action"], "open_day");
+        assert_eq!(ch[1]["type"], "live_timer");
+        assert_eq!(ch[1]["default_seconds"], 1500);
+        assert_eq!(ch[1]["preset_seconds"], json!([300, 1500]));
+        assert_eq!(ch[1]["on_complete"]["action"], "log_focus");
+        assert_eq!(ch[2]["type"], "kanban_board");
+        assert_eq!(ch[2]["group_field"], "stage");
+        assert_eq!(ch[2]["on_move"]["action"], "move_task");
+        assert_eq!(ch[3]["type"], "stamp_grid");
+        assert_eq!(ch[3]["date_field"], "ts");
+        assert_eq!(ch[3]["target_count"], 30);
+        assert_eq!(ch[3]["on_stamp"]["action"], "add_stamp");
+        assert_eq!(ch[4]["type"], "random_picker");
+        assert_eq!(ch[4]["options"], json!(["A", "B"]));
+        assert_eq!(ch[4]["button_label"], "Go");
+        assert_eq!(ch[4]["on_pick"]["action"], "pick_one");
+        assert_eq!(ch[5]["type"], "media_gallery");
+        assert_eq!(ch[5]["media_field"], "img");
+        assert_eq!(ch[5]["columns"], 3);
+        assert_eq!(ch[5]["on_add"]["action"], "add_pic");
     }
 }

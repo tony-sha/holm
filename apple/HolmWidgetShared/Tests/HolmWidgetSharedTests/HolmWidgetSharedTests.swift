@@ -137,4 +137,25 @@ struct HolmWidgetSharedTests {
         #expect(quickURL?.host == "island")
         #expect(quickURL?.path == "/daily_ledger/quick-log")
     }
+
+    @Test("P1-3: Quick-note-only pending action persists and drains intact for replay")
+    func quickNoteOnlyActionPersistsAndDrains() {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("holm-widget-qn-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let noteAction = PendingWidgetAction(
+            opId: "qn-001",
+            islandId: "caffeine_tracker",
+            actionId: nil,
+            args: [:],
+            quickNote: "冰美式 120mg"
+        )
+        #expect(WidgetSnapshotWriter.enqueuePendingAction(noteAction, in: dir))
+        let drained = WidgetSnapshotWriter.drainPendingActions(from: dir)
+        #expect(drained.count == 1)
+        #expect(drained.first?.actionId == nil)
+        #expect(drained.first?.quickNote == "冰美式 120mg")
+        #expect(drained.first?.islandId == "caffeine_tracker")
+    }
 }

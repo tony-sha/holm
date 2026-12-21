@@ -15,7 +15,7 @@
       "zh": {
         "name": "纸墨志读书笔记",
         "style_label": "纸墨志",
-        "tagline": "衬线排版与微点纸纹，近 7 日阅读时长折线图，配每日 21:00 节律提醒。",
+        "tagline": "衬线排版与微点纸纹，近 7 日阅读时长折线图，配每日 21:00 定时提醒。",
         "highlight": "折线图 · 每日 21:00",
         "preview_label": "打开只读预览"
       }
@@ -73,7 +73,7 @@
         "preview_label": "Open read-only preview"
       },
       "zh": {
-        "name": "柔光玻璃咖啡因节律",
+        "name": "柔光玻璃咖啡因追踪",
         "style_label": "柔光玻璃",
         "tagline": "磨砂渐变卡片，5 小时半衰期实时衰减、柱状图与每日 400 mg 上限提醒。",
         "highlight": "柱状图 · 400 mg 上限",
@@ -197,6 +197,46 @@
         "style_label": "和纸手账",
         "tagline": "温润和纸手账盲盒抽签，联动用餐时间轴与纯本地照片槽位。",
         "highlight": "盲盒抽签 · 时间轴",
+        "preview_label": "打开只读预览"
+      }
+    },
+    {
+      "slug": "vinyl_shelf",
+      "style": "film_studio",
+      "accent": "red",
+      "chart": "cover_shelf",
+      "en": {
+        "name": "Vinyl & Book Shelf",
+        "style_label": "Film Studio",
+        "tagline": "Film-darkroom cover showcase paired with a 3-lane collection Kanban board.",
+        "highlight": "Cover Shelf · Kanban",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "黑胶与书架陈列",
+        "style_label": "胶片暗房",
+        "tagline": "胶片暗房质感立体封面墙，搭配三列收藏状态看板一键流转。",
+        "highlight": "封面书架 · 泳道看板",
+        "preview_label": "打开只读预览"
+      }
+    },
+    {
+      "slug": "retro_photo_log",
+      "style": "retro_arcade",
+      "accent": "green",
+      "chart": "media_gallery",
+      "en": {
+        "name": "Retro Photo Log",
+        "style_label": "Retro Arcade",
+        "tagline": "Handheld-inspired local-only photo gallery paired with a daily pixel stamp wall.",
+        "highlight": "Media Gallery · Stamps",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "复古像素随手拍",
+        "style_label": "复古掌机",
+        "tagline": "复古掌机像素风格纯本地相册（零云端上传），联动每日拍照打卡墙。",
+        "highlight": "本地相册 · 像素打卡",
         "preview_label": "打开只读预览"
       }
     }

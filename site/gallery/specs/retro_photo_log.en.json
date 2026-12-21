@@ -1,0 +1,151 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "retro_photo_log",
+    "name": "Retro Photo Log",
+    "description": "Handheld-inspired local-only photo gallery and pixel check-in stamp wall with zero cloud uploads.",
+    "icon": "sparkles",
+    "accent": "green",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "retro_arcade",
+    "accent": "green",
+    "surface": "flat",
+    "typography": "mono",
+    "density": "comfortable",
+    "banner": "dots"
+  },
+  "reminders": [
+    {
+      "id": "photo_daily",
+      "title": "Capture today's frame",
+      "body": "Keep one local snapshot on your device and stamp today.",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 20,
+        "minute": 0
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "shots": {
+        "label": "Snapshots",
+        "fields": {
+          "caption": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "photo_id": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "taken_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          }
+        }
+      }
+    }
+  },
+  "state": {},
+  "queries": {
+    "all_shots": {
+      "entity": "shots",
+      "order_by": {
+        "expr": "taken_at",
+        "direction": "desc"
+      },
+      "limit": 60
+    },
+    "shots_summary": {
+      "entity": "shots",
+      "aggregate": {
+        "total_shots": "count()"
+      }
+    }
+  },
+  "views": {
+    "home": {
+      "id": "retro_home_page",
+      "type": "page",
+      "title": "Retro Photo Log",
+      "subtitle": "Retro Arcade · Local-only album & stamps",
+      "desktop_layout": "two_column",
+      "children": [
+        {
+          "id": "retro_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "card_shot_count",
+              "type": "metric_card",
+              "label": "Saved Shots",
+              "value": "{{queries.shots_summary.total_shots}}",
+              "tone": "positive"
+            },
+            {
+              "id": "card_shot_privacy",
+              "type": "metric_card",
+              "label": "Storage",
+              "value": "Local Only",
+              "tone": "neutral"
+            }
+          ]
+        },
+        {
+          "id": "retro_gallery",
+          "type": "media_gallery",
+          "data": "queries.all_shots",
+          "media_field": "photo_id",
+          "caption": "{{item.caption}}",
+          "date_field": "taken_at",
+          "columns": 3,
+          "on_add": {
+            "action": "quick_log_shot"
+          }
+        },
+        {
+          "id": "retro_stamps",
+          "type": "stamp_grid",
+          "data": "queries.all_shots",
+          "date_field": "taken_at",
+          "title": "Daily Photo Stamps",
+          "target_count": 21,
+          "stamp_icon": "star.fill",
+          "tone": "positive",
+          "on_stamp": {
+            "action": "quick_log_shot"
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "quick_log_shot": {
+      "steps": [
+        {
+          "op": "insert_record",
+          "entity": "shots",
+          "data": {
+            "caption": "'Daily pixel snap'",
+            "photo_id": "''",
+            "taken_at": "now()"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Captured today's frame",
+          "tone": "positive"
+        }
+      ]
+    }
+  }
+}

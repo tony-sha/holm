@@ -11,7 +11,7 @@ mod seed;
 mod sync;
 mod types;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -59,6 +59,7 @@ pub(crate) struct StorageInner {
 /// Thread-safe (`Send + Sync`) SQLite WAL hybrid storage engine for Holm.
 pub struct HolmStorage {
     inner: Mutex<StorageInner>,
+    attachments_root: Option<PathBuf>,
 }
 
 impl HolmStorage {
@@ -70,8 +71,23 @@ impl HolmStorage {
 
     /// Open or create a file-backed Holm SQLite database with an explicit HLC `node_id`.
     pub fn open_with_node_id<P: AsRef<Path>>(path: P, node_id: Option<&str>) -> Result<Self> {
-        let conn = Connection::open(path)?;
-        Self::from_connection(conn, node_id)
+        let p = path.as_ref();
+        let conn = Connection::open(p)?;
+        let default_attachments = p.parent().and_then(|parent| {
+            if parent.as_os_str().is_empty() {
+                None
+            } else {
+                Some(parent.join("attachments"))
+            }
+        });
+        let mut storage = Self::from_connection(conn, node_id)?;
+        storage.attachments_root = default_attachments;
+        Ok(storage)
+    }
+
+    /// Returns the default sibling `attachments/` directory for file-backed databases, if any.
+    pub fn attachments_root(&self) -> Option<&Path> {
+        self.attachments_root.as_deref()
     }
 
     /// Open a fresh in-memory Holm SQLite database (ideal for tests and ephemeral sandboxes).
@@ -106,6 +122,7 @@ impl HolmStorage {
                 clock,
                 ulid: MonotonicUlid::default(),
             }),
+            attachments_root: None,
         })
     }
 
@@ -120,6 +137,7 @@ impl HolmStorage {
                 clock,
                 ulid: MonotonicUlid::default(),
             }),
+            attachments_root: None,
         })
     }
 
@@ -161,6 +179,7 @@ impl HolmStorage {
                 clock: inner.clock.clone(),
                 ulid: inner.ulid.clone(),
             }),
+            attachments_root: None,
         })
     }
 

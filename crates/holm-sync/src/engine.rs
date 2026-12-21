@@ -507,6 +507,7 @@ pub fn ingest_remote_blobs(
     }
 
     // Stage B: Single atomic SQLite transaction — global sort + fixed-point replay.
+    let mut orphan_attachment_paths: Vec<String> = Vec::new();
     let mut report = storage.sync_transaction::<SyncApplyReport, SyncError, _>(|tx| {
         let mut report = SyncApplyReport {
             blob_failures,
@@ -603,6 +604,7 @@ pub fn ingest_remote_blobs(
             warnings: Vec::new(),
             applied_count: 0,
             skipped_count: 0,
+            orphan_attachment_paths: Vec::new(),
         };
 
         // Fixed-point loop: process revision_commits first, then record ops, repeating while
@@ -691,8 +693,18 @@ pub fn ingest_remote_blobs(
         report.quarantined_rev_ids = ctx.quarantined_revs.into_iter().collect();
         report.new_fork_branch_rev_ids = ctx.new_fork_revs.into_iter().collect();
         report.warnings.extend(ctx.warnings);
+        orphan_attachment_paths = ctx.orphan_attachment_paths;
         Ok(report)
     })?;
+
+    // Unlink orphaned local media attachments strictly after SQLite sync commit.
+    if !orphan_attachment_paths.is_empty() {
+        if let Some(root) = storage.attachments_root() {
+            if root.exists() {
+                let _ = holm_storage::unlink_safe_paths(root, &orphan_attachment_paths);
+            }
+        }
+    }
 
     // Stage C: Apply global Shaper Memory ops atomically using HLC LWW + revivable soft delete.
     if !memory_decoded.is_empty() {
@@ -974,6 +986,7 @@ struct ReplayContext {
     warnings: Vec<String>,
     applied_count: u64,
     skipped_count: u64,
+    orphan_attachment_paths: Vec<String>,
 }
 
 fn check_clock_skew(op: &CandidateOp, now_ms: i64, ctx: &mut ReplayContext) {
@@ -1418,13 +1431,14 @@ fn apply_island_delete(
     _payload: &IslandDeletePayload,
     ctx: &mut ReplayContext,
 ) -> Result<OpStepOutcome> {
-    let deleted = tx.delete_island_rows(&op.island_id)?;
+    let outcome = tx.delete_island_rows_with_orphans(&op.island_id)?;
+    ctx.orphan_attachment_paths.extend(outcome.orphan_paths);
     ctx.new_islands.remove(&op.island_id);
     ctx.schema_updated_islands.remove(&op.island_id);
     ctx.touched_records
         .retain(|(island_id, _, _)| island_id != &op.island_id);
     ctx.affected_islands.insert(op.island_id.clone());
-    if deleted {
+    if outcome.deleted {
         Ok(OpStepOutcome::Applied)
     } else {
         Ok(OpStepOutcome::SkippedDuplicate)

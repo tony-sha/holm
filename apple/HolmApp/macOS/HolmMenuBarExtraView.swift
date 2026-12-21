@@ -63,7 +63,9 @@ public struct HolmMenuBarExtraView: View {
                                     Text(item.label)
                                         .font(.caption.weight(.medium))
                                         .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
                                 }
+                                .padding(.horizontal, 2)
                                 .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.borderedProminent)
@@ -90,7 +92,7 @@ public struct HolmMenuBarExtraView: View {
             footerView
         }
         .padding(DesignTokens.Spacing.md)
-        .frame(width: 332)
+        .frame(width: 376)
         .onAppear {
             if appModel.menuBarSnapshot == nil {
                 Task {

@@ -13,7 +13,7 @@ Layout produced
   * build settings come from apple/Config/Base.xcconfig, which `#include?`s the gitignored
     apple/Config/LocalSigning.xcconfig. Conditional App Group entitlements stay empty (`""`) by
     default so Personal Team / Simulator / `CODE_SIGNING_ALLOWED=NO` builds succeed out of the box.
-  * PrivacyInfo.xcprivacy under apple/HolmApp/Resources/ is automatically picked up by the
+  * PrivacyInfo.xcprivacy under apple/HolmApp/iOS/ is automatically picked up by the
     synchronized root group for both Holm and HolmMac when present.
 
 Usage:

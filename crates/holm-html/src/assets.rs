@@ -238,7 +238,7 @@ pub const STATIC_CSS: &str = r#":root {
   --font-heading: var(--font-serif);
   --font-body: var(--font-sans);
   --pie-2: #5b6d5b;
-  --pie-3: #b07d3c;
+  --pie-3: #7f5318;
   --pie-4: #4c5c78;
   --pie-5: #7d4e57;
   --pie-6: #6b5b4f;
@@ -859,7 +859,7 @@ pub const STATIC_CSS: &str = r#":root {
   --font-heading: var(--font-serif);
   --font-body: var(--font-sans);
   --pie-2: #525b66;
-  --pie-3: #b07d3c;
+  --pie-3: #7f5318;
   --pie-4: #3d5a66;
   --pie-5: #6d4c52;
   --pie-6: #5e5650;
@@ -871,7 +871,7 @@ pub const STATIC_CSS: &str = r#":root {
   --hm-l4: #9e2a2b;
   --hm-r: 1px;
 }
-:root.theme-film-studio .holm-timeline-date { color: #b07d3c; font-weight: 600; letter-spacing: 0.05em; }
+:root.theme-film-studio .holm-timeline-date { color: #7f5318; font-weight: 600; letter-spacing: 0.05em; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]).theme-film-studio {
     --bg-surface: #120f0f;
@@ -2032,17 +2032,21 @@ html, body {
 .holm-hm-grid {
   display: grid;
   grid-auto-flow: column;
-  grid-template-rows: repeat(7, 13px);
-  grid-auto-columns: 13px;
-  gap: 4px;
-  width: max-content;
+  grid-template-rows: repeat(7, minmax(14px, 18px));
+  grid-auto-columns: minmax(14px, 1fr);
+  gap: 5px;
+  width: 100%;
+  align-items: center;
 }
 .holm-hm-cell {
   appearance: none;
   border: 1px solid rgba(120, 120, 128, 0.14);
   padding: 0;
-  width: 13px;
-  height: 13px;
+  width: 100%;
+  min-width: 14px;
+  height: 100%;
+  min-height: 14px;
+  aspect-ratio: 1 / 1;
   border-radius: var(--hm-r, 3px);
   background: var(--hm-l0, var(--bg-subtle));
   cursor: pointer;

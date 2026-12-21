@@ -13,7 +13,7 @@ public struct QuickCaptureBarView: View {
     public let aiProvider: OnDeviceLightAiProvider
     public let isEnglish: Bool
     public let compact: Bool
-    public let onSave: @MainActor ([String: HolmValue], QuickCaptureUndoToastRequest) async -> Void
+    public let onSave: @MainActor ([String: HolmValue], QuickCaptureUndoToastRequest) async -> Bool
     public let onOpenForm: (([String: HolmValue]) -> Void)?
 
     @State private var inputText: String = ""
@@ -32,7 +32,7 @@ public struct QuickCaptureBarView: View {
         aiProvider: OnDeviceLightAiProvider = OnDeviceLightAiProvider(),
         isEnglish: Bool = HolmKitL10n.isEnglish(),
         compact: Bool = false,
-        onSave: @escaping @MainActor ([String: HolmValue], QuickCaptureUndoToastRequest) async -> Void,
+        onSave: @escaping @MainActor ([String: HolmValue], QuickCaptureUndoToastRequest) async -> Bool,
         onOpenForm: (([String: HolmValue]) -> Void)? = nil
     ) {
         self.islandId = islandId
@@ -253,9 +253,15 @@ public struct QuickCaptureBarView: View {
             summary: trimmed,
             isEnglish: isEnglish
         )
-        await onSave(payload, toastRequest)
+        let saved = await onSave(payload, toastRequest)
         isSaving = false
-        clearInput()
+        if saved {
+            clearInput()
+        } else {
+            errorText = isEnglish
+                ? "Could not save right now. Your note was kept so you can try again or edit in the form."
+                : "暂时未能保存，已保留你的输入，可重试或点“去表单细改”。"
+        }
     }
 
     private func clearInput() {

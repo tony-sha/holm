@@ -545,7 +545,7 @@ public enum DesignTokens {
             ("#F6F1E7", "#FBF8F1", 1.0, "#EDE6D6", "#231F1A", "#5E564B", "#635B4F",
              "#8C3B2B", "#FFFFFF", "#D8CFC0", 1.0, 1.0, "#5E564B", 0.18,
              2, 4, 4, 0, 0, false, true, false, false, false, .serif, .default,
-             ["#8C3B2B", "#5B6D5B", "#B07D3C", "#4C5C78", "#7D4E57", "#6B5B4F", "#8A8174"])
+             ["#8C3B2B", "#5B6D5B", "#7F5318", "#4C5C78", "#7D4E57", "#6B5B4F", "#8A8174"])
         case (.editorialPaper, true):
             ("#1B1814", "#24201A", 1.0, "#2D2820", "#EFE8DA", "#BDB3A2", "#A89E8E",
              "#E29578", "#1B1814", "#3C352B", 1.0, 1.0, "#EFE8DA", 0.12,
@@ -851,7 +851,8 @@ public enum DesignTokens {
     public static func curatedAccentHexPair(named name: String, isDark: Bool) -> (accent: String, fg: String) {
         if isDark {
             switch name.lowercased() {
-            case "amber", "orange": return ("#FB923C", "#141414")
+            case "amber": return ("#F59E0B", "#14120A")
+            case "orange": return ("#FB923C", "#141414")
             case "emerald", "green": return ("#34D399", "#0A1410")
             case "indigo": return ("#818CF8", "#10131C")
             case "blue": return ("#60A5FA", "#0B1929")
@@ -862,12 +863,14 @@ public enum DesignTokens {
             case "pink": return ("#F472B6", "#1C0D16")
             case "purple": return ("#C084FC", "#160E21")
             case "brown": return ("#D6A47C", "#1B140F")
-            case "gray", "neutral": return ("#D4D4D8", "#141416")
+            case "gray": return ("#A1A1AA", "#141416")
+            case "neutral": return ("#E4E4E7", "#141416")
             default: return ("#409CFF", "#0B1929")
             }
         } else {
             switch name.lowercased() {
-            case "amber", "orange": return ("#B43C0B", "#FFFFFF")
+            case "amber": return ("#8F5C00", "#FFFFFF")
+            case "orange": return ("#C2410C", "#FFFFFF")
             case "emerald": return ("#047857", "#FFFFFF")
             case "green": return ("#15803D", "#FFFFFF")
             case "indigo": return ("#4338CA", "#FFFFFF")
@@ -879,7 +882,8 @@ public enum DesignTokens {
             case "pink": return ("#BE185D", "#FFFFFF")
             case "purple": return ("#7E22CE", "#FFFFFF")
             case "brown": return ("#78350F", "#FFFFFF")
-            case "gray", "neutral": return ("#3F3F46", "#FFFFFF")
+            case "gray": return ("#52525B", "#FFFFFF")
+            case "neutral": return ("#1F2937", "#FFFFFF")
             default: return ("#0066CC", "#FFFFFF")
             }
         }

@@ -206,6 +206,23 @@ impl HolmEngine {
             global_soft_limit_exceeded: summary.global_soft_limit_exceeded,
         })
     }
+
+    /// Permanently deletes an island inside a single atomic transaction and unlinks orphaned local
+    /// media files strictly post-commit under `attachments_root`, returning any skipped paths.
+    pub fn delete_island_with_attachments(
+        &self,
+        island_id: String,
+        attachments_root: String,
+        now_ms: i64,
+    ) -> Result<Vec<String>, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        let skipped = storage.delete_island_with_attachments(
+            Path::new(&attachments_root),
+            &island_id,
+            now_ms,
+        )?;
+        Ok(skipped)
+    }
 }
 
 #[cfg(test)]
@@ -287,5 +304,93 @@ mod tests {
         assert_eq!(gc.removed_files, 2);
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn delete_island_with_attachments_removes_orphaned_files_post_commit() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let base_dir = std::env::temp_dir().join(format!("holm_ffi_del_island_{nanos}"));
+        let attach_dir = base_dir.join("attachments");
+        std::fs::create_dir_all(&attach_dir).unwrap();
+        let db_path = base_dir.join("holm.sqlite");
+
+        let engine = HolmEngine::open(db_path.to_string_lossy().into_owned()).unwrap();
+        let seed_json = include_str!("../../../seeds/habit_pulse.json");
+        let island_id = engine.install_seed_if_empty(seed_json.to_string()).unwrap();
+
+        let saved = engine
+            .save_media_attachment(
+                attach_dir.to_string_lossy().into_owned(),
+                MIN_JPEG.to_vec(),
+                MIN_JPEG.to_vec(),
+                320,
+                240,
+                1_000,
+            )
+            .unwrap();
+        let main_file = attach_dir.join(&saved.rel_path);
+        let thumb_file = attach_dir.join(&saved.thumb_path);
+        assert!(main_file.exists());
+        assert!(thumb_file.exists());
+
+        engine
+            .bind_media_attachment(
+                island_id.clone(),
+                "habit".to_string(),
+                "rec_1".to_string(),
+                "note".to_string(),
+                saved.attachment_id.clone(),
+                1_000,
+            )
+            .unwrap();
+
+        // Deleting via default `delete_island` must also unlink sibling `attachments/` orphans post-commit.
+        engine.delete_island(island_id, 2_000).unwrap();
+        assert!(!main_file.exists(), "main image leaked after delete_island");
+        assert!(
+            !thumb_file.exists(),
+            "thumb image leaked after delete_island"
+        );
+        assert_eq!(engine.get_media_usage(None).unwrap().attachment_count, 0);
+
+        // Also test explicit `delete_island_with_attachments` with a custom root.
+        let custom_dir = base_dir.join("custom_attachments");
+        std::fs::create_dir_all(&custom_dir).unwrap();
+        let island_id2 = engine.install_seed_if_empty(seed_json.to_string()).unwrap();
+        let saved2 = engine
+            .save_media_attachment(
+                custom_dir.to_string_lossy().into_owned(),
+                MIN_JPEG.to_vec(),
+                MIN_JPEG.to_vec(),
+                320,
+                240,
+                3_000,
+            )
+            .unwrap();
+        engine
+            .bind_media_attachment(
+                island_id2.clone(),
+                "habit".to_string(),
+                "rec_2".to_string(),
+                "note".to_string(),
+                saved2.attachment_id,
+                3_000,
+            )
+            .unwrap();
+        let skipped = engine
+            .delete_island_with_attachments(
+                island_id2,
+                custom_dir.to_string_lossy().into_owned(),
+                4_000,
+            )
+            .unwrap();
+        assert!(skipped.is_empty(), "unexpected skipped paths: {skipped:?}");
+        assert!(!custom_dir.join(&saved2.rel_path).exists());
+        assert!(!custom_dir.join(&saved2.thumb_path).exists());
+
+        let _ = std::fs::remove_dir_all(&base_dir);
     }
 }

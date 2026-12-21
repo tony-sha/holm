@@ -223,26 +223,28 @@ public struct HolmStampGridView: View {
             }
             onStamp?(cell)
         } label: {
-            VStack(spacing: 3) {
+            VStack(spacing: 2) {
                 if cell.stamped || isJustStamped {
                     Image(systemName: props.stampIcon)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(effectiveTint)
                         .rotationEffect(.degrees(isJustStamped ? -8 : 0))
                         .scaleEffect(isJustStamped ? 1.15 : 1.0)
                 } else {
                     Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(.tertiary)
                 }
                 Text(cell.label)
                     .font(.system(size: 9, weight: .medium, design: .monospaced))
                     .foregroundStyle(cell.stamped ? effectiveTint : .secondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            .frame(maxWidth: .infinity)
-            .aspectRatio(1, contentMode: .fit)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 2)
+            .frame(maxWidth: .infinity, minHeight: 46)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(cell.stamped ? effectiveTint.opacity(0.14) : Color.primary.opacity(0.02))

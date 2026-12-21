@@ -2,7 +2,7 @@
   "ir_version": "0.5",
   "meta": {
     "island_id": "caffeine_rhythm",
-    "name": "柔光玻璃咖啡因节律",
+    "name": "柔光玻璃咖啡因追踪",
     "description": "磨砂渐变卡片实时估算体内咖啡因半衰期残留、柱状图趋势与上限阈值提醒",
     "icon": "cup.and.saucer.fill",
     "accent": "indigo",
@@ -119,7 +119,7 @@
     "home": {
       "id": "home_page",
       "type": "page",
-      "title": "柔光玻璃咖啡因节律",
+      "title": "柔光玻璃咖啡因追踪",
       "subtitle": "5 小时半衰期代谢追踪",
       "desktop_layout": "two_column",
       "toolbar": [

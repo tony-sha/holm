@@ -245,6 +245,11 @@ public final class GlobalHotkeyManager {
             handles.hotKeyRef = hotKeyRef
             isRegistered = true
         } else {
+            handles.removeHandler()
+            if let box = callbackBox {
+                box.release()
+                callbackBox = nil
+            }
             lastErrorMessage = HotkeyShortcut.friendlyErrorMessage(for: status)
         }
     }

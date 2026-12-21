@@ -20,7 +20,7 @@
     {
       "id": "mood_evening",
       "title": "记下今天的心情",
-      "body": "留下一枚安静的心情像素，慢慢看见自己的节律。",
+      "body": "留下一枚安静的心情像素，慢慢看见自己的情绪变化。",
       "target_view_id": "home",
       "enabled": true,
       "rule": {
@@ -79,7 +79,7 @@
       "id": "mood_home_page",
       "type": "page",
       "title": "心情像素年历",
-      "subtitle": "森系茶室 · 90 天情绪节律",
+      "subtitle": "森系茶室 · 90 天情绪记录",
       "desktop_layout": "two_column",
       "children": [
         {

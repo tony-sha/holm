@@ -446,8 +446,13 @@ pub fn build_patch_user_prompt(
     } else {
         String::new()
     };
+    let creative_hint = if wants_creative_primitives(instruction) {
+        format!("\n\n{CREATIVE_PRIMITIVES_GUIDE}")
+    } else {
+        String::new()
+    };
     Ok(format!(
-        "请根据以下脱敏后的岛屿上下文与合成示例数据（非真实用户记录），输出一个合法的 `ShapeOutput` (`kind: \"patch\"`) JSON：\n\n```json\n{json}\n```{theme_hint}"
+        "请根据以下脱敏后的岛屿上下文与合成示例数据（非真实用户记录），输出一个合法的 `ShapeOutput` (`kind: \"patch\"`) JSON：\n\n```json\n{json}\n```{theme_hint}{creative_hint}"
     ))
 }
 
@@ -788,16 +793,96 @@ pub fn build_refine_user_prompt(
     } else {
         String::new()
     };
+    let creative_hint = if wants_creative_primitives(follow_up_instruction) {
+        format!("\n\n{CREATIVE_PRIMITIVES_GUIDE}")
+    } else {
+        String::new()
+    };
     Ok(format!(
-        "请基于当前预览版 IR 上下文与前序指令历史，叠加完成本轮追问微调需求，并输出一个合法的 `ShapeOutput` (`kind: \"patch\"`) JSON（切勿包含真实用户记录）：\n\n```json\n{json}\n```{theme_hint}"
+        "请基于当前预览版 IR 上下文与前序指令历史，叠加完成本轮追问微调需求，并输出一个合法的 `ShapeOutput` (`kind: \"patch\"`) JSON（切勿包含真实用户记录）：\n\n```json\n{json}\n```{theme_hint}{creative_hint}"
     ))
+}
+
+/// Compact on-demand schema guide for the 9 v0.4.0 creative primitives (strictly <= 180 tokens).
+/// Only appended to user prompts when matching keywords appear; never touches `SHAPER_SYSTEM_PROMPT`.
+pub const CREATIVE_PRIMITIVES_GUIDE: &str = "可选原语:\n\
+- heatmap_grid: data,date_field,value_field?,days?,on_day_tap?\n\
+- live_timer: mode(countdown|stopwatch),default_seconds,preset_seconds?,on_complete?\n\
+- timeline: data,date_field,title,subtitle?,media_field?,on_tap?\n\
+- cover_shelf: data,title,cover_field?,columns(2..5)?,on_tap?\n\
+- kanban_board: data,group_field(enum),title,on_move\n\
+- quadrant_board: data,x_field,y_field,label,quadrant_labels[4]?\n\
+- stamp_grid: data,date_field,target_count(1..366)?,on_stamp?\n\
+- random_picker: options[]|data+label_field,style(wheel|blind_box)?,on_pick?\n\
+- media_gallery: data,media_field,caption?,columns(2..4)?,on_add?";
+
+/// Returns `true` when the user prompt requests one of the 9 v0.4.0 creative interactive primitives.
+#[must_use]
+pub fn wants_creative_primitives(instruction: &str) -> bool {
+    let lower = instruction.to_ascii_lowercase();
+    const KEYWORDS: &[&str] = &[
+        "热力图",
+        "像素年历",
+        "像素格",
+        "番茄",
+        "计时",
+        "倒计时",
+        "秒表",
+        "专注时钟",
+        "时间轴",
+        "书架",
+        "黑胶",
+        "唱片",
+        "封面墙",
+        "看板",
+        "泳道",
+        "四象限",
+        "象限",
+        "印章",
+        "盖章",
+        "打卡墙",
+        "抽签",
+        "转盘",
+        "盲盒",
+        "照片",
+        "相册",
+        "画廊",
+        "heatmap",
+        "pixel",
+        "pomodoro",
+        "timer",
+        "stopwatch",
+        "countdown",
+        "timeline",
+        "shelf",
+        "vinyl",
+        "cover_shelf",
+        "kanban",
+        "swimlane",
+        "quadrant",
+        "stamp",
+        "picker",
+        "wheel",
+        "blind box",
+        "blind_box",
+        "photo",
+        "gallery",
+        "album",
+        "media_gallery",
+    ];
+    KEYWORDS.iter().any(|kw| lower.contains(kw))
 }
 
 /// Builds the `user_prompt` for `CreateIsland` mode (L3).
 pub fn build_create_user_prompt(instruction: &str) -> String {
     let theme_guide = theme_normalize::THEME_SELECTION_GUIDE;
+    let creative_hint = if wants_creative_primitives(instruction) {
+        format!("\n7. {CREATIVE_PRIMITIVES_GUIDE}")
+    } else {
+        String::new()
+    };
     format!(
-        "请根据以下需求从零构建一个完整的 Holm 岛屿 IR v0.5，并输出合法的 `ShapeOutput` (`kind: \"create_island\"`) JSON：\n\n用户需求：{instruction}\n\n要求：\n1. 必须包含 `views.home`，且所有 `ViewNode.id` 全局唯一。\n2. `List` 必须提供非空 `empty_state`，且禁止 `List` 嵌套 `List`。\n3. `Form(create)` 必须覆盖实体所有无 `default` 的必填字段。\n4. 所有表达式与模板必须符合 `holm-expr` 白名单并在 Gate 1~4 一次通过；月份过滤请使用双参数 `in_month(ts, month_offset)`（`month_offset` 为整数偏移，如 `0` 本月、`-1` 上月）。\n5. 动作表达式命名空间硬契约：Form 提交动作读取表单输入**必须**写 `form.<field>`（禁止裸字段名 `title`/`pages`/`amount`）；带参动作读取入参**必须**写 `args.<param>`（如 `args.record_id`）；状态读取**必须**写 `state.<key>`。\n6. {theme_guide}"
+        "请根据以下需求从零构建一个完整的 Holm 岛屿 IR v0.5，并输出合法的 `ShapeOutput` (`kind: \"create_island\"`) JSON：\n\n用户需求：{instruction}\n\n要求：\n1. 必须包含 `views.home`，且所有 `ViewNode.id` 全局唯一。\n2. `List` 必须提供非空 `empty_state`，且禁止 `List` 嵌套 `List`。\n3. `Form(create)` 必须覆盖实体所有无 `default` 的必填字段。\n4. 所有表达式与模板必须符合 `holm-expr` 白名单并在 Gate 1~4 一次通过；月份过滤请使用双参数 `in_month(ts, month_offset)`（`month_offset` 为整数偏移，如 `0` 本月、`-1` 上月）。\n5. 动作表达式命名空间硬契约：Form 提交动作读取表单输入**必须**写 `form.<field>`（禁止裸字段名 `title`/`pages`/`amount`）；带参动作读取入参**必须**写 `args.<param>`（如 `args.record_id`）；状态读取**必须**写 `state.<key>`。\n6. {theme_guide}{creative_hint}"
     )
 }
 
@@ -1537,5 +1622,29 @@ mod tests {
         let restyle_patch =
             build_patch_user_prompt(&ir, None, "改成波普野兽派风格").expect("restyle");
         assert!(restyle_patch.contains("swiss_brutal"));
+    }
+
+    #[test]
+    fn creative_primitives_guide_is_compact_on_demand_and_keeps_system_prompt_unchanged() {
+        assert!(estimate_tokens(SHAPER_SYSTEM_PROMPT) <= SHAPER_PROMPT_TOKEN_BASELINE);
+        let guide_tokens = estimate_tokens(CREATIVE_PRIMITIVES_GUIDE);
+        assert!(
+            guide_tokens <= 180,
+            "CREATIVE_PRIMITIVES_GUIDE is {guide_tokens} tokens (limit 180)"
+        );
+        assert!(wants_creative_primitives("做一个番茄专注时钟"));
+        assert!(wants_creative_primitives("加一个心情热力图和印章墙"));
+        assert!(wants_creative_primitives(
+            "add a vinyl cover shelf and kanban board"
+        ));
+        assert!(wants_creative_primitives("今天吃什么盲盒转盘"));
+        assert!(wants_creative_primitives("local photo gallery album"));
+        assert!(!wants_creative_primitives("把标题字号改大一点"));
+
+        let plain_create = build_create_user_prompt("做一个极简记账小岛");
+        assert!(!plain_create.contains("heatmap_grid:"));
+        let rich_create = build_create_user_prompt("做一个带热力图和番茄计时的习惯小岛");
+        assert!(rich_create.contains("heatmap_grid:"));
+        assert!(rich_create.contains("live_timer:"));
     }
 }

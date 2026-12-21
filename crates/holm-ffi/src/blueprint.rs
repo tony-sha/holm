@@ -96,7 +96,7 @@ pub struct FfiBlueprintImportPreview {
 
 #[uniffi::export]
 impl HolmEngine {
-    /// Lists the 6 built-in curated gallery templates.
+    /// Lists the curated built-in gallery templates (12 templates covering all 12 themes).
     pub fn list_gallery_templates(&self) -> Vec<FfiGalleryTemplateInfo> {
         GALLERY_TEMPLATES
             .iter()

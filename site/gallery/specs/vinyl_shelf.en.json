@@ -5,16 +5,16 @@
     "name": "Vinyl & Book Shelf",
     "description": "Showcase vinyl records and books on a tactile cover grid paired with a 3-lane status board",
     "icon": "bookmark.fill",
-    "accent": "indigo",
+    "accent": "red",
     "capabilities": ["local_storage"]
   },
   "theme": {
-    "style": "bento_glass",
-    "accent": "indigo",
-    "surface": "glass",
-    "typography": "rounded",
+    "style": "film_studio",
+    "accent": "red",
+    "surface": "textured",
+    "typography": "serif",
     "density": "comfortable",
-    "banner": "wash"
+    "banner": "horizon"
   },
   "schema": {
     "entities": {

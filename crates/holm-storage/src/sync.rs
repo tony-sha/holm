@@ -788,6 +788,7 @@ impl SyncTx<'_> {
                 clock: self.clock.clone(),
                 ulid: MonotonicUlid::default(),
             }),
+            attachments_root: None,
         })
     }
 }

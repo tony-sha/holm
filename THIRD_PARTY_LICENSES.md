@@ -256,3 +256,10 @@ Total resolved third-party crates (including build and target-specific dependenc
 | `zeroize` | `1.9.2` | `Apache-2.0 OR MIT` | https://crates.io/crates/zeroize/1.9.2 |
 | `zeroize_derive` | `1.5.0` | `Apache-2.0 OR MIT` | https://crates.io/crates/zeroize_derive/1.5.0 |
 | `zmij` | `1.0.23` | `MIT` | https://crates.io/crates/zmij/1.0.23 |
+
+## Android Dependencies
+
+| Coordinate | Version | License | Source |
+| --- | --- | --- | --- |
+| `androidx.glance:glance-appwidget` | `1.1.1` | `Apache-2.0` | https://developer.android.com/jetpack/androidx/releases/glance |
+| `androidx.glance:glance-material3` | `1.1.1` | `Apache-2.0` | https://developer.android.com/jetpack/androidx/releases/glance |

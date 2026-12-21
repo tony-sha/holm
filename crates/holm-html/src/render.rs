@@ -440,6 +440,84 @@ fn build_curated_seed_samples(
     let day = 24 * hour;
     let is_en = locale == HtmlLocale::En;
     match ir.meta.island_id.as_str() {
+        "mood_pixels" if ir.schema.entities.contains_key("moods") => {
+            // 28 deterministic synthetic mood records spanning the past 60 days so both the
+            // 90-day heatmap grid and 30-day stamp wall render lively preview patterns.
+            let entries: &[(i64, i64, &str, &str)] = &[
+                (0, 5, "茶香与阳光", "Sunlit tea morning"),
+                (1, 4, "专注写作", "Focused writing"),
+                (2, 4, "散步吹风", "Evening breeze walk"),
+                (3, 3, "平静日常", "Quiet routine"),
+                (4, 5, "和老友见面", "Coffee with friends"),
+                (5, 4, "读书半小时", "Half-hour reading"),
+                (6, 2, "略感疲惫", "Slightly tired"),
+                (8, 4, "早起慢跑", "Morning jog"),
+                (9, 5, "灵感迸发", "Creative spark"),
+                (11, 3, "平稳工作日", "Steady workday"),
+                (13, 4, "电影之夜", "Movie night"),
+                (14, 5, "周末郊游", "Weekend hike"),
+                (16, 3, "雨天听歌", "Rainy playlist"),
+                (18, 4, "整理书桌", "Tidy desk reset"),
+                (20, 2, "加班偏晚", "Late evening wrap"),
+                (22, 4, "做饭小酌", "Home-cooked dinner"),
+                (24, 5, "睡到自然醒", "Restful sleep"),
+                (27, 4, "轻盈恢复", "Light recovery"),
+                (29, 3, "平淡午后", "Slow afternoon"),
+                (32, 5, "完成里程碑", "Milestone shipped"),
+                (35, 4, "图书馆打卡", "Library afternoon"),
+                (38, 3, "微雨通勤", "Drizzle commute"),
+                (41, 4, "烘焙面包", "Fresh baked bread"),
+                (45, 5, "山顶日落", "Hilltop sunset"),
+                (48, 3, "独处放空", "Solo quiet time"),
+                (51, 4, "重温唱片", "Spinning old vinyl"),
+                (55, 5, "久违重逢", "Warm reunion"),
+                (59, 4, "开启新记录", "First pixel logged"),
+            ];
+            let rows = entries
+                .iter()
+                .map(|(days_ago, score, zh_note, en_note)| {
+                    let mut m = BTreeMap::new();
+                    m.insert("mood_score".to_string(), serde_json::json!(*score));
+                    m.insert(
+                        "note".to_string(),
+                        serde_json::json!(if is_en { *en_note } else { *zh_note }),
+                    );
+                    m.insert(
+                        "logged_at".to_string(),
+                        serde_json::json!(now_ms - days_ago * day - 2 * hour),
+                    );
+                    m
+                })
+                .collect();
+            Some(vec![("moods".to_string(), rows)])
+        }
+        "retro_photo_log" if ir.schema.entities.contains_key("shots") => {
+            let items: &[(i64, &str, &str)] = &[
+                (0, "街角霓虹", "Corner neon sign"),
+                (2, "午后天台", "Rooftop shadows"),
+                (5, "雨夜便利店", "Rainy convenience store"),
+                (8, "海边长椅", "Seaside bench"),
+                (12, "清晨列车", "Early morning train"),
+                (15, "复古游戏厅", "Retro arcade hall"),
+            ];
+            let rows = items
+                .iter()
+                .map(|(days_ago, zh, en)| {
+                    let mut m = BTreeMap::new();
+                    m.insert(
+                        "caption".to_string(),
+                        serde_json::json!(if is_en { *en } else { *zh }),
+                    );
+                    m.insert("photo_id".to_string(), serde_json::json!(""));
+                    m.insert(
+                        "taken_at".to_string(),
+                        serde_json::json!(now_ms - days_ago * day - 3 * hour),
+                    );
+                    m
+                })
+                .collect();
+            Some(vec![("shots".to_string(), rows)])
+        }
         "monthly_budget" if ir.schema.entities.contains_key("expense") => {
             // Anchor every sample expense inside the exact UTC calendar month of `now_ms` so
             // `in_month(spent_at, state.month_offset)` includes all 5 rows even on the 1st day

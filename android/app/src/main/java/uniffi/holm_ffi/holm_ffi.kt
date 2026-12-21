@@ -898,6 +898,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -968,6 +970,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_commit_shape(
 fun uniffi_holm_ffi_checksum_method_holmengine_compute_reminder_schedule(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_delete_island(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_delete_island_with_attachments(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_delete_record(
 ): Short
@@ -1180,6 +1184,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_compute_reminder_schedule(`ptr`: Pointe
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_delete_island(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+fun uniffi_holm_ffi_fn_method_holmengine_delete_island_with_attachments(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`attachmentsRoot`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_delete_record(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`entityId`: RustBuffer.ByValue,`recordId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_holm_ffi_fn_method_holmengine_delete_shaper_memory(`ptr`: Pointer,`memoryId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1544,6 +1550,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_delete_island() != 38040.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_delete_island_with_attachments() != 8745.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_delete_record() != 42781.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1601,7 +1610,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_cross_island_grants() != 50631.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_gallery_templates() != 51036.toShort()) {
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_gallery_templates() != 39553.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_island_reminders() != 17207.toShort()) {
@@ -2282,6 +2291,12 @@ public interface HolmEngineInterface {
     fun `deleteIsland`(`islandId`: kotlin.String, `nowMs`: kotlin.Long)
     
     /**
+     * Permanently deletes an island inside a single atomic transaction and unlinks orphaned local
+     * media files strictly post-commit under `attachments_root`, returning any skipped paths.
+     */
+    fun `deleteIslandWithAttachments`(`islandId`: kotlin.String, `attachmentsRoot`: kotlin.String, `nowMs`: kotlin.Long): List<kotlin.String>
+    
+    /**
      * Soft-deletes a single exact record identified by `(island_id, entity_id, record_id)`,
      * emitting a `record_delete` sync tombstone in `oplog`.
      */
@@ -2384,7 +2399,7 @@ public interface HolmEngineInterface {
     fun `listCrossIslandGrants`(`sourceIslandId`: kotlin.String?): List<FfiCrossIslandGrant>
     
     /**
-     * Lists the 6 built-in curated gallery templates.
+     * Lists the curated built-in gallery templates (12 templates covering all 12 themes).
      */
     fun `listGalleryTemplates`(): List<FfiGalleryTemplateInfo>
     
@@ -2882,6 +2897,23 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 
     
     /**
+     * Permanently deletes an island inside a single atomic transaction and unlinks orphaned local
+     * media files strictly post-commit under `attachments_root`, returning any skipped paths.
+     */
+    @Throws(HolmFfiException::class)override fun `deleteIslandWithAttachments`(`islandId`: kotlin.String, `attachmentsRoot`: kotlin.String, `nowMs`: kotlin.Long): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_delete_island_with_attachments(
+        it, FfiConverterString.lower(`islandId`),FfiConverterString.lower(`attachmentsRoot`),FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Soft-deletes a single exact record identified by `(island_id, entity_id, record_id)`,
      * emitting a `record_delete` sync tombstone in `oplog`.
      */
@@ -3189,7 +3221,7 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 
     
     /**
-     * Lists the 6 built-in curated gallery templates.
+     * Lists the curated built-in gallery templates (12 templates covering all 12 themes).
      */override fun `listGalleryTemplates`(): List<FfiGalleryTemplateInfo> {
             return FfiConverterSequenceTypeFfiGalleryTemplateInfo.lift(
     callWithPointer {
