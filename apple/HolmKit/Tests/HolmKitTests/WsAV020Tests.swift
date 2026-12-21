@@ -13,14 +13,19 @@ struct WsAV020Tests {
         #expect(GhostQuickRefineAction.simplify.isEnabled(hasChart: true))
         #expect(!GhostQuickRefineAction.switchChart.isEnabled(hasChart: false))
         #expect(GhostQuickRefineAction.switchChart.isEnabled(hasChart: true))
-        #expect(GhostQuickRefineAction.switchChart.helpText(hasChart: false).contains("不含图表"))
+        let isEn = HolmKitL10n.isEnglish()
+        #expect(
+            GhostQuickRefineAction.switchChart.helpText(hasChart: false)
+                .contains(isEn ? "no chart" : "不含图表")
+        )
     }
 
     @Test("Ghost diff summary formatter renders concise deterministic single-line text")
     func ghostDiffSummaryFormatter() {
+        let isEn = HolmKitL10n.isEnglish()
         #expect(
             GhostDiffSummaryFormatter.oneLineSummary(added: 0, modified: 0, moved: 0, removed: 0)
-                == "无变更"
+                == (isEn ? "No changes" : "无变更")
         )
         let summary = GhostDiffSummaryFormatter.oneLineSummary(
             added: 2,
@@ -29,9 +34,9 @@ struct WsAV020Tests {
             removed: 0,
             schemaChanged: 1
         )
-        #expect(summary.contains("新增 2 项"))
-        #expect(summary.contains("修改 1 项"))
-        #expect(summary.contains("调整 1 项字段"))
+        #expect(summary.contains(isEn ? "+2 added" : "新增 2 项"))
+        #expect(summary.contains(isEn ? "1 modified" : "修改 1 项"))
+        #expect(summary.contains(isEn ? "1 schema" : "调整 1 项字段"))
         #expect(summary.contains(" · "))
     }
 

@@ -212,6 +212,9 @@ struct LiveSyncE2ETests {
         try await deviceB.connect()
         await deviceA.sync()
         await deviceB.sync()
+        // Wait for any background auto-sync pull triggered while the sibling device synced.
+        await deviceA.coordinator.waitForIdle()
+        await deviceB.coordinator.waitForIdle()
 
         #expect(deviceA.coordinator.phase == .idle)
         #expect(deviceB.coordinator.phase == .idle)
