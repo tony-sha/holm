@@ -145,6 +145,26 @@ public enum AgentImageResizer {
         return false
     }
 
+    /// Returns `true` if `data` is a PNG containing `eXIf`, `tEXt`, `iTXt`, or `zTXt` metadata chunks.
+    public static func containsPngMetadataChunks(in data: Data) -> Bool {
+        LocalMediaProcessor.containsForbiddenPngMetadata(in: data)
+    }
+
+    /// Re-encodes transparent PNG bytes without `eXIf`/`tEXt`/`iTXt`/`zTXt` metadata chunks and emits
+    /// a paired white-background JPEG thumbnail (`<= 320px`, `<= 120 KiB`).
+    public static func stripPngMetadataAndResize(
+        rawData: Data,
+        maxLongEdge: Int = maxMainLongEdge
+    ) throws -> PreparedLocalPngMedia {
+        try LocalMediaProcessor.prepareTransparentPng(rawData: rawData, maxLongEdge: maxLongEdge)
+    }
+
+    /// Unified safe cover image import helper: strips ALL EXIF/GPS/TIFF/IPTC metadata and bounds
+    /// dimensions and byte sizes without emitting an unnecessary multimodal base64 data URL.
+    public static func prepareCoverImage(rawData: Data) throws -> ResizedAgentImage {
+        try resize(rawData: rawData, includeVisionDataURL: false)
+    }
+
     private static func makeOrientedThumbnail(source: CGImageSource, maxPixelSize: Int) -> CGImage? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
