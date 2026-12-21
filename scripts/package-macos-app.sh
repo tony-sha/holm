@@ -127,8 +127,47 @@ EOF
 printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
 
 if [ "$CONFIGURATION" = "release" ]; then
-  echo "==> Stripping local debug symbols from $MACOS_DIR/Holm..."
+  echo "==> Scrubbing SwiftPM resource-bundle fallback path and stripping symbols..."
+  python3 - "$MACOS_DIR/Holm" "$ROOT_DIR" "$HOME" <<'PY'
+import pathlib, sys
+binary = pathlib.Path(sys.argv[1])
+root = sys.argv[2].encode("utf-8")
+home = sys.argv[3].encode("utf-8")
+data = bytearray(binary.read_bytes())
+
+def scrub_prefix(buf: bytearray, prefix: bytes, label: bytes) -> int:
+    if not prefix or len(prefix) < len(label):
+        return 0
+    # Replace prefix with equal-length synthetic path `/holm-src/...` using `/` filler segments
+    # so Swift static string lengths and Mach-O offsets remain unchanged.
+    repl = label + b"/" * (len(prefix) - len(label))
+    count = 0
+    start = 0
+    while True:
+        idx = buf.find(prefix, start)
+        if idx == -1:
+            break
+        buf[idx:idx + len(prefix)] = repl
+        count += 1
+        start = idx + len(prefix)
+    return count
+
+n_root = scrub_prefix(data, root, b"/holm-src")
+n_home = scrub_prefix(data, home, b"/holm-home")
+if n_root or n_home:
+    binary.write_bytes(data)
+    print(f"    Scrubbed {n_root} repo path(s) and {n_home} home path(s).")
+PY
   strip -x "$MACOS_DIR/Holm"
+  LEAK_ARGS=(-e "/Users/")
+  if [ -n "${USER:-}" ]; then
+    LEAK_ARGS+=(-e "$USER")
+  fi
+  if strings "$MACOS_DIR/Holm" | grep -qiF "${LEAK_ARGS[@]}"; then
+    echo "ERROR: Local build path leaked into $MACOS_DIR/Holm:" >&2
+    strings "$MACOS_DIR/Holm" | grep -iF "${LEAK_ARGS[@]}" | head -n 20 >&2
+    exit 1
+  fi
 fi
 
 echo "==> Ad-hoc signing $APP_DIR..."
