@@ -130,6 +130,7 @@ pub enum PatchErrorCode {
     InvalidSlot,
     InvalidMoveTarget,
     CannotRemoveRoot,
+    CannotRemoveLastPageChild,
     ForbiddenPatchField,
     PatchDeserializationFailed,
     EntityAlreadyExists,
@@ -986,6 +987,18 @@ fn apply_view_op(ir: &mut IslandIr, op_index: usize, op: &PatchOp) -> Result<(),
                     format!("views.{view_id}.{node_id}"),
                     "cannot remove the root node of a view",
                 ));
+            }
+
+            // Engine-level non-empty page guard: never allow removing the last visible block in Page.children.
+            if let ViewNodeKind::Page { children, .. } = &root.kind {
+                if children.len() == 1 && children[0].id == *node_id {
+                    return Err(PatchDiagnostic::new(
+                        Some(op_index),
+                        PatchErrorCode::CannotRemoveLastPageChild,
+                        format!("views.{view_id}.{node_id}"),
+                        "页面至少需要保留一个内容区块，无法删除最后一个区块",
+                    ));
+                }
             }
 
             remove_child_from_tree(root, node_id, op_index, view_id)?;

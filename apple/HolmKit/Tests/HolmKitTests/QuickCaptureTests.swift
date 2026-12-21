@@ -550,4 +550,17 @@ private actor CapturingQuickCaptureEngine: HolmEngineClient {
     func reorderIslands(orderedIslandIds: [String]) async throws {}
     func deleteRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws {}
     func restoreBuiltInSeeds() async throws -> [String] { [] }
+    func restoreDeletedRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws {}
+    func classifyTalkIntent(islandId: String, rawInput: String, lockedMode: TalkMode?) async throws -> TalkIntentResult { TalkIntentResult(mode: lockedMode ?? .log, confidence: .high, score: 1.0, reasonZh: "ok", reasonEn: "ok", locked: lockedMode != nil) }
+    func answerLocalDataQuestion(islandId: String, rawQuestion: String, nowMs: Int64, tzOffsetSecs: Int32) async throws -> LocalQaAnswer { LocalQaAnswer(headlineZh: "", headlineEn: "", primaryValue: nil, unit: nil, matchedCount: 0, timeWindowLabel: "", breakdown: [], sourceQuerySummary: "") }
+    func getMcpIslandPermission(islandId: String) async throws -> McpIslandPermissionRecord { McpIslandPermissionRecord(islandId: islandId, canRead: true, canWriteData: false, canShapeIsland: false, updatedAt: 0, note: nil) }
+    func listMcpIslandPermissions() async throws -> [McpIslandPermissionRecord] { [] }
+    func setMcpIslandPermission(islandId: String, canRead: Bool, canWriteData: Bool, canShapeIsland: Bool, updatedAt: Int64, note: String?) async throws -> McpIslandPermissionRecord { McpIslandPermissionRecord(islandId: islandId, canRead: canRead, canWriteData: canWriteData, canShapeIsland: canShapeIsland, updatedAt: updatedAt, note: note) }
+    func listMcpAuditLogs(islandId: String?, limit: UInt32) async throws -> [McpAuditLogRecord] { [] }
+    func validateThemePackJson(rawJson: String) async throws -> ThemePackValidationResult { ThemePackValidationResult(valid: false, packId: nil, errorDetails: []) }
+    func importThemePack(rawJson: String, nowMs: Int64) async throws -> StoredThemePackRecord { throw HolmEngineError.invalidInput("stub") }
+    func listThemePacks() async throws -> [StoredThemePackRecord] { [] }
+    func deleteThemePack(packId: String) async throws -> Bool { false }
+    func listEvolutionFrames(islandId: String) async throws -> [EvolutionFrameRecord] { [] }
+    func extractDominantColor(rgba32x32: Data, defaultAccentHex: String, einkMode: Bool) async throws -> ExtractedPaletteRecord { ExtractedPaletteRecord(accentHex: defaultAccentHex, foregroundHex: "#FFFFFF", surfaceTintHex: "#F4F6FA", fellBackToDefault: true, grayscaleDegraded: einkMode) }
 }

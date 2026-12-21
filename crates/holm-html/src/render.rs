@@ -1539,6 +1539,36 @@ impl<'a> NodeCtx<'a> {
                     self.locale == HtmlLocale::En,
                 )
             }
+            FlatNodeKind::ImagePinboard { title, pins, .. } => {
+                let heading = escape_html(title.as_deref().unwrap_or(""));
+                format!(
+                    "<div class=\"holm-image-pinboard\" data-pin-count=\"{}\"><h3>{heading}</h3></div>",
+                    pins.len()
+                )
+            }
+            FlatNodeKind::Filmstrip { title, items, .. } => {
+                let heading = escape_html(title.as_deref().unwrap_or(""));
+                format!(
+                    "<div class=\"holm-filmstrip\" data-item-count=\"{}\"><h3>{heading}</h3></div>",
+                    items.len()
+                )
+            }
+            FlatNodeKind::CompareSlider { title, pairs, .. } => {
+                let heading = escape_html(title.as_deref().unwrap_or(""));
+                format!(
+                    "<div class=\"holm-compare-slider\" data-pair-count=\"{}\"><h3>{heading}</h3></div>",
+                    pairs.len()
+                )
+            }
+            FlatNodeKind::TactileDial {
+                label, value, unit, ..
+            } => {
+                let lbl = escape_html(label);
+                let unit_html = escape_html(unit.as_deref().unwrap_or(""));
+                format!(
+                    "<div class=\"holm-tactile-dial\"><span>{lbl}</span><span>{value}{unit_html}</span></div>"
+                )
+            }
         }
     }
 }

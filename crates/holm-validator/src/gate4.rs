@@ -18,6 +18,20 @@ pub fn run_gate4(
     let mut total_entry_nodes = 0usize;
 
     for (view_id, root) in &candidate_ir.views {
+        if base_ir.is_some() {
+            if let ViewNodeKind::Page { children, .. } = &root.kind {
+                if children.is_empty() {
+                    errors.push(DiagnosticError::sanitized(
+                        4,
+                        format!("views.{view_id}.children"),
+                        "empty_page_children",
+                        "at least one visible block in Page.children",
+                        "0 children",
+                        "页面至少需要保留一个内容区块",
+                    ));
+                }
+            }
+        }
         walk_view_gate4(
             view_id,
             root,
@@ -170,7 +184,10 @@ fn walk_view_gate4(
         | ViewNodeKind::ProgressBar { .. }
         | ViewNodeKind::MetricGrid { .. }
         | ViewNodeKind::MetricCard { .. }
-        | ViewNodeKind::RecordRow { .. } => {
+        | ViewNodeKind::RecordRow { .. }
+        | ViewNodeKind::ImagePinboard { .. }
+        | ViewNodeKind::Filmstrip { .. }
+        | ViewNodeKind::CompareSlider { .. } => {
             *display_count += 1;
             for (_, child) in node.all_child_nodes() {
                 walk_view_gate4(
@@ -189,7 +206,8 @@ fn walk_view_gate4(
         | ViewNodeKind::IconButton { .. }
         | ViewNodeKind::ChipItem { .. }
         | ViewNodeKind::SearchBar { .. }
-        | ViewNodeKind::SegmentedControl { .. } => {
+        | ViewNodeKind::SegmentedControl { .. }
+        | ViewNodeKind::TactileDial { .. } => {
             *entry_count += 1;
             for (_, child) in node.all_child_nodes() {
                 walk_view_gate4(

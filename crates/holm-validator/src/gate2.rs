@@ -2058,6 +2058,75 @@ fn validate_view_node_gate2(
                 );
             }
         }
+        ViewNodeKind::ImagePinboard {
+            data,
+            on_pin_tap,
+            on_pin_add,
+            ..
+        } => {
+            let item_cols =
+                check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            if let Some(b) = on_pin_tap {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_pin_tap"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    item_cols.or(list_item_cols),
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(b) = on_pin_add {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_pin_add"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::Filmstrip { data, on_tap, .. } => {
+            let item_cols =
+                check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            if let Some(b) = on_tap {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_tap"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    item_cols.or(list_item_cols),
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::CompareSlider {
+            data: Some(data), ..
+        } => {
+            let _ = check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+        }
+        ViewNodeKind::CompareSlider { data: None, .. } => {}
+        ViewNodeKind::TactileDial { on_change, .. } => {
+            if let Some(b) = on_change {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_change"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
     }
 }
 

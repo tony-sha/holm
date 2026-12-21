@@ -191,6 +191,10 @@ extension FlatNodeKind {
         case .stampGrid: "stamp_grid"
         case .randomPicker: "random_picker"
         case .mediaGallery: "media_gallery"
+        case .imagePinboard: "image_pinboard"
+        case .filmstrip: "filmstrip"
+        case .compareSlider: "compare_slider"
+        case .tactileDial: "tactile_dial"
         }
     }
 
@@ -236,6 +240,10 @@ extension FlatNodeKind {
         case let .stampGrid(props, _): return pick(props.title, fallback: "印章墙")
         case let .randomPicker(props, _): return pick(props.title, fallback: "随机抽签")
         case .mediaGallery: return "媒体画廊"
+        case let .imagePinboard(title, _, _, _): return pick(title, fallback: "图钉标注板")
+        case let .filmstrip(title, _): return pick(title, fallback: "时间胶片")
+        case let .compareSlider(title, _, _, _): return pick(title, fallback: "前后对比")
+        case let .tactileDial(label, _, _, _, _, _, _): return pick(label, fallback: "刻度旋钮")
         }
     }
 }

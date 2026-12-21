@@ -75,7 +75,7 @@ fn v4_to_v5_migration_preserves_island_order_and_fk_integrity() {
     }
 
     let storage = HolmStorage::open(&db_path).unwrap();
-    assert_eq!(SCHEMA_VERSION, 5);
+    assert_eq!(SCHEMA_VERSION, 6);
     let ids: Vec<String> = storage
         .list_islands()
         .unwrap()
@@ -105,7 +105,7 @@ fn v4_to_v5_migration_preserves_island_order_and_fk_integrity() {
     let ver: i64 = conn
         .query_row("PRAGMA user_version;", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(ver, 5);
+    assert_eq!(ver, SCHEMA_VERSION);
     check_fk_zero(&conn);
 
     let _ = std::fs::remove_dir_all(&dir);

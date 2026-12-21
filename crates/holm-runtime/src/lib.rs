@@ -19,9 +19,10 @@ pub use action::{
     NavigationInstruction, ToastEffect, MAX_CROSS_ISLAND_DEPTH,
 };
 pub use arena::{
-    build_resolved_arena, build_resolved_arena_with_queries, ChartPoint, CoverItem, DiffStatus,
-    FlatNodeKind, FlatResolvedNode, HeatmapCell, KanbanColumnMeta, KanbanItem, MediaGalleryItem,
-    PickerCandidate, QuadrantPoint, ResolvedActionBinding, ResolvedArena, StampCell, TimelineEntry,
+    build_resolved_arena, build_resolved_arena_with_queries, ChartPoint, ComparePairItem,
+    CoverItem, DiffStatus, FilmstripItem, FlatNodeKind, FlatResolvedNode, HeatmapCell,
+    KanbanColumnMeta, KanbanItem, MediaGalleryItem, PickerCandidate, PinboardPin, QuadrantPoint,
+    ResolvedActionBinding, ResolvedArena, StampCell, TimelineEntry,
     CROSS_ISLAND_ENTITY_MISSING_CODE, CROSS_ISLAND_FIELD_MISSING_CODE,
     CROSS_ISLAND_SCHEMA_INCOMPATIBLE_CODE, CROSS_ISLAND_TARGET_MISSING_CODE,
 };

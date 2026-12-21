@@ -4,7 +4,7 @@ use crate::error::Result;
 use crate::hlc::HlcClock;
 
 /// Current `PRAGMA user_version` of the Holm SQLite schema.
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 
 /// Phase-1 base DDL (schema v1). Always executed idempotently; schema v2 is layered on top by
 /// [`migrate_to_v2`] so that legacy databases created before the E2EE sync work open unchanged.
@@ -232,6 +232,7 @@ pub(crate) fn initialize_connection(conn: &Connection) -> Result<()> {
     migrate_to_v3(conn)?;
     migrate_to_v4(conn)?;
     migrate_to_v5(conn)?;
+    migrate_to_v6(conn)?;
     Ok(())
 }
 
@@ -436,6 +437,34 @@ pub(crate) fn migrate_to_v5(conn: &Connection) -> Result<()> {
     }
 }
 
+/// Idempotent, backward-compatible migration `v5 -> v6` gated by `PRAGMA user_version`.
+/// Adds local-only `mcp_island_permissions`, `mcp_audit_log`, and `theme_packs` tables
+/// inside an atomic `BEGIN IMMEDIATE` transaction without modifying any existing v1–v5 tables.
+pub(crate) fn migrate_to_v6(conn: &Connection) -> Result<()> {
+    const V6: i64 = 6;
+    let version: i64 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
+    if version >= V6 {
+        return Ok(());
+    }
+
+    conn.execute_batch("BEGIN IMMEDIATE;")?;
+    let result = (|| -> Result<()> {
+        conn.execute_batch(crate::local_v6::SCHEMA_V6_DDL)?;
+        conn.execute_batch(&format!("PRAGMA user_version = {V6};"))?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            conn.execute_batch("COMMIT;")?;
+            Ok(())
+        }
+        Err(err) => {
+            let _ = conn.execute_batch("ROLLBACK;");
+            Err(err)
+        }
+    }
+}
+
 /// Configure foreign keys on a freshly cloned in-memory database (schema already cloned by Backup).
 pub(crate) fn configure_cloned_memory_connection(conn: &Connection) -> Result<()> {
     conn.execute_batch(
@@ -479,8 +508,15 @@ mod tests {
         );
 
         migrate_to_v5(&conn).unwrap();
-        assert_eq!(ver(&conn), 5);
-        assert_eq!(SCHEMA_VERSION, 5);
+        assert_eq!(
+            ver(&conn),
+            5,
+            "migrate_to_v5 must write fixed V5=5, not SCHEMA_VERSION"
+        );
+
+        migrate_to_v6(&conn).unwrap();
+        assert_eq!(ver(&conn), 6);
+        assert_eq!(SCHEMA_VERSION, 6);
 
         // Verify foreign key integrity.
         let fk_issues: i64 = conn
@@ -495,6 +531,7 @@ mod tests {
         migrate_to_v3(&conn).unwrap();
         migrate_to_v4(&conn).unwrap();
         migrate_to_v5(&conn).unwrap();
-        assert_eq!(ver(&conn), 5);
+        migrate_to_v6(&conn).unwrap();
+        assert_eq!(ver(&conn), 6);
     }
 }

@@ -1226,6 +1226,46 @@ public actor PreviewMockEngineClient: HolmEngineClient {
         refreshIslandRecordCounts()
     }
 
+    public func restoreDeletedRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws {}
+
+    public func classifyTalkIntent(islandId: String, rawInput: String, lockedMode: TalkMode?) async throws -> TalkIntentResult {
+        TalkIntentResult(mode: lockedMode ?? .log, confidence: .high, score: 1.0, reasonZh: "默认记录模式", reasonEn: "Default log mode", locked: lockedMode != nil)
+    }
+
+    public func answerLocalDataQuestion(islandId: String, rawQuestion: String, nowMs: Int64, tzOffsetSecs: Int32) async throws -> LocalQaAnswer {
+        LocalQaAnswer(headlineZh: "暂未找到相关记录", headlineEn: "No matching records found yet", primaryValue: nil, unit: nil, matchedCount: 0, timeWindowLabel: "全部时间", breakdown: [], sourceQuerySummary: "mock")
+    }
+
+    public func getMcpIslandPermission(islandId: String) async throws -> McpIslandPermissionRecord {
+        McpIslandPermissionRecord(islandId: islandId, canRead: true, canWriteData: false, canShapeIsland: false, updatedAt: 0, note: nil)
+    }
+
+    public func listMcpIslandPermissions() async throws -> [McpIslandPermissionRecord] { [] }
+
+    public func setMcpIslandPermission(islandId: String, canRead: Bool, canWriteData: Bool, canShapeIsland: Bool, updatedAt: Int64, note: String?) async throws -> McpIslandPermissionRecord {
+        McpIslandPermissionRecord(islandId: islandId, canRead: canRead, canWriteData: canWriteData, canShapeIsland: canShapeIsland, updatedAt: updatedAt, note: note)
+    }
+
+    public func listMcpAuditLogs(islandId: String?, limit: UInt32) async throws -> [McpAuditLogRecord] { [] }
+
+    public func validateThemePackJson(rawJson: String) async throws -> ThemePackValidationResult {
+        ThemePackValidationResult(valid: false, packId: nil, errorDetails: ["preview mock"])
+    }
+
+    public func importThemePack(rawJson: String, nowMs: Int64) async throws -> StoredThemePackRecord {
+        throw HolmEngineError.invalidInput("preview mock does not support importing theme packs")
+    }
+
+    public func listThemePacks() async throws -> [StoredThemePackRecord] { [] }
+
+    public func deleteThemePack(packId: String) async throws -> Bool { false }
+
+    public func listEvolutionFrames(islandId: String) async throws -> [EvolutionFrameRecord] { [] }
+
+    public func extractDominantColor(rgba32x32: Data, defaultAccentHex: String, einkMode: Bool) async throws -> ExtractedPaletteRecord {
+        ExtractedPaletteRecord(accentHex: einkMode ? "#222222" : defaultAccentHex, foregroundHex: "#FFFFFF", surfaceTintHex: einkMode ? "#F5F5F5" : "#F4F6FA", fellBackToDefault: true, grayscaleDegraded: einkMode)
+    }
+
     public func restoreBuiltInSeeds() async throws -> [String] {
         var restored: [String] = []
         for seed in initialSeedIslands {

@@ -1,3 +1,4 @@
+use crate::theme_pack::ThemePackPalette;
 use crate::value::HolmValue;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -242,6 +243,8 @@ pub struct ThemeSpec {
     pub density: ThemeDensity,
     #[serde(default, skip_serializing_if = "is_default_theme_banner")]
     pub banner: ThemeBanner,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_palette: Option<ThemePackPalette>,
 }
 
 const fn default_true() -> bool {
@@ -840,6 +843,77 @@ pub enum ViewNodeKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         empty_state: Option<Box<ViewNode>>,
     },
+    // --- v0.5.0 WS-E: Rich Media Interaction v1 primitives ---
+    ImagePinboard {
+        data: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_media_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_attachment_id: Option<String>,
+        x_field: String,
+        y_field: String,
+        label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_pin_tap: Option<ActionBinding>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_pin_add: Option<ActionBinding>,
+    },
+    Filmstrip {
+        data: String,
+        media_field: String,
+        date_field: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_tap: Option<ActionBinding>,
+    },
+    CompareSlider {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        data: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        media_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before_media_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after_media_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before_label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after_label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        date_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        allow_export_card: Option<bool>,
+    },
+    // --- v0.5.0 WS-F: Physical Micro-Interaction v1 primitive ---
+    TactileDial {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        state_key: Option<String>,
+        label: String,
+        min: f64,
+        max: f64,
+        step: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unit: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_change: Option<ActionBinding>,
+    },
 }
 
 impl ViewNode {
@@ -914,7 +988,11 @@ impl ViewNode {
             | ViewNodeKind::RandomPicker { .. }
             | ViewNodeKind::MediaGallery {
                 empty_state: None, ..
-            } => Vec::new(),
+            }
+            | ViewNodeKind::ImagePinboard { .. }
+            | ViewNodeKind::Filmstrip { .. }
+            | ViewNodeKind::CompareSlider { .. }
+            | ViewNodeKind::TactileDial { .. } => Vec::new(),
         }
     }
 
@@ -1052,7 +1130,11 @@ impl ViewNode {
             | ViewNodeKind::RandomPicker { .. }
             | ViewNodeKind::MediaGallery {
                 empty_state: None, ..
-            } => None,
+            }
+            | ViewNodeKind::ImagePinboard { .. }
+            | ViewNodeKind::Filmstrip { .. }
+            | ViewNodeKind::CompareSlider { .. }
+            | ViewNodeKind::TactileDial { .. } => None,
         }
     }
 
@@ -1071,13 +1153,17 @@ impl ViewNode {
             | ViewNodeKind::HeatmapGrid { title, .. }
             | ViewNodeKind::LiveTimer { title, .. }
             | ViewNodeKind::StampGrid { title, .. }
-            | ViewNodeKind::RandomPicker { title, .. } => title.as_deref(),
+            | ViewNodeKind::RandomPicker { title, .. }
+            | ViewNodeKind::ImagePinboard { title, .. }
+            | ViewNodeKind::Filmstrip { title, .. }
+            | ViewNodeKind::CompareSlider { title, .. } => title.as_deref(),
             ViewNodeKind::MetricCard { label, .. }
             | ViewNodeKind::ChipItem { label, .. }
             | ViewNodeKind::Button { label, .. }
             | ViewNodeKind::IconButton { label, .. }
             | ViewNodeKind::FieldInput { label, .. }
-            | ViewNodeKind::QuadrantBoard { label, .. } => Some(label.as_str()),
+            | ViewNodeKind::QuadrantBoard { label, .. }
+            | ViewNodeKind::TactileDial { label, .. } => Some(label.as_str()),
             ViewNodeKind::Text { content, .. } => Some(content.as_str()),
             ViewNodeKind::Form { entity, .. }
             | ViewNodeKind::List { data: entity, .. }
@@ -1127,6 +1213,10 @@ impl ViewNodeKind {
             Self::StampGrid { .. } => "stamp_grid",
             Self::RandomPicker { .. } => "random_picker",
             Self::MediaGallery { .. } => "media_gallery",
+            Self::ImagePinboard { .. } => "image_pinboard",
+            Self::Filmstrip { .. } => "filmstrip",
+            Self::CompareSlider { .. } => "compare_slider",
+            Self::TactileDial { .. } => "tactile_dial",
         }
     }
 
@@ -1163,6 +1253,10 @@ impl ViewNodeKind {
             Self::StampGrid { .. } => "印章墙",
             Self::RandomPicker { .. } => "随机抽选器",
             Self::MediaGallery { .. } => "媒体画廊",
+            Self::ImagePinboard { .. } => "图钉标注板",
+            Self::Filmstrip { .. } => "时间胶片",
+            Self::CompareSlider { .. } => "前后对比滑块",
+            Self::TactileDial { .. } => "刻度旋钮",
         }
     }
 
@@ -1303,6 +1397,50 @@ impl ViewNodeKind {
                 "columns",
                 "on_tap",
                 "on_add",
+            ],
+            Self::ImagePinboard { .. } => &[
+                "data",
+                "base_media_field",
+                "base_attachment_id",
+                "x_field",
+                "y_field",
+                "label",
+                "note_field",
+                "tone_field",
+                "title",
+                "on_pin_tap",
+                "on_pin_add",
+            ],
+            Self::Filmstrip { .. } => &[
+                "data",
+                "media_field",
+                "date_field",
+                "caption",
+                "title",
+                "tone",
+                "on_tap",
+            ],
+            Self::CompareSlider { .. } => &[
+                "data",
+                "media_field",
+                "before_media_field",
+                "after_media_field",
+                "before_label",
+                "after_label",
+                "date_field",
+                "title",
+                "allow_export_card",
+            ],
+            Self::TactileDial { .. } => &[
+                "field",
+                "state_key",
+                "label",
+                "min",
+                "max",
+                "step",
+                "unit",
+                "tone",
+                "on_change",
             ],
         }
     }

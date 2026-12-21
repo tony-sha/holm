@@ -100,6 +100,7 @@ fn theme_spec_defaults_and_all_six_styles_roundtrip() {
             typography: ThemeTypography::Serif,
             density: ThemeDensity::Compact,
             banner: ThemeBanner::Grid,
+            pack_palette: None,
         };
         let json = serde_json::to_string(&spec).expect("serialize theme");
         let parsed: ThemeSpec = serde_json::from_str(&json).expect("deserialize theme");

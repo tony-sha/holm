@@ -194,6 +194,22 @@ pub fn run_gate1(ir: &IslandIr, errors: &mut Vec<DiagnosticError>) {
         ));
     }
 
+    // 2.5 Optional ThemeSpec.pack_palette validation (closed #RRGGBB + WCAG AA >= 4.5:1)
+    if let Some(palette) = ir.theme.as_ref().and_then(|t| t.pack_palette.as_ref()) {
+        if let Err(pack_errors) = holm_ir::validate_theme_pack_palette(palette) {
+            for err in pack_errors {
+                errors.push(DiagnosticError::sanitized(
+                    1,
+                    "theme.pack_palette",
+                    "invalid_theme_pack_palette",
+                    "12 valid #RRGGBB colors passing WCAG AA >= 4.5:1",
+                    err.to_string(),
+                    "Ensure every light/dark slot is #RRGGBB and meets WCAG AA >= 4.5:1 contrast",
+                ));
+            }
+        }
+    }
+
     // 3. Home view presence
     if !ir.views.contains_key("home") {
         errors.push(DiagnosticError::sanitized(
@@ -605,6 +621,55 @@ fn validate_view_node_gate1(
         | ViewNodeKind::RandomPicker { .. }
         | ViewNodeKind::MediaGallery { .. } => {
             crate::primitives_gamify::validate_gamify_node_gate1(&path, &node.kind, errors);
+        }
+        ViewNodeKind::ImagePinboard {
+            x_field,
+            y_field,
+            label,
+            ..
+        } => {
+            if x_field.trim().is_empty() || y_field.trim().is_empty() || label.trim().is_empty() {
+                errors.push(DiagnosticError::sanitized(
+                    1,
+                    &path,
+                    "invalid_image_pinboard",
+                    "non-empty x_field, y_field, and label",
+                    "blank required field",
+                    "Provide valid x_field, y_field, and label for image_pinboard",
+                ));
+            }
+        }
+        ViewNodeKind::Filmstrip {
+            media_field,
+            date_field,
+            ..
+        } => {
+            if media_field.trim().is_empty() || date_field.trim().is_empty() {
+                errors.push(DiagnosticError::sanitized(
+                    1,
+                    &path,
+                    "invalid_filmstrip",
+                    "non-empty media_field and date_field",
+                    "blank required field",
+                    "Provide valid media_field and date_field for filmstrip",
+                ));
+            }
+        }
+        ViewNodeKind::TactileDial { min, max, step, .. }
+            if !min.is_finite()
+                || !max.is_finite()
+                || !step.is_finite()
+                || *min >= *max
+                || *step <= 0.0 =>
+        {
+            errors.push(DiagnosticError::sanitized(
+                1,
+                &path,
+                "invalid_tactile_dial_range",
+                "finite min < max and step > 0",
+                format!("min={min}, max={max}, step={step}"),
+                "Set finite min < max and positive step for tactile_dial",
+            ));
         }
         _ => {}
     }

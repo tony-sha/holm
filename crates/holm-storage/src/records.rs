@@ -436,6 +436,101 @@ impl HolmStorage {
         Ok(())
     }
 
+    /// Restore a previously soft-deleted record by clearing `deleted_at`/`deleted_hlc`,
+    /// advancing `hlc_ts` and field-level HLCs, and appending a `record_upsert` oplog entry
+    /// so cross-device sync resurrects it cleanly.
+    ///
+    /// Compatible with attachments that have already been garbage-collected: text fields are
+    /// always restored without failing on missing local media files.
+    pub fn restore_record(
+        &self,
+        island_id: &str,
+        entity: &str,
+        record_id: &str,
+        now_ms: i64,
+    ) -> Result<()> {
+        let mut inner = self.lock_inner()?;
+        let op_id = inner.ulid.next_for_ms(now_ms);
+        let hlc_ts = inner.clock.tick(now_ms);
+
+        let tx = inner.conn.transaction()?;
+        let existing = tx
+            .query_row(
+                "SELECT island_id, entity, record_id, schema_rev,
+                        payload_json, field_hlcs_json,
+                        idx_text_1, idx_num_1, idx_ts_1,
+                        hlc_ts, created_at, updated_at, deleted_at
+                 FROM records
+                 WHERE island_id = ?1 AND entity = ?2 AND record_id = ?3 AND deleted_at IS NOT NULL",
+                params![island_id, entity, record_id],
+                read_raw_record_row,
+            )
+            .optional()?
+            .ok_or_else(|| StorageError::RecordNotFound {
+                island_id: island_id.to_string(),
+                entity: entity.to_string(),
+                record_id: record_id.to_string(),
+            })?;
+
+        let payload = existing.payload()?;
+        let mut bumped_field_hlcs = BTreeMap::new();
+        for key in payload.keys() {
+            bumped_field_hlcs.insert(key.clone(), hlc_ts.clone());
+        }
+        let field_hlcs_json = serde_json::to_string(&bumped_field_hlcs)?;
+
+        let affected = tx.execute(
+            "UPDATE records
+             SET deleted_at = NULL,
+                 deleted_hlc = NULL,
+                 updated_at = ?1,
+                 hlc_ts = ?2,
+                 field_hlcs_json = ?3
+             WHERE island_id = ?4 AND entity = ?5 AND record_id = ?6 AND deleted_at IS NOT NULL",
+            params![
+                now_ms,
+                hlc_ts,
+                field_hlcs_json,
+                island_id,
+                entity,
+                record_id
+            ],
+        )?;
+        if affected == 0 {
+            return Err(StorageError::RecordNotFound {
+                island_id: island_id.to_string(),
+                entity: entity.to_string(),
+                record_id: record_id.to_string(),
+            });
+        }
+
+        let oplog_payload = serde_json::to_string(&json!({
+            "entity": entity,
+            "record_id": record_id,
+            "schema_rev": existing.schema_rev,
+            "changed_fields": payload,
+            "field_hlcs": bumped_field_hlcs,
+            "hlc_ts": hlc_ts,
+            "created_at": existing.created_at,
+            "updated_at": now_ms,
+            "is_create": false,
+        }))?;
+        tx.execute(
+            "INSERT INTO oplog (op_id, island_id, hlc_ts, op_kind, payload_json, synced_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+            params![
+                op_id,
+                island_id,
+                hlc_ts,
+                op_kind::RECORD_UPSERT,
+                oplog_payload,
+            ],
+        )?;
+
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Fetch a single active (non-deleted) record by `(island_id, entity, record_id)`.
     pub fn get_record(
         &self,

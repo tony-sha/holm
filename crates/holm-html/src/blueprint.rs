@@ -651,6 +651,66 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
                 sanitize_view_node(empty, counter);
             }
         }
+        ViewNodeKind::ImagePinboard {
+            base_media_field,
+            base_attachment_id,
+            label,
+            note_field,
+            title,
+            on_pin_tap,
+            on_pin_add,
+            ..
+        } => {
+            *base_attachment_id = None;
+            if let Some(mf) = base_media_field.as_mut() {
+                strip_literal_media_ref(mf);
+            }
+            redact_media_and_text(label, counter);
+            redact_opt_media_and_text(note_field, counter);
+            redact_opt_media_and_text(title, counter);
+            if let Some(b) = on_pin_tap.as_mut() {
+                b.params.clear();
+            }
+            if let Some(b) = on_pin_add.as_mut() {
+                b.params.clear();
+            }
+        }
+        ViewNodeKind::Filmstrip {
+            media_field,
+            caption,
+            title,
+            ..
+        } => {
+            strip_literal_media_ref(media_field);
+            redact_opt_media_and_text(caption, counter);
+            redact_opt_media_and_text(title, counter);
+        }
+        ViewNodeKind::CompareSlider {
+            media_field,
+            before_media_field,
+            after_media_field,
+            before_label,
+            after_label,
+            title,
+            ..
+        } => {
+            if let Some(mf) = media_field.as_mut() {
+                strip_literal_media_ref(mf);
+            }
+            if let Some(bf) = before_media_field.as_mut() {
+                strip_literal_media_ref(bf);
+            }
+            if let Some(af) = after_media_field.as_mut() {
+                strip_literal_media_ref(af);
+            }
+            redact_opt_media_and_text(before_label, counter);
+            redact_opt_media_and_text(after_label, counter);
+            redact_opt_media_and_text(title, counter);
+        }
+        ViewNodeKind::TactileDial { label, unit, .. } => {
+            redact_media_and_text(label, counter);
+            redact_opt_media_and_text(unit, counter);
+        }
     }
 }
 

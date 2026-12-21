@@ -55,7 +55,7 @@ fn v2_database_migrates_through_v3_to_v4_without_skipping_v4() {
     }
 
     let storage = HolmStorage::open_with_node_id(&db_path, Some("dev_v4")).unwrap();
-    assert_eq!(SCHEMA_VERSION, 5);
+    assert_eq!(SCHEMA_VERSION, 6);
     assert!(storage.list_shaper_memories(true).unwrap().is_empty());
     assert!(storage.list_cross_island_grants(None).unwrap().is_empty());
 
@@ -63,7 +63,7 @@ fn v2_database_migrates_through_v3_to_v4_without_skipping_v4() {
     let ver: i64 = conn
         .query_row("PRAGMA user_version;", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(ver, 5);
+    assert_eq!(ver, SCHEMA_VERSION);
     for table in [
         "shaper_memories",
         "cross_island_grants",
@@ -127,7 +127,7 @@ fn v3_database_migrates_to_v4_and_rolls_back_atomically_on_failure() {
     let ver: i64 = conn
         .query_row("PRAGMA user_version;", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(ver, 5);
+    assert_eq!(ver, SCHEMA_VERSION);
 
     // Incompatible pre-existing table forces rollback and keeps user_version at 3.
     let bad_path = temp_db_path("v3_to_v4_rollback");

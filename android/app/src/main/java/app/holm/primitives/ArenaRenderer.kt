@@ -935,6 +935,38 @@ private fun RenderNode(
             )
         }
 
+        is FfiFlatNodeKind.ImagePinboard -> {
+            Text(
+                text = kind.title ?: "图钉标注板",
+                style = MaterialTheme.typography.labelMedium,
+                modifier = modifier,
+            )
+        }
+
+        is FfiFlatNodeKind.Filmstrip -> {
+            Text(
+                text = kind.title ?: "时间胶片",
+                style = MaterialTheme.typography.labelMedium,
+                modifier = modifier,
+            )
+        }
+
+        is FfiFlatNodeKind.CompareSlider -> {
+            Text(
+                text = kind.title ?: "前后对比",
+                style = MaterialTheme.typography.labelMedium,
+                modifier = modifier,
+            )
+        }
+
+        is FfiFlatNodeKind.TactileDial -> {
+            Text(
+                text = "${kind.label}: ${kind.value}${kind.unit.orEmpty()}",
+                style = MaterialTheme.typography.labelMedium,
+                modifier = modifier,
+            )
+        }
+
         is FfiFlatNodeKind.ErrorPlaceholder -> {
             val shape = RoundedCornerShape(theme.cornerRadius)
             Column(

@@ -3,6 +3,7 @@ mod error;
 mod export;
 mod hlc;
 mod local_v4;
+mod local_v6;
 mod memory;
 mod records;
 mod revisions;
@@ -29,6 +30,10 @@ pub use hlc::{compare_hlc, HlcClock, SEED_HLC};
 pub use local_v4::{
     CrossIslandCapability, CrossIslandGrant, IslandReminderPrefs, ReminderFireLogEntry,
     GLOBAL_REMINDER_SCOPE_ID,
+};
+pub use local_v6::{
+    McpAuditLogEntry, McpIslandPermission, NewMcpAuditLogEntry, StoredThemePack,
+    MAX_MCP_AUDIT_LOG_ROWS, SCHEMA_V6_DDL,
 };
 pub use memory::{
     validate_memory_input, MemoryCategory, MemorySyncTx, ShaperMemory, GLOBAL_PREFS_ISLAND_ID,

@@ -414,6 +414,14 @@ impl SyncTx<'_> {
             "DELETE FROM island_reminder_prefs WHERE scope_id = ?1",
             params![island_id],
         )?;
+        self.conn().execute(
+            "DELETE FROM mcp_island_permissions WHERE island_id = ?1",
+            params![island_id],
+        )?;
+        self.conn().execute(
+            "DELETE FROM mcp_audit_log WHERE island_id = ?1",
+            params![island_id],
+        )?;
         let orphan_paths = crate::attachments_v5::collect_and_delete_island_attachments_conn(
             self.conn(),
             island_id,

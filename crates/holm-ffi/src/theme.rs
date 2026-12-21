@@ -220,6 +220,7 @@ impl From<FfiThemeSpec> for ThemeSpec {
             typography: v.typography.into(),
             density: v.density.into(),
             banner: v.banner.into(),
+            pack_palette: None,
         }
     }
 }

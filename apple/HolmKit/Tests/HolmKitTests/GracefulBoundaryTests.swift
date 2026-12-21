@@ -75,6 +75,19 @@ private actor BoundaryStubEngine: HolmEngineClient {
     func reorderIslands(orderedIslandIds: [String]) async throws { try await inner.reorderIslands(orderedIslandIds: orderedIslandIds) }
     func deleteRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws { try await inner.deleteRecord(islandId: islandId, entityId: entityId, recordId: recordId, nowMs: nowMs) }
     func restoreBuiltInSeeds() async throws -> [String] { try await inner.restoreBuiltInSeeds() }
+    func restoreDeletedRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws { try await inner.restoreDeletedRecord(islandId: islandId, entityId: entityId, recordId: recordId, nowMs: nowMs) }
+    func classifyTalkIntent(islandId: String, rawInput: String, lockedMode: TalkMode?) async throws -> TalkIntentResult { try await inner.classifyTalkIntent(islandId: islandId, rawInput: rawInput, lockedMode: lockedMode) }
+    func answerLocalDataQuestion(islandId: String, rawQuestion: String, nowMs: Int64, tzOffsetSecs: Int32) async throws -> LocalQaAnswer { try await inner.answerLocalDataQuestion(islandId: islandId, rawQuestion: rawQuestion, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs) }
+    func getMcpIslandPermission(islandId: String) async throws -> McpIslandPermissionRecord { try await inner.getMcpIslandPermission(islandId: islandId) }
+    func listMcpIslandPermissions() async throws -> [McpIslandPermissionRecord] { try await inner.listMcpIslandPermissions() }
+    func setMcpIslandPermission(islandId: String, canRead: Bool, canWriteData: Bool, canShapeIsland: Bool, updatedAt: Int64, note: String?) async throws -> McpIslandPermissionRecord { try await inner.setMcpIslandPermission(islandId: islandId, canRead: canRead, canWriteData: canWriteData, canShapeIsland: canShapeIsland, updatedAt: updatedAt, note: note) }
+    func listMcpAuditLogs(islandId: String?, limit: UInt32) async throws -> [McpAuditLogRecord] { try await inner.listMcpAuditLogs(islandId: islandId, limit: limit) }
+    func validateThemePackJson(rawJson: String) async throws -> ThemePackValidationResult { try await inner.validateThemePackJson(rawJson: rawJson) }
+    func importThemePack(rawJson: String, nowMs: Int64) async throws -> StoredThemePackRecord { try await inner.importThemePack(rawJson: rawJson, nowMs: nowMs) }
+    func listThemePacks() async throws -> [StoredThemePackRecord] { try await inner.listThemePacks() }
+    func deleteThemePack(packId: String) async throws -> Bool { try await inner.deleteThemePack(packId: packId) }
+    func listEvolutionFrames(islandId: String) async throws -> [EvolutionFrameRecord] { try await inner.listEvolutionFrames(islandId: islandId) }
+    func extractDominantColor(rgba32x32: Data, defaultAccentHex: String, einkMode: Bool) async throws -> ExtractedPaletteRecord { try await inner.extractDominantColor(rgba32x32: rgba32x32, defaultAccentHex: defaultAccentHex, einkMode: einkMode) }
 }
 
 private func makeMinimalArena() -> ResolvedArena {

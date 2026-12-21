@@ -371,6 +371,26 @@ public struct ArenaNodeView: View {
                     }
                 }
             )
+        case let .imagePinboard(title, _, _, _):
+            Text(title ?? "图钉标注板")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        case let .filmstrip(title, _):
+            Text(title ?? "时间胶片")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        case let .compareSlider(title, _, _, _):
+            Text(title ?? "前后对比")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        case let .tactileDial(label, value, _, _, _, unit, _):
+            HStack {
+                Text(label)
+                Spacer()
+                Text("\(value, specifier: "%.1f")\(unit ?? "")")
+                    .monospacedDigit()
+            }
+            .font(.caption)
         }
     }
 }

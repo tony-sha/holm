@@ -373,6 +373,247 @@ public protocol HolmEngineClient: Sendable {
     ) async throws -> AttachmentGcSummary
 
     func getMediaUsage(islandId: String?) async throws -> MediaUsageSummary
+
+    // MARK: - v0.5.0 Phase-0 Frozen Contracts (WS-A..WS-F) — declared in protocol body for dynamic dispatch
+
+    func restoreDeletedRecord(
+        islandId: String,
+        entityId: String,
+        recordId: String,
+        nowMs: Int64
+    ) async throws
+
+    func classifyTalkIntent(
+        islandId: String,
+        rawInput: String,
+        lockedMode: TalkMode?
+    ) async throws -> TalkIntentResult
+
+    func answerLocalDataQuestion(
+        islandId: String,
+        rawQuestion: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> LocalQaAnswer
+
+    func getMcpIslandPermission(islandId: String) async throws -> McpIslandPermissionRecord
+
+    func listMcpIslandPermissions() async throws -> [McpIslandPermissionRecord]
+
+    func setMcpIslandPermission(
+        islandId: String,
+        canRead: Bool,
+        canWriteData: Bool,
+        canShapeIsland: Bool,
+        updatedAt: Int64,
+        note: String?
+    ) async throws -> McpIslandPermissionRecord
+
+    func listMcpAuditLogs(
+        islandId: String?,
+        limit: UInt32
+    ) async throws -> [McpAuditLogRecord]
+
+    func validateThemePackJson(rawJson: String) async throws -> ThemePackValidationResult
+
+    func importThemePack(rawJson: String, nowMs: Int64) async throws -> StoredThemePackRecord
+
+    func listThemePacks() async throws -> [StoredThemePackRecord]
+
+    func deleteThemePack(packId: String) async throws -> Bool
+
+    func listEvolutionFrames(islandId: String) async throws -> [EvolutionFrameRecord]
+
+    func extractDominantColor(
+        rgba32x32: Data,
+        defaultAccentHex: String,
+        einkMode: Bool
+    ) async throws -> ExtractedPaletteRecord
+}
+
+// MARK: - v0.5.0 Phase-0 Flat Mirror Models
+
+public enum TalkMode: String, Sendable, Equatable, Hashable, Codable {
+    case log
+    case ask
+    case shape
+}
+
+public enum IntentConfidence: String, Sendable, Equatable, Hashable, Codable {
+    case high
+    case ambiguous
+}
+
+public struct TalkIntentResult: Sendable, Equatable, Codable {
+    public let mode: TalkMode
+    public let confidence: IntentConfidence
+    public let score: Double
+    public let reasonZh: String
+    public let reasonEn: String
+    public let locked: Bool
+
+    public init(mode: TalkMode, confidence: IntentConfidence, score: Double, reasonZh: String, reasonEn: String, locked: Bool) {
+        self.mode = mode
+        self.confidence = confidence
+        self.score = score
+        self.reasonZh = reasonZh
+        self.reasonEn = reasonEn
+        self.locked = locked
+    }
+}
+
+public struct QaBreakdownItem: Sendable, Equatable, Codable {
+    public let label: String
+    public let value: Double
+    public let count: UInt32
+
+    public init(label: String, value: Double, count: UInt32) {
+        self.label = label
+        self.value = value
+        self.count = count
+    }
+}
+
+public struct LocalQaAnswer: Sendable, Equatable, Codable {
+    public let headlineZh: String
+    public let headlineEn: String
+    public let primaryValue: Double?
+    public let unit: String?
+    public let matchedCount: UInt32
+    public let timeWindowLabel: String
+    public let breakdown: [QaBreakdownItem]
+    public let sourceQuerySummary: String
+
+    public init(headlineZh: String, headlineEn: String, primaryValue: Double?, unit: String?, matchedCount: UInt32, timeWindowLabel: String, breakdown: [QaBreakdownItem], sourceQuerySummary: String) {
+        self.headlineZh = headlineZh
+        self.headlineEn = headlineEn
+        self.primaryValue = primaryValue
+        self.unit = unit
+        self.matchedCount = matchedCount
+        self.timeWindowLabel = timeWindowLabel
+        self.breakdown = breakdown
+        self.sourceQuerySummary = sourceQuerySummary
+    }
+}
+
+public struct McpIslandPermissionRecord: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public var id: String { islandId }
+    public let islandId: String
+    public let canRead: Bool
+    public let canWriteData: Bool
+    public let canShapeIsland: Bool
+    public let updatedAt: Int64
+    public let note: String?
+
+    public init(islandId: String, canRead: Bool, canWriteData: Bool, canShapeIsland: Bool, updatedAt: Int64, note: String?) {
+        self.islandId = islandId
+        self.canRead = canRead
+        self.canWriteData = canWriteData
+        self.canShapeIsland = canShapeIsland
+        self.updatedAt = updatedAt
+        self.note = note
+    }
+}
+
+public struct McpAuditLogRecord: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public var id: String { auditId }
+    public let auditId: String
+    public let tsMs: Int64
+    public let clientName: String
+    public let toolName: String
+    public let islandId: String?
+    public let targetId: String?
+    public let actionKind: String
+    public let beforeRevId: String?
+    public let afterRevId: String?
+    public let status: String
+    public let summary: String
+    public let errorCode: String?
+
+    public init(auditId: String, tsMs: Int64, clientName: String, toolName: String, islandId: String?, targetId: String?, actionKind: String, beforeRevId: String?, afterRevId: String?, status: String, summary: String, errorCode: String?) {
+        self.auditId = auditId
+        self.tsMs = tsMs
+        self.clientName = clientName
+        self.toolName = toolName
+        self.islandId = islandId
+        self.targetId = targetId
+        self.actionKind = actionKind
+        self.beforeRevId = beforeRevId
+        self.afterRevId = afterRevId
+        self.status = status
+        self.summary = summary
+        self.errorCode = errorCode
+    }
+}
+
+public struct StoredThemePackRecord: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public var id: String { packId }
+    public let packId: String
+    public let name: String
+    public let nameEn: String
+    public let author: String
+    public let packJson: String
+    public let createdAt: Int64
+    public let updatedAt: Int64
+
+    public init(packId: String, name: String, nameEn: String, author: String, packJson: String, createdAt: Int64, updatedAt: Int64) {
+        self.packId = packId
+        self.name = name
+        self.nameEn = nameEn
+        self.author = author
+        self.packJson = packJson
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct ThemePackValidationResult: Sendable, Equatable, Codable {
+    public let valid: Bool
+    public let packId: String?
+    public let errorDetails: [String]
+
+    public init(valid: Bool, packId: String?, errorDetails: [String]) {
+        self.valid = valid
+        self.packId = packId
+        self.errorDetails = errorDetails
+    }
+}
+
+public struct EvolutionFrameRecord: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public var id: String { revId }
+    public let revId: String
+    public let parentRevId: String?
+    public let schemaRev: Int64
+    public let createdAt: Int64
+    public let summary: String
+    public let changeLines: [String]
+    public let isHead: Bool
+
+    public init(revId: String, parentRevId: String?, schemaRev: Int64, createdAt: Int64, summary: String, changeLines: [String], isHead: Bool) {
+        self.revId = revId
+        self.parentRevId = parentRevId
+        self.schemaRev = schemaRev
+        self.createdAt = createdAt
+        self.summary = summary
+        self.changeLines = changeLines
+        self.isHead = isHead
+    }
+}
+
+public struct ExtractedPaletteRecord: Sendable, Equatable, Hashable, Codable {
+    public let accentHex: String
+    public let foregroundHex: String
+    public let surfaceTintHex: String
+    public let fellBackToDefault: Bool
+    public let grayscaleDegraded: Bool
+
+    public init(accentHex: String, foregroundHex: String, surfaceTintHex: String, fellBackToDefault: Bool, grayscaleDegraded: Bool) {
+        self.accentHex = accentHex
+        self.foregroundHex = foregroundHex
+        self.surfaceTintHex = surfaceTintHex
+        self.fellBackToDefault = fellBackToDefault
+        self.grayscaleDegraded = grayscaleDegraded
+    }
 }
 
 /// Flat Swift metadata model mirroring `FfiMediaAttachmentMeta`.
@@ -1558,6 +1799,58 @@ public actor HolmEngineService: ReminderEngineProtocol, CrossIslandGrantManaging
 
     public func getMediaUsage(islandId: String? = nil) async throws -> MediaUsageSummary {
         try await client.getMediaUsage(islandId: islandId)
+    }
+
+    public func restoreDeletedRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws {
+        try await client.restoreDeletedRecord(islandId: islandId, entityId: entityId, recordId: recordId, nowMs: nowMs)
+    }
+
+    public func classifyTalkIntent(islandId: String, rawInput: String, lockedMode: TalkMode?) async throws -> TalkIntentResult {
+        try await client.classifyTalkIntent(islandId: islandId, rawInput: rawInput, lockedMode: lockedMode)
+    }
+
+    public func answerLocalDataQuestion(islandId: String, rawQuestion: String, nowMs: Int64, tzOffsetSecs: Int32) async throws -> LocalQaAnswer {
+        try await client.answerLocalDataQuestion(islandId: islandId, rawQuestion: rawQuestion, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+    }
+
+    public func getMcpIslandPermission(islandId: String) async throws -> McpIslandPermissionRecord {
+        try await client.getMcpIslandPermission(islandId: islandId)
+    }
+
+    public func listMcpIslandPermissions() async throws -> [McpIslandPermissionRecord] {
+        try await client.listMcpIslandPermissions()
+    }
+
+    public func setMcpIslandPermission(islandId: String, canRead: Bool, canWriteData: Bool, canShapeIsland: Bool, updatedAt: Int64, note: String?) async throws -> McpIslandPermissionRecord {
+        try await client.setMcpIslandPermission(islandId: islandId, canRead: canRead, canWriteData: canWriteData, canShapeIsland: canShapeIsland, updatedAt: updatedAt, note: note)
+    }
+
+    public func listMcpAuditLogs(islandId: String? = nil, limit: UInt32 = 200) async throws -> [McpAuditLogRecord] {
+        try await client.listMcpAuditLogs(islandId: islandId, limit: limit)
+    }
+
+    public func validateThemePackJson(rawJson: String) async throws -> ThemePackValidationResult {
+        try await client.validateThemePackJson(rawJson: rawJson)
+    }
+
+    public func importThemePack(rawJson: String, nowMs: Int64) async throws -> StoredThemePackRecord {
+        try await client.importThemePack(rawJson: rawJson, nowMs: nowMs)
+    }
+
+    public func listThemePacks() async throws -> [StoredThemePackRecord] {
+        try await client.listThemePacks()
+    }
+
+    public func deleteThemePack(packId: String) async throws -> Bool {
+        try await client.deleteThemePack(packId: packId)
+    }
+
+    public func listEvolutionFrames(islandId: String) async throws -> [EvolutionFrameRecord] {
+        try await client.listEvolutionFrames(islandId: islandId)
+    }
+
+    public func extractDominantColor(rgba32x32: Data, defaultAccentHex: String, einkMode: Bool) async throws -> ExtractedPaletteRecord {
+        try await client.extractDominantColor(rgba32x32: rgba32x32, defaultAccentHex: defaultAccentHex, einkMode: einkMode)
     }
 
     private func allocateRequestSeq() -> UInt64 {

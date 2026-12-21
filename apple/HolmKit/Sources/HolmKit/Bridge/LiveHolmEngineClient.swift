@@ -958,6 +958,152 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         }
     }
 
+    // MARK: - v0.5.0 Phase-0 Frozen Contracts
+
+    public func restoreDeletedRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws {
+        do {
+            try engine.restoreDeletedRecord(islandId: islandId, entityId: entityId, recordId: recordId, nowMs: nowMs)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func classifyTalkIntent(islandId: String, rawInput: String, lockedMode: TalkMode?) async throws -> TalkIntentResult {
+        do {
+            let ffiLocked: FfiTalkMode? = lockedMode.map {
+                switch $0 {
+                case .log: .log
+                case .ask: .ask
+                case .shape: .shape
+                }
+            }
+            let r = try engine.classifyTalkIntent(islandId: islandId, rawInput: rawInput, lockedMode: ffiLocked)
+            let mode: TalkMode = switch r.mode {
+            case .log: .log
+            case .ask: .ask
+            case .shape: .shape
+            }
+            let conf: IntentConfidence = switch r.confidence {
+            case .high: .high
+            case .ambiguous: .ambiguous
+            }
+            return TalkIntentResult(mode: mode, confidence: conf, score: r.score, reasonZh: r.reasonZh, reasonEn: r.reasonEn, locked: r.locked)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func answerLocalDataQuestion(islandId: String, rawQuestion: String, nowMs: Int64, tzOffsetSecs: Int32) async throws -> LocalQaAnswer {
+        do {
+            let r = try engine.answerLocalDataQuestion(islandId: islandId, rawQuestion: rawQuestion, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+            return LocalQaAnswer(
+                headlineZh: r.headlineZh,
+                headlineEn: r.headlineEn,
+                primaryValue: r.primaryValue,
+                unit: r.unit,
+                matchedCount: r.matchedCount,
+                timeWindowLabel: r.timeWindowLabel,
+                breakdown: r.breakdown.map { QaBreakdownItem(label: $0.label, value: $0.value, count: $0.count) },
+                sourceQuerySummary: r.sourceQuerySummary
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func getMcpIslandPermission(islandId: String) async throws -> McpIslandPermissionRecord {
+        do {
+            let r = try engine.getMcpIslandPermission(islandId: islandId)
+            return McpIslandPermissionRecord(islandId: r.islandId, canRead: r.canRead, canWriteData: r.canWriteData, canShapeIsland: r.canShapeIsland, updatedAt: r.updatedAt, note: r.note)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func listMcpIslandPermissions() async throws -> [McpIslandPermissionRecord] {
+        do {
+            return try engine.listMcpIslandPermissions().map {
+                McpIslandPermissionRecord(islandId: $0.islandId, canRead: $0.canRead, canWriteData: $0.canWriteData, canShapeIsland: $0.canShapeIsland, updatedAt: $0.updatedAt, note: $0.note)
+            }
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func setMcpIslandPermission(islandId: String, canRead: Bool, canWriteData: Bool, canShapeIsland: Bool, updatedAt: Int64, note: String?) async throws -> McpIslandPermissionRecord {
+        do {
+            let r = try engine.setMcpIslandPermission(islandId: islandId, canRead: canRead, canWriteData: canWriteData, canShapeIsland: canShapeIsland, updatedAt: updatedAt, note: note)
+            return McpIslandPermissionRecord(islandId: r.islandId, canRead: r.canRead, canWriteData: r.canWriteData, canShapeIsland: r.canShapeIsland, updatedAt: r.updatedAt, note: r.note)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func listMcpAuditLogs(islandId: String?, limit: UInt32) async throws -> [McpAuditLogRecord] {
+        do {
+            return try engine.listMcpAuditLogs(islandId: islandId, limit: limit).map {
+                McpAuditLogRecord(auditId: $0.auditId, tsMs: $0.tsMs, clientName: $0.clientName, toolName: $0.toolName, islandId: $0.islandId, targetId: $0.targetId, actionKind: $0.actionKind, beforeRevId: $0.beforeRevId, afterRevId: $0.afterRevId, status: $0.status, summary: $0.summary, errorCode: $0.errorCode)
+            }
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func validateThemePackJson(rawJson: String) async throws -> ThemePackValidationResult {
+        do {
+            let r = try engine.validateThemePackJson(rawJson: rawJson)
+            return ThemePackValidationResult(valid: r.valid, packId: r.packId, errorDetails: r.errorDetails)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func importThemePack(rawJson: String, nowMs: Int64) async throws -> StoredThemePackRecord {
+        do {
+            let r = try engine.importThemePack(rawJson: rawJson, nowMs: nowMs)
+            return StoredThemePackRecord(packId: r.packId, name: r.name, nameEn: r.nameEn, author: r.author, packJson: r.packJson, createdAt: r.createdAt, updatedAt: r.updatedAt)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func listThemePacks() async throws -> [StoredThemePackRecord] {
+        do {
+            return try engine.listThemePacks().map {
+                StoredThemePackRecord(packId: $0.packId, name: $0.name, nameEn: $0.nameEn, author: $0.author, packJson: $0.packJson, createdAt: $0.createdAt, updatedAt: $0.updatedAt)
+            }
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func deleteThemePack(packId: String) async throws -> Bool {
+        do {
+            return try engine.deleteThemePack(packId: packId)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func listEvolutionFrames(islandId: String) async throws -> [EvolutionFrameRecord] {
+        do {
+            return try engine.listEvolutionFrames(islandId: islandId).map {
+                EvolutionFrameRecord(revId: $0.revId, parentRevId: $0.parentRevId, schemaRev: $0.schemaRev, createdAt: $0.createdAt, summary: $0.summary, changeLines: $0.changeLines, isHead: $0.isHead)
+            }
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func extractDominantColor(rgba32x32: Data, defaultAccentHex: String, einkMode: Bool) async throws -> ExtractedPaletteRecord {
+        do {
+            let r = try engine.extractDominantColor(rgba32x32: rgba32x32, defaultAccentHex: defaultAccentHex, einkMode: einkMode)
+            return ExtractedPaletteRecord(accentHex: r.accentHex, foregroundHex: r.foregroundHex, surfaceTintHex: r.surfaceTintHex, fellBackToDefault: r.fellBackToDefault, grayscaleDegraded: r.grayscaleDegraded)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
     // MARK: - v0.3.0 Archipelago (WS-B)
 
     public func listCrossIslandGrants(sourceIslandId: String?) async throws -> [CrossIslandGrantRecord] {
@@ -1863,6 +2009,32 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                     }
                 ),
                 onAdd: onAdd.map(Self.mapActionBinding)
+            )
+        case let .imagePinboard(title, baseAttachmentId, pins, onPinAdd):
+            kind = .imagePinboard(
+                title: title,
+                baseAttachmentId: baseAttachmentId,
+                pinCount: pins.count,
+                onPinAdd: onPinAdd.map(Self.mapActionBinding)
+            )
+        case let .filmstrip(title, _, items):
+            kind = .filmstrip(title: title, itemCount: items.count)
+        case let .compareSlider(title, beforeLabel, afterLabel, _, _, pairs):
+            kind = .compareSlider(
+                title: title,
+                beforeLabel: beforeLabel,
+                afterLabel: afterLabel,
+                pairCount: pairs.count
+            )
+        case let .tactileDial(_, _, label, value, min, max, step, unit, _, onChange):
+            kind = .tactileDial(
+                label: label,
+                value: value,
+                min: min,
+                max: max,
+                step: step,
+                unit: unit,
+                onChange: onChange.map(Self.mapActionBinding)
             )
         }
 

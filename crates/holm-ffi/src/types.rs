@@ -9,12 +9,12 @@ use holm_ir::{
 };
 use holm_runtime::arena::ResolvedSegmentedOption;
 use holm_runtime::{
-    ActionOutcome, ChartPoint, CoverItem, FlatNodeKind, FlatResolvedNode, HeatmapCell,
-    InsertedRecordRef, KanbanColumnMeta, KanbanItem, MediaGalleryItem, MenuBarSnapshot,
-    NavigationInstruction, PickerCandidate, QuadrantPoint, ResolvedActionBinding, ResolvedArena,
-    StampCell, TimelineEntry, ToastEffect,
+    ActionOutcome, ChartPoint, ComparePairItem, CoverItem, FilmstripItem, FlatNodeKind,
+    FlatResolvedNode, HeatmapCell, InsertedRecordRef, KanbanColumnMeta, KanbanItem,
+    MediaGalleryItem, MenuBarSnapshot, NavigationInstruction, PickerCandidate, PinboardPin,
+    QuadrantPoint, ResolvedActionBinding, ResolvedArena, StampCell, TimelineEntry, ToastEffect,
 };
-use holm_storage::RevisionRow;
+use holm_storage::{McpAuditLogEntry, McpIslandPermission, RevisionRow, StoredThemePack};
 use holm_validator::DiagnosticError;
 
 /// Closed scalar value type exported across UniFFI (zero `serde_json::Value`).
@@ -649,6 +649,75 @@ impl From<MediaGalleryItem> for FfiMediaGalleryItem {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiPinboardPin {
+    pub record_id: String,
+    pub label: String,
+    pub note: Option<String>,
+    pub x_norm: f64,
+    pub y_norm: f64,
+    pub tone: Option<FfiTone>,
+    pub on_tap: Option<FfiActionBinding>,
+}
+
+impl From<PinboardPin> for FfiPinboardPin {
+    fn from(v: PinboardPin) -> Self {
+        Self {
+            record_id: v.record_id,
+            label: v.label,
+            note: v.note,
+            x_norm: v.x_norm,
+            y_norm: v.y_norm,
+            tone: v.tone.map(Into::into),
+            on_tap: v.on_tap.map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiFilmstripItem {
+    pub record_id: String,
+    pub attachment_id: Option<String>,
+    pub date_label: String,
+    pub caption: Option<String>,
+    pub has_thumb: bool,
+    pub on_tap: Option<FfiActionBinding>,
+}
+
+impl From<FilmstripItem> for FfiFilmstripItem {
+    fn from(v: FilmstripItem) -> Self {
+        Self {
+            record_id: v.record_id,
+            attachment_id: v.attachment_id,
+            date_label: v.date_label,
+            caption: v.caption,
+            has_thumb: v.has_thumb,
+            on_tap: v.on_tap.map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiComparePairItem {
+    pub record_id: String,
+    pub before_attachment_id: Option<String>,
+    pub after_attachment_id: Option<String>,
+    pub date_label: Option<String>,
+    pub title: Option<String>,
+}
+
+impl From<ComparePairItem> for FfiComparePairItem {
+    fn from(v: ComparePairItem) -> Self {
+        Self {
+            record_id: v.record_id,
+            before_attachment_id: v.before_attachment_id,
+            after_attachment_id: v.after_attachment_id,
+            date_label: v.date_label,
+            title: v.title,
+        }
+    }
+}
+
 /// Flat resolved node kind exported across UniFFI (zero recursion).
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum FfiFlatNodeKind {
@@ -838,6 +907,37 @@ pub enum FfiFlatNodeKind {
         is_empty: bool,
         items: Vec<FfiMediaGalleryItem>,
         on_add: Option<FfiActionBinding>,
+    },
+    ImagePinboard {
+        title: Option<String>,
+        base_attachment_id: Option<String>,
+        pins: Vec<FfiPinboardPin>,
+        on_pin_add: Option<FfiActionBinding>,
+    },
+    Filmstrip {
+        title: Option<String>,
+        tone: Option<FfiTone>,
+        items: Vec<FfiFilmstripItem>,
+    },
+    CompareSlider {
+        title: Option<String>,
+        before_label: Option<String>,
+        after_label: Option<String>,
+        allow_export_card: bool,
+        dual_record_mode: bool,
+        pairs: Vec<FfiComparePairItem>,
+    },
+    TactileDial {
+        field: Option<String>,
+        state_key: Option<String>,
+        label: String,
+        value: f64,
+        min: f64,
+        max: f64,
+        step: f64,
+        unit: Option<String>,
+        tone: Option<FfiTone>,
+        on_change: Option<FfiActionBinding>,
     },
     ErrorPlaceholder {
         code: String,
@@ -1180,6 +1280,60 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 is_empty,
                 items: items.into_iter().map(Into::into).collect(),
                 on_add: on_add.map(Into::into),
+            },
+            FlatNodeKind::ImagePinboard {
+                title,
+                base_attachment_id,
+                pins,
+                on_pin_add,
+            } => Self::ImagePinboard {
+                title,
+                base_attachment_id,
+                pins: pins.into_iter().map(Into::into).collect(),
+                on_pin_add: on_pin_add.map(Into::into),
+            },
+            FlatNodeKind::Filmstrip { title, tone, items } => Self::Filmstrip {
+                title,
+                tone: tone.map(Into::into),
+                items: items.into_iter().map(Into::into).collect(),
+            },
+            FlatNodeKind::CompareSlider {
+                title,
+                before_label,
+                after_label,
+                allow_export_card,
+                dual_record_mode,
+                pairs,
+            } => Self::CompareSlider {
+                title,
+                before_label,
+                after_label,
+                allow_export_card,
+                dual_record_mode,
+                pairs: pairs.into_iter().map(Into::into).collect(),
+            },
+            FlatNodeKind::TactileDial {
+                field,
+                state_key,
+                label,
+                value,
+                min,
+                max,
+                step,
+                unit,
+                tone,
+                on_change,
+            } => Self::TactileDial {
+                field,
+                state_key,
+                label,
+                value,
+                min,
+                max,
+                step,
+                unit,
+                tone: tone.map(Into::into),
+                on_change: on_change.map(Into::into),
             },
             FlatNodeKind::ErrorPlaceholder {
                 code,
@@ -1621,4 +1775,209 @@ impl From<RevisionRow> for FfiRevisionInfo {
             created_at: v.created_at,
         }
     }
+}
+
+// --- v0.5.0 Phase-0 Frozen Flat Cross-Platform Contracts (WS-A..WS-F) ---
+
+/// Unified Talk input intent mode (WS-A).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiTalkMode {
+    Log,
+    Ask,
+    Shape,
+}
+
+/// Confidence bucket emitted by offline talk intent classification (WS-A).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiIntentConfidence {
+    High,
+    Ambiguous,
+}
+
+/// Offline intent classification result for the unified Talk entry bar (WS-A).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiTalkIntentResult {
+    pub mode: FfiTalkMode,
+    pub confidence: FfiIntentConfidence,
+    pub score: f64,
+    pub reason_zh: String,
+    pub reason_en: String,
+    pub locked: bool,
+}
+
+/// One breakdown row in a local QA aggregation answer (WS-A).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiQaBreakdownItem {
+    pub label: String,
+    pub value: f64,
+    pub count: u32,
+}
+
+/// Human-readable local QA answer with zero raw field names (WS-A).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiLocalQaAnswer {
+    pub headline_zh: String,
+    pub headline_en: String,
+    pub primary_value: Option<f64>,
+    pub unit: Option<String>,
+    pub matched_count: u32,
+    pub time_window_label: String,
+    pub breakdown: Vec<FfiQaBreakdownItem>,
+    pub source_query_summary: String,
+}
+
+/// Conflict resolution strategy for bidirectional Markdown/Obsidian sync (WS-B).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiMarkdownConflictPolicy {
+    PreferFile,
+    PreferHolm,
+    Skip,
+}
+
+/// Summary report emitted by bidirectional Markdown/Obsidian sync (WS-B).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiMarkdownSyncReport {
+    pub exported_count: u32,
+    pub imported_count: u32,
+    pub updated_count: u32,
+    pub skipped_count: u32,
+    pub conflict_paths: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+/// Summary of one inferred field for "drop data -> 10s island" preview (WS-B).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiInferredFieldSummary {
+    pub field_name: String,
+    pub display_label: String,
+    pub field_type: FfiFieldType,
+    pub sample_values: Vec<String>,
+}
+
+/// Deterministic offline preview for creating an island from dropped data (WS-B).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiDataToIslandPreview {
+    pub suggested_name: String,
+    pub suggested_theme: String,
+    pub suggested_primitive: String,
+    pub row_count: u32,
+    pub fields: Vec<FfiInferredFieldSummary>,
+    pub draft_ir_json: String,
+    pub warnings: Vec<String>,
+}
+
+/// Local-only MCP permission row exposed to Apple/Android settings UI (WS-C).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiMcpIslandPermission {
+    pub island_id: String,
+    pub can_read: bool,
+    pub can_write_data: bool,
+    pub can_shape_island: bool,
+    pub updated_at: i64,
+    pub note: Option<String>,
+}
+
+impl From<McpIslandPermission> for FfiMcpIslandPermission {
+    fn from(v: McpIslandPermission) -> Self {
+        Self {
+            island_id: v.island_id,
+            can_read: v.can_read,
+            can_write_data: v.can_write_data,
+            can_shape_island: v.can_shape_island,
+            updated_at: v.updated_at,
+            note: v.note,
+        }
+    }
+}
+
+/// Local-only MCP audit log entry exposed to settings UI (WS-C).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiMcpAuditLogEntry {
+    pub audit_id: String,
+    pub ts_ms: i64,
+    pub client_name: String,
+    pub tool_name: String,
+    pub island_id: Option<String>,
+    pub target_id: Option<String>,
+    pub action_kind: String,
+    pub before_rev_id: Option<String>,
+    pub after_rev_id: Option<String>,
+    pub status: String,
+    pub summary: String,
+    pub error_code: Option<String>,
+}
+
+impl From<McpAuditLogEntry> for FfiMcpAuditLogEntry {
+    fn from(v: McpAuditLogEntry) -> Self {
+        Self {
+            audit_id: v.audit_id,
+            ts_ms: v.ts_ms,
+            client_name: v.client_name,
+            tool_name: v.tool_name,
+            island_id: v.island_id,
+            target_id: v.target_id,
+            action_kind: v.action_kind,
+            before_rev_id: v.before_rev_id,
+            after_rev_id: v.after_rev_id,
+            status: v.status,
+            summary: v.summary,
+            error_code: v.error_code,
+        }
+    }
+}
+
+/// One frame on the island evolution filmstrip timeline (WS-D).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiEvolutionFrame {
+    pub rev_id: String,
+    pub parent_rev_id: Option<String>,
+    pub schema_rev: i64,
+    pub created_at: i64,
+    pub summary: String,
+    pub change_lines: Vec<String>,
+    pub is_head: bool,
+}
+
+/// Locally saved community theme pack record (WS-D).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiStoredThemePack {
+    pub pack_id: String,
+    pub name: String,
+    pub name_en: String,
+    pub author: String,
+    pub pack_json: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+impl From<StoredThemePack> for FfiStoredThemePack {
+    fn from(v: StoredThemePack) -> Self {
+        Self {
+            pack_id: v.pack_id,
+            name: v.name,
+            name_en: v.name_en,
+            author: v.author,
+            pack_json: v.pack_json,
+            created_at: v.created_at,
+            updated_at: v.updated_at,
+        }
+    }
+}
+
+/// Validation result returned when checking a theme pack JSON payload (WS-D).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiThemePackValidationResult {
+    pub valid: bool,
+    pub pack_id: Option<String>,
+    pub error_details: Vec<String>,
+}
+
+/// Deterministic local dominant color extraction output (WS-E).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiExtractedPalette {
+    pub accent_hex: String,
+    pub foreground_hex: String,
+    pub surface_tint_hex: String,
+    pub fell_back_to_default: bool,
+    pub grayscale_degraded: bool,
 }

@@ -222,6 +222,7 @@ fn all_6_themes_export_isomorphic_html_with_strict_csp_and_no_external_urls() {
             typography: ThemeTypography::Serif,
             density: ThemeDensity::Compact,
             banner: ThemeBanner::Grid,
+            pack_palette: None,
         };
         let ir = sample_themed_ir(Some(theme.clone()));
         let res = export_island_html_from_ir(

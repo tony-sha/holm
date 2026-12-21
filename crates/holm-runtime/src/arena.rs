@@ -148,6 +148,39 @@ pub struct MediaGalleryItem {
     pub on_tap: Option<ResolvedActionBinding>,
 }
 
+/// Flat pin item for [`FlatNodeKind::ImagePinboard`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PinboardPin {
+    pub record_id: String,
+    pub label: String,
+    pub note: Option<String>,
+    pub x_norm: f64,
+    pub y_norm: f64,
+    pub tone: Option<Tone>,
+    pub on_tap: Option<ResolvedActionBinding>,
+}
+
+/// Flat filmstrip frame for [`FlatNodeKind::Filmstrip`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FilmstripItem {
+    pub record_id: String,
+    pub attachment_id: Option<String>,
+    pub date_label: String,
+    pub caption: Option<String>,
+    pub has_thumb: bool,
+    pub on_tap: Option<ResolvedActionBinding>,
+}
+
+/// Flat comparison pair item for [`FlatNodeKind::CompareSlider`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ComparePairItem {
+    pub record_id: String,
+    pub before_attachment_id: Option<String>,
+    pub after_attachment_id: Option<String>,
+    pub date_label: Option<String>,
+    pub title: Option<String>,
+}
+
 /// Resolved, FFI-friendly node kind with zero `serde_json::Value` and zero recursion.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum FlatNodeKind {
@@ -340,6 +373,38 @@ pub enum FlatNodeKind {
         is_empty: bool,
         items: Vec<MediaGalleryItem>,
         on_add: Option<ResolvedActionBinding>,
+    },
+    // --- v0.5.0 WS-E/F: 4 New Primitives (strictly flat, Kotlin/Swift-safe) ---
+    ImagePinboard {
+        title: Option<String>,
+        base_attachment_id: Option<String>,
+        pins: Vec<PinboardPin>,
+        on_pin_add: Option<ResolvedActionBinding>,
+    },
+    Filmstrip {
+        title: Option<String>,
+        tone: Option<Tone>,
+        items: Vec<FilmstripItem>,
+    },
+    CompareSlider {
+        title: Option<String>,
+        before_label: Option<String>,
+        after_label: Option<String>,
+        allow_export_card: bool,
+        dual_record_mode: bool,
+        pairs: Vec<ComparePairItem>,
+    },
+    TactileDial {
+        field: Option<String>,
+        state_key: Option<String>,
+        label: String,
+        value: f64,
+        min: f64,
+        max: f64,
+        step: f64,
+        unit: Option<String>,
+        tone: Option<Tone>,
+        on_change: Option<ResolvedActionBinding>,
     },
     ErrorPlaceholder {
         code: String,
@@ -2281,6 +2346,99 @@ impl<'a> ArenaBuilder<'a> {
                         on_add: resolved_add,
                     },
                     children,
+                )
+            }
+            ViewNodeKind::ImagePinboard {
+                base_attachment_id,
+                title,
+                on_pin_add,
+                ..
+            } => {
+                let resolved_add = on_pin_add
+                    .as_ref()
+                    .and_then(|b| self.resolve_binding(b, ctx).ok());
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::ImagePinboard {
+                        title: title.clone(),
+                        base_attachment_id: base_attachment_id.clone(),
+                        pins: Vec::new(),
+                        on_pin_add: resolved_add,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::Filmstrip { title, tone, .. } => self.push_node(
+                ir_node_id,
+                row_key,
+                FlatNodeKind::Filmstrip {
+                    title: title.clone(),
+                    tone: *tone,
+                    items: Vec::new(),
+                },
+                Vec::new(),
+            ),
+            ViewNodeKind::CompareSlider {
+                media_field,
+                before_label,
+                after_label,
+                title,
+                allow_export_card,
+                ..
+            } => self.push_node(
+                ir_node_id,
+                row_key,
+                FlatNodeKind::CompareSlider {
+                    title: title.clone(),
+                    before_label: before_label.clone(),
+                    after_label: after_label.clone(),
+                    allow_export_card: allow_export_card.unwrap_or(false),
+                    dual_record_mode: media_field.is_some(),
+                    pairs: Vec::new(),
+                },
+                Vec::new(),
+            ),
+            ViewNodeKind::TactileDial {
+                field,
+                state_key,
+                label,
+                min,
+                max,
+                step,
+                unit,
+                tone,
+                on_change,
+            } => {
+                let value = state_key
+                    .as_deref()
+                    .and_then(|k| ctx.state.get(k))
+                    .and_then(|v| match v {
+                        ExprValue::Float(n) => Some(*n),
+                        ExprValue::Int(i) => Some(*i as f64),
+                        _ => None,
+                    })
+                    .unwrap_or(*min)
+                    .clamp(*min, *max);
+                let resolved_change = on_change
+                    .as_ref()
+                    .and_then(|b| self.resolve_binding(b, ctx).ok());
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::TactileDial {
+                        field: field.clone(),
+                        state_key: state_key.clone(),
+                        label: label.clone(),
+                        value,
+                        min: *min,
+                        max: *max,
+                        step: *step,
+                        unit: unit.clone(),
+                        tone: *tone,
+                        on_change: resolved_change,
+                    },
+                    Vec::new(),
                 )
             }
         }

@@ -418,6 +418,225 @@ impl HolmEngine {
         storage.soft_delete_record(&island_id, &entity_id, &record_id, now_ms)?;
         Ok(())
     }
+
+    /// Restores a previously soft-deleted record by clearing `deleted_at`/`deleted_hlc`
+    /// and emitting a `record_upsert` sync entry in `oplog`.
+    pub fn restore_deleted_record(
+        &self,
+        island_id: String,
+        entity_id: String,
+        record_id: String,
+        now_ms: i64,
+    ) -> Result<(), HolmFfiError> {
+        let storage = self.lock_storage()?;
+        storage.restore_record(&island_id, &entity_id, &record_id, now_ms)?;
+        Ok(())
+    }
+
+    // --- v0.5.0 Phase-0 frozen entry points (implemented or clean Phase-0 stubs for WS-A..WS-F) ---
+
+    /// Offline Talk intent classifier stub (completed by WS-A).
+    pub fn classify_talk_intent(
+        &self,
+        _island_id: String,
+        _raw_input: String,
+        locked_mode: Option<FfiTalkMode>,
+    ) -> Result<FfiTalkIntentResult, HolmFfiError> {
+        let mode = locked_mode.unwrap_or(FfiTalkMode::Log);
+        Ok(FfiTalkIntentResult {
+            mode,
+            confidence: FfiIntentConfidence::High,
+            score: 1.0,
+            reason_zh: "默认记录模式".to_string(),
+            reason_en: "Default log mode".to_string(),
+            locked: locked_mode.is_some(),
+        })
+    }
+
+    /// Offline local data QA stub (completed by WS-A).
+    pub fn answer_local_data_question(
+        &self,
+        _island_id: String,
+        _raw_question: String,
+        _now_ms: i64,
+        _tz_offset_secs: i32,
+    ) -> Result<FfiLocalQaAnswer, HolmFfiError> {
+        Ok(FfiLocalQaAnswer {
+            headline_zh: "暂未找到相关记录".to_string(),
+            headline_en: "No matching records found yet".to_string(),
+            primary_value: None,
+            unit: None,
+            matched_count: 0,
+            time_window_label: "全部时间".to_string(),
+            breakdown: Vec::new(),
+            source_query_summary: "local".to_string(),
+        })
+    }
+
+    /// Returns the local MCP permission row for `island_id` (defaults to read-only).
+    pub fn get_mcp_island_permission(
+        &self,
+        island_id: String,
+    ) -> Result<FfiMcpIslandPermission, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        Ok(storage.get_mcp_island_permission(&island_id)?.into())
+    }
+
+    /// Lists all explicitly stored local MCP permission rows.
+    pub fn list_mcp_island_permissions(&self) -> Result<Vec<FfiMcpIslandPermission>, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        Ok(storage
+            .list_mcp_island_permissions()?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// Persists local MCP permission flags for `island_id`. Never writes to `oplog`.
+    pub fn set_mcp_island_permission(
+        &self,
+        island_id: String,
+        can_read: bool,
+        can_write_data: bool,
+        can_shape_island: bool,
+        updated_at: i64,
+        note: Option<String>,
+    ) -> Result<FfiMcpIslandPermission, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        Ok(storage
+            .set_mcp_island_permission(
+                &island_id,
+                can_read,
+                can_write_data,
+                can_shape_island,
+                updated_at,
+                note.as_deref(),
+            )?
+            .into())
+    }
+
+    /// Lists recent local MCP audit log entries (newest first).
+    pub fn list_mcp_audit_logs(
+        &self,
+        island_id: Option<String>,
+        limit: u32,
+    ) -> Result<Vec<FfiMcpAuditLogEntry>, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        Ok(storage
+            .list_mcp_audit_logs(island_id.as_deref(), limit)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// Validates a `holm.theme-pack/v1` JSON payload without touching storage.
+    pub fn validate_theme_pack_json(
+        &self,
+        raw_json: String,
+    ) -> Result<FfiThemePackValidationResult, HolmFfiError> {
+        match holm_ir::parse_and_validate_theme_pack(&raw_json) {
+            Ok(pack) => Ok(FfiThemePackValidationResult {
+                valid: true,
+                pack_id: Some(pack.pack_id),
+                error_details: Vec::new(),
+            }),
+            Err(errors) => Ok(FfiThemePackValidationResult {
+                valid: false,
+                pack_id: None,
+                error_details: errors.into_iter().map(|e| e.to_string()).collect(),
+            }),
+        }
+    }
+
+    /// Validates and persists a local theme pack in `theme_packs`. Never writes to `oplog`.
+    pub fn import_theme_pack(
+        &self,
+        raw_json: String,
+        now_ms: i64,
+    ) -> Result<FfiStoredThemePack, HolmFfiError> {
+        let pack = holm_ir::parse_and_validate_theme_pack(&raw_json).map_err(|errs| {
+            HolmFfiError::ValidationFailed {
+                message: errs
+                    .into_iter()
+                    .map(|e| e.to_string())
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            }
+        })?;
+        let storage = self.lock_storage()?;
+        Ok(storage
+            .upsert_theme_pack(
+                &pack.pack_id,
+                &pack.name,
+                &pack.name_en,
+                &pack.author,
+                &raw_json,
+                now_ms,
+            )?
+            .into())
+    }
+
+    /// Lists all locally saved theme packs.
+    pub fn list_theme_packs(&self) -> Result<Vec<FfiStoredThemePack>, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        Ok(storage
+            .list_theme_packs()?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// Deletes a locally saved theme pack by `pack_id`. Never writes to `oplog`.
+    pub fn delete_theme_pack(&self, pack_id: String) -> Result<bool, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        Ok(storage.delete_theme_pack(&pack_id)?)
+    }
+
+    /// Evolution filmstrip frames stub (completed by WS-D with `ir::diff` summaries).
+    pub fn list_evolution_frames(
+        &self,
+        island_id: String,
+    ) -> Result<Vec<FfiEvolutionFrame>, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        let head_rev_id = storage.get_head_revision(&island_id)?.rev_id;
+        let revisions = storage.list_revisions(&island_id)?;
+        Ok(revisions
+            .into_iter()
+            .map(|r| FfiEvolutionFrame {
+                is_head: r.rev_id == head_rev_id,
+                rev_id: r.rev_id,
+                parent_rev_id: r.parent_rev_id,
+                schema_rev: r.schema_rev,
+                created_at: r.created_at,
+                summary: r.summary,
+                change_lines: Vec::new(),
+            })
+            .collect())
+    }
+
+    /// Dominant color extraction stub (completed by WS-E).
+    pub fn extract_dominant_color(
+        &self,
+        _rgba_32x32: Vec<u8>,
+        default_accent_hex: String,
+        eink_mode: bool,
+    ) -> Result<FfiExtractedPalette, HolmFfiError> {
+        Ok(FfiExtractedPalette {
+            accent_hex: if eink_mode {
+                "#222222".to_string()
+            } else {
+                default_accent_hex
+            },
+            foreground_hex: "#FFFFFF".to_string(),
+            surface_tint_hex: if eink_mode {
+                "#F5F5F5".to_string()
+            } else {
+                "#F4F6FA".to_string()
+            },
+            fell_back_to_default: true,
+            grayscale_degraded: eink_mode,
+        })
+    }
 }
 
 impl HolmEngine {

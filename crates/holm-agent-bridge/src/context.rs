@@ -451,9 +451,33 @@ pub fn build_patch_user_prompt(
     } else {
         String::new()
     };
-    Ok(format!(
-        "请根据以下脱敏后的岛屿上下文与合成示例数据（非真实用户记录），输出一个合法的 `ShapeOutput` (`kind: \"patch\"`) JSON：\n\n```json\n{json}\n```{theme_hint}{creative_hint}"
-    ))
+    let v050_hint = v050_primitives_guide_for(instruction);
+    let v050_suffix = if v050_hint.is_empty() {
+        String::new()
+    } else {
+        format!("\n\n{v050_hint}")
+    };
+    let mut prompt = format!(
+        "请根据以下脱敏后的岛屿上下文与合成示例数据（非真实用户记录），输出一个合法的 `ShapeOutput` (`kind: \"patch\"`) JSON：\n\n```json\n{json}\n```{v050_suffix}{theme_hint}{creative_hint}"
+    );
+    // Keep worst-case stacked hints within the L1 budget (reserve 200 tokens for Shaper Memory).
+    // Apply only for pruned L1 prompts; L2 full-IR prompts carry the entire IR context.
+    if selected_ir_node_id.is_some() {
+        let l1_prompt_cap = TOTAL_L1_INPUT_WITH_MEMORY_TOKENS_MAX
+            - estimate_tokens(SHAPER_SYSTEM_PROMPT)
+            - SHAPER_MEMORY_TOKEN_LIMIT;
+        if estimate_tokens(&prompt) > l1_prompt_cap && !creative_hint.is_empty() {
+            prompt = format!(
+                "请根据以下脱敏后的岛屿上下文与合成示例数据（非真实用户记录），输出一个合法的 `ShapeOutput` (`kind: \"patch\"`) JSON：\n\n```json\n{json}\n```{v050_suffix}{theme_hint}"
+            );
+        }
+        if estimate_tokens(&prompt) > l1_prompt_cap && !theme_hint.is_empty() {
+            prompt = format!(
+                "请根据以下脱敏后的岛屿上下文与合成示例数据（非真实用户记录），输出一个合法的 `ShapeOutput` (`kind: \"patch\"`) JSON：\n\n```json\n{json}\n```{v050_suffix}"
+            );
+        }
+    }
+    Ok(prompt)
 }
 
 /// Deterministic local token estimate used by the prompt ratchet and L1 budget checks
@@ -871,6 +895,72 @@ pub fn wants_creative_primitives(instruction: &str) -> bool {
         "media_gallery",
     ];
     KEYWORDS.iter().any(|kw| lower.contains(kw))
+}
+
+/// Fine-grained per-primitive schema hint for `ImagePinboard` (~42 est tokens).
+pub const V050_GUIDE_IMAGE_PINBOARD: &str =
+    "- image_pinboard: data,x_field,y_field,label,base_media_field?,base_attachment_id?,note_field?,tone_field?,title?,on_pin_tap?,on_pin_add?";
+/// Fine-grained per-primitive schema hint for `Filmstrip` (~34 est tokens).
+pub const V050_GUIDE_FILMSTRIP: &str =
+    "- filmstrip: data,media_field,date_field,caption?,title?,tone?,on_tap?";
+/// Fine-grained per-primitive schema hint for `CompareSlider` (~44 est tokens).
+pub const V050_GUIDE_COMPARE_SLIDER: &str =
+    "- compare_slider: data?,media_field?,before_media_field?,after_media_field?,before_label?,after_label?,date_field?,title?,allow_export_card?";
+/// Fine-grained per-primitive schema hint for `TactileDial` (~36 est tokens).
+pub const V050_GUIDE_TACTILE_DIAL: &str =
+    "- tactile_dial: label,min,max,step,field?|state_key?,unit?,tone?,on_change?";
+
+/// Returns a compact, on-demand v0.5.0 primitive schema guide containing ONLY the primitives
+/// matched by `instruction` (each 30–50 est tokens; all four combined <= 180 est tokens).
+#[must_use]
+pub fn v050_primitives_guide_for(instruction: &str) -> String {
+    let lower = instruction.to_ascii_lowercase();
+    let mut lines: Vec<&'static str> = Vec::new();
+
+    if [
+        "pinboard",
+        "image_pinboard",
+        "图钉",
+        "热区",
+        "打点",
+        "标注板",
+        "平面图",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw))
+    {
+        lines.push(V050_GUIDE_IMAGE_PINBOARD);
+    }
+    if ["filmstrip", "胶片", "胶卷", "照片条", "时间胶片"]
+        .iter()
+        .any(|kw| lower.contains(kw))
+    {
+        lines.push(V050_GUIDE_FILMSTRIP);
+    }
+    if [
+        "compare_slider",
+        "compare",
+        "对比滑块",
+        "前后对比",
+        "卷帘对比",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw))
+    {
+        lines.push(V050_GUIDE_COMPARE_SLIDER);
+    }
+    if ["tactile_dial", "dial", "旋钮", "刻度", "滚轮"]
+        .iter()
+        .any(|kw| lower.contains(kw))
+    {
+        lines.push(V050_GUIDE_TACTILE_DIAL);
+    }
+
+    if lines.is_empty() {
+        String::new()
+    } else {
+        format!("v0.5原语:\n{}", lines.join("\n"))
+    }
 }
 
 /// Builds the `user_prompt` for `CreateIsland` mode (L3).
@@ -1646,5 +1736,73 @@ mod tests {
         let rich_create = build_create_user_prompt("做一个带热力图和番茄计时的习惯小岛");
         assert!(rich_create.contains("heatmap_grid:"));
         assert!(rich_create.contains("live_timer:"));
+    }
+
+    #[test]
+    fn tc_v050_44_v050_primitives_guide_on_demand_and_worst_case_budget() {
+        let sys_tokens = estimate_tokens(SHAPER_SYSTEM_PROMPT);
+        assert!(
+            sys_tokens <= SHAPER_PROMPT_TOKEN_BASELINE,
+            "SHAPER_SYSTEM_PROMPT grew: {sys_tokens} > {SHAPER_PROMPT_TOKEN_BASELINE}"
+        );
+
+        let all_four = v050_primitives_guide_for("图钉标注板 时间胶片 前后对比滑块 刻度旋钮");
+        let all_four_tokens = estimate_tokens(&all_four);
+        assert!(
+            all_four_tokens <= 180,
+            "combined v0.5 primitives guide {all_four_tokens} > 180"
+        );
+        assert!(all_four.contains("image_pinboard:"));
+        assert!(all_four.contains("filmstrip:"));
+        assert!(all_four.contains("compare_slider:"));
+        assert!(all_four.contains("tactile_dial:"));
+
+        for (prompt, expected_key) in [
+            ("加一个平面图打点", "image_pinboard:"),
+            ("加一个时间胶片", "filmstrip:"),
+            ("加一个前后对比滑块", "compare_slider:"),
+            ("加一个刻度旋钮", "tactile_dial:"),
+        ] {
+            let guide = v050_primitives_guide_for(prompt);
+            let tok = estimate_tokens(&guide);
+            assert!(guide.contains(expected_key));
+            assert!(
+                tok <= 55,
+                "single guide for {expected_key} was {tok} tokens (> 55)"
+            );
+        }
+        assert!(v050_primitives_guide_for("把标题改大").is_empty());
+
+        // Worst-case stacked L1 input: saturated memory + theme keyword + v0.4 creative + v0.5 primitive.
+        let saturated_memories: Vec<ShaperMemory> = (0..15)
+            .map(|i| {
+                make_memory(
+                    &format!("m_{i:02}"),
+                    if i % 2 == 0 {
+                        MemoryCategory::StyleLayout
+                    } else {
+                        MemoryCategory::UnitThreshold
+                    },
+                    "Prefer compact 2-column cards with tabular numbers and concise labels",
+                    true,
+                    10_000 - i,
+                    None,
+                )
+            })
+            .collect();
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let raw = std::fs::read_to_string(manifest_dir.join("../../seeds/caffeine_tracker.json"))
+            .expect("read seed");
+        let ir: IslandIr = serde_json::from_str(&raw).expect("parse seed");
+        let worst_instruction = "改成复古掌机风格并加一个热力图和前后对比滑块";
+        let patch_prompt = build_patch_user_prompt(&ir, Some("card_active_mg"), worst_instruction)
+            .expect("build worst-case patch prompt");
+        assert!(patch_prompt.contains("compare_slider:"));
+        let (with_mem, _) = append_memories_to_user_prompt(&patch_prompt, &saturated_memories);
+        let total = sys_tokens + estimate_tokens(&with_mem);
+        assert!(
+            total <= TOTAL_L1_INPUT_WITH_MEMORY_TOKENS_MAX,
+            "TC-V050-44 worst-case total {total} > {TOTAL_L1_INPUT_WITH_MEMORY_TOKENS_MAX}"
+        );
     }
 }
