@@ -1,0 +1,1 @@
+Local-first personal mini-apps with offline data, E2EE sync, and AI shaping.

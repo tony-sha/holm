@@ -1,0 +1,3 @@
+- Holm 0.3.0 Android 基线版本：内置本地 SQLite 核心、离线二维码扫描（ZXing + CameraX）、本地提醒（WorkManager）与可选端到端加密同步。
+- 零 Google Play Services 依赖。
+- 修复 lintDebug 权限与 minSdk 兼容性检查问题。
