@@ -1,0 +1,449 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "vinyl_shelf",
+    "name": "Vinyl & Book Shelf",
+    "description": "Showcase vinyl records and books on a tactile cover grid paired with a 3-lane status board",
+    "icon": "bookmark.fill",
+    "accent": "indigo",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "bento_glass",
+    "accent": "indigo",
+    "surface": "glass",
+    "typography": "rounded",
+    "density": "comfortable",
+    "banner": "wash"
+  },
+  "schema": {
+    "entities": {
+      "album": {
+        "label": "Collection Items",
+        "fields": {
+          "title": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "artist": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "status": {
+            "field_type": "enum",
+            "required": true,
+            "default": "Wishlist",
+            "enum_values": ["Wishlist", "Spinning", "Collected"]
+          },
+          "rating": {
+            "field_type": "number",
+            "required": false,
+            "default": 4.5,
+            "min": 0.0,
+            "max": 5.0,
+            "index_slot": "num_1"
+          },
+          "progress": {
+            "field_type": "number",
+            "required": false,
+            "default": 0.0,
+            "min": 0.0,
+            "max": 1.0
+          },
+          "cover_id": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "added_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          },
+          "note": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "shelf_columns": {
+      "field_type": "number",
+      "default": 3
+    }
+  },
+  "queries": {
+    "collection_stats": {
+      "entity": "album",
+      "aggregate": {
+        "total": "count()",
+        "avg_rating": "round(avg(rating), 1)"
+      }
+    },
+    "all_albums": {
+      "entity": "album",
+      "order_by": {
+        "expr": "added_at",
+        "direction": "desc"
+      },
+      "limit": 60
+    }
+  },
+  "views": {
+    "home": {
+      "id": "vinyl_home_page",
+      "type": "page",
+      "title": "Vinyl & Book Shelf",
+      "subtitle": "{{queries.collection_stats.total}} items · Avg {{queries.collection_stats.avg_rating}}",
+      "desktop_layout": "two_column",
+      "toolbar": [
+        {
+          "id": "toolbar_add_album",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "Add Item",
+          "shortcut": "cmd+n",
+          "action": {
+            "action": "open_create"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "vinyl_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "card_total_albums",
+              "type": "metric_card",
+              "label": "On Shelf",
+              "value": "{{queries.collection_stats.total}}",
+              "subtitle": "Auto-crafted covers when none set",
+              "tone": "accent"
+            },
+            {
+              "id": "card_avg_rating",
+              "type": "metric_card",
+              "label": "Avg Rating",
+              "value": "{{queries.collection_stats.avg_rating}} / 5",
+              "subtitle": "Tap any cover to inspect or edit",
+              "tone": "positive"
+            }
+          ]
+        },
+        {
+          "id": "vinyl_cover_shelf",
+          "type": "cover_shelf",
+          "data": "queries.all_albums",
+          "title": "{{item.title}}",
+          "subtitle": "{{item.artist}}",
+          "cover_field": "cover_id",
+          "badge": "{{item.rating}}★",
+          "progress": "item.progress",
+          "columns": 3,
+          "tone": "accent",
+          "on_tap": {
+            "action": "open_edit",
+            "params": {
+              "record_id": "item._id"
+            }
+          },
+          "empty_state": {
+            "id": "vinyl_shelf_empty",
+            "type": "empty_state",
+            "icon": "bookmark.fill",
+            "title": "Your shelf is empty",
+            "subtitle": "Add a record or book to craft your cover wall",
+            "action_label": "Add first item",
+            "action": {
+              "action": "open_create"
+            }
+          }
+        },
+        {
+          "id": "vinyl_status_board",
+          "type": "kanban_board",
+          "data": "queries.all_albums",
+          "group_field": "status",
+          "title": "{{item.title}}",
+          "subtitle": "{{item.artist}}",
+          "trailing": "{{item.rating}}★",
+          "tone": "accent",
+          "on_move": {
+            "action": "move_album_status",
+            "params": {
+              "record_id": "item._id",
+              "target_group": "item.status"
+            }
+          },
+          "on_tap": {
+            "action": "open_edit",
+            "params": {
+              "record_id": "item._id"
+            }
+          }
+        }
+      ]
+    },
+    "create_album": {
+      "id": "create_album_page",
+      "type": "page",
+      "title": "Add Item",
+      "children": [
+        {
+          "id": "form_create_album",
+          "type": "form",
+          "entity": "album",
+          "mode": "create",
+          "submit_action": "create_album",
+          "submit_label": "Add to Shelf",
+          "children": [
+            {
+              "id": "create_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "Title / Album",
+              "placeholder": "e.g. Kind of Blue"
+            },
+            {
+              "id": "create_artist",
+              "type": "field_input",
+              "field": "artist",
+              "label": "Author / Artist",
+              "placeholder": "e.g. Miles Davis"
+            },
+            {
+              "id": "create_status",
+              "type": "field_input",
+              "field": "status",
+              "label": "Status"
+            },
+            {
+              "id": "create_rating",
+              "type": "field_input",
+              "field": "rating",
+              "label": "Rating (0-5)"
+            },
+            {
+              "id": "create_progress",
+              "type": "field_input",
+              "field": "progress",
+              "label": "Progress (0-1)"
+            },
+            {
+              "id": "create_added_at",
+              "type": "field_input",
+              "field": "added_at",
+              "label": "Added At"
+            },
+            {
+              "id": "create_note",
+              "type": "field_input",
+              "field": "note",
+              "label": "Notes"
+            }
+          ]
+        }
+      ]
+    },
+    "edit_album": {
+      "id": "edit_album_page",
+      "type": "page",
+      "title": "Edit Item",
+      "children": [
+        {
+          "id": "form_edit_album",
+          "type": "form",
+          "entity": "album",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_album",
+          "submit_label": "Save Changes",
+          "children": [
+            {
+              "id": "edit_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "Title / Album"
+            },
+            {
+              "id": "edit_artist",
+              "type": "field_input",
+              "field": "artist",
+              "label": "Author / Artist"
+            },
+            {
+              "id": "edit_status",
+              "type": "field_input",
+              "field": "status",
+              "label": "Status"
+            },
+            {
+              "id": "edit_rating",
+              "type": "field_input",
+              "field": "rating",
+              "label": "Rating (0-5)"
+            },
+            {
+              "id": "edit_progress",
+              "type": "field_input",
+              "field": "progress",
+              "label": "Progress (0-1)"
+            },
+            {
+              "id": "edit_note",
+              "type": "field_input",
+              "field": "note",
+              "label": "Notes"
+            }
+          ]
+        },
+        {
+          "id": "btn_delete_album",
+          "type": "button",
+          "label": "Remove from Shelf",
+          "style": "destructive",
+          "action": {
+            "action": "delete_album",
+            "params": {
+              "record_id": "params.record_id"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "open_create": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_album",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "open_edit": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_album",
+          "presentation": "sheet",
+          "params": {
+            "record_id": "args.record_id"
+          }
+        }
+      ]
+    },
+    "create_album": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "create_title",
+          "message": "Please enter a title or album name"
+        },
+        {
+          "op": "insert_record",
+          "entity": "album",
+          "data": {
+            "title": "form.title",
+            "artist": "coalesce(form.artist, '')",
+            "status": "coalesce(form.status, 'Wishlist')",
+            "rating": "coalesce(form.rating, 4.5)",
+            "progress": "coalesce(form.progress, 0.0)",
+            "cover_id": "coalesce(form.cover_id, '')",
+            "added_at": "coalesce(form.added_at, now())",
+            "note": "coalesce(form.note, '')"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Added to shelf",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "update_album": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "edit_title",
+          "message": "Please enter a title or album name"
+        },
+        {
+          "op": "update_record",
+          "entity": "album",
+          "record_id": "params.record_id",
+          "data": {
+            "title": "form.title",
+            "artist": "coalesce(form.artist, '')",
+            "status": "coalesce(form.status, 'Wishlist')",
+            "rating": "coalesce(form.rating, 4.5)",
+            "progress": "coalesce(form.progress, 0.0)",
+            "note": "coalesce(form.note, '')"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Updated item",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "move_album_status": {
+      "steps": [
+        {
+          "op": "update_record",
+          "entity": "album",
+          "record_id": "args.record_id",
+          "data": {
+            "status": "args.target_group"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Status updated",
+          "tone": "positive"
+        }
+      ]
+    },
+    "delete_album": {
+      "confirm": {
+        "title": "Remove this item?",
+        "message": "Your cover grid and board counts will update right away.",
+        "confirm_label": "Remove",
+        "cancel_label": "Cancel",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "album",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "Removed item",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    }
+  }
+}

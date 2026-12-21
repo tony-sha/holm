@@ -1,0 +1,449 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "vinyl_shelf",
+    "name": "黑胶与书架陈列",
+    "description": "用立体封面墙陈列唱片与藏书，搭配三列状态看板一键流转「想收 / 在听 / 已收」",
+    "icon": "bookmark.fill",
+    "accent": "indigo",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "bento_glass",
+    "accent": "indigo",
+    "surface": "glass",
+    "typography": "rounded",
+    "density": "comfortable",
+    "banner": "wash"
+  },
+  "schema": {
+    "entities": {
+      "album": {
+        "label": "收藏条目",
+        "fields": {
+          "title": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "artist": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "status": {
+            "field_type": "enum",
+            "required": true,
+            "default": "想收",
+            "enum_values": ["想收", "在听", "已收"]
+          },
+          "rating": {
+            "field_type": "number",
+            "required": false,
+            "default": 4.5,
+            "min": 0.0,
+            "max": 5.0,
+            "index_slot": "num_1"
+          },
+          "progress": {
+            "field_type": "number",
+            "required": false,
+            "default": 0.0,
+            "min": 0.0,
+            "max": 1.0
+          },
+          "cover_id": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "added_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          },
+          "note": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "shelf_columns": {
+      "field_type": "number",
+      "default": 3
+    }
+  },
+  "queries": {
+    "collection_stats": {
+      "entity": "album",
+      "aggregate": {
+        "total": "count()",
+        "avg_rating": "round(avg(rating), 1)"
+      }
+    },
+    "all_albums": {
+      "entity": "album",
+      "order_by": {
+        "expr": "added_at",
+        "direction": "desc"
+      },
+      "limit": 60
+    }
+  },
+  "views": {
+    "home": {
+      "id": "vinyl_home_page",
+      "type": "page",
+      "title": "黑胶与书架陈列",
+      "subtitle": "共 {{queries.collection_stats.total}} 张收藏 · 均分 {{queries.collection_stats.avg_rating}}",
+      "desktop_layout": "two_column",
+      "toolbar": [
+        {
+          "id": "toolbar_add_album",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "添加收藏",
+          "shortcut": "cmd+n",
+          "action": {
+            "action": "open_create"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "vinyl_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "card_total_albums",
+              "type": "metric_card",
+              "label": "陈列藏品",
+              "value": "{{queries.collection_stats.total}} 件",
+              "subtitle": "无封面时自动生成排版封套",
+              "tone": "accent"
+            },
+            {
+              "id": "card_avg_rating",
+              "type": "metric_card",
+              "label": "平均评分",
+              "value": "{{queries.collection_stats.avg_rating}} / 5",
+              "subtitle": "点击封面可查看与编辑详情",
+              "tone": "positive"
+            }
+          ]
+        },
+        {
+          "id": "vinyl_cover_shelf",
+          "type": "cover_shelf",
+          "data": "queries.all_albums",
+          "title": "{{item.title}}",
+          "subtitle": "{{item.artist}}",
+          "cover_field": "cover_id",
+          "badge": "{{item.rating}}★",
+          "progress": "item.progress",
+          "columns": 3,
+          "tone": "accent",
+          "on_tap": {
+            "action": "open_edit",
+            "params": {
+              "record_id": "item._id"
+            }
+          },
+          "empty_state": {
+            "id": "vinyl_shelf_empty",
+            "type": "empty_state",
+            "icon": "bookmark.fill",
+            "title": "书架还是空的",
+            "subtitle": "添加一张黑胶或一本书，立刻生成专属封面墙",
+            "action_label": "添加第一件藏品",
+            "action": {
+              "action": "open_create"
+            }
+          }
+        },
+        {
+          "id": "vinyl_status_board",
+          "type": "kanban_board",
+          "data": "queries.all_albums",
+          "group_field": "status",
+          "title": "{{item.title}}",
+          "subtitle": "{{item.artist}}",
+          "trailing": "{{item.rating}}★",
+          "tone": "accent",
+          "on_move": {
+            "action": "move_album_status",
+            "params": {
+              "record_id": "item._id",
+              "target_group": "item.status"
+            }
+          },
+          "on_tap": {
+            "action": "open_edit",
+            "params": {
+              "record_id": "item._id"
+            }
+          }
+        }
+      ]
+    },
+    "create_album": {
+      "id": "create_album_page",
+      "type": "page",
+      "title": "添加收藏",
+      "children": [
+        {
+          "id": "form_create_album",
+          "type": "form",
+          "entity": "album",
+          "mode": "create",
+          "submit_action": "create_album",
+          "submit_label": "加入书架",
+          "children": [
+            {
+              "id": "create_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "标题 / 专辑名",
+              "placeholder": "例如：Kind of Blue"
+            },
+            {
+              "id": "create_artist",
+              "type": "field_input",
+              "field": "artist",
+              "label": "作者 / 音乐人",
+              "placeholder": "例如：Miles Davis"
+            },
+            {
+              "id": "create_status",
+              "type": "field_input",
+              "field": "status",
+              "label": "状态"
+            },
+            {
+              "id": "create_rating",
+              "type": "field_input",
+              "field": "rating",
+              "label": "评分 (0-5)"
+            },
+            {
+              "id": "create_progress",
+              "type": "field_input",
+              "field": "progress",
+              "label": "进度 (0-1)"
+            },
+            {
+              "id": "create_added_at",
+              "type": "field_input",
+              "field": "added_at",
+              "label": "收录时间"
+            },
+            {
+              "id": "create_note",
+              "type": "field_input",
+              "field": "note",
+              "label": "短评备注"
+            }
+          ]
+        }
+      ]
+    },
+    "edit_album": {
+      "id": "edit_album_page",
+      "type": "page",
+      "title": "编辑收藏",
+      "children": [
+        {
+          "id": "form_edit_album",
+          "type": "form",
+          "entity": "album",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_album",
+          "submit_label": "保存修改",
+          "children": [
+            {
+              "id": "edit_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "标题 / 专辑名"
+            },
+            {
+              "id": "edit_artist",
+              "type": "field_input",
+              "field": "artist",
+              "label": "作者 / 音乐人"
+            },
+            {
+              "id": "edit_status",
+              "type": "field_input",
+              "field": "status",
+              "label": "状态"
+            },
+            {
+              "id": "edit_rating",
+              "type": "field_input",
+              "field": "rating",
+              "label": "评分 (0-5)"
+            },
+            {
+              "id": "edit_progress",
+              "type": "field_input",
+              "field": "progress",
+              "label": "进度 (0-1)"
+            },
+            {
+              "id": "edit_note",
+              "type": "field_input",
+              "field": "note",
+              "label": "短评备注"
+            }
+          ]
+        },
+        {
+          "id": "btn_delete_album",
+          "type": "button",
+          "label": "从书架移除",
+          "style": "destructive",
+          "action": {
+            "action": "delete_album",
+            "params": {
+              "record_id": "params.record_id"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "open_create": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_album",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "open_edit": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_album",
+          "presentation": "sheet",
+          "params": {
+            "record_id": "args.record_id"
+          }
+        }
+      ]
+    },
+    "create_album": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "create_title",
+          "message": "请填写标题或专辑名"
+        },
+        {
+          "op": "insert_record",
+          "entity": "album",
+          "data": {
+            "title": "form.title",
+            "artist": "coalesce(form.artist, '')",
+            "status": "coalesce(form.status, '想收')",
+            "rating": "coalesce(form.rating, 4.5)",
+            "progress": "coalesce(form.progress, 0.0)",
+            "cover_id": "coalesce(form.cover_id, '')",
+            "added_at": "coalesce(form.added_at, now())",
+            "note": "coalesce(form.note, '')"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "已加入书架",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "update_album": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "edit_title",
+          "message": "请填写标题或专辑名"
+        },
+        {
+          "op": "update_record",
+          "entity": "album",
+          "record_id": "params.record_id",
+          "data": {
+            "title": "form.title",
+            "artist": "coalesce(form.artist, '')",
+            "status": "coalesce(form.status, '想收')",
+            "rating": "coalesce(form.rating, 4.5)",
+            "progress": "coalesce(form.progress, 0.0)",
+            "note": "coalesce(form.note, '')"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "已更新藏品信息",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "move_album_status": {
+      "steps": [
+        {
+          "op": "update_record",
+          "entity": "album",
+          "record_id": "args.record_id",
+          "data": {
+            "status": "args.target_group"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "已更新收藏状态",
+          "tone": "positive"
+        }
+      ]
+    },
+    "delete_album": {
+      "confirm": {
+        "title": "确认移除这件藏品？",
+        "message": "移除后封面墙与看板计数将同步更新。",
+        "confirm_label": "移除",
+        "cancel_label": "取消",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "album",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "已移除藏品",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    }
+  }
+}
