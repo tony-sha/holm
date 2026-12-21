@@ -3,6 +3,8 @@ package app.holm.media
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
@@ -23,6 +25,17 @@ data class PreparedLocalMedia(
 )
 
 /**
+ * Processed transparent PNG sketch + white-backed JPEG thumbnail (<= 122_880 B)
+ * with all PNG metadata chunks (`eXIf`, `tEXt`, `iTXt`, `zTXt`) stripped.
+ */
+data class PreparedSketchMedia(
+    val mainPngBytes: ByteArray,
+    val thumbJpegBytes: ByteArray,
+    val width: Int,
+    val height: Int,
+)
+
+/**
  * Pure local image validation, magic-byte sniffing, downscaling, and EXIF-stripping compression.
  * Strictly zero network access and zero Google Play Services dependencies.
  */
@@ -32,6 +45,12 @@ object LocalMediaProcessor {
     const val MAX_THUMB_IMAGE_BYTES: Int = 122_880
     const val MAX_MAIN_LONG_EDGE: Int = 1920
     const val MAX_THUMB_LONG_EDGE: Int = 512
+    const val MAX_SKETCH_THUMB_LONG_EDGE: Int = 320
+
+    private val PNG_SIGNATURE = byteArrayOf(
+        0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+    )
+    private val STRIPPED_PNG_CHUNKS = setOf("eXIf", "tEXt", "iTXt", "zTXt")
 
     private val HEX_64_REGEX = Regex("^[a-f0-9]{64}$")
 
@@ -197,6 +216,111 @@ object LocalMediaProcessor {
         val (targetW, targetH) = computeScaledSize(src.width, src.height, maxLongEdge)
         if (targetW == src.width && targetH == src.height) return src
         return Bitmap.createScaledBitmap(src, targetW, targetH, true)
+    }
+
+    /**
+     * Re-encodes a transparent ARGB bitmap into a metadata-free PNG main asset
+     * (0 `eXIf`/`tEXt`/`iTXt`/`zTXt` chunks) plus a white-backed JPEG thumbnail
+     * (`<= 320px`, `<= MAX_THUMB_IMAGE_BYTES`) required by Rust `store_media_attachment_files`.
+     */
+    fun prepareTransparentSketch(source: Bitmap): PreparedSketchMedia {
+        val mainBitmap = scaleDownIfNeeded(source, MAX_MAIN_LONG_EDGE)
+        try {
+            val cleanCopy = Bitmap.createBitmap(mainBitmap.width, mainBitmap.height, Bitmap.Config.ARGB_8888)
+            try {
+                Canvas(cleanCopy).drawBitmap(mainBitmap, 0f, 0f, null)
+                val rawPngOut = ByteArrayOutputStream()
+                check(cleanCopy.compress(Bitmap.CompressFormat.PNG, 100, rawPngOut)) {
+                    "本地编码透明 PNG 失败。"
+                }
+                val cleanPngBytes = stripPngMetadataChunks(rawPngOut.toByteArray())
+                check(cleanPngBytes.size <= MAX_MAIN_IMAGE_BYTES) {
+                    "手绘图片大小超出限制。"
+                }
+
+                val (thumbW, thumbH) = computeScaledSize(cleanCopy.width, cleanCopy.height, MAX_SKETCH_THUMB_LONG_EDGE)
+                val whiteThumb = Bitmap.createBitmap(thumbW, thumbH, Bitmap.Config.ARGB_8888)
+                try {
+                    val thumbCanvas = Canvas(whiteThumb)
+                    thumbCanvas.drawColor(Color.WHITE)
+                    val scaled = if (thumbW == cleanCopy.width && thumbH == cleanCopy.height) {
+                        cleanCopy
+                    } else {
+                        Bitmap.createScaledBitmap(cleanCopy, thumbW, thumbH, true)
+                    }
+                    try {
+                        thumbCanvas.drawBitmap(scaled, 0f, 0f, null)
+                    } finally {
+                        if (scaled !== cleanCopy) scaled.recycle()
+                    }
+                    val thumbBytes = compressWithinBudget(
+                        whiteThumb,
+                        MAX_THUMB_IMAGE_BYTES,
+                        intArrayOf(80, 66, 52, 40, 30),
+                    )
+                    return PreparedSketchMedia(
+                        mainPngBytes = cleanPngBytes,
+                        thumbJpegBytes = thumbBytes,
+                        width = cleanCopy.width,
+                        height = cleanCopy.height,
+                    )
+                } finally {
+                    whiteThumb.recycle()
+                }
+            } finally {
+                cleanCopy.recycle()
+            }
+        } finally {
+            if (mainBitmap !== source) mainBitmap.recycle()
+        }
+    }
+
+    /**
+     * Decodes raw PNG/image bytes and re-encodes as metadata-free transparent PNG + white-backed JPEG thumb.
+     */
+    fun reencodeTransparentPngBytes(rawBytes: ByteArray): PreparedSketchMedia {
+        require(rawBytes.isNotEmpty() && rawBytes.size <= MAX_RAW_INPUT_BYTES) {
+            "图片大小必须在 1 字节到 12 MB 之间。"
+        }
+        requireNotNull(sniffAllowedMime(rawBytes)) {
+            "仅支持 JPEG、PNG 或 WebP 图片。"
+        }
+        val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+            ?: error("无法解码所选图片。")
+        return try {
+            prepareTransparentSketch(decoded)
+        } finally {
+            decoded.recycle()
+        }
+    }
+
+    /**
+     * Removes `eXIf`, `tEXt`, `iTXt`, and `zTXt` chunks from a PNG byte stream while preserving
+     * image data, transparency, and chunk framing integrity.
+     */
+    fun stripPngMetadataChunks(pngBytes: ByteArray): ByteArray {
+        if (pngBytes.size < 8) return pngBytes
+        for (i in PNG_SIGNATURE.indices) {
+            if (pngBytes[i] != PNG_SIGNATURE[i]) return pngBytes
+        }
+        val out = ByteArrayOutputStream(pngBytes.size)
+        out.write(PNG_SIGNATURE)
+        var offset = 8
+        while (offset + 8 <= pngBytes.size) {
+            val length = ((pngBytes[offset].toInt() and 0xFF) shl 24) or
+                ((pngBytes[offset + 1].toInt() and 0xFF) shl 16) or
+                ((pngBytes[offset + 2].toInt() and 0xFF) shl 8) or
+                (pngBytes[offset + 3].toInt() and 0xFF)
+            val totalChunkBytes = 4 + 4 + length + 4
+            if (length < 0 || offset + totalChunkBytes > pngBytes.size) break
+            val type = String(pngBytes, offset + 4, 4, Charsets.ISO_8859_1)
+            if (type !in STRIPPED_PNG_CHUNKS) {
+                out.write(pngBytes, offset, totalChunkBytes)
+            }
+            offset += totalChunkBytes
+            if (type == "IEND") break
+        }
+        return out.toByteArray()
     }
 
     private fun compressWithinBudget(bitmap: Bitmap, maxBytes: Int, qualities: IntArray): ByteArray {
