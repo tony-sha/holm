@@ -2,10 +2,12 @@ import Foundation
 
 // MARK: - Quick Capture Core Models (Mirror crates/holm-ffi/src/quick_capture.rs)
 
-/// Shared WS-E constants enforcing v0.4.0 UX invariants.
+/// Shared QuickCapture / Talk constants enforcing v0.4.0 & v0.5.0 UX invariants.
 public enum QuickCaptureConstants {
     /// Unified undo toast duration for quick-capture saves across Apple & Android (4.0s).
     public static let undoToastDuration: Duration = .seconds(4.0)
+    /// Unified undo toast duration for deterministic layout tweaks (5.0s).
+    public static let layoutUndoToastDuration: Duration = .seconds(5.0)
     /// Default timeout before Apple Foundation Models falls back to the deterministic Rust engine.
     public static let defaultOnDeviceAiTimeout: Duration = .milliseconds(1500)
     /// Debounce interval for live preview parsing while typing (IME-safe).
@@ -14,6 +16,8 @@ public enum QuickCaptureConstants {
     public static let maxInputCharacters: Int = 1024
     /// Confidence threshold below which the UI gently recommends reviewing fields before saving.
     public static let lowConfidenceThreshold: Double = 0.65
+    /// Talk intent confidence threshold below which dual-choice capsules appear instead of direct submit.
+    public static let ambiguousIntentThreshold: Double = 0.62
 }
 
 /// Origin of a quick-capture field draft.
@@ -385,5 +389,216 @@ public enum QuickCaptureCopy {
 
     public static func editFullForm(isEnglish: Bool) -> String {
         isEnglish ? "Review in Form" : "去表单细改"
+    }
+}
+
+// MARK: - v0.5.0 Talk to Your Island (Log · Ask · Shape)
+
+/// Refined engine protocol exposing v0.5.0 Talk classification and local QA without breaking
+/// existing `QuickCaptureEngineProtocol` conformances.
+public protocol TalkEngineProtocol: QuickCaptureEngineProtocol {
+    func classifyTalkIntent(
+        islandId: String,
+        rawInput: String,
+        lockedMode: TalkMode?
+    ) async throws -> TalkIntentResult
+
+    func answerLocalDataQuestion(
+        islandId: String,
+        rawQuestion: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> LocalQaAnswer
+}
+
+extension HolmEngineService: TalkEngineProtocol {}
+
+/// Strictly sanitized aggregate payload permitted to leave device only when the user
+/// explicitly triggers "润色回答" / "Polish Answer".
+/// Contains zero raw notes, record bodies, `_id`, or 64-hex attachment IDs.
+public struct TalkPolishPayload: Sendable, Equatable, Codable {
+    public let metricSummary: String
+    public let timeWindowLabel: String
+    public let matchedCount: UInt32
+    public let primaryValue: Double?
+    public let unit: String?
+    public let breakdown: [QaBreakdownItem]
+    public let locale: String
+
+    enum CodingKeys: String, CodingKey {
+        case metricSummary = "metric_summary"
+        case timeWindowLabel = "time_window_label"
+        case matchedCount = "matched_count"
+        case primaryValue = "primary_value"
+        case unit
+        case breakdown
+        case locale
+    }
+
+    public init(
+        metricSummary: String,
+        timeWindowLabel: String,
+        matchedCount: UInt32,
+        primaryValue: Double?,
+        unit: String?,
+        breakdown: [QaBreakdownItem],
+        locale: String
+    ) {
+        self.metricSummary = metricSummary
+        self.timeWindowLabel = timeWindowLabel
+        self.matchedCount = matchedCount
+        self.primaryValue = primaryValue
+        self.unit = unit
+        self.breakdown = breakdown
+        self.locale = locale
+    }
+
+    public static func sanitized(from answer: LocalQaAnswer, isEnglish: Bool) -> TalkPolishPayload {
+        let safePrimary = answer.primaryValue.flatMap { $0.isFinite ? $0 : nil }
+        let safeUnit = answer.unit.flatMap { sanitizeToken($0) }
+        let safeBreakdown: [QaBreakdownItem] = answer.breakdown.prefix(5).compactMap { item in
+            guard item.value.isFinite, let label = sanitizeToken(item.label) else {
+                return nil
+            }
+            return QaBreakdownItem(label: label, value: item.value, count: item.count)
+        }
+        return TalkPolishPayload(
+            metricSummary: sanitizeToken(answer.sourceQuerySummary) ?? (isEnglish ? "Local summary" : "本机统计"),
+            timeWindowLabel: sanitizeToken(answer.timeWindowLabel) ?? (isEnglish ? "All time" : "全部时间"),
+            matchedCount: answer.matchedCount,
+            primaryValue: safePrimary,
+            unit: safeUnit,
+            breakdown: safeBreakdown,
+            locale: isEnglish ? "en" : "zh-Hans"
+        )
+    }
+
+    public func jsonString() -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(self),
+              let string = String(data: data, encoding: .utf8) else {
+            return "{}"
+        }
+        return string
+    }
+
+    static func sanitizeToken(_ raw: String) -> String? {
+        let cleaned = raw
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return nil }
+        if cleaned.contains("_id") || contains64HexToken(cleaned) {
+            return nil
+        }
+        return String(cleaned.prefix(24))
+    }
+
+    static func contains64HexToken(_ text: String) -> Bool {
+        var run = 0
+        for scalar in text.unicodeScalars {
+            let v = scalar.value
+            let isHex = (v >= 48 && v <= 57) || (v >= 65 && v <= 70) || (v >= 97 && v <= 102)
+            if isHex {
+                run += 1
+                if run >= 64 { return true }
+            } else {
+                run = 0
+            }
+        }
+        return false
+    }
+}
+
+/// Pure helpers for Talk mode locking and safety checks (directly unit-testable).
+public enum TalkIntentGuards {
+    /// Returns `true` when submitting `input` under `result` must NOT write directly to storage.
+    public static func blocksDirectWrite(result: TalkIntentResult) -> Bool {
+        if result.mode != .log {
+            return true
+        }
+        if !result.locked && result.confidence == .ambiguous {
+            return true
+        }
+        return false
+    }
+
+    /// Returns `true` when the dual-choice capsule should be surfaced instead of auto-executing.
+    public static func shouldShowAmbiguousChoices(result: TalkIntentResult) -> Bool {
+        !result.locked && (result.confidence == .ambiguous || result.score < QuickCaptureConstants.ambiguousIntentThreshold)
+    }
+
+    /// Computes next locked mode when user taps one of the `[ 记 | 问 | 塑 ]` chips.
+    public static func toggledLock(current: TalkMode?, tapped: TalkMode) -> TalkMode? {
+        current == tapped ? nil : tapped
+    }
+}
+
+/// Plain-language bilingual UI copy for the unified Talk entry bar (zero technical jargon).
+public enum TalkCopy {
+    public static func chipTitle(_ mode: TalkMode, isEnglish: Bool) -> String {
+        switch mode {
+        case .log: return isEnglish ? "Log" : "记"
+        case .ask: return isEnglish ? "Ask" : "问"
+        case .shape: return isEnglish ? "Shape" : "塑"
+        }
+    }
+
+    public static func placeholder(
+        lockedMode: TalkMode?,
+        fieldHints: [QuickCaptureFieldHint],
+        islandName: String?,
+        isEnglish: Bool
+    ) -> String {
+        switch lockedMode {
+        case .ask:
+            return isEnglish
+                ? "Ask your island, e.g. Total food spending this month"
+                : "问问小岛，如：这个月餐饮花了多少？"
+        case .shape:
+            return isEnglish
+                ? "Shape this island, e.g. Add a pie chart"
+                : "调整小岛，如：加一个饼图或换成复古掌机主题"
+        case .log:
+            return QuickCaptureCopy.placeholder(for: fieldHints, islandName: islandName, isEnglish: isEnglish)
+        case nil:
+            return isEnglish
+                ? "Say anything: \"Lunch 38\" / \"How much this month?\" / \"Add a pie chart\""
+                : "输入一句话：如“午饭牛肉面 38” / “本月餐饮花了多少” / “加一个饼图”"
+        }
+    }
+
+    public static func submitTitle(mode: TalkMode, isEnglish: Bool) -> String {
+        switch mode {
+        case .log: return QuickCaptureCopy.saveButton(isEnglish: isEnglish)
+        case .ask: return isEnglish ? "Ask" : "查统计"
+        case .shape: return isEnglish ? "Preview" : "实时预览"
+        }
+    }
+
+    public static func saveAsRecordChoice(isEnglish: Bool) -> String {
+        isEnglish ? "Save as Entry" : "作为记录保存"
+    }
+
+    public static func queryOnlyChoice(isEnglish: Bool) -> String {
+        isEnglish ? "Query Only" : "仅查询统计"
+    }
+
+    public static func localOnlyBadge(isEnglish: Bool) -> String {
+        isEnglish ? "Local Only" : "本机统计"
+    }
+
+    public static func polishAnswerButton(isEnglish: Bool) -> String {
+        isEnglish ? "Polish Answer" : "润色回答"
+    }
+
+    public static func instantPreviewBadge(isEnglish: Bool) -> String {
+        isEnglish ? "Instant Preview" : "0秒预览"
+    }
+
+    public static func lockedBadge(mode: TalkMode, isEnglish: Bool) -> String {
+        let label = chipTitle(mode, isEnglish: isEnglish)
+        return isEnglish ? "Locked: \(label)" : "已锁定：\(label)"
     }
 }
