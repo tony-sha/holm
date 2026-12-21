@@ -1,0 +1,174 @@
+package app.holm.media
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import java.io.ByteArrayOutputStream
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Processed local-only media payload ready for Rust FFI `saveMediaAttachment`.
+ * Re-encoding through [Bitmap.compress] strips all EXIF/GPS/camera metadata automatically.
+ */
+data class PreparedLocalMedia(
+    val mainJpegBytes: ByteArray,
+    val thumbJpegBytes: ByteArray,
+    val width: Int,
+    val height: Int,
+)
+
+/**
+ * Pure local image validation, magic-byte sniffing, downscaling, and EXIF-stripping compression.
+ * Strictly zero network access and zero Google Play Services dependencies.
+ */
+object LocalMediaProcessor {
+    const val MAX_RAW_INPUT_BYTES: Int = 12 * 1024 * 1024
+    const val MAX_MAIN_IMAGE_BYTES: Int = 1_572_864
+    const val MAX_THUMB_IMAGE_BYTES: Int = 122_880
+    const val MAX_MAIN_LONG_EDGE: Int = 1920
+    const val MAX_THUMB_LONG_EDGE: Int = 512
+
+    private val HEX_64_REGEX = Regex("^[a-f0-9]{64}$")
+
+    fun isValidAttachmentId(id: String): Boolean = HEX_64_REGEX.matches(id)
+
+    /**
+     * Checks strict magic-byte allowlist: JPEG, PNG, and WebP only (rejects SVG, GIF, HTML).
+     */
+    fun sniffAllowedMime(bytes: ByteArray): String? {
+        if (bytes.size >= 3 &&
+            (bytes[0].toInt() and 0xFF) == 0xFF &&
+            (bytes[1].toInt() and 0xFF) == 0xD8 &&
+            (bytes[2].toInt() and 0xFF) == 0xFF
+        ) {
+            return "image/jpeg"
+        }
+        if (bytes.size >= 8 &&
+            (bytes[0].toInt() and 0xFF) == 0x89 &&
+            (bytes[1].toInt() and 0xFF) == 0x50 &&
+            (bytes[2].toInt() and 0xFF) == 0x4E &&
+            (bytes[3].toInt() and 0xFF) == 0x47 &&
+            (bytes[4].toInt() and 0xFF) == 0x0D &&
+            (bytes[5].toInt() and 0xFF) == 0x0A &&
+            (bytes[6].toInt() and 0xFF) == 0x1A &&
+            (bytes[7].toInt() and 0xFF) == 0x0A
+        ) {
+            return "image/png"
+        }
+        if (bytes.size >= 12 &&
+            bytes[0] == 'R'.code.toByte() &&
+            bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() &&
+            bytes[3] == 'F'.code.toByte() &&
+            bytes[8] == 'W'.code.toByte() &&
+            bytes[9] == 'E'.code.toByte() &&
+            bytes[10] == 'B'.code.toByte() &&
+            bytes[11] == 'P'.code.toByte()
+        ) {
+            return "image/webp"
+        }
+        return null
+    }
+
+    /**
+     * Reads up to [MAX_RAW_INPUT_BYTES] + 1 bytes from a picked content [Uri] without ever
+     * exhausting memory on oversized inputs.
+     */
+    fun readAndPrepare(context: Context, uri: Uri): Result<PreparedLocalMedia> = runCatching {
+        val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
+            val buf = ByteArrayOutputStream()
+            val chunk = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val read = stream.read(chunk)
+                if (read <= 0) break
+                total += read
+                require(total <= MAX_RAW_INPUT_BYTES) {
+                    "图片大小超出 12 MB 上限。"
+                }
+                buf.write(chunk, 0, read)
+            }
+            buf.toByteArray()
+        } ?: error("无法读取所选图片。")
+
+        prepareImage(raw)
+    }
+
+    fun prepareImage(rawBytes: ByteArray): PreparedLocalMedia {
+        require(rawBytes.isNotEmpty() && rawBytes.size <= MAX_RAW_INPUT_BYTES) {
+            "图片大小必须在 1 字节到 12 MB 之间。"
+        }
+        requireNotNull(sniffAllowedMime(rawBytes)) {
+            "仅支持 JPEG、PNG 或 WebP 图片。"
+        }
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) {
+            "无法解析图片尺寸。"
+        }
+
+        val sampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, MAX_MAIN_LONG_EDGE)
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
+            ?: error("无法解码所选图片。")
+
+        try {
+            val mainBitmap = scaleDownIfNeeded(decoded, MAX_MAIN_LONG_EDGE)
+            val thumbBitmap = scaleDownIfNeeded(mainBitmap, MAX_THUMB_LONG_EDGE)
+            try {
+                val mainBytes = compressWithinBudget(mainBitmap, MAX_MAIN_IMAGE_BYTES, intArrayOf(84, 72, 60, 48, 36))
+                val thumbBytes = compressWithinBudget(thumbBitmap, MAX_THUMB_IMAGE_BYTES, intArrayOf(76, 62, 48, 36))
+                return PreparedLocalMedia(
+                    mainJpegBytes = mainBytes,
+                    thumbJpegBytes = thumbBytes,
+                    width = mainBitmap.width,
+                    height = mainBitmap.height,
+                )
+            } finally {
+                if (thumbBitmap !== mainBitmap && thumbBitmap !== decoded) thumbBitmap.recycle()
+                if (mainBitmap !== decoded) mainBitmap.recycle()
+            }
+        } finally {
+            decoded.recycle()
+        }
+    }
+
+    internal fun computeScaledSize(width: Int, height: Int, maxLongEdge: Int): Pair<Int, Int> {
+        val longEdge = max(width, height)
+        if (longEdge <= maxLongEdge || longEdge <= 0) return width to height
+        val ratio = maxLongEdge.toFloat() / longEdge.toFloat()
+        return max(1, (width * ratio).roundToInt()) to max(1, (height * ratio).roundToInt())
+    }
+
+    internal fun computeInSampleSize(width: Int, height: Int, targetLongEdge: Int): Int {
+        var sample = 1
+        val longEdge = max(width, height)
+        while (longEdge / (sample * 2) >= targetLongEdge) {
+            sample *= 2
+        }
+        return sample
+    }
+
+    private fun scaleDownIfNeeded(src: Bitmap, maxLongEdge: Int): Bitmap {
+        val (targetW, targetH) = computeScaledSize(src.width, src.height, maxLongEdge)
+        if (targetW == src.width && targetH == src.height) return src
+        return Bitmap.createScaledBitmap(src, targetW, targetH, true)
+    }
+
+    private fun compressWithinBudget(bitmap: Bitmap, maxBytes: Int, qualities: IntArray): ByteArray {
+        val out = ByteArrayOutputStream()
+        for (q in qualities) {
+            out.reset()
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, q, out)) {
+                "本地压缩图片失败。"
+            }
+            if (out.size() <= maxBytes) {
+                return out.toByteArray()
+            }
+        }
+        error("压缩后图片体积仍超出限制。")
+    }
+}

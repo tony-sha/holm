@@ -1,0 +1,140 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "dinner_wheel",
+    "name": "今天吃什么盲盒",
+    "description": "和纸手账风格的随机美食盲盒，搭配用餐时间轴与本地照片手账槽位。",
+    "icon": "sparkles",
+    "accent": "amber",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "washi_journal",
+    "accent": "amber",
+    "surface": "textured",
+    "typography": "serif",
+    "density": "comfortable",
+    "banner": "dots"
+  },
+  "reminders": [
+    {
+      "id": "dinner_nudge",
+      "title": "今晚吃什么好呢？",
+      "body": "打开盲盒抽一抽，少一点纠结，多一点期待。",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 17,
+        "minute": 30
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "meals": {
+        "label": "用餐记录",
+        "fields": {
+          "dish": {
+            "field_type": "text",
+            "required": true
+          },
+          "photo": {
+            "field_type": "text",
+            "required": false
+          },
+          "note": {
+            "field_type": "text",
+            "required": false
+          },
+          "eaten_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          }
+        }
+      }
+    }
+  },
+  "state": {},
+  "queries": {
+    "recent_meals": {
+      "entity": "meals",
+      "order_by": {
+        "expr": "eaten_at",
+        "direction": "desc"
+      },
+      "limit": 30
+    }
+  },
+  "views": {
+    "home": {
+      "id": "dinner_home_page",
+      "type": "page",
+      "title": "今天吃什么盲盒",
+      "subtitle": "和纸手账 · 抽签与留影",
+      "children": [
+        {
+          "id": "dinner_picker",
+          "type": "random_picker",
+          "options": [
+            "豚骨拉面",
+            "手工水饺",
+            "抹茶荞麦面",
+            "咖喱猪排饭",
+            "番茄鸡蛋面",
+            "三文鱼波奇饭",
+            "菌菇烩饭",
+            "热腾腾小火锅"
+          ],
+          "title": "今晚菜单盲盒",
+          "button_label": "抽一顿",
+          "style": "blind_box",
+          "tone": "accent",
+          "on_pick": {
+            "action": "log_picked_meal",
+            "params": {
+              "dish": "'豚骨拉面'"
+            }
+          }
+        },
+        {
+          "id": "meal_timeline",
+          "type": "timeline",
+          "data": "queries.recent_meals",
+          "date_field": "eaten_at",
+          "title": "{{item.dish}}",
+          "subtitle": "{{item.note}}",
+          "media_field": "photo",
+          "tone": "neutral",
+          "empty_state": {
+            "id": "meal_empty",
+            "type": "empty_state",
+            "title": "还没有用餐记录",
+            "subtitle": "点击上方盲盒抽一顿，记下今天的好味道。"
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "log_picked_meal": {
+      "steps": [
+        {
+          "op": "insert_record",
+          "entity": "meals",
+          "data": {
+            "dish": "args.dish",
+            "note": "'盲盒抽选'",
+            "eaten_at": "now()"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "已记下今晚菜单",
+          "tone": "positive"
+        }
+      ]
+    }
+  }
+}

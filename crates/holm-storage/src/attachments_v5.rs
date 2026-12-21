@@ -30,6 +30,10 @@ pub const MAX_RAW_ATTACHMENT_BYTES: usize = 12 * 1024 * 1024;
 pub const MAX_MAIN_IMAGE_BYTES: usize = 1_572_864;
 /// Maximum stored JPEG thumbnail byte size (120 KiB).
 pub const MAX_THUMB_IMAGE_BYTES: usize = 122_880;
+/// Soft storage budget per island (200 MiB).
+pub const MAX_ISLAND_MEDIA_BYTES: i64 = 200 * 1024 * 1024;
+/// Soft global storage budget across all islands (1 GiB).
+pub const MAX_GLOBAL_MEDIA_BYTES: i64 = 1024 * 1024 * 1024;
 /// Default grace period before soft-deleted record attachments may be garbage-collected (7 days).
 pub const ATTACHMENT_GC_GRACE_MS: i64 = 7 * 24 * 3600 * 1000;
 /// Age threshold after which orphaned `*.tmp.*` staging files are swept (10 minutes).
@@ -59,6 +63,33 @@ pub struct AttachmentGcReport {
     pub removed_files: usize,
     pub removed_tmp_files: usize,
     pub skipped_paths: Vec<String>,
+}
+
+/// Disk usage summary for local-only media attachments.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaUsageSummary {
+    pub total_bytes: i64,
+    pub island_bytes: i64,
+    pub attachment_count: i64,
+    pub island_soft_limit_exceeded: bool,
+    pub global_soft_limit_exceeded: bool,
+}
+
+/// Validates raw user-selected image bytes against the 12 MiB cap and magic-byte allowlist
+/// before compression/storage. Rejects empty payloads, > 12 MiB inputs, SVG, GIF, HTML, and unknown formats.
+#[allow(dead_code)] // Re-export via holm-storage/src/lib.rs during Integrator wiring.
+pub fn validate_raw_attachment_bytes(bytes: &[u8]) -> Result<(&'static str, &'static str)> {
+    if bytes.is_empty() || bytes.len() > MAX_RAW_ATTACHMENT_BYTES {
+        return Err(StorageError::InvalidArgument(format!(
+            "raw attachment size {} out of bounds (1..={MAX_RAW_ATTACHMENT_BYTES})",
+            bytes.len()
+        )));
+    }
+    sniff_allowed_image_mime(bytes).ok_or_else(|| {
+        StorageError::InvalidArgument(
+            "unsupported image format (only JPEG/PNG/WebP allowed)".to_string(),
+        )
+    })
 }
 
 /// Outcome returned by `delete_island_with_orphans` and `delete_island_rows_with_orphans`.
@@ -683,5 +714,239 @@ impl HolmStorage {
             removed_tmp_files,
             skipped_paths,
         })
+    }
+
+    /// Reads verified attachment bytes (main image or JPEG thumbnail) from `root`, rejecting
+    /// invalid IDs, symlinks, canonical path escapes, and oversized files.
+    pub fn read_media_attachment_bytes(
+        &self,
+        root: &Path,
+        attachment_id: &str,
+        thumb: bool,
+    ) -> Result<Option<(Vec<u8>, String)>> {
+        let Some(meta) = self.get_media_attachment(attachment_id)? else {
+            return Ok(None);
+        };
+        let rel = if thumb {
+            &meta.thumb_path
+        } else {
+            &meta.rel_path
+        };
+        let max_bytes = if thumb {
+            MAX_THUMB_IMAGE_BYTES
+        } else {
+            MAX_MAIN_IMAGE_BYTES
+        };
+        let path = resolve_safe_attachment_path(root, rel)?;
+        let file_meta = match fs::symlink_metadata(&path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => {
+                return Err(StorageError::InvalidArgument(format!(
+                    "failed to stat attachment file: {e}"
+                )));
+            }
+        };
+        if file_meta.file_type().is_symlink() || !file_meta.is_file() {
+            return Err(StorageError::InvalidArgument(
+                "attachment target must be a regular non-symlink file".to_string(),
+            ));
+        }
+        if file_meta.len() > max_bytes as u64 {
+            return Err(StorageError::InvalidArgument(format!(
+                "attachment file size {} exceeds limit {max_bytes}",
+                file_meta.len()
+            )));
+        }
+        let bytes = fs::read(&path).map_err(|e| {
+            StorageError::InvalidArgument(format!("failed to read attachment file: {e}"))
+        })?;
+        let mime = if thumb {
+            "image/jpeg".to_string()
+        } else {
+            meta.mime_type
+        };
+        Ok(Some((bytes, mime)))
+    }
+
+    /// Alias for [`Self::gc_orphan_attachments`] matching the WS-D FFI surface.
+    pub fn gc_expired_attachments(
+        &self,
+        root: &Path,
+        now_ms: i64,
+        grace_ms: i64,
+    ) -> Result<AttachmentGcReport> {
+        self.gc_orphan_attachments(root, now_ms, grace_ms)
+    }
+
+    /// Computes total local media disk usage (main + thumbnail bytes) and soft-limit status.
+    pub fn get_media_usage(&self, island_id: Option<&str>) -> Result<MediaUsageSummary> {
+        let inner = self.lock_inner()?;
+        let (total_bytes, attachment_count): (i64, i64) = inner.conn.query_row(
+            "SELECT COALESCE(SUM(byte_size + thumb_bytes), 0), COUNT(*) FROM media_attachments",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let island_bytes: i64 = if let Some(iid) = island_id {
+            inner.conn.query_row(
+                "SELECT COALESCE(SUM(m.byte_size + m.thumb_bytes), 0)
+                 FROM media_attachments m
+                 WHERE m.attachment_id IN (
+                     SELECT DISTINCT attachment_id FROM attachment_refs WHERE island_id = ?1
+                 )",
+                params![iid],
+                |r| r.get(0),
+            )?
+        } else {
+            0
+        };
+        Ok(MediaUsageSummary {
+            total_bytes,
+            island_bytes,
+            attachment_count,
+            island_soft_limit_exceeded: island_bytes > MAX_ISLAND_MEDIA_BYTES,
+            global_soft_limit_exceeded: total_bytes > MAX_GLOBAL_MEDIA_BYTES,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE_JPEG: &[u8] = &[
+        0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 0x01,
+    ];
+    const SAMPLE_PNG: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+    ];
+
+    fn make_temp_root(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("holm_att_v5_{label}_{nanos}"));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn raw_validation_enforces_size_and_magic_bytes() {
+        assert!(validate_raw_attachment_bytes(&[]).is_err());
+        assert_eq!(
+            validate_raw_attachment_bytes(SAMPLE_JPEG).unwrap(),
+            ("image/jpeg", "jpg")
+        );
+        assert_eq!(
+            validate_raw_attachment_bytes(SAMPLE_PNG).unwrap(),
+            ("image/png", "png")
+        );
+        assert!(validate_raw_attachment_bytes(b"<svg></svg>").is_err());
+        assert!(validate_raw_attachment_bytes(b"GIF89a\x01\x00").is_err());
+        let oversized = vec![0xFFu8; MAX_RAW_ATTACHMENT_BYTES + 1];
+        assert!(validate_raw_attachment_bytes(&oversized).is_err());
+    }
+
+    #[test]
+    fn read_media_attachment_bytes_and_usage_summary_work() {
+        let root = make_temp_root("read_usage");
+        let storage = HolmStorage::open_in_memory().unwrap();
+        storage
+            .create_island("isl_media", "Media", "{}", "init", 100)
+            .unwrap();
+
+        let meta = storage
+            .store_media_attachment_files(&root, SAMPLE_PNG, SAMPLE_JPEG, 640, 480, 1_000)
+            .unwrap();
+        storage
+            .bind_attachment_ref(
+                "isl_media",
+                "photo",
+                "rec_1",
+                "cover",
+                &meta.attachment_id,
+                1_000,
+            )
+            .unwrap();
+
+        let (main_bytes, main_mime) = storage
+            .read_media_attachment_bytes(&root, &meta.attachment_id, false)
+            .unwrap()
+            .expect("main bytes");
+        assert_eq!(main_bytes, SAMPLE_PNG);
+        assert_eq!(main_mime, "image/png");
+
+        let (thumb_bytes, thumb_mime) = storage
+            .read_media_attachment_bytes(&root, &meta.attachment_id, true)
+            .unwrap()
+            .expect("thumb bytes");
+        assert_eq!(thumb_bytes, SAMPLE_JPEG);
+        assert_eq!(thumb_mime, "image/jpeg");
+
+        let usage = storage.get_media_usage(Some("isl_media")).unwrap();
+        assert_eq!(usage.attachment_count, 1);
+        assert_eq!(
+            usage.total_bytes,
+            (SAMPLE_PNG.len() + SAMPLE_JPEG.len()) as i64
+        );
+        assert_eq!(usage.island_bytes, usage.total_bytes);
+        assert!(!usage.island_soft_limit_exceeded);
+        assert!(!usage.global_soft_limit_exceeded);
+
+        // Missing or bad ID behavior
+        assert!(storage
+            .read_media_attachment_bytes(&root, "bad-id", false)
+            .is_err());
+        assert!(storage
+            .read_media_attachment_bytes(&root, &"b".repeat(64), false)
+            .unwrap()
+            .is_none());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_media_attachment_bytes_rejects_symlink_replacement() {
+        let root = make_temp_root("read_symlink");
+        let outside = root.join("outside.jpg");
+        fs::write(&outside, SAMPLE_JPEG).unwrap();
+
+        let storage = HolmStorage::open_in_memory().unwrap();
+        let meta = storage
+            .store_media_attachment_files(&root, SAMPLE_JPEG, SAMPLE_JPEG, 10, 10, 1_000)
+            .unwrap();
+        let target = root.join(&meta.rel_path);
+        fs::remove_file(&target).unwrap();
+        std::os::unix::fs::symlink(&outside, &target).unwrap();
+
+        assert!(storage
+            .read_media_attachment_bytes(&root, &meta.attachment_id, false)
+            .is_err());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn gc_expired_attachments_cleans_stale_tmp_and_orphans() {
+        let root = make_temp_root("gc_alias");
+        let storage = HolmStorage::open_in_memory().unwrap();
+        let meta = storage
+            .store_media_attachment_files(&root, SAMPLE_JPEG, SAMPLE_JPEG, 100, 100, 1_000)
+            .unwrap();
+
+        let report = storage
+            .gc_expired_attachments(
+                &root,
+                1_000 + ATTACHMENT_GC_GRACE_MS + 10,
+                ATTACHMENT_GC_GRACE_MS,
+            )
+            .unwrap();
+        assert_eq!(report.removed_metadata, 1);
+        assert_eq!(report.removed_files, 2);
+        assert!(!root.join(&meta.rel_path).exists());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -119,6 +119,86 @@
         "highlight": "水平条形图 · 提前 3 天",
         "preview_label": "打开只读预览"
       }
+    },
+    {
+      "slug": "mood_pixels",
+      "style": "botanical_zen",
+      "accent": "green",
+      "chart": "heatmap_grid",
+      "en": {
+        "name": "Mood Pixel Calendar",
+        "style_label": "Botanical Zen",
+        "tagline": "Calm tea-room mood pixels with a 90-day heatmap grid, stamp wall, and streak badges.",
+        "highlight": "Heatmap · Stamp Wall",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "心情像素年历",
+        "style_label": "森系茶室",
+        "tagline": "森系茶室留白质感，90 天情绪热力像素图配每日盖章连击墙。",
+        "highlight": "热力像素 · 印章连击",
+        "preview_label": "打开只读预览"
+      }
+    },
+    {
+      "slug": "focus_pomodoro",
+      "style": "warm_clay",
+      "accent": "orange",
+      "chart": "live_timer",
+      "en": {
+        "name": "Focus Pomodoro",
+        "style_label": "Warm Clay",
+        "tagline": "Matte ceramic focus timer with preset durations and automatic completion logging.",
+        "highlight": "Live Timer · Presets",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "番茄专注时钟",
+        "style_label": "温润陶瓷",
+        "tagline": "哑光陶釉呼吸圆环计时器，多档专注时长预设与完成自动记录。",
+        "highlight": "实时计时 · 多档预设",
+        "preview_label": "打开只读预览"
+      }
+    },
+    {
+      "slug": "quarterly_board",
+      "style": "blueprint_arch",
+      "accent": "blue",
+      "chart": "kanban_board",
+      "en": {
+        "name": "Quarterly Project Board",
+        "style_label": "Blueprint Arch",
+        "tagline": "Cyanotype drafting grid uniting a status Kanban board and impact-effort quadrant.",
+        "highlight": "Kanban · Quadrant",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "季度项目看板",
+        "style_label": "建筑蓝图",
+        "tagline": "工程青蓝制图网格，集成状态泳道看板与影响-投入四象限。",
+        "highlight": "泳道看板 · 四象限",
+        "preview_label": "打开只读预览"
+      }
+    },
+    {
+      "slug": "dinner_wheel",
+      "style": "washi_journal",
+      "accent": "amber",
+      "chart": "random_picker",
+      "en": {
+        "name": "Dinner Blind Box",
+        "style_label": "Washi Journal",
+        "tagline": "Washi-paper meal blind box paired with a dining timeline and local photo slots.",
+        "highlight": "Blind Box · Timeline",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "今天吃什么盲盒",
+        "style_label": "和纸手账",
+        "tagline": "温润和纸手账盲盒抽签，联动用餐时间轴与纯本地照片槽位。",
+        "highlight": "盲盒抽签 · 时间轴",
+        "preview_label": "打开只读预览"
+      }
     }
   ]
 }

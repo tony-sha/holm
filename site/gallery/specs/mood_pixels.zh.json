@@ -1,0 +1,153 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "mood_pixels",
+    "name": "心情像素年历",
+    "description": "森系茶室配色的心情像素日历，结合 90 天热力图与每日盖章墙。",
+    "icon": "leaf.fill",
+    "accent": "green",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "botanical_zen",
+    "accent": "green",
+    "surface": "textured",
+    "typography": "sans",
+    "density": "comfortable",
+    "banner": "wash"
+  },
+  "reminders": [
+    {
+      "id": "mood_evening",
+      "title": "记下今天的心情",
+      "body": "留下一枚安静的心情像素，慢慢看见自己的节律。",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 21,
+        "minute": 30
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "moods": {
+        "label": "心情记录",
+        "fields": {
+          "mood_score": {
+            "field_type": "number",
+            "required": true,
+            "default": 4,
+            "min": 1.0,
+            "max": 5.0,
+            "index_slot": "num_1"
+          },
+          "note": {
+            "field_type": "text",
+            "required": false
+          },
+          "logged_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          }
+        }
+      }
+    }
+  },
+  "state": {},
+  "queries": {
+    "recent_moods": {
+      "entity": "moods",
+      "order_by": {
+        "expr": "logged_at",
+        "direction": "desc"
+      },
+      "limit": 120
+    },
+    "mood_summary": {
+      "entity": "moods",
+      "aggregate": {
+        "total_days": "count()",
+        "avg_score": "avg(mood_score)"
+      }
+    }
+  },
+  "views": {
+    "home": {
+      "id": "mood_home_page",
+      "type": "page",
+      "title": "心情像素年历",
+      "subtitle": "森系茶室 · 90 天情绪节律",
+      "desktop_layout": "two_column",
+      "children": [
+        {
+          "id": "mood_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "card_mood_days",
+              "type": "metric_card",
+              "label": "已记录天数",
+              "value": "{{queries.mood_summary.total_days}}",
+              "tone": "positive"
+            },
+            {
+              "id": "card_mood_avg",
+              "type": "metric_card",
+              "label": "平均心情分",
+              "value": "{{queries.mood_summary.avg_score}}",
+              "tone": "neutral"
+            }
+          ]
+        },
+        {
+          "id": "mood_heatmap",
+          "type": "heatmap_grid",
+          "data": "queries.recent_moods",
+          "date_field": "logged_at",
+          "value_field": "mood_score",
+          "scale_max": 5.0,
+          "days": 90,
+          "title": "90 天心情像素图",
+          "tone": "positive"
+        },
+        {
+          "id": "mood_stamps",
+          "type": "stamp_grid",
+          "data": "queries.recent_moods",
+          "date_field": "logged_at",
+          "title": "茶室打卡印章墙",
+          "target_count": 30,
+          "stamp_icon": "leaf.fill",
+          "tone": "positive",
+          "on_stamp": {
+            "action": "quick_log_mood"
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "quick_log_mood": {
+      "steps": [
+        {
+          "op": "insert_record",
+          "entity": "moods",
+          "data": {
+            "mood_score": "4",
+            "note": "'平静的一天'",
+            "logged_at": "now()"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "已盖上今日心情章",
+          "tone": "positive"
+        }
+      ]
+    }
+  }
+}

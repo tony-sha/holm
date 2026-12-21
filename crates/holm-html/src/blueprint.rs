@@ -79,7 +79,7 @@ pub struct GalleryTemplateMeta {
     pub en_json: &'static str,
 }
 
-/// All 6 curated zero-backend gallery templates (one signature theme per template).
+/// Curated zero-backend gallery templates (one signature theme per template).
 pub const GALLERY_TEMPLATES: &[GalleryTemplateMeta] = &[
     GalleryTemplateMeta {
         slug: "reading_notes",
@@ -134,6 +134,42 @@ pub const GALLERY_TEMPLATES: &[GalleryTemplateMeta] = &[
         en_name: "Subscription Manager",
         zh_json: include_str!("../../../site/gallery/specs/sub_manager.zh.json"),
         en_json: include_str!("../../../site/gallery/specs/sub_manager.en.json"),
+    },
+    GalleryTemplateMeta {
+        slug: "mood_pixels",
+        style: ThemeStyle::BotanicalZen,
+        accent: "green",
+        zh_name: "心情像素年历",
+        en_name: "Mood Pixel Calendar",
+        zh_json: include_str!("../../../site/gallery/specs/mood_pixels.zh.json"),
+        en_json: include_str!("../../../site/gallery/specs/mood_pixels.en.json"),
+    },
+    GalleryTemplateMeta {
+        slug: "focus_pomodoro",
+        style: ThemeStyle::WarmClay,
+        accent: "orange",
+        zh_name: "番茄专注时钟",
+        en_name: "Focus Pomodoro",
+        zh_json: include_str!("../../../site/gallery/specs/focus_pomodoro.zh.json"),
+        en_json: include_str!("../../../site/gallery/specs/focus_pomodoro.en.json"),
+    },
+    GalleryTemplateMeta {
+        slug: "quarterly_board",
+        style: ThemeStyle::BlueprintArch,
+        accent: "blue",
+        zh_name: "季度项目看板",
+        en_name: "Quarterly Project Board",
+        zh_json: include_str!("../../../site/gallery/specs/quarterly_board.zh.json"),
+        en_json: include_str!("../../../site/gallery/specs/quarterly_board.en.json"),
+    },
+    GalleryTemplateMeta {
+        slug: "dinner_wheel",
+        style: ThemeStyle::WashiJournal,
+        accent: "amber",
+        zh_name: "今天吃什么盲盒",
+        en_name: "Dinner Blind Box",
+        zh_json: include_str!("../../../site/gallery/specs/dinner_wheel.zh.json"),
+        en_json: include_str!("../../../site/gallery/specs/dinner_wheel.en.json"),
     },
 ];
 

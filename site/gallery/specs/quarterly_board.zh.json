@@ -1,0 +1,147 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "quarterly_board",
+    "name": "季度项目看板",
+    "description": "建筑蓝图风格的泳道看板，搭配影响-投入四象限优先级图。",
+    "icon": "tray.fill",
+    "accent": "blue",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "blueprint_arch",
+    "accent": "blue",
+    "surface": "flat",
+    "typography": "mono",
+    "density": "compact",
+    "banner": "grid"
+  },
+  "reminders": [
+    {
+      "id": "weekly_review",
+      "title": "每周里程碑复盘",
+      "body": "推动本周完成项并调整下周优先级。",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 10,
+        "minute": 0,
+        "weekdays": [1]
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "tasks": {
+        "label": "项目任务",
+        "fields": {
+          "title": {
+            "field_type": "text",
+            "required": true
+          },
+          "status": {
+            "field_type": "enum",
+            "required": true,
+            "default": "todo",
+            "enum_values": ["todo", "doing", "done"],
+            "index_slot": "text_1"
+          },
+          "impact": {
+            "field_type": "number",
+            "required": true,
+            "default": 5,
+            "min": 1.0,
+            "max": 10.0
+          },
+          "effort": {
+            "field_type": "number",
+            "required": true,
+            "default": 5,
+            "min": 1.0,
+            "max": 10.0
+          }
+        }
+      }
+    }
+  },
+  "state": {},
+  "queries": {
+    "all_tasks": {
+      "entity": "tasks",
+      "limit": 100
+    },
+    "task_stats": {
+      "entity": "tasks",
+      "aggregate": {
+        "total": "count()"
+      }
+    }
+  },
+  "views": {
+    "home": {
+      "id": "board_home_page",
+      "type": "page",
+      "title": "季度项目看板",
+      "subtitle": "建筑蓝图 · 看板 + 四象限",
+      "children": [
+        {
+          "id": "board_total",
+          "type": "metric_card",
+          "label": "任务总数",
+          "value": "{{queries.task_stats.total}}",
+          "tone": "accent"
+        },
+        {
+          "id": "project_kanban",
+          "type": "kanban_board",
+          "data": "queries.all_tasks",
+          "group_field": "status",
+          "title": "{{item.title}}",
+          "subtitle": "影响 {{item.impact}} · 投入 {{item.effort}}",
+          "tone": "accent",
+          "on_move": {
+            "action": "move_task",
+            "params": {
+              "record_id": "{{item._id}}",
+              "target_group": "'done'"
+            }
+          }
+        },
+        {
+          "id": "project_quadrant",
+          "type": "quadrant_board",
+          "data": "queries.all_tasks",
+          "x_field": "effort",
+          "y_field": "impact",
+          "label": "{{item.title}}",
+          "x_min": 0.0,
+          "x_max": 10.0,
+          "y_min": 0.0,
+          "y_max": 10.0,
+          "quadrant_labels": ["速赢项", "重点投入", "零碎填补", "待评估"],
+          "tone": "accent"
+        }
+      ]
+    }
+  },
+  "actions": {
+    "move_task": {
+      "steps": [
+        {
+          "op": "update_record",
+          "entity": "tasks",
+          "record_id": "args.record_id",
+          "data": {
+            "status": "args.target_group"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "任务状态已更新",
+          "tone": "positive"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,157 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "focus_pomodoro",
+    "name": "番茄专注时钟",
+    "description": "温润陶瓷配色的本地专注计时器，预设多档时长并在结束时自动记下专注成果。",
+    "icon": "clock.fill",
+    "accent": "orange",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "warm_clay",
+    "accent": "orange",
+    "surface": "clean",
+    "typography": "rounded",
+    "density": "comfortable",
+    "banner": "horizon"
+  },
+  "reminders": [
+    {
+      "id": "focus_morning",
+      "title": "开启一段专注时光",
+      "body": "只做眼前这一件事，安静完成 25 分钟。",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 9,
+        "minute": 30
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "sessions": {
+        "label": "专注记录",
+        "fields": {
+          "topic": {
+            "field_type": "text",
+            "required": true,
+            "default": "深度专注"
+          },
+          "minutes": {
+            "field_type": "number",
+            "required": true,
+            "default": 25,
+            "min": 1.0,
+            "max": 240.0
+          },
+          "completed_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          }
+        }
+      }
+    }
+  },
+  "state": {},
+  "queries": {
+    "focus_summary": {
+      "entity": "sessions",
+      "aggregate": {
+        "total_sessions": "count()",
+        "total_minutes": "sum(minutes)"
+      }
+    },
+    "recent_sessions": {
+      "entity": "sessions",
+      "order_by": {
+        "expr": "completed_at",
+        "direction": "desc"
+      },
+      "limit": 20
+    }
+  },
+  "views": {
+    "home": {
+      "id": "focus_home_page",
+      "type": "page",
+      "title": "番茄专注时钟",
+      "subtitle": "温润陶瓷 · 无干扰本地计时",
+      "children": [
+        {
+          "id": "focus_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "card_sessions",
+              "type": "metric_card",
+              "label": "已完成番茄",
+              "value": "{{queries.focus_summary.total_sessions}}",
+              "tone": "accent"
+            },
+            {
+              "id": "card_minutes",
+              "type": "metric_card",
+              "label": "累计专注分钟",
+              "value": "{{queries.focus_summary.total_minutes}} m",
+              "tone": "neutral"
+            }
+          ]
+        },
+        {
+          "id": "pomodoro_timer",
+          "type": "live_timer",
+          "title": "深度专注",
+          "mode": "countdown",
+          "default_seconds": 1500,
+          "preset_seconds": [900, 1500, 2700, 3600],
+          "tone": "accent",
+          "on_complete": {
+            "action": "log_focus_session"
+          }
+        },
+        {
+          "id": "focus_list",
+          "type": "list",
+          "data": "queries.recent_sessions",
+          "item_template": {
+            "id": "focus_row",
+            "type": "record_row",
+            "title": "{{item.topic}}",
+            "trailing": "{{item.minutes}} 分钟"
+          },
+          "empty_state": {
+            "id": "focus_empty",
+            "type": "empty_state",
+            "title": "还没有专注记录",
+            "subtitle": "完成一次倒计时后会自动记录在这里。"
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "log_focus_session": {
+      "steps": [
+        {
+          "op": "insert_record",
+          "entity": "sessions",
+          "data": {
+            "topic": "'深度专注'",
+            "minutes": "25",
+            "completed_at": "now()"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "已记下本次专注",
+          "tone": "positive"
+        }
+      ]
+    }
+  }
+}

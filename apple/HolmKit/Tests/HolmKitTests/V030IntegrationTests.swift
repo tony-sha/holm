@@ -153,7 +153,7 @@ struct V030IntegrationTests {
         let service = HolmEngineService(client: live)
 
         let templates = try await service.listGalleryTemplates()
-        #expect(templates.count == 6)
+        #expect(templates.count >= 10)
 
         let encoded = try await service.encodeIslandBlueprint(
             islandId: islandId,

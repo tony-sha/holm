@@ -27,10 +27,10 @@ GALLERY_COPY = {
         "other_lang": "zh-CN",
         "language_label": "简体中文",
         "title": "Holm Template Gallery — Zero-Backend Island Previews",
-        "description": "Explore 6 curated Holm island templates across 6 signature themes. Read-only offline HTML previews with zero network requests and 1-second blueprint cloning.",
+        "description": "Explore {count} curated Holm island templates across {style_count} signature themes. Read-only offline HTML previews with zero network requests and 1-second blueprint cloning.",
         "og_locale": "en_US",
         "og_locale_alternate": "zh_CN",
-        "og_image_alt": "Holm Template Gallery — 6 curated local-first island templates with distinct themes.",
+        "og_image_alt": "Holm Template Gallery — {count} curated local-first island templates with distinct themes.",
         "skip": "Skip to content",
         "home": "Holm home",
         "navigation": "Main navigation",
@@ -38,7 +38,7 @@ GALLERY_COPY = {
         "nav_gallery": "Gallery",
         "eyebrow": "CURATED BLUEPRINTS · ZERO BACKEND",
         "heading": "Start with a crafted island.",
-        "intro": "Six curated local-first templates, each paired with a signature Holm theme style and declarative local reminder rule.",
+        "intro": "{count} curated local-first templates, each paired with a signature Holm theme style and declarative local reminder rule.",
         "honesty_note": "Read-only previews with filtering & theme toggle — import into Holm App for interactive CRUD.",
         "filter_label": "Filter templates by theme",
         "filter_all": "All themes",
@@ -59,10 +59,10 @@ GALLERY_COPY = {
         "other_lang": "en",
         "language_label": "English",
         "title": "Holm 模板画廊 — 零后端小岛蓝图预览",
-        "description": "精选 6 座 Holm 互动模板与 6 套标志性主题皮肤。零后端单文件离线 HTML 只读预览，支持 1 秒深链克隆。",
+        "description": "精选 {count} 座 Holm 互动模板与 {style_count} 套标志性主题皮肤。零后端单文件离线 HTML 只读预览，支持 1 秒深链克隆。",
         "og_locale": "zh_CN",
         "og_locale_alternate": "en_US",
-        "og_image_alt": "Holm 模板画廊 — 6 座精选本地优先小岛模板与标志性主题。",
+        "og_image_alt": "Holm 模板画廊 — {count} 座精选本地优先小岛模板与标志性主题。",
         "skip": "跳到正文",
         "home": "Holm 首页",
         "navigation": "主导航",
@@ -70,7 +70,7 @@ GALLERY_COPY = {
         "nav_gallery": "模板画廊",
         "eyebrow": "精选蓝图 · 零后端纯静态",
         "heading": "从一座打磨好的小岛开始。",
-        "intro": "6 座官方精选本地优先模板，每座配 1 套标志性主题皮肤与声明式纯本地提醒规则。",
+        "intro": "{count} 座官方精选本地优先模板，每座配 1 套标志性主题皮肤与声明式纯本地提醒规则。",
         "honesty_note": "可筛选与切换主题的只读预览 — 导入 Holm App 后可交互增删改查。",
         "filter_label": "按主题筛选模板",
         "filter_all": "全部主题",
@@ -189,8 +189,15 @@ def build_gallery(release):
     for tpl_file in sorted((GALLERY_SOURCE / "templates").glob("*.html")):
         shutil.copyfile(tpl_file, templates_out / tpl_file.name)
 
+    template_count = len(catalog["templates"])
+    style_count = len({item["style"] for item in catalog["templates"]})
+
     for language in ("en", "zh"):
-        copy = GALLERY_COPY[language]
+        raw_copy = GALLERY_COPY[language]
+        copy = {
+            k: v.format(count=template_count, style_count=style_count)
+            for k, v in raw_copy.items()
+        }
         canonical_url = SITE_URL + ("zh/gallery/" if language == "zh" else "gallery/")
         asset_prefix = "../../" if language == "zh" else "../"
         tpl_prefix = "../../gallery/templates/" if language == "zh" else "templates/"
@@ -248,6 +255,7 @@ def build_gallery(release):
         out_path = OUTPUT / ("zh/gallery/index.html" if language == "zh" else "gallery/index.html")
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(gallery_template.substitute(values))
+    return template_count
 
 
 def main():
@@ -275,10 +283,10 @@ def main():
         page = OUTPUT / "zh/index.html" if language == "zh" else OUTPUT / "index.html"
         page.parent.mkdir(parents=True, exist_ok=True)
         page.write_text(template.substitute(values))
-    build_gallery(release)
+    template_count = build_gallery(release)
     write_robots_and_sitemap(OUTPUT, release)
     (OUTPUT / ".nojekyll").write_text("")
-    print("Built build/site (home EN/ZH, gallery EN/ZH, 12 template previews), robots.txt and sitemap.xml; release state: " + release["status"])
+    print(f"Built build/site (home EN/ZH, gallery EN/ZH, {template_count * 2} template previews), robots.txt and sitemap.xml; release state: " + release["status"])
 
 
 if __name__ == "__main__":
