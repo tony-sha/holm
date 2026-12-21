@@ -906,7 +906,7 @@ public struct HolmQuadrantBoardView: View {
 
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
             HStack {
-                Text(label)
+                Text(label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (isEnglish ? "Quadrant" : "四象限") : label)
                     .font(.system(.subheadline, design: theme.headingFontDesign, weight: .semibold))
                     .foregroundStyle(theme.textPrimaryColor)
                 Spacer()

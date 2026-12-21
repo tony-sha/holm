@@ -848,13 +848,14 @@ fun HolmQuadrantBoard(
             .padding(theme.cardPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        val displayLabel = label.trim().ifEmpty { if (isEnglish) "Quadrant" else "四象限" }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = label,
+                text = displayLabel,
                 style = MaterialTheme.typography.titleMedium,
                 color = theme.textPrimary,
                 maxLines = 1,
@@ -876,7 +877,12 @@ fun HolmQuadrantBoard(
         ) {
             val widthPx = constraints.maxWidth.toFloat()
             val heightPx = constraints.maxHeight.toFloat()
-            val padPx = with(androidx.compose.ui.platform.LocalDensity.current) { 20.dp.toPx() }
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val dotRadiusPx = with(density) { 7.dp.toPx() }
+            val labelOffsetRightPx = with(density) { (-46).dp.roundToPx() }
+            val labelOffsetLeftPx = with(density) { 18.dp.roundToPx() }
+            val labelOffsetAbovePx = with(density) { (-18).dp.roundToPx() }
+            val labelOffsetBelowPx = with(density) { 16.dp.roundToPx() }
 
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val hw = size.width / 2f
@@ -976,14 +982,14 @@ fun HolmQuadrantBoard(
                     val py = heightPx * (0.14f + (1f - yn) * 0.72f)
                     val shortLabel = if (pt.label.length > 9) pt.label.take(9) + "…" else pt.label
                     val labelOffsetX = when {
-                        xn > 0.65f -> -46
-                        xn < 0.35f -> 46
+                        xn > 0.65f -> labelOffsetRightPx
+                        xn < 0.35f -> labelOffsetLeftPx
                         else -> 0
                     }
-                    val labelOffsetY = if (yn < 0.22f) -18 else 16
+                    val labelOffsetY = if (yn < 0.22f) labelOffsetAbovePx else labelOffsetBelowPx
                     Box(
                         modifier = Modifier
-                            .offset { IntOffset((px - 7f).roundToInt(), (py - 7f).roundToInt()) }
+                            .offset { IntOffset((px - dotRadiusPx).roundToInt(), (py - dotRadiusPx).roundToInt()) }
                             .clickable {
                                 inspectedPoint = if (inspectedPoint?.recordId == pt.recordId) null else pt
                                 onPointClick(pt)

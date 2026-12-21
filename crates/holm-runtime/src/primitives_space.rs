@@ -214,17 +214,25 @@ where
             item_ctx.fields = fields;
         }
         let record_id = derive_space_row_key(row, idx);
-        let res_title = eval_row_display_tmpl(input.title, &item_ctx)
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| input.title.to_string());
+        let title_is_template_or_field =
+            input.title.contains("{{") || row.contains_key(input.title.trim());
+        let res_title = if title_is_template_or_field {
+            eval_row_display_tmpl(input.title, &item_ctx)
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| resolve_primary_row_title(row, input.title))
+        } else {
+            resolve_primary_row_title(row, input.title)
+        };
         let res_sub = input
             .subtitle
+            .filter(|t| !is_missing_bare_field_key(t, row))
             .and_then(|t| eval_row_display_tmpl(t, &item_ctx).ok())
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
         let res_badge = input
             .badge
+            .filter(|t| !is_missing_bare_field_key(t, row))
             .and_then(|t| eval_row_display_tmpl(t, &item_ctx).ok())
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
@@ -308,14 +316,16 @@ where
             resolve_primary_row_title(row, input.title)
         };
         let res_sub = match input.subtitle {
-            Some(t) => eval_row_display_tmpl(t, &item_ctx)
+            Some(t) if !is_missing_bare_field_key(t, row) => eval_row_display_tmpl(t, &item_ctx)
                 .ok()
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty()),
+            Some(_) => resolve_default_row_subtitle(row),
             None => resolve_default_row_subtitle(row),
         };
         let res_trailing = input
             .trailing
+            .filter(|t| !is_missing_bare_field_key(t, row))
             .and_then(|t| eval_row_display_tmpl(t, &item_ctx).ok())
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
@@ -420,10 +430,17 @@ where
         })
         .collect();
 
-    let board_label = eval_template(input.label, base_ctx)
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| input.label.to_string());
+    let trimmed_label = input.label.trim();
+    let label_is_point_template =
+        trimmed_label.contains("{{") || input.rows.iter().any(|r| r.contains_key(trimmed_label));
+    let board_label = if label_is_point_template {
+        String::new()
+    } else {
+        eval_template(input.label, base_ctx)
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| input.label.to_string())
+    };
 
     let quadrant_labels = input
         .quadrant_labels
@@ -485,7 +502,7 @@ pub fn build_kanban_move_params_for_field(
 /// Resolves a row's primary human-readable title when a primitive's template field holds a
 /// static chart/section heading (e.g. `"项目泳道"` or `"影响力 × 投入成本"`) rather than a
 /// `{{field}}` template or exact field key.
-fn resolve_primary_row_title(row: &BTreeMap<String, HolmValue>, fallback: &str) -> String {
+pub fn resolve_primary_row_title(row: &BTreeMap<String, HolmValue>, fallback: &str) -> String {
     for key in ["title", "name", "topic", "label"] {
         if let Some(HolmValue::Text(s)) = row.get(key) {
             let trimmed = s.trim();
@@ -511,6 +528,48 @@ fn resolve_primary_row_title(row: &BTreeMap<String, HolmValue>, fallback: &str) 
     fallback.to_string()
 }
 
+/// Returns `true` when `raw` looks like a bare entity field identifier (e.g. `"notes"`,
+/// `"status"`, `"custom_field"`) that is absent from `row`, so optional UI slots omit it
+/// rather than rendering literal key names.
+pub fn is_missing_bare_field_key(raw: &str, row: &BTreeMap<String, HolmValue>) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains("{{") || trimmed.starts_with("expr(") {
+        return false;
+    }
+    if row.contains_key(trimmed) {
+        return false;
+    }
+    let looks_like_ident = trimmed
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    looks_like_ident
+        && (trimmed.contains('_')
+            || matches!(
+                trimmed,
+                "title"
+                    | "name"
+                    | "note"
+                    | "notes"
+                    | "memo"
+                    | "status"
+                    | "state"
+                    | "kind"
+                    | "type"
+                    | "category"
+                    | "badge"
+                    | "subtitle"
+                    | "trailing"
+                    | "progress"
+                    | "rating"
+                    | "tags"
+                    | "summary"
+                    | "description"
+                    | "artist"
+                    | "album"
+                    | "book"
+            ))
+}
+
 fn resolve_default_row_subtitle(row: &BTreeMap<String, HolmValue>) -> Option<String> {
     for key in ["notes", "note", "kind", "category"] {
         if let Some(HolmValue::Text(s)) = row.get(key) {
@@ -524,9 +583,11 @@ fn resolve_default_row_subtitle(row: &BTreeMap<String, HolmValue>) -> Option<Str
 }
 
 fn derive_space_row_key(row: &BTreeMap<String, HolmValue>, idx: usize) -> String {
-    if let Some(HolmValue::Text(id)) = row.get("id").or_else(|| row.get("record_id")) {
-        if !id.is_empty() {
-            return id.clone();
+    for key in ["_id", "record_id", "id"] {
+        if let Some(HolmValue::Text(id)) = row.get(key) {
+            if !id.is_empty() {
+                return id.clone();
+            }
         }
     }
     format!("row_{idx}")

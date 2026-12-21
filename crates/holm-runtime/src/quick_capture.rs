@@ -528,6 +528,29 @@ pub fn extract_offline_memory_candidates(
     tz_offset_secs: i32,
     limit: usize,
 ) -> Vec<OfflineMemoryCandidate> {
+    extract_offline_memory_candidates_with_labels(
+        island_id,
+        island_name,
+        entity_specs,
+        &BTreeMap::new(),
+        samples,
+        tz_offset_secs,
+        limit,
+    )
+}
+
+/// Variant of [`extract_offline_memory_candidates`] accepting optional create-form human labels
+/// keyed by field name so numeric summary candidates never fall back to vague generic labels.
+#[must_use]
+pub fn extract_offline_memory_candidates_with_labels(
+    island_id: &str,
+    island_name: &str,
+    entity_specs: &BTreeMap<String, EntitySpec>,
+    form_labels: &BTreeMap<String, String>,
+    samples: &[LocalRecordSample],
+    tz_offset_secs: i32,
+    limit: usize,
+) -> Vec<OfflineMemoryCandidate> {
     if limit == 0 || samples.is_empty() {
         return Vec::new();
     }
@@ -625,16 +648,37 @@ pub fn extract_offline_memory_candidates(
         }
     }
 
-    for ((_, field), values) in numeric_values {
+    for ((entity_name, field), values) in numeric_values {
         if values.len() < 3 {
             continue;
         }
-        let unit = unit_label_for_field_name(&field);
+        let field_spec = entity_specs
+            .get(&entity_name)
+            .and_then(|spec| spec.fields.get(&field));
+        let unit = unit_label_for_field_spec(&field, field_spec);
         let avg = values.iter().sum::<f64>() / values.len() as f64;
         let max_val = values.iter().copied().fold(f64::MIN, f64::max);
         let rounded_avg = format_compact_number(avg);
         let rounded_max = format_compact_number(max_val);
-        let (zh_label, en_label) = human_field_label(&field);
+        let (zh_label, en_label) = match entity_specs.get(&entity_name) {
+            Some(spec) => {
+                let (zh_map, en_map) = build_default_field_labels_bilingual(spec, form_labels);
+                (
+                    zh_map
+                        .get(&field)
+                        .cloned()
+                        .unwrap_or_else(|| human_field_label(&field).0.to_string()),
+                    en_map
+                        .get(&field)
+                        .cloned()
+                        .unwrap_or_else(|| human_field_label(&field).1.to_string()),
+                )
+            }
+            None => {
+                let (z, e) = human_field_label(&field);
+                (z.to_string(), e.to_string())
+            }
+        };
         let key_slug = truncate_chars(
             &format!("{island_slug}_unit_{}", slugify_ascii(&field)),
             MAX_MEMORY_CANDIDATE_SLUG_CHARS,
@@ -2551,8 +2595,14 @@ fn contains_any(haystack: &str, needles: &[&str]) -> bool {
     needles.iter().any(|n| haystack.contains(n))
 }
 
-fn unit_label_for_field_name(field: &str) -> Option<(&'static str, &'static str)> {
+fn unit_label_for_field_spec(
+    field: &str,
+    spec: Option<&FieldSpec>,
+) -> Option<(&'static str, &'static str)> {
     let lower = field.to_lowercase();
+    let is_small_rating_scale = spec
+        .and_then(|s| s.max)
+        .is_some_and(|m| m.is_finite() && m <= 10.0);
     if contains_any(&lower, &["mg", "caffeine"]) {
         Some(("mg", "mg"))
     } else if contains_any(&lower, &["ml", "volume"]) {
@@ -2563,7 +2613,9 @@ fn unit_label_for_field_name(field: &str) -> Option<(&'static str, &'static str)
         Some((" 分钟", " min"))
     } else if contains_any(&lower, &["page"]) {
         Some((" 页", " pages"))
-    } else if contains_any(&lower, &["amount", "price", "cost"]) {
+    } else if contains_any(&lower, &["amount", "price", "budget"])
+        || (contains_any(&lower, &["cost"]) && !is_small_rating_scale)
+    {
         Some((" 元", ""))
     } else {
         None
@@ -2582,7 +2634,13 @@ fn human_field_label(field: &str) -> (&'static str, &'static str) {
         "duration_min" | "duration_minutes" | "minutes" | "duration" | "elapsed_min" => {
             ("时长(分钟)", "Duration (min)")
         }
-        "amount" | "price" | "cost" | "fee" | "money" | "total" => ("金额", "Amount"),
+        "amount" | "price" | "fee" | "money" | "total" | "budget" => ("金额", "Amount"),
+        "cost" => ("投入成本", "Cost"),
+        "effort" => ("投入成本", "Effort"),
+        "impact" => ("影响力", "Impact"),
+        "priority" => ("优先级", "Priority"),
+        "urgency" => ("紧迫度", "Urgency"),
+        "importance" => ("重要度", "Importance"),
         "mg" | "caffeine_mg" | "dose_mg" => ("咖啡因(mg)", "Caffeine (mg)"),
         "ml" | "volume_ml" | "size_ml" => ("容量(ml)", "Volume (ml)"),
         "habit" => ("习惯", "Habit"),
@@ -3494,5 +3552,81 @@ mod tests {
             en_map.get("snake_from_form").map(String::as_str),
             Some("Focus Score Tag")
         );
+
+        // Rating-scale `cost` (max <= 10) must never carry currency unit "元",
+        // and `impact` must never fall back to generic "内容".
+        let mut p_fields = BTreeMap::new();
+        p_fields.insert(
+            "cost".to_string(),
+            FieldSpec {
+                field_type: FieldType::Number,
+                required: false,
+                default: None,
+                min: Some(1.0),
+                max: Some(10.0),
+                enum_values: None,
+                index_slot: None,
+                deprecated_at: None,
+            },
+        );
+        p_fields.insert(
+            "impact".to_string(),
+            FieldSpec {
+                field_type: FieldType::Number,
+                required: false,
+                default: None,
+                min: Some(1.0),
+                max: Some(10.0),
+                enum_values: None,
+                index_slot: None,
+                deprecated_at: None,
+            },
+        );
+        let mut entity_specs = BTreeMap::new();
+        entity_specs.insert(
+            "project".to_string(),
+            EntitySpec {
+                label: None,
+                fields: p_fields,
+            },
+        );
+        let mut p_form_labels = BTreeMap::new();
+        p_form_labels.insert("cost".to_string(), "投入成本（1-10）".to_string());
+        let samples: Vec<LocalRecordSample> = [4_i64, 6, 8]
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let mut m = BTreeMap::new();
+                m.insert("cost".to_string(), HolmValue::Int(v));
+                m.insert("impact".to_string(), HolmValue::Int(v));
+                LocalRecordSample {
+                    entity: "project".to_string(),
+                    fields: m,
+                    created_at_ms: 1_700_000_000_000 + i as i64 * 1000,
+                }
+            })
+            .collect();
+        let mem_cands = extract_offline_memory_candidates_with_labels(
+            "creative_studio",
+            "全能创意工作室",
+            &entity_specs,
+            &p_form_labels,
+            &samples,
+            28_800,
+            6,
+        );
+        let cost_cand = mem_cands
+            .iter()
+            .find(|c| c.key_slug.ends_with("_unit_cost"))
+            .expect("cost candidate");
+        assert!(cost_cand.content_zh.contains("投入成本（1-10）"));
+        assert!(!cost_cand.content_zh.contains("元"));
+        assert!(!cost_cand.content_zh.contains("金额"));
+        let impact_cand = mem_cands
+            .iter()
+            .find(|c| c.key_slug.ends_with("_unit_impact"))
+            .expect("impact candidate");
+        assert!(impact_cand.content_zh.contains("影响力"));
+        assert!(!impact_cand.content_zh.contains("内容"));
     }
 }

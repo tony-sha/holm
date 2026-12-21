@@ -611,9 +611,25 @@ pub fn render_quadrant_board_html(
         format!("{} 个点", points.len())
     };
 
+    let aria_label = if label.trim().is_empty() {
+        if locale == HtmlLocale::En {
+            "Quadrant"
+        } else {
+            "四象限"
+        }
+    } else {
+        label
+    };
+    let head_title_html = if label.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<span class=\"holm-quadrant-title\">{}</span>",
+            escape_html(label)
+        )
+    };
     let mut out = format!(
-        "<section class=\"holm-quadrant-card {t_class}\" data-primitive=\"quadrant_board\"><div class=\"holm-quadrant-head\"><span class=\"holm-quadrant-title\">{}</span><span class=\"holm-quadrant-count\">{}</span></div>",
-        escape_html(label),
+        "<section class=\"holm-quadrant-card {t_class}\" data-primitive=\"quadrant_board\"><div class=\"holm-quadrant-head\">{head_title_html}<span class=\"holm-quadrant-count\">{}</span></div>",
         escape_html(&count_suffix)
     );
 
@@ -638,7 +654,7 @@ pub fn render_quadrant_board_html(
 
     out.push_str(&format!(
         "<svg class=\"holm-quadrant-svg\" viewBox=\"0 0 {w:.0} {h:.0}\" role=\"img\" aria-label=\"{}\">",
-        escape_html(label)
+        escape_html(aria_label)
     ));
 
     // Quadrant background tint planes

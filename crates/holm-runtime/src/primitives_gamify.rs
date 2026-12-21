@@ -226,7 +226,8 @@ pub fn resolve_picker_candidates(
                     return None;
                 }
                 let id = row
-                    .get("record_id")
+                    .get("_id")
+                    .or_else(|| row.get("record_id"))
                     .or_else(|| row.get("id"))
                     .map(holm_value_to_label)
                     .filter(|s| !s.is_empty())
@@ -303,7 +304,8 @@ pub fn build_media_gallery_items(
         .enumerate()
         .map(|(idx, row)| {
             let record_id = row
-                .get("record_id")
+                .get("_id")
+                .or_else(|| row.get("record_id"))
                 .or_else(|| row.get("id"))
                 .map(holm_value_to_label)
                 .filter(|s| !s.is_empty())

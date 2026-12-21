@@ -164,10 +164,14 @@ fun HolmHeatmapGrid(
             }
         }
 
+        val scrollState = rememberScrollState()
+        LaunchedEffect(selectedRange, columns) {
+            scrollState.scrollTo(scrollState.maxValue)
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+                .horizontalScroll(scrollState),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             for (col in 0 until columns) {

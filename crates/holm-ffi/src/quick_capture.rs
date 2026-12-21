@@ -9,7 +9,7 @@ use holm_runtime::json_to_holm;
 use holm_runtime::quick_capture::{
     auto_memory_key_slug as rt_auto_memory_key_slug, build_default_field_labels_bilingual,
     extract_memory_candidates_from_prompt as rt_extract_memory_candidates_from_prompt,
-    extract_offline_memory_candidates as rt_extract_offline_memory_candidates,
+    extract_offline_memory_candidates_with_labels as rt_extract_offline_memory_candidates_with_labels,
     parse_quick_capture as rt_parse_quick_capture,
     validate_quick_capture_draft as rt_validate_quick_capture_draft, LocalRecordSample,
     OfflineMemoryCandidate, OfflineMemoryCategory, QuickCaptureDraft, QuickCaptureSource,
@@ -341,10 +341,17 @@ impl HolmEngine {
         // Most recent entries first so heuristics reflect current habits.
         samples.sort_by_key(|a| std::cmp::Reverse(a.created_at_ms));
         let capped_limit = usize::try_from(limit).unwrap_or(usize::MAX).min(12);
-        let candidates = rt_extract_offline_memory_candidates(
+        let mut form_labels = BTreeMap::new();
+        for entity_name in ir.schema.entities.keys() {
+            for (k, v) in collect_form_field_labels(&ir, entity_name) {
+                form_labels.entry(k).or_insert(v);
+            }
+        }
+        let candidates = rt_extract_offline_memory_candidates_with_labels(
             &island_id,
             &ir.meta.name,
             &ir.schema.entities,
+            &form_labels,
             &samples,
             tz_offset_secs,
             capped_limit,
@@ -417,10 +424,17 @@ impl HolmEngine {
                 }
             }
             samples.sort_by_key(|a| std::cmp::Reverse(a.created_at_ms));
-            for cand in rt_extract_offline_memory_candidates(
+            let mut form_labels = BTreeMap::new();
+            for entity_name in ir.schema.entities.keys() {
+                for (k, v) in collect_form_field_labels(&ir, entity_name) {
+                    form_labels.entry(k).or_insert(v);
+                }
+            }
+            for cand in rt_extract_offline_memory_candidates_with_labels(
                 &summary.island_id,
                 &ir.meta.name,
                 &ir.schema.entities,
+                &form_labels,
                 &samples,
                 tz_offset_secs,
                 4,

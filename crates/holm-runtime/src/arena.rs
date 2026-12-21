@@ -1880,16 +1880,35 @@ impl<'a> ArenaBuilder<'a> {
                             )
                         })
                         .unwrap_or_default();
-                    let res_title = self
-                        .eval_record_row_tmpl(title, &item_ctx)
-                        .unwrap_or_else(|_| title.clone());
+                    let title_is_template_or_field =
+                        title.contains("{{") || row.contains_key(title.trim());
+                    let res_title = if title_is_template_or_field {
+                        self.eval_record_row_tmpl(title, &item_ctx)
+                            .ok()
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or_else(|| {
+                                crate::primitives_space::resolve_primary_row_title(row, title)
+                            })
+                    } else {
+                        crate::primitives_space::resolve_primary_row_title(row, title)
+                    };
                     let res_sub = self
-                        .eval_opt_record_row_tmpl(subtitle.as_deref(), &item_ctx)
+                        .eval_opt_record_row_tmpl(
+                            subtitle.as_deref().filter(|t| {
+                                !crate::primitives_space::is_missing_bare_field_key(t, row)
+                            }),
+                            &item_ctx,
+                        )
                         .ok()
                         .flatten()
                         .filter(|s| !s.trim().is_empty());
                     let res_badge = self
-                        .eval_opt_record_row_tmpl(badge.as_deref(), &item_ctx)
+                        .eval_opt_record_row_tmpl(
+                            badge.as_deref().filter(|t| {
+                                !crate::primitives_space::is_missing_bare_field_key(t, row)
+                            }),
+                            &item_ctx,
+                        )
                         .ok()
                         .flatten()
                         .filter(|s| !s.trim().is_empty());
@@ -2877,6 +2896,48 @@ mod cross_island_tests {
         assert_eq!(trim_dangling_separators(" · 备注"), "备注");
         assert_eq!(trim_dangling_separators("A ·  · C"), "A · C");
         assert_eq!(trim_dangling_separators(" · "), "");
+
+        // CoverShelf / Timeline static title & missing optional bare field checks.
+        let mut minimal_row = BTreeMap::new();
+        minimal_row.insert("_id".to_string(), HolmValue::Text("ulid_01".to_string()));
+        minimal_row.insert("title".to_string(), HolmValue::Text("水彩速写".to_string()));
+        let cs = crate::primitives_space::evaluate_cover_shelf(
+            &crate::primitives_space::CoverShelfEvalInput {
+                rows: std::slice::from_ref(&minimal_row),
+                title: "作品画册",
+                subtitle: Some("notes"),
+                cover_field: None,
+                badge: Some("status"),
+                progress: None,
+                columns: Some(3),
+                tone: None,
+            },
+            &RowEvalContext::new(EvalClock::new(NOW_MS, TZ_OFFSET)),
+            None,
+            |_, _| None,
+        );
+        assert_eq!(cs.items[0].record_id, "ulid_01");
+        assert_eq!(cs.items[0].title, "水彩速写");
+        assert_eq!(cs.items[0].subtitle, None);
+        assert_eq!(cs.items[0].badge, None);
+
+        let qb = crate::primitives_space::evaluate_quadrant_board(
+            &crate::primitives_space::QuadrantBoardEvalInput {
+                rows: &[minimal_row],
+                x_field: "effort",
+                y_field: "impact",
+                label: "{{item.title}}",
+                x_min: None,
+                x_max: None,
+                y_min: None,
+                y_max: None,
+                quadrant_labels: None,
+                tone: None,
+            },
+            &RowEvalContext::new(EvalClock::new(NOW_MS, TZ_OFFSET)),
+            |_, _| None,
+        );
+        assert!(qb.label.is_empty());
     }
 
     #[test]
@@ -3019,6 +3080,8 @@ mod cross_island_tests {
             })
             .expect("KanbanBoard");
         assert_eq!(kanban_group, "status");
+        assert_eq!(kanban_items[0].record_id, rec.record_id);
+        assert!(!kanban_items[0].record_id.starts_with("row_"));
         assert_eq!(kanban_items[0].title, "摄影集画册");
         assert_eq!(kanban_items[0].subtitle.as_deref(), Some("精选 24 张胶片"));
 
@@ -3035,6 +3098,7 @@ mod cross_island_tests {
             .expect("QuadrantBoard");
         assert_eq!(quad_label, "影响力 × 投入成本");
         assert_eq!(quad_points[0].label, "摄影集画册");
+        assert_eq!(quad_points[0].record_id, rec.record_id);
 
         // 3. Heatmap with IR days=90 always yields 365 cells for working Year switcher.
         let (hm_days, hm_len) = arena
@@ -3048,10 +3112,11 @@ mod cross_island_tests {
         assert_eq!(hm_days, 90);
         assert_eq!(hm_len, 365);
 
-        // 4. End-to-end Kanban move updates SQLite status cleanly with zero enum_mismatch.
+        // 4. End-to-end Kanban move uses the rendered card's record_id (from query `_id`)
+        //    and updates SQLite status cleanly with zero errors.
         let move_args = crate::primitives_space::build_kanban_move_params_for_field(
             &kanban_move.params,
-            &rec.record_id,
+            &kanban_items[0].record_id,
             Some(&kanban_group),
             "已完成",
         );

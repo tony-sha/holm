@@ -187,40 +187,52 @@ public struct HolmHeatmapGridView: View {
                 .fixedSize()
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 4) {
-                    ForEach(0..<columnCount, id: \.self) { col in
-                        VStack(spacing: 4) {
-                            ForEach(0..<rowCount, id: \.self) { row in
-                                let index = col * rowCount + row
-                                if index < visible.count {
-                                    let cell = visible[index]
-                                    let isSelected = cell.dateIso == selectedDateIso
-                                    Button {
-                                        selectedDateIso = cell.dateIso
-                                        onDayTap?(cell)
-                                    } label: {
-                                        RoundedRectangle(cornerRadius: theme.heatmapCellCornerRadius)
-                                            .fill(theme.heatmapLevelColors[Int(min(cell.level, 4))])
-                                            .frame(width: 14, height: 14)
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: theme.heatmapCellCornerRadius)
-                                                    .strokeBorder(
-                                                        isSelected ? theme.textPrimaryColor : theme.borderColor.opacity(theme.isMonochrome ? 1 : 0.45),
-                                                        lineWidth: isSelected ? 2 : 0.6
-                                                    )
-                                            )
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 4) {
+                        ForEach(0..<columnCount, id: \.self) { col in
+                            VStack(spacing: 4) {
+                                ForEach(0..<rowCount, id: \.self) { row in
+                                    let index = col * rowCount + row
+                                    if index < visible.count {
+                                        let cell = visible[index]
+                                        let isSelected = cell.dateIso == selectedDateIso
+                                        Button {
+                                            selectedDateIso = cell.dateIso
+                                            onDayTap?(cell)
+                                        } label: {
+                                            RoundedRectangle(cornerRadius: theme.heatmapCellCornerRadius)
+                                                .fill(theme.heatmapLevelColors[Int(min(cell.level, 4))])
+                                                .frame(width: 14, height: 14)
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: theme.heatmapCellCornerRadius)
+                                                        .strokeBorder(
+                                                            isSelected ? theme.textPrimaryColor : theme.borderColor.opacity(theme.isMonochrome ? 1 : 0.45),
+                                                            lineWidth: isSelected ? 2 : 0.6
+                                                        )
+                                                )
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("\(cell.dateIso), \(cell.count)")
+                                    } else {
+                                        Color.clear.frame(width: 14, height: 14)
                                     }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("\(cell.dateIso), \(cell.count)")
-                                } else {
-                                    Color.clear.frame(width: 14, height: 14)
                                 }
                             }
+                            .id(col)
                         }
                     }
+                    .padding(.vertical, 2)
                 }
-                .padding(.vertical, 2)
+                .defaultScrollAnchor(.trailing)
+                .onAppear {
+                    proxy.scrollTo(max(0, columnCount - 1), anchor: .trailing)
+                }
+                .onChange(of: selectedRange) { _, _ in
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(max(0, columnCount - 1), anchor: .trailing)
+                    }
+                }
             }
 
             HStack {
