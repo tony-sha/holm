@@ -95,7 +95,7 @@ public struct TimeMachineView: View {
                     }
                 }
             }
-            .navigationTitle("Time Machine 版本历史")
+            .navigationTitle(HolmKitL10n.isEnglish() ? "Version History" : "版本历史")
             .toolbar {
                 if let onDismiss {
                     ToolbarItem(placement: .cancellationAction) {

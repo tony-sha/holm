@@ -492,7 +492,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Revision not found: %@"
+            "value": "Version not found: %@"
           }
         },
         "zh-Hans": {
@@ -2202,7 +2202,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apply Revision"
+            "value": "Apply Changes"
           }
         },
         "zh-Hans": {
@@ -3696,7 +3696,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No Revisions Yet"
+            "value": "No History Yet"
           }
         },
         "zh-Hans": {

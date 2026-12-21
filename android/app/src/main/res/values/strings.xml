@@ -27,10 +27,10 @@
     <string name="menu_export_html_archive">Export offline HTML (with records)…</string>
     <string name="menu_export_package_json">Export template package (.holm.json)…</string>
     <string name="menu_theme_studio">Appearance &amp; Theme</string>
-    <string name="menu_reminders">Reminders &amp; Rhythm</string>
+    <string name="menu_reminders">Reminders</string>
     <string name="menu_sync_settings">E2EE Sync</string>
     <string name="menu_model_settings">AI Model (BYOK)</string>
-    <string name="menu_time_machine">Revision History</string>
+    <string name="menu_time_machine">Version History</string>
     <string name="menu_delete_island">Delete island…</string>
 
     <!-- Hub & Empty State -->
@@ -134,24 +134,24 @@
     <string name="qr_grant_permission">Allow Camera</string>
     <string name="qr_tier3_notice">Complex islands (&gt;1,400 B) cannot fit reliably in a QR code. Share the .holm.html or .holm.json file instead.</string>
     <string name="deeplink_gallery_preview">Gallery blueprint detected: %1$s (theme: %2$s)</string>
-    <string name="deeplink_blueprint_received">Blueprint link received (%1$d bytes). Preview requires the unified v0.3.0 FFI blueprint handler.</string>
+    <string name="deeplink_blueprint_received">Blueprint link received (%1$d bytes), ready to preview.</string>
     <string name="deeplink_pair_imported">Pairing key imported from QR/link.</string>
 
     <!-- Reminders -->
-    <string name="reminders_title">Reminders &amp; Rhythm</string>
+    <string name="reminders_title">Reminders</string>
     <string name="reminders_enable">Enable local reminders</string>
     <string name="reminders_permission_note">Notifications are requested only when you enable reminders.</string>
     <string name="reminders_request_permission">Allow Notifications</string>
     <string name="reminders_permission_denied">Notification permission is currently denied.</string>
     <string name="reminders_quiet_hours">Quiet hours (local time)</string>
-    <string name="reminders_reconcile">Refresh reminder schedule</string>
-    <string name="reminders_scheduled_count">Scheduled jobs reconciled</string>
+    <string name="reminders_reconcile">Refresh Reminders</string>
+    <string name="reminders_scheduled_count">Reminders updated</string>
     <string name="reminders_channel_name">Holm Local Reminders</string>
-    <string name="reminders_channel_desc">Purely local on-device scheduled reminders with zero cloud push.</string>
-    <string name="reminders_ffi_note">Schedule calculation connects to Holm Core v0.3.0 reminder FFI once integrated.</string>
+    <string name="reminders_channel_desc">Scheduled on-device reminders with no cloud push.</string>
+    <string name="reminders_ffi_note">All reminders are computed and scheduled offline on your device.</string>
 
     <!-- Time Machine -->
-    <string name="history_title">Revision History</string>
+    <string name="history_title">Version History</string>
     <string name="history_rollback">Rollback</string>
     <string name="history_rolled_back">Rolled back to %1$s</string>
 </resources>

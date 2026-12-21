@@ -1,8 +1,8 @@
 import HolmKit
 import SwiftUI
 
-/// Settings container presenting the three-layer `ModelHubSettingsView` alongside
-/// macOS Desktop & Menu Bar configuration in a native `TabView`.
+/// Pure Model & Provider Hub container presented from model entry points.
+/// General desktop/menu-bar/language preferences live separately in `PreferencesSettingsView`.
 public struct ByokSettingsView: View {
     @Bindable public var appModel: HolmAppModel
 
@@ -11,25 +11,23 @@ public struct ByokSettingsView: View {
     }
 
     public var body: some View {
+        ModelHubSettingsView(store: appModel.modelHub)
+    }
+}
+
+/// General app preferences (Language + macOS Menu Bar mini view), separated from Model Hub.
+public struct PreferencesSettingsView: View {
+    @Bindable public var appModel: HolmAppModel
+
+    public init(appModel: HolmAppModel) {
+        self.appModel = appModel
+    }
+
+    public var body: some View {
         #if os(macOS)
-        TabView {
-            ModelHubSettingsView(store: appModel.modelHub)
-                .tabItem {
-                    Label(appModel.appLanguage.isEnglish() ? "Models" : "模型与渠道", systemImage: "cpu")
-                }
-
-            DesktopMenuBarSettingsTab(appModel: appModel)
-                .tabItem {
-                    Label(appModel.appLanguage.isEnglish() ? "Desktop & Menu Bar" : "桌面与菜单栏", systemImage: "menubar.rectangle")
-                }
-        }
+        DesktopMenuBarSettingsTab(appModel: appModel)
         #else
-        TabView {
-            ModelHubSettingsView(store: appModel.modelHub)
-                .tabItem {
-                    Label(appModel.appLanguage.isEnglish() ? "Models" : "模型与渠道", systemImage: "cpu")
-                }
-
+        NavigationStack {
             Form {
                 Section(appModel.appLanguage.isEnglish() ? "Language" : "显示语言") {
                     Picker(appModel.appLanguage.isEnglish() ? "App Language" : "应用语言", selection: $appModel.appLanguage) {
@@ -46,9 +44,7 @@ public struct ByokSettingsView: View {
                     .foregroundStyle(.secondary)
                 }
             }
-            .tabItem {
-                Label(appModel.appLanguage.isEnglish() ? "General" : "通用", systemImage: "globe")
-            }
+            .navigationTitle(appModel.appLanguage.isEnglish() ? "Preferences" : "偏好设置")
         }
         #endif
     }

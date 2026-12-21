@@ -78,8 +78,8 @@ public struct ReminderSettingsView: View {
             .formStyle(.grouped)
             .navigationTitle(
                 islandName.map { name in
-                    t(en: "Reminders · \(name)", zh: "提醒与节律 · \(name)")
-                } ?? t(en: "Reminders & Rhythm", zh: "提醒与节律")
+                    t(en: "Reminders · \(name)", zh: "提醒设置 · \(name)")
+                } ?? t(en: "Reminders", zh: "提醒设置")
             )
             .toolbar {
                 if let onDismiss {
@@ -221,8 +221,8 @@ public struct ReminderSettingsView: View {
             if islandReminders.isEmpty {
                 Text(
                     t(
-                        en: "No declarative reminders configured in this island yet.",
-                        zh: "当前小岛尚未配置声明式提醒规则。"
+                        en: "No reminders configured in this island yet.",
+                        zh: "当前小岛还没有设置提醒。"
                     )
                 )
                 .font(.subheadline)
@@ -267,7 +267,7 @@ public struct ReminderSettingsView: View {
     private var fireLogSection: some View {
         Section {
             if recentFireLog.isEmpty {
-                Text(t(en: "No recent reminder triggers.", zh: "暂无最近触发记录。"))
+                Text(t(en: "No reminders sent yet.", zh: "还没有发送过提醒"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
@@ -282,7 +282,7 @@ public struct ReminderSettingsView: View {
                 }
             }
         } header: {
-            Text(t(en: "Recent Deduplication Log", zh: "最近防抖记录"))
+            Text(t(en: "Recent Reminders", zh: "最近提醒记录"))
         }
     }
 
@@ -348,7 +348,7 @@ public struct ReminderSettingsView: View {
     private func ruleKindLabel(_ kind: String) -> String {
         switch kind {
         case "recurring_schedule":
-            return t(en: "Recurring", zh: "定时节律")
+            return t(en: "Scheduled", zh: "定时提醒")
         case "record_date_lead_time":
             return t(en: "Due Lead Time", zh: "到期提前")
         case "local_threshold":
@@ -396,8 +396,8 @@ public struct ReminderSettingsView: View {
             )
             await scheduler.reconcile(reason: .prefsChanged(scopeId))
             setFeedback(
-                en: "Reminder preferences saved.",
-                zh: "提醒设置已保存并重新对账。",
+                en: "Reminder settings saved.",
+                zh: "提醒设置已保存。",
                 isError: false
             )
         } catch {

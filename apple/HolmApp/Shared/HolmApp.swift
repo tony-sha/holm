@@ -8,7 +8,25 @@ import SwiftUI
 
 enum HolmSidebarSelection: Hashable, Sendable {
     case island(String)
+    case newIslandDraft(String)
     case newIsland
+}
+
+/// Represents one concurrent new-island creation draft slot inside the Shaper pool.
+public struct NewIslandDraft: Identifiable, Equatable, Sendable {
+    public let id: String
+    public var seedPrompt: String
+    public let createdAt: Date
+
+    public init(
+        id: String = UUID().uuidString,
+        seedPrompt: String = "",
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.seedPrompt = seedPrompt
+        self.createdAt = createdAt
+    }
 }
 
 /// Shared application state coordinating `HolmEngineService`, `IslandStore`, `ShaperCoordinator`,
@@ -19,19 +37,37 @@ public final class HolmAppModel {
     private static let menuBarEnabledDefaultsKey = "holm.macos.menubar.enabled"
     private static let pinnedIslandDefaultsKey = "holm.macos.menubar.pinned_island_id"
 
+    public static let maxConcurrentNewIslandDrafts = 5
+
     public let engineService: HolmEngineService
     public let store: IslandStore
-    /// Dedicated Shaper coordinator for creating a brand-new island (L3). Never cleared by switching islands.
-    public let newIslandShaper: ShaperCoordinator
+    /// Ordered pool of concurrent new-island creation drafts (soft cap: `maxConcurrentNewIslandDrafts`).
+    public private(set) var newIslandDrafts: [NewIslandDraft] = []
+    /// Per-draft Shaper coordinator pool so multiple new islands can be shaped in parallel.
+    public private(set) var newIslandShapers: [String: ShaperCoordinator] = [:]
+    /// Currently focused new-island draft ID when creating.
+    public private(set) var activeNewIslandDraftId: String?
     /// Per-island Shaper coordinator pool so editing an island never loses progress when switching islands.
     public private(set) var islandShapers: [String: ShaperCoordinator] = [:]
-    /// Currently presented/focused Shaper scope (`.newIsland` or `.island(id)`).
-    public private(set) var activeShaperScope: ShaperScopeKey = .newIsland
+    /// Currently presented/focused Shaper scope (`.newIsland(draftId)` or `.island(id)`).
+    public private(set) var activeShaperScope: ShaperScopeKey = .newIsland("default")
+    /// Fallback coordinator returned only when no draft slot has been opened yet.
+    private let defaultNewIslandShaper: ShaperCoordinator
     /// Remembers a scope whose panel was closed while running/previewing so `⌘J` resumes it seamlessly.
     private var lastHiddenShaperScope: ShaperScopeKey?
     /// Active coordinator for `activeShaperScope`.
     public var shaper: ShaperCoordinator {
         coordinator(for: activeShaperScope)
+    }
+    /// Convenience accessor for the active (or first) new-island draft coordinator.
+    public var newIslandShaper: ShaperCoordinator {
+        if let activeId = activeNewIslandDraftId, let existing = newIslandShapers[activeId] {
+            return existing
+        }
+        if let first = newIslandDrafts.first, let existing = newIslandShapers[first.id] {
+            return existing
+        }
+        return defaultNewIslandShaper
     }
     public let secretStore: any SecretStore
     public let modelHub: ModelHubStore
@@ -59,6 +95,7 @@ public final class HolmAppModel {
     private var isDeletingIsland: Bool = false
     public var isTimeMachinePresented: Bool = false
     public var isSettingsPresented: Bool = false
+    public var isPreferencesPresented: Bool = false
     public var isSyncSettingsPresented: Bool = false
     public var isCommandPalettePresented: Bool = false
     public var exportedJsonContent: String?
@@ -145,7 +182,10 @@ public final class HolmAppModel {
     }
 
     var sidebarSelection: HolmSidebarSelection? {
-        if isShaperPresented, activeShaperScope == .newIsland {
+        if isShaperPresented, case let .newIsland(draftId) = activeShaperScope {
+            if newIslandDrafts.contains(where: { $0.id == draftId }) {
+                return .newIslandDraft(draftId)
+            }
             return .newIsland
         }
         return store.currentIslandId.map(HolmSidebarSelection.island)
@@ -153,8 +193,8 @@ public final class HolmAppModel {
 
     var isShaperPreviewVisible: Bool {
         switch activeShaperScope {
-        case .newIsland:
-            return newIslandShaper.isPreviewReady && isShaperPresented
+        case let .newIsland(draftId):
+            return (newIslandShapers[draftId]?.isPreviewReady ?? false) && isShaperPresented
         case let .island(id):
             return store.currentIslandId == id && (islandShapers[id]?.isPreviewReady ?? false)
         }
@@ -162,8 +202,23 @@ public final class HolmAppModel {
 
     public func coordinator(for scope: ShaperScopeKey) -> ShaperCoordinator {
         switch scope {
-        case .newIsland:
-            return newIslandShaper
+        case let .newIsland(draftId):
+            if let existing = newIslandShapers[draftId] {
+                return existing
+            }
+            if draftId == "default", newIslandDrafts.isEmpty {
+                return defaultNewIslandShaper
+            }
+            let created = ShaperCoordinator(
+                engine: engineService,
+                llmClient: shaperLlmClientOverride ?? modelHub.httpClient,
+                defaultDraftPrefix: scope.draftPrefix
+            )
+            if let coordinator = syncCoordinator {
+                created.onCommitted = { [weak coordinator] in coordinator?.notifyLocalChange() }
+            }
+            newIslandShapers[draftId] = created
+            return created
         case let .island(id):
             if let existing = islandShapers[id] {
                 return existing
@@ -182,17 +237,77 @@ public final class HolmAppModel {
 
     public func shaperStatus(for scope: ShaperScopeKey) -> ShaperCoordinator.SidebarStatus {
         switch scope {
-        case .newIsland:
-            return newIslandShaper.sidebarStatus
+        case let .newIsland(draftId):
+            return newIslandShapers[draftId]?.sidebarStatus ?? .idle
         case let .island(id):
             return islandShapers[id]?.sidebarStatus ?? .idle
         }
+    }
+
+    public func isDraftBlank(_ draftId: String) -> Bool {
+        guard let draft = newIslandDrafts.first(where: { $0.id == draftId }) else {
+            return true
+        }
+        guard draft.seedPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return false
+        }
+        guard let coord = newIslandShapers[draftId] else {
+            return true
+        }
+        let scopeKey = "\(ShaperScopeKey.newIsland(draftId).draftPrefix)#__root__"
+        let draftInput = coord.draftText(for: scopeKey).trimmingCharacters(in: .whitespacesAndNewlines)
+        return coord.phase == .idle
+            && coord.lastInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && draftInput.isEmpty
+    }
+
+    public func title(for draft: NewIslandDraft) -> String {
+        let fallback = appLanguage.isEnglish() ? "New Island" : "新建小岛"
+        if let coord = newIslandShapers[draft.id],
+           case let .preview(_, _, _, arena) = coord.phase,
+           let pageTitle = Self.firstPageTitle(in: arena),
+           !pageTitle.isEmpty {
+            return Self.truncateDraftTitle(pageTitle)
+        }
+        let scopeKey = "\(ShaperScopeKey.newIsland(draft.id).draftPrefix)#__root__"
+        let candidates = [
+            newIslandShapers[draft.id]?.lastInstruction ?? "",
+            newIslandShapers[draft.id]?.draftText(for: scopeKey) ?? "",
+            draft.seedPrompt,
+        ]
+        for raw in candidates {
+            let trimmed = raw
+                .components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first(where: { !$0.isEmpty }) ?? ""
+            if !trimmed.isEmpty {
+                return Self.truncateDraftTitle(trimmed)
+            }
+        }
+        return fallback
+    }
+
+    private static func firstPageTitle(in arena: ResolvedArena) -> String? {
+        for node in arena.nodes {
+            if case let .page(props) = node.kind {
+                let title = props.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !title.isEmpty { return title }
+            }
+        }
+        return nil
+    }
+
+    private static func truncateDraftTitle(_ raw: String, limit: Int = 14) -> String {
+        let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleaned.count > limit else { return cleaned }
+        return String(cleaned.prefix(limit)) + "…"
     }
 
     public struct ShaperLaunchRequest: Equatable, Sendable {
         public let islandId: String?
         public let targetIrNodeId: String?
         public let initialPrompt: String
+        public let draftScopePrefix: String?
         /// Human-readable name of the Point-to-Edit selection (scope badge only; never sent to the model).
         public let targetDisplayLabel: String?
 
@@ -200,11 +315,13 @@ public final class HolmAppModel {
             islandId: String?,
             targetIrNodeId: String? = nil,
             initialPrompt: String = "",
+            draftScopePrefix: String? = nil,
             targetDisplayLabel: String? = nil
         ) {
             self.islandId = islandId
             self.targetIrNodeId = targetIrNodeId
             self.initialPrompt = initialPrompt
+            self.draftScopePrefix = draftScopePrefix
             self.targetDisplayLabel = targetDisplayLabel
         }
     }
@@ -294,7 +411,7 @@ public final class HolmAppModel {
             engine: service,
             llmClient: shaperLlmClient ?? hub.httpClient
         )
-        self.newIslandShaper = creationShaper
+        self.defaultNewIslandShaper = creationShaper
 
         // 2. Sync stack: coordinator + hot-reload adapter bound to the IslandStore.
         let adapter = IslandSyncHotReloadAdapter(target: islandStore)
@@ -487,6 +604,14 @@ public final class HolmAppModel {
         }
         lastHiddenShaperScope = nil
         activeShaperScope = .island(currentId)
+        let trimmed = suggestedPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            let scopeKey = "\(currentId)#\(targetIrNodeId ?? "__root__")"
+            let coord = coordinator(for: .island(currentId))
+            if coord.draftText(for: scopeKey).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                coord.setDraftText(trimmed, for: scopeKey)
+            }
+        }
         shaperRequest = ShaperLaunchRequest(
             islandId: currentId,
             targetIrNodeId: targetIrNodeId,
@@ -517,19 +642,116 @@ public final class HolmAppModel {
         externalDbWatcher?.checkNow()
     }
 
-    public func openShaperForNewIsland() async {
+    /// Opens a new-island creation draft.
+    /// - Reuses an existing blank untouched draft when available.
+    /// - Otherwise allocates a new concurrent draft slot (up to `maxConcurrentNewIslandDrafts`)
+    ///   so multiple new islands can be shaped and previewed in parallel.
+    public func openShaperForNewIsland(prefillPrompt: String? = nil) async {
         pointToEdit.exitSelectionMode()
         lastHiddenShaperScope = nil
-        activeShaperScope = .newIsland
-        shaperRequest = ShaperLaunchRequest(islandId: nil, targetIrNodeId: nil, initialPrompt: "")
+        let trimmedPrefill = prefillPrompt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+        let targetDraftId: String
+        if let reusable = newIslandDrafts.first(where: { isDraftBlank($0.id) }) {
+            targetDraftId = reusable.id
+        } else if newIslandDrafts.count < Self.maxConcurrentNewIslandDrafts {
+            let created = NewIslandDraft(seedPrompt: trimmedPrefill)
+            newIslandDrafts.append(created)
+            targetDraftId = created.id
+        } else if let latest = newIslandDrafts.last {
+            targetDraftId = latest.id
+            store.showToast(
+                ToastMessage(
+                    message: appLanguage.isEnglish()
+                        ? "Up to \(Self.maxConcurrentNewIslandDrafts) new island drafts can run at once. Apply or close one first."
+                        : "最多同时新建 \(Self.maxConcurrentNewIslandDrafts) 座小岛，请先应用或关闭一个草稿。",
+                    tone: .neutral
+                ),
+                duration: .seconds(4)
+            )
+        } else {
+            let created = NewIslandDraft(seedPrompt: trimmedPrefill)
+            newIslandDrafts.append(created)
+            targetDraftId = created.id
+        }
+
+        let scope = ShaperScopeKey.newIsland(targetDraftId)
+        let coord = coordinator(for: scope)
+        if !trimmedPrefill.isEmpty {
+            if let idx = newIslandDrafts.firstIndex(where: { $0.id == targetDraftId }) {
+                newIslandDrafts[idx].seedPrompt = trimmedPrefill
+            }
+            coord.setDraftText(trimmedPrefill, for: "\(scope.draftPrefix)#__root__")
+        }
+
+        activeNewIslandDraftId = targetDraftId
+        activeShaperScope = scope
+        shaperRequest = ShaperLaunchRequest(
+            islandId: nil,
+            targetIrNodeId: nil,
+            initialPrompt: trimmedPrefill,
+            draftScopePrefix: scope.draftPrefix
+        )
         isShaperPresented = true
+    }
+
+    public func selectNewIslandDraft(_ draftId: String) async {
+        guard let draft = newIslandDrafts.first(where: { $0.id == draftId }) else { return }
+        pointToEdit.exitSelectionMode()
+        lastHiddenShaperScope = nil
+        let scope = ShaperScopeKey.newIsland(draftId)
+        _ = coordinator(for: scope)
+        activeNewIslandDraftId = draftId
+        activeShaperScope = scope
+        shaperRequest = ShaperLaunchRequest(
+            islandId: nil,
+            targetIrNodeId: nil,
+            initialPrompt: draft.seedPrompt,
+            draftScopePrefix: scope.draftPrefix
+        )
+        isShaperPresented = true
+    }
+
+    public func discardNewIslandDraft(_ draftId: String) async {
+        let wasActive = (activeShaperScope == .newIsland(draftId))
+        if lastHiddenShaperScope == .newIsland(draftId) {
+            lastHiddenShaperScope = nil
+        }
+        if let doomed = newIslandShapers.removeValue(forKey: draftId) {
+            await doomed.discardOrCancel()
+        }
+        newIslandDrafts.removeAll { $0.id == draftId }
+
+        if activeNewIslandDraftId == draftId {
+            activeNewIslandDraftId = newIslandDrafts.last?.id
+        }
+        if wasActive {
+            if let nextDraft = newIslandDrafts.last {
+                await selectNewIslandDraft(nextDraft.id)
+            } else if let currentId = store.currentIslandId {
+                activeShaperScope = .island(currentId)
+                shaperRequest = ShaperLaunchRequest(islandId: currentId)
+                if !coordinator(for: .island(currentId)).hasActiveSession {
+                    isShaperPresented = false
+                }
+            } else {
+                activeShaperScope = .newIsland("default")
+                shaperRequest = ShaperLaunchRequest(islandId: nil)
+                isShaperPresented = false
+            }
+        }
     }
 
     public func selectIsland(_ islandId: String) async {
         pointToEdit.exitSelectionMode(clearSelection: true)
         pointToEdit.releaseCommitted()
-        // Zero-loss invariant: NEVER cancel or discard `newIslandShaper` or any other island's Shaper session.
-        let wasCreating = (activeShaperScope == .newIsland && isShaperPresented)
+        // Zero-loss invariant: NEVER cancel or discard any new-island draft or any other island's Shaper session.
+        let wasCreating: Bool
+        if case .newIsland = activeShaperScope, isShaperPresented {
+            wasCreating = true
+        } else {
+            wasCreating = false
+        }
         lastHiddenShaperScope = nil
         activeShaperScope = .island(islandId)
         if wasCreating && !coordinator(for: .island(islandId)).hasActiveSession {
@@ -571,7 +793,12 @@ public final class HolmAppModel {
 
         await store.loadIslands(selectFirstIfNeeded: false)
         switch scope {
-        case .newIsland:
+        case let .newIsland(draftId):
+            newIslandShapers.removeValue(forKey: draftId)
+            newIslandDrafts.removeAll { $0.id == draftId }
+            if activeNewIslandDraftId == draftId {
+                activeNewIslandDraftId = newIslandDrafts.last?.id
+            }
             if let newIslandId = rev.islandId ?? store.islands.max(by: { $0.updatedAtMs < $1.updatedAtMs })?.islandId {
                 await selectIsland(newIslandId)
                 let name = store.islands.first(where: { $0.islandId == newIslandId })?.name ?? newIslandId
@@ -701,7 +928,7 @@ public final class HolmAppModel {
                 await selectIsland(first.islandId)
             } else {
                 store.clearSelectionForEmptyIslands()
-                activeShaperScope = .newIsland
+                activeShaperScope = .newIsland("default")
                 shaperRequest = ShaperLaunchRequest(islandId: nil)
             }
         }
@@ -962,6 +1189,55 @@ public final class HolmAppModel {
     public func openCrossIslandGrants() async {
         await refreshCrossIslandGrants()
         isCrossIslandGrantsPresented = true
+    }
+
+    /// Builds a natural-language prompt referencing real other islands to add cross-island links
+    /// to the currently active island, closes the grants sheet, and opens Shaper prefilled.
+    public func startCrossIslandLinkOnCurrentIsland() async {
+        isCrossIslandGrantsPresented = false
+        let currentId = store.currentIslandId
+        let others = store.islands
+            .filter { $0.islandId != currentId }
+            .map { SeedLocalizationOverlay.localizedSummary($0, language: appLanguage).name }
+        let isEnglish = appLanguage.isEnglish()
+        let prompt: String
+        if let first = others.first, others.count >= 2 {
+            let second = others[1]
+            prompt = isEnglish
+                ? "Add a summary card showing key data from \"\(first)\" and a button to jump to \"\(second)\"."
+                : "在当前小岛首页增加一张汇总卡片，展示「\(first)」的最新数据，并添加一个跳转到「\(second)」的快捷按钮。"
+        } else if let first = others.first {
+            prompt = isEnglish
+                ? "Add a summary card pulling today's key metrics from \"\(first)\" and a quick link button to open it."
+                : "在当前小岛首页增加一张「\(first)」今日关键数据卡片，并添加一个点击跳转过去的快捷按钮。"
+        } else {
+            prompt = isEnglish
+                ? "Add a cross-island summary section and a quick link button to another island."
+                : "在当前小岛首页增加跨岛汇总卡片和跳转其他小岛的快捷按钮。"
+        }
+        await openShaperForCurrentIsland(suggestedPrompt: prompt)
+    }
+
+    /// Builds a natural-language prompt for a new cross-island overview island aggregating existing
+    /// islands, closes the grants sheet, and opens a fresh new-island draft prefilled.
+    public func startCreateCrossIslandOverview() async {
+        isCrossIslandGrantsPresented = false
+        let names = store.islands
+            .prefix(3)
+            .map { SeedLocalizationOverlay.localizedSummary($0, language: appLanguage).name }
+        let isEnglish = appLanguage.isEnglish()
+        let prompt: String
+        if !names.isEmpty {
+            let joined = names.joined(separator: isEnglish ? ", " : "、")
+            prompt = isEnglish
+                ? "Create a \"Today Overview\" island that summarizes key metrics from \(joined), with quick buttons to jump into each island."
+                : "创建一个「今日总览」小岛，只读汇总\(joined)的关键指标，并提供一键跳转到各个小岛的快捷入口。"
+        } else {
+            prompt = isEnglish
+                ? "Create a \"Today Overview\" island designed to summarize metrics across my other islands."
+                : "创建一个「今日总览」小岛，用于集中展示其他小岛的今日关键数据与快捷入口。"
+        }
+        await openShaperForNewIsland(prefillPrompt: prompt)
     }
 
     public func refreshCrossIslandGrants() async {
@@ -1482,7 +1758,7 @@ public struct HolmApp: App {
 
                 Divider()
 
-                Button("Time Machine 版本历史") {
+                Button("版本历史") {
                     appModel.isTimeMachinePresented = true
                 }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
@@ -1498,7 +1774,9 @@ public struct HolmApp: App {
 
         Settings {
             TabView {
-                ByokSettingsView(appModel: appModel)
+                PreferencesSettingsView(appModel: appModel)
+                    .tabItem { Label("偏好设置", systemImage: "gearshape") }
+                ModelHubSettingsView(store: appModel.modelHub)
                     .tabItem { Label("模型与渠道", systemImage: "cpu") }
                 if let syncCoordinator = appModel.syncCoordinator {
                     SyncSettingsView(coordinator: syncCoordinator)

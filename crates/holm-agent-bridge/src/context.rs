@@ -4,7 +4,7 @@ use holm_ir::{
     ActionDef, ActionStep, EntitySpec, FieldSpec, FieldType, HolmValue, IslandIr, IslandMeta,
     QuerySpec, SchemaSpec, StateFieldSpec, ViewNode, ViewNodeKind,
 };
-use holm_storage::{MemoryCategory, ShaperMemory};
+use holm_storage::{HolmStorage, MemoryCategory, ShaperMemory};
 use serde::{Deserialize, Serialize};
 
 use crate::error::BridgeError;
@@ -329,10 +329,10 @@ pub const PATCH_EXAMPLE_JSON: &str = patch_example_literal!();
 /// [`L3_CREATE_EXAMPLE_JSON`] / [`PATCH_EXAMPLE_JSON`] for tests and targeted heal examples.
 pub const SHAPER_SYSTEM_PROMPT: &str = r#"你是 Holm Shaper,把需求转成合法 Holm IR v0.5 ShapeOutput JSON。只输出一个 JSON 对象(可包 ```json)。
 kind: L1/L2={"kind":"patch","summary":"摘要","ops":[...]}; L3={"kind":"create_island","ir_version":"0.5","meta":{},"schema":{"entities":{}},"state":{},"queries":{},"views":{"home":{}},"actions":{}}。
-边界: 诉求超出离线沙箱(扫码/联网/邮件推送/跨应用/音视频)时第1轮直接输出{"kind":"unsupported","reason":"原因","alternatives":[{"label":"替代","prompt":"诉求"}]}(≤3); 原语等价替代时可附"degradation_note":"≤160字1行说明"。
-标识: 名匹配^[a-z][a-z0-9_]{1,47}$,node.id 岛内唯一。meta={island_id,name,description?,icon,accent,capabilities:["local_storage"]}; accent∈amber|emerald|indigo|blue|teal|cyan|mint|green|yellow|orange|red|pink|purple|brown|gray|neutral。icon 取 Gate1 SF Symbols 白名单(plus.circle.fill,trash,pencil,checkmark.circle,star.fill,flame.fill,bolt.fill,calendar,clock,drop.fill,leaf,pills,book,tag,bell,gear,magnifyingglass,chart.bar,cup.and.saucer,mug,figure.run,dumbbell,list.bullet,doc.text,house等),别名归一。
-schema entities.<e>.fields.<f>={field_type:text|number|timestamp|enum|bool,required,default?,min?,max?,enum_values?(enum必填),index_slot?:ts_1|num_1|text_1}; 新增 required 必给 default; 同实体 ts_1/num_1/text_1 各≤1。state.<k>={field_type,default}(时间戳{"timestamp_ms":数})。queries.<id>={entity,filter?,group_by?,group_alias?,fill_empty_buckets?{kind:last_n_days,days,field},aggregate?{列:expr},compute?{列:expr},order_by?{expr,direction:asc|desc},limit?}; aggregate 只出 group_alias/聚合列; list 绑明细查询。
-actions.<id>={confirm:null|{title,message?,confirm_label?,cancel_label?,destructive?},steps:[...]}禁裸数组。op: validate{condition,field_id?,message}; set_state{key,value}; branch{when,then,else_steps?}(else为else_steps); insert_record{entity,data:{f:expr}}(含无default必填); update_record{entity,record_id,data}; delete_record{entity,record_id}; navigate{view_id,presentation:push|sheet,params?}; dismiss; toast{message,tone?}; haptic{style}。
+边界: 仅超出离线沙箱(扫码/联网/邮件/音视频)时第1轮输出{"kind":"unsupported","reason":"原因","alternatives":[{"label":"替代","prompt":"诉求"}]}(≤3); 原生支持跨岛联动; 原语替代附"degradation_note":"≤160字"。
+标识: 名匹配^[a-z][a-z0-9_]{1,47}$,node.id 岛内唯一。meta={island_id,name,description?,icon,accent,capabilities:["local_storage"]}; accent∈amber|emerald|indigo|blue|teal|cyan|mint|green|yellow|orange|red|pink|purple|brown|gray|neutral。icon 取 SF 白名单(plus.circle.fill,trash,pencil,checkmark.circle,star.fill,flame.fill,bolt.fill,calendar,clock,drop.fill,leaf,pills,book,tag,bell,gear,magnifyingglass,chart.bar,cup.and.saucer,mug,figure.run,dumbbell,list.bullet,doc.text,house等)。
+schema entities.<e>.fields.<f>={field_type:text|number|timestamp|enum|bool,required,default?,min?,max?,enum_values?(enum必填),index_slot?:ts_1|num_1|text_1}; 新增 required 必给 default; 同实体 ts_1/num_1/text_1 各≤1。state.<k>={field_type,default}(时间戳{"timestamp_ms":数})。queries.<id>={entity,source_island_id?,filter?,group_by?,group_alias?,fill_empty_buckets?{kind:last_n_days,days,field},aggregate?{列:expr},compute?{列:expr},order_by?{expr,direction:asc|desc},limit?}; aggregate 只出 group_alias/聚合列; list 绑明细查询。
+actions.<id>={confirm:null|{title,message?,confirm_label?,cancel_label?,destructive?},steps:[...]}禁裸数组。op: validate{condition,field_id?,message}; set_state{key,value}; branch{when,then,else_steps?}(else为else_steps); insert_record{entity,data:{f:expr}}(含无default必填); update_record{entity,record_id,data}; delete_record{entity,record_id}; navigate{view_id,presentation:push|sheet,params?}; navigate_island{target_island_id,view_id?,params?}; insert_cross_island_record{target_island_id,entity,data}; dispatch_island_action{target_island_id,action_id,args?}; dismiss; toast{message,tone?}; haptic{style}。
 ViewNode 含 id,type; views 含 home; 嵌套≤12。
 布局: page{title,subtitle?,desktop_layout?:single_column|two_column|split,toolbar?[n],children?}; section{title?,subtitle?,children?}; v_stack|h_stack{spacing?,alignment?:leading|center|trailing|top|bottom,children?}。
 展示: metric_grid{columns?,children:[metric_card]}; metric_card{label,value,subtitle?,tone?}; chart{chart_type:bar|line|area|pie|horizontal_bar,data:"queries.<id>",x,y,title?,y_label?,threshold_line?:{value:数,label?,tone?},tone?}(pie忽略threshold_line); progress_bar{current:"数/expr",target:"正数/expr",label?,subtitle?,show_percentage?,tone?}(自动clamp); list{data,item_template:n,empty_state:{id,type:empty_state,title,icon?,action?},on_delete?}(禁套List); record_row{title,subtitle?,trailing?,badge?,tone?,progress?,on_tap?}; empty_state{title,icon?,subtitle?,action?,action_label?}; text{content,style?:headline|subheadline|body|caption|monospace,tone?}。
@@ -541,6 +541,199 @@ pub fn append_memories_to_user_prompt(
         (user_prompt.to_string(), 0)
     } else {
         (format!("{user_prompt}\n\n{block}"), count)
+    }
+}
+
+/// Hard token cap for the injected read-only catalog of other islands in `user_prompt`.
+pub const OTHER_ISLANDS_CATALOG_TOKEN_LIMIT: usize = 240;
+/// Maximum number of other islands summarized in the cross-island catalog block.
+pub const MAX_OTHER_ISLANDS_IN_CATALOG: usize = 8;
+/// Maximum number of entities summarized per island in the cross-island catalog block.
+pub const MAX_ENTITIES_PER_CATALOG_ISLAND: usize = 3;
+/// Maximum number of core field names listed per entity in the cross-island catalog block.
+pub const MAX_FIELDS_PER_CATALOG_ENTITY: usize = 6;
+/// Compact ASCII heading for the read-only cross-island catalog (schema only; never records).
+pub const OTHER_ISLANDS_CATALOG_HEADER: &str = "### Other Islands (read-only schema; no records)";
+/// Compact 2-line syntax hint for cross-island queries and actions (injected in `user_prompt` only).
+pub const CROSS_ISLAND_SYNTAX_HINT: &str =
+    "Cross-island syntax:\n\
+     - read query: {\"source_island_id\":\"<id>\",\"entity\":\"<e>\"}\n\
+     - action: {\"op\":\"navigate_island\",\"target_island_id\":\"<id>\",\"view_id\":\"home\"} | {\"op\":\"insert_cross_island_record\",\"target_island_id\":\"<id>\",\"entity\":\"<e>\",\"data\":{...}} | {\"op\":\"dispatch_island_action\",\"target_island_id\":\"<id>\",\"action_id\":\"<act>\"}";
+
+/// Schema-only summary of another island in the same local database (ZERO record values).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OtherIslandCatalogEntry {
+    pub island_id: String,
+    pub name: String,
+    pub entities: Vec<(String, Vec<String>)>,
+}
+
+/// Collects a compact schema-only catalog of other active islands from `storage`.
+///
+/// Strictly reads `list_islands()` and each island's head revision IR schema — NEVER touches
+/// the `records` table or any user data values.
+pub fn collect_other_islands_catalog(
+    storage: &HolmStorage,
+    exclude_island_id: Option<&str>,
+) -> Result<Vec<OtherIslandCatalogEntry>, BridgeError> {
+    let mut rows = storage.list_islands()?;
+    rows.sort_by(|a, b| {
+        b.updated_at
+            .cmp(&a.updated_at)
+            .then_with(|| a.island_id.cmp(&b.island_id))
+    });
+
+    let mut entries = Vec::new();
+    for row in rows {
+        if row.archived_at.is_some() {
+            continue;
+        }
+        if exclude_island_id == Some(row.island_id.as_str()) {
+            continue;
+        }
+        if entries.len() >= MAX_OTHER_ISLANDS_IN_CATALOG {
+            break;
+        }
+        let Ok(head) = storage.get_head_revision(&row.island_id) else {
+            continue;
+        };
+        let Ok(ir) = serde_json::from_str::<IslandIr>(&head.ir_json) else {
+            continue;
+        };
+        let mut entities: Vec<(String, Vec<String>)> = ir
+            .schema
+            .entities
+            .iter()
+            .take(MAX_ENTITIES_PER_CATALOG_ISLAND)
+            .map(|(entity_name, spec)| {
+                let fields: Vec<String> = spec
+                    .fields
+                    .keys()
+                    .take(MAX_FIELDS_PER_CATALOG_ENTITY)
+                    .cloned()
+                    .collect();
+                (entity_name.clone(), fields)
+            })
+            .collect();
+        entities.sort_by(|a, b| a.0.cmp(&b.0));
+
+        entries.push(OtherIslandCatalogEntry {
+            island_id: row.island_id,
+            name: row.name,
+            entities,
+        });
+    }
+
+    Ok(entries)
+}
+
+/// Returns `true` when `instruction` expresses cross-island intent or mentions another island.
+#[must_use]
+pub fn wants_cross_island(instruction: &str, other_islands: &[OtherIslandCatalogEntry]) -> bool {
+    let lower = instruction.to_lowercase();
+    let keywords = [
+        "跨岛",
+        "联动",
+        "其他小岛",
+        "其他岛",
+        "另一座",
+        "另一个岛",
+        "所有小岛",
+        "今日总览",
+        "总览",
+        "cross-island",
+        "cross island",
+        "other island",
+        "archipelago",
+        "source_island_id",
+        "navigate_island",
+        "insert_cross_island_record",
+        "dispatch_island_action",
+    ];
+    if keywords.iter().any(|kw| lower.contains(kw)) {
+        return true;
+    }
+    other_islands.iter().any(|entry| {
+        let name = entry.name.trim().to_lowercase();
+        let id = entry.island_id.trim().to_lowercase();
+        (!id.is_empty() && lower.contains(&id)) || (!name.is_empty() && lower.contains(&name))
+    })
+}
+
+/// Packs schema-only summaries of other islands into a compact block guaranteed to stay within
+/// [`OTHER_ISLANDS_CATALOG_TOKEN_LIMIT`] tokens.
+#[must_use]
+pub fn pack_other_islands_catalog_block(
+    entries: &[OtherIslandCatalogEntry],
+    include_syntax_hint: bool,
+) -> (String, usize) {
+    if entries.is_empty() {
+        return (String::new(), 0);
+    }
+
+    let mut block = String::from(OTHER_ISLANDS_CATALOG_HEADER);
+    let hint_suffix = if include_syntax_hint {
+        format!("\n{CROSS_ISLAND_SYNTAX_HINT}")
+    } else {
+        String::new()
+    };
+
+    let mut included = 0usize;
+    for entry in entries {
+        let entity_desc = if entry.entities.is_empty() {
+            "none".to_string()
+        } else {
+            entry
+                .entities
+                .iter()
+                .map(|(ename, fields)| {
+                    if fields.is_empty() {
+                        ename.clone()
+                    } else {
+                        format!("{ename}({})", fields.join(","))
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("; ")
+        };
+        let safe_name = entry.name.replace('\n', " ").trim().to_string();
+        let line = format!(
+            "\n- id={} name=\"{}\" entities={}",
+            entry.island_id, safe_name, entity_desc
+        );
+        let candidate = format!("{block}{line}{hint_suffix}");
+        if estimate_tokens(&candidate) > OTHER_ISLANDS_CATALOG_TOKEN_LIMIT {
+            break;
+        }
+        block.push_str(&line);
+        included += 1;
+    }
+
+    if included == 0 {
+        // Still try returning at least the syntax hint if caller explicitly asked for cross-island work.
+        if include_syntax_hint {
+            let minimal = format!("{OTHER_ISLANDS_CATALOG_HEADER}{hint_suffix}");
+            if estimate_tokens(&minimal) <= OTHER_ISLANDS_CATALOG_TOKEN_LIMIT {
+                return (minimal, 0);
+            }
+        }
+        return (String::new(), 0);
+    }
+
+    if include_syntax_hint {
+        block.push_str(&hint_suffix);
+    }
+    (block, included)
+}
+
+/// Appends the read-only other-islands catalog block to a `user_prompt` without touching
+/// [`SHAPER_SYSTEM_PROMPT`].
+#[must_use]
+pub fn append_other_islands_to_user_prompt(user_prompt: &str, catalog_block: &str) -> String {
+    if catalog_block.is_empty() {
+        user_prompt.to_string()
+    } else {
+        format!("{user_prompt}\n\n{catalog_block}")
     }
 }
 

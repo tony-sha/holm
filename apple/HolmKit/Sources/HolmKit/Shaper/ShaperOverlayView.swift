@@ -9,6 +9,7 @@ public struct ShaperOverlayView: View {
     public let islandId: String?
     public let targetIrNodeId: String?
     public let initialPrompt: String
+    public let draftScopePrefix: String?
     /// Human-readable name of the Point-to-Edit target (scope badge only).
     public let targetDisplayLabel: String?
     /// While Point-to-Edit selection is active the panel's `⌘↵` binding is released so the breadcrumb's
@@ -55,6 +56,7 @@ public struct ShaperOverlayView: View {
         islandId: String?,
         targetIrNodeId: String? = nil,
         initialPrompt: String = "",
+        draftScopePrefix: String? = nil,
         targetDisplayLabel: String? = nil,
         isSelectionMode: Bool = false,
         isShortcutSuppressed: Bool = false,
@@ -69,6 +71,7 @@ public struct ShaperOverlayView: View {
         self.islandId = islandId
         self.targetIrNodeId = targetIrNodeId
         self.initialPrompt = initialPrompt
+        self.draftScopePrefix = draftScopePrefix
         self.targetDisplayLabel = targetDisplayLabel
         self.isSelectionMode = isSelectionMode
         self.isShortcutSuppressed = isShortcutSuppressed
@@ -133,7 +136,8 @@ public struct ShaperOverlayView: View {
     }
 
     private var targetScopeKey: String {
-        "\(islandId ?? "__create__")#\(targetIrNodeId ?? "__root__")"
+        let prefix = draftScopePrefix ?? islandId ?? coordinator.defaultDraftPrefix
+        return "\(prefix)#\(targetIrNodeId ?? "__root__")"
     }
 
     private var hasSelectedModel: Bool {

@@ -13,11 +13,11 @@ public enum BlueprintTier: String, Codable, Sendable, Equatable {
     public func badgeText(isEnglish: Bool) -> String {
         switch self {
         case .tier1Gallery:
-            return isEnglish ? "Tier 1 · Instant QR" : "Tier 1 · 模板短链秒扫"
+            return isEnglish ? "Template Link · Scan to Clone" : "官方模板 · 扫码即用"
         case .tier2CompactQr:
-            return isEnglish ? "Tier 2 · Offline QR" : "Tier 2 · 离线自包含二维码"
+            return isEnglish ? "Offline Blueprint · Scan to Clone" : "离线蓝图 · 扫码克隆"
         case .tier3Fallback:
-            return isEnglish ? "Tier 3 · File / Clipboard" : "Tier 3 · 文件 / 剪贴板克隆"
+            return isEnglish ? "Full Blueprint · Share File" : "完整蓝图 · 导出文件分享"
         }
     }
 }

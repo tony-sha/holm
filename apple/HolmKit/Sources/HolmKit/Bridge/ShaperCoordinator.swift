@@ -2,13 +2,14 @@ import Foundation
 import Observation
 
 /// Identifies an isolated Shaper conversation / generation scope so switching islands
-/// never cancels an in-flight request or discards a staged Ghost preview.
+/// or juggling multiple new-island drafts never cancels an in-flight request or discards
+/// a staged Ghost preview.
 public enum ShaperScopeKey: Hashable, Sendable {
-    case newIsland
+    case newIsland(String)
     case island(String)
 
     public static func forIsland(_ islandId: String?) -> ShaperScopeKey {
-        islandId.map(ShaperScopeKey.island) ?? .newIsland
+        islandId.map(ShaperScopeKey.island) ?? .newIsland("default")
     }
 
     public var islandId: String? {
@@ -18,8 +19,18 @@ public enum ShaperScopeKey: Hashable, Sendable {
         }
     }
 
+    public var newIslandDraftId: String? {
+        switch self {
+        case let .newIsland(draftId): return draftId
+        case .island: return nil
+        }
+    }
+
     public var draftPrefix: String {
-        islandId ?? "__create__"
+        switch self {
+        case let .newIsland(draftId): return "__create__:\(draftId)"
+        case let .island(id): return id
+        }
     }
 }
 
@@ -161,14 +172,20 @@ public final class ShaperCoordinator {
 
     private let engine: HolmEngineService
     private let llmClient: any LlmCompleting
+    public let defaultDraftPrefix: String
     private var activeTask: Task<Void, Never>?
     private var activeSessionId: String?
     private var stashedPreviewBeforeRefine: PreviewSnapshot?
     private var activeDemoDelay: Duration = .milliseconds(350)
 
-    public init(engine: HolmEngineService, llmClient: any LlmCompleting) {
+    public init(
+        engine: HolmEngineService,
+        llmClient: any LlmCompleting,
+        defaultDraftPrefix: String = "__create__"
+    ) {
         self.engine = engine
         self.llmClient = llmClient
+        self.defaultDraftPrefix = defaultDraftPrefix
     }
 
     public var isRunning: Bool {
@@ -388,7 +405,7 @@ public final class ShaperCoordinator {
 
         // Preserve the last submitted prompt draft for this scope before resetting preview state.
         let preservedInstruction = instructionHistory.first ?? lastInstruction
-        let scopeKey = "\(targetIslandId ?? "__create__")#\(targetIrNodeId ?? "__root__")"
+        let scopeKey = "\(targetIslandId ?? defaultDraftPrefix)#\(targetIrNodeId ?? "__root__")"
         if !preservedInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            (promptDrafts[scopeKey]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) {
             promptDrafts[scopeKey] = preservedInstruction

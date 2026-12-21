@@ -24,26 +24,10 @@ public struct HolmMacRootView: View {
                             let isEnglish = appModel.appLanguage.isEnglish()
                             let hasIsland = appModel.store.currentIslandId != nil
 
-                            if let syncCoordinator = appModel.syncCoordinator {
-                                SyncStatusPillView(coordinator: syncCoordinator) {
-                                    appModel.openSyncSettings()
-                                }
-                                .help(isEnglish ? "Cross-device E2EE sync status and settings (⇧⌘Y)" : "跨端 E2EE 同步状态与设置 (⇧⌘Y)")
-                            }
-
-                            Button {
-                                appModel.toggleCommandPalette()
-                            } label: {
-                                Label(
-                                    isEnglish ? "Commands" : "命令",
-                                    systemImage: "magnifyingglass"
-                                )
-                            }
-                            .help(isEnglish ? "Open Command Palette (⌘K)" : "打开快速命令面板 (⌘K)")
-
-                            ModelQuickSwitcher(store: appModel.modelHub, compact: false) {
+                            ModelQuickSwitcher(store: appModel.modelHub, compact: true) {
                                 appModel.isSettingsPresented = true
                             }
+                            .help(isEnglish ? "Switch AI model or open Model Settings" : "切换 AI 模型或打开模型设置")
 
                             if let createFormViewId = appModel.currentIslandCreateFormViewId, hasIsland {
                                 Button {
@@ -62,8 +46,6 @@ public struct HolmMacRootView: View {
                                 .help(isEnglish ? "Add a new record to this island" : "向当前小岛快速新增一条记录")
                             }
 
-                            PointToEditToggleButton(appModel: appModel)
-
                             Button {
                                 Task { await appModel.toggleShaperForCurrentIsland() }
                             } label: {
@@ -73,7 +55,7 @@ public struct HolmMacRootView: View {
                                 )
                                 .labelStyle(.titleAndIcon)
                             }
-                            .help(isEnglish ? "Toggle Shaper Inspector (⌘J)" : "打开或收起右侧 Shaper 演进面板 (⌘J)")
+                            .help(isEnglish ? "Toggle AI Shaper panel (⌘J)" : "打开或收起 AI 塑形面板 (⌘J)")
 
                             Menu {
                                 Button {
@@ -81,8 +63,8 @@ public struct HolmMacRootView: View {
                                 } label: {
                                     Label(
                                         isEnglish
-                                            ? "Batch Import Records (CSV / JSON / Text)…"
-                                            : "批量导入记录（CSV / JSON / 文本）…",
+                                            ? "Batch Import Records…"
+                                            : "批量导入记录…",
                                         systemImage: "tablecells.badge.ellipsis"
                                     )
                                 }
@@ -93,16 +75,17 @@ public struct HolmMacRootView: View {
                                 } label: {
                                     Label(
                                         isEnglish
-                                            ? "Import Island or Blueprint (.html / .holm.json / holm://)…"
-                                            : "导入小岛或蓝图（.html / .holm.json / holm://）…",
+                                            ? "Import Island or Blueprint…"
+                                            : "导入小岛或蓝图…",
                                         systemImage: "square.stack.3d.down.forward"
                                     )
                                 }
                             } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "arrow.down.doc")
-                                    Text(isEnglish ? "Import" : "导入")
-                                }
+                                Label(
+                                    isEnglish ? "Import" : "导入",
+                                    systemImage: "arrow.down.doc"
+                                )
+                                .labelStyle(.titleAndIcon)
                             }
                             .menuStyle(.borderlessButton)
                             .fixedSize(horizontal: true, vertical: false)
@@ -114,8 +97,8 @@ public struct HolmMacRootView: View {
                                 } label: {
                                     Label(
                                         isEnglish
-                                            ? "Export Offline Single-File HTML…"
-                                            : "导出单文件离线 HTML…",
+                                            ? "Export Offline HTML…"
+                                            : "导出离线 HTML…",
                                         systemImage: "doc.richtext"
                                     )
                                 }
@@ -126,8 +109,8 @@ public struct HolmMacRootView: View {
                                 } label: {
                                     Label(
                                         isEnglish
-                                            ? "Export Template Package (.holm.json)…"
-                                            : "导出纯模板包 (.holm.json)…",
+                                            ? "Export Data Package (.holm.json)…"
+                                            : "导出数据包 (.holm.json)…",
                                         systemImage: "doc.badge.gearshape"
                                     )
                                 }
@@ -138,28 +121,29 @@ public struct HolmMacRootView: View {
                                 } label: {
                                     Label(
                                         isEnglish
-                                            ? "Create Blueprint Poster (PNG & QR)…"
-                                            : "生成创意蓝图海报 (PNG & 二维码)…",
+                                            ? "Create Blueprint Poster…"
+                                            : "生成创意蓝图海报…",
                                         systemImage: "qrcode.viewfinder"
                                     )
                                 }
                                 .disabled(!hasIsland)
                             } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "square.and.arrow.up")
-                                    Text(isEnglish ? "Share" : "分享")
-                                }
+                                Label(
+                                    isEnglish ? "Share" : "分享",
+                                    systemImage: "square.and.arrow.up"
+                                )
+                                .labelStyle(.titleAndIcon)
                             }
                             .menuStyle(.borderlessButton)
                             .fixedSize(horizontal: true, vertical: false)
-                            .help(isEnglish ? "Export offline HTML, template package, or blueprint poster" : "导出离线 HTML、纯模板包或创意蓝图海报")
+                            .help(isEnglish ? "Export offline HTML, data package, or blueprint poster" : "导出离线 HTML、数据包或创意蓝图海报")
 
                             Menu {
                                 Button {
                                     appModel.isThemeStudioPresented = true
                                 } label: {
                                     Label(
-                                        isEnglish ? "Theme Studio…" : "外观主题 (Theme Studio)…",
+                                        isEnglish ? "Appearance & Theme…" : "外观主题…",
                                         systemImage: "paintpalette"
                                     )
                                 }
@@ -169,7 +153,7 @@ public struct HolmMacRootView: View {
                                     appModel.isRemindersPresented = true
                                 } label: {
                                     Label(
-                                        isEnglish ? "Reminders & Rhythm…" : "提醒与节律…",
+                                        isEnglish ? "Reminders…" : "提醒设置…",
                                         systemImage: "bell.badge"
                                     )
                                 }
@@ -178,8 +162,31 @@ public struct HolmMacRootView: View {
                                     Task { await appModel.openCrossIslandGrants() }
                                 } label: {
                                     Label(
-                                        isEnglish ? "Cross-Island Links & Permissions…" : "跨岛联动与权限…",
+                                        isEnglish ? "Cross-Island Links…" : "跨岛联动…",
                                         systemImage: "point.3.connected.trianglepath.dotted"
+                                    )
+                                }
+
+                                Divider()
+
+                                Button {
+                                    appModel.pointToEdit.toggleSelectionMode()
+                                } label: {
+                                    Label(
+                                        appModel.pointToEdit.isSelectionMode
+                                            ? (isEnglish ? "Exit Element Picker" : "退出点选组件")
+                                            : (isEnglish ? "Pick Element to Edit" : "点选组件修改"),
+                                        systemImage: "viewfinder"
+                                    )
+                                }
+                                .disabled(!hasIsland)
+
+                                Button {
+                                    Task { await appModel.openShaperForNewIsland() }
+                                } label: {
+                                    Label(
+                                        isEnglish ? "New Island…" : "新建小岛…",
+                                        systemImage: "sparkles.rectangle.stack"
                                     )
                                 }
 
@@ -189,7 +196,7 @@ public struct HolmMacRootView: View {
                                     appModel.isTimeMachinePresented = true
                                 } label: {
                                     Label(
-                                        isEnglish ? "Revision History (Time Machine)…" : "版本历史 (Time Machine)…",
+                                        isEnglish ? "Version History…" : "版本历史…",
                                         systemImage: "clock.arrow.circlepath"
                                     )
                                 }
@@ -200,18 +207,18 @@ public struct HolmMacRootView: View {
                                         appModel.openSyncSettings()
                                     } label: {
                                         Label(
-                                            isEnglish ? "Sync Settings…" : "跨端同步设置…",
+                                            isEnglish ? "Sync Settings…" : "同步设置…",
                                             systemImage: "arrow.triangle.2.circlepath.icloud"
                                         )
                                     }
                                 }
 
                                 Button {
-                                    appModel.isSettingsPresented = true
+                                    appModel.isPreferencesPresented = true
                                 } label: {
                                     Label(
-                                        isEnglish ? "Models & Providers Settings…" : "模型与渠道设置…",
-                                        systemImage: "cpu"
+                                        isEnglish ? "Preferences…" : "偏好设置…",
+                                        systemImage: "gearshape"
                                     )
                                 }
 
@@ -228,11 +235,14 @@ public struct HolmMacRootView: View {
                                 }
                             } label: {
                                 Label(
-                                    isEnglish ? "More" : "更多操作",
+                                    isEnglish ? "More" : "更多",
                                     systemImage: "ellipsis.circle"
                                 )
+                                .labelStyle(.iconOnly)
                             }
-                            .help(isEnglish ? "Appearance, reminders, history, sync, models, and island actions" : "外观主题、提醒规则、版本历史、同步、模型设置与小岛操作")
+                            .menuStyle(.borderlessButton)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .help(isEnglish ? "Appearance, reminders, links, history, sync, preferences, and island actions" : "外观主题、提醒设置、跨岛联动、版本历史、同步、偏好设置与小岛操作")
                         }
                     }
             }
@@ -245,6 +255,7 @@ public struct HolmMacRootView: View {
                     islandId: appModel.activeShaperScope.islandId,
                     targetIrNodeId: req?.targetIrNodeId,
                     initialPrompt: req?.initialPrompt ?? "",
+                    draftScopePrefix: req?.draftScopePrefix,
                     targetDisplayLabel: req?.targetDisplayLabel,
                     isSelectionMode: appModel.pointToEdit.isSelectionMode,
                     isShortcutSuppressed: appModel.isSyncOverlayPresented,
@@ -331,6 +342,10 @@ public struct HolmMacRootView: View {
                     maxHeight: 820
                 )
         }
+        .sheet(isPresented: $appModel.isPreferencesPresented) {
+            PreferencesSettingsView(appModel: appModel)
+                .frame(minWidth: 480, idealWidth: 520, minHeight: 360)
+        }
         .sheet(isPresented: $appModel.isSyncSettingsPresented) {
             if let syncCoordinator = appModel.syncCoordinator {
                 SyncSettingsView(coordinator: syncCoordinator) {
@@ -389,8 +404,7 @@ public struct HolmMacRootView: View {
             }
         case let .createIslandWithPrompt(instruction):
             Task {
-                await appModel.openShaperForNewIsland()
-                appModel.shaper.setDraftText(instruction, for: "__create__#__root__")
+                await appModel.openShaperForNewIsland(prefillPrompt: instruction)
             }
         }
     }

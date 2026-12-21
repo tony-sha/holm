@@ -146,7 +146,7 @@ public struct HolmIOSRootView: View {
                                             appModel.isRemindersPresented = true
                                         } label: {
                                             Label(
-                                                isEnglish ? "Reminders & Rhythm…" : "提醒与节律…",
+                                                isEnglish ? "Reminders…" : "提醒设置…",
                                                 systemImage: "bell.badge"
                                             )
                                         }
@@ -166,7 +166,7 @@ public struct HolmIOSRootView: View {
                                             appModel.isTimeMachinePresented = true
                                         } label: {
                                             Label(
-                                                isEnglish ? "Revision History (Time Machine)…" : "版本历史 (Time Machine)…",
+                                                isEnglish ? "Version History…" : "版本历史…",
                                                 systemImage: "clock.arrow.circlepath"
                                             )
                                         }
@@ -184,10 +184,19 @@ public struct HolmIOSRootView: View {
                                         }
 
                                         Button {
+                                            appModel.isPreferencesPresented = true
+                                        } label: {
+                                            Label(
+                                                isEnglish ? "Preferences…" : "偏好设置…",
+                                                systemImage: "gearshape"
+                                            )
+                                        }
+
+                                        Button {
                                             appModel.isSettingsPresented = true
                                         } label: {
                                             Label(
-                                                isEnglish ? "Models & Providers Settings…" : "模型与渠道设置…",
+                                                isEnglish ? "Models & Providers…" : "模型与渠道…",
                                                 systemImage: "cpu"
                                             )
                                         }
@@ -205,7 +214,7 @@ public struct HolmIOSRootView: View {
                                         }
                                     }
                                 } label: {
-                                    Label(isEnglish ? "More" : "更多操作", systemImage: "ellipsis.circle")
+                                    Label(isEnglish ? "More" : "更多", systemImage: "ellipsis.circle")
                                 }
                             }
                         }
@@ -228,6 +237,7 @@ public struct HolmIOSRootView: View {
                 islandId: appModel.activeShaperScope.islandId,
                 targetIrNodeId: req?.targetIrNodeId,
                 initialPrompt: req?.initialPrompt ?? "",
+                draftScopePrefix: req?.draftScopePrefix,
                 targetDisplayLabel: req?.targetDisplayLabel,
                 isSelectionMode: appModel.pointToEdit.isSelectionMode,
                 isShortcutSuppressed: appModel.isSyncOverlayPresented,
@@ -263,6 +273,9 @@ public struct HolmIOSRootView: View {
             }
         ) {
             ByokSettingsView(appModel: appModel)
+        }
+        .sheet(isPresented: $appModel.isPreferencesPresented) {
+            PreferencesSettingsView(appModel: appModel)
         }
         .sheet(isPresented: $appModel.isSyncSettingsPresented) {
             if let syncCoordinator = appModel.syncCoordinator {

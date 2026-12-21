@@ -34,17 +34,17 @@ struct HolmNativeSidebarTests {
             model.isShaperPresented = false
             settle(host)
             let table = try #require(findOutline(in: host))
-            let createRow = model.store.islands.count + 2
+            let createActionRow = model.store.islands.count + 2
             #expect(table.selectedRowIndexes.count == 1)
             #expect(table.selectedRow == 1)
+            #expect(table.rect(ofRow: createActionRow).height == table.rect(ofRow: createActionRow + 1).height)
+            #expect(table.rect(ofRow: createActionRow).width == table.rect(ofRow: createActionRow + 1).width)
 
-            table.selectRowIndexes(IndexSet(integer: createRow), byExtendingSelection: false)
-            await Task.yield()
+            await model.openShaperForNewIsland()
+            let draftId = try #require(model.activeNewIslandDraftId)
             settle(host)
-            #expect(model.sidebarSelection == .newIsland)
-            #expect(table.selectedRowIndexes == IndexSet(integer: createRow))
-            #expect(table.rect(ofRow: createRow).height == table.rect(ofRow: createRow + 1).height)
-            #expect(table.rect(ofRow: createRow).width == table.rect(ofRow: createRow + 1).width)
+            #expect(model.sidebarSelection == .newIslandDraft(draftId))
+            #expect(table.selectedRowIndexes.count == 1)
 
             if let directory = ProcessInfo.processInfo.environment["HOLM_SIDEBAR_SNAPSHOT_DIR"] {
                 try capture(host, directory: directory, name: "\(appearance.rawValue)-\(Int(width))")
@@ -52,7 +52,7 @@ struct HolmNativeSidebarTests {
 
             model.isSettingsPresented = true
             settle(host)
-            #expect(table.selectedRowIndexes == IndexSet(integer: createRow))
+            #expect(table.selectedRowIndexes.count == 1)
             model.isSettingsPresented = false
             table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
             await Task.yield()
@@ -60,11 +60,14 @@ struct HolmNativeSidebarTests {
             #expect(model.sidebarSelection == .island(previousIslandId))
             #expect(table.selectedRowIndexes == IndexSet(integer: 1))
 
-            await model.openShaperForNewIsland()
+            await model.selectNewIslandDraft(draftId)
             settle(host)
             model.isShaperPresented = false
             settle(host)
             #expect(table.selectedRowIndexes == IndexSet(integer: 1))
+
+            await model.discardNewIslandDraft(draftId)
+            settle(host)
         }
     }
 

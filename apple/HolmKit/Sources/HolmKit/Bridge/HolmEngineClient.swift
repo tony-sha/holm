@@ -521,7 +521,7 @@ public extension HolmEngineClient {
         enabled: Bool,
         note: String?
     ) async throws {
-        throw HolmEngineError.coreFailure("当前引擎暂不支持跨岛写授权管理")
+        throw HolmEngineError.coreFailure("当前引擎暂不支持跨岛权限管理")
     }
 
     func listIslandSchemaSummary(islandId: String) async throws -> IslandSchemaBrief {

@@ -7,7 +7,9 @@ public struct ModelHubSettingsView: View {
     @FocusState private var isConfigNameFocused: Bool
 
     @State private var draft: ModelProfileDraft
+    @State private var initialDraftSnapshot: ModelProfileDraft
     @State private var apiKeyInput: String = ""
+    @State private var initialApiKeySnapshot: String = ""
     @State private var isApiKeyRevealed: Bool = false
     @State private var sniffController = KeySniffController()
 
@@ -29,22 +31,29 @@ public struct ModelHubSettingsView: View {
 
     public init(store: ModelHubStore) {
         self.store = store
+        let initialDraft: ModelProfileDraft
         if let active = store.activeProfile {
-            _draft = State(initialValue: ModelProfileDraft(profile: active))
+            initialDraft = ModelProfileDraft(profile: active)
         } else if let defaultPreset = store.officialPresets.first {
-            _draft = State(initialValue: ModelProfileDraft(preset: defaultPreset, name: "日常主力"))
+            initialDraft = ModelProfileDraft(preset: defaultPreset, name: "日常主力")
         } else {
-            _draft = State(
-                initialValue: ModelProfileDraft(
-                    name: "日常主力",
-                    providerId: "openai",
-                    protocolFamily: .openAICompatible,
-                    baseURL: "https://api.openai.com/v1",
-                    modelId: "",
-                    requiresAPIKey: true
-                )
+            initialDraft = ModelProfileDraft(
+                name: "日常主力",
+                providerId: "openai",
+                protocolFamily: .openAICompatible,
+                baseURL: "https://api.openai.com/v1",
+                modelId: "",
+                requiresAPIKey: true
             )
         }
+        _draft = State(initialValue: initialDraft)
+        _initialDraftSnapshot = State(initialValue: initialDraft)
+    }
+
+    private var hasUnsavedChanges: Bool {
+        draft != initialDraftSnapshot
+            || apiKeyInput != initialApiKeySnapshot
+            || !sensitiveHeaderInputs.isEmpty
     }
 
     private var activePreset: ProviderPresetInfo? {
@@ -220,13 +229,6 @@ public struct ModelHubSettingsView: View {
             advancedGatewaySection
         }
         .formStyle(.grouped)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("完成") {
-                    dismiss()
-                }
-            }
-        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             saveBar
         }
@@ -356,54 +358,108 @@ public struct ModelHubSettingsView: View {
     // MARK: - Discovered Channels
 
     private var discoveredChannelsSection: some View {
-        Section {
-            if store.discoverySnapshot.isEmpty {
-                Text(
-                    store.isDiscovering
-                        ? "正在探测本机模型服务与环境变量密钥…"
-                        : "未检测到本机模型服务或环境变量密钥。"
-                )
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            } else {
-                ForEach(store.discoverySnapshot.localServices) { service in
-                    discoveredLocalRow(service)
-                }
-                ForEach(store.discoverySnapshot.envKeys) { envItem in
-                    discoveredEnvRow(envItem)
-                }
-            }
+        let newLocalServices = store.discoverySnapshot.localServices.filter {
+            store.existingLocalProfile(for: $0) == nil
+        }
+        let newEnvKeys = store.discoverySnapshot.envKeys.filter {
+            store.existingEnvProfile(for: $0) == nil
+        }
+        let allConfigured = !store.discoverySnapshot.isEmpty && newLocalServices.isEmpty && newEnvKeys.isEmpty
 
-            VStack(alignment: .leading, spacing: 8) {
-                Button {
-                    Task {
-                        await store.refreshLocalDiscovery()
-                    }
-                } label: {
-                    if store.isDiscovering {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Label("刷新发现", systemImage: "arrow.clockwise")
-                    }
-                }
-                .buttonStyle(.borderless)
-                .disabled(store.isDiscovering)
-
-                #if os(macOS)
-                if store.signingMode == .adHocOrUnsigned {
-                    Button("从系统钥匙串导入旧密钥") {
-                        importLegacyKeychainManually()
+        return Section {
+            if allConfigured {
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(DesignTokens.toneColor(.positive))
+                    Text("本机服务均已配置")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    Button {
+                        Task {
+                            await store.refreshLocalDiscovery()
+                        }
+                    } label: {
+                        if store.isDiscovering {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Label("刷新发现", systemImage: "arrow.clockwise")
+                        }
                     }
                     .buttonStyle(.borderless)
+                    .font(.caption)
+                    .disabled(store.isDiscovering)
                 }
-                #endif
+                .padding(.vertical, 2)
+            } else if store.discoverySnapshot.isEmpty {
+                HStack(spacing: 10) {
+                    Text(
+                        store.isDiscovering
+                            ? "正在探测本机模型服务与环境变量密钥…"
+                            : "未检测到新的本机模型服务或环境变量密钥。"
+                    )
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    Button {
+                        Task {
+                            await store.refreshLocalDiscovery()
+                        }
+                    } label: {
+                        if store.isDiscovering {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Label("刷新发现", systemImage: "arrow.clockwise")
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .disabled(store.isDiscovering)
+                }
+            } else {
+                ForEach(newLocalServices) { service in
+                    discoveredLocalRow(service)
+                }
+                ForEach(newEnvKeys) { envItem in
+                    discoveredEnvRow(envItem)
+                }
+                HStack {
+                    Button {
+                        Task {
+                            await store.refreshLocalDiscovery()
+                        }
+                    } label: {
+                        if store.isDiscovering {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Label("刷新发现", systemImage: "arrow.clockwise")
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .disabled(store.isDiscovering)
+                    Spacer(minLength: 0)
+                }
             }
-            .font(.caption)
+
+            #if os(macOS)
+            if store.signingMode == .adHocOrUnsigned {
+                Button("从系统钥匙串导入旧密钥") {
+                    importLegacyKeychainManually()
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+            }
+            #endif
         } header: {
             Text("自动发现")
         } footer: {
-            Text("添加到下方表单后，选择模型并保存。刷新发现不会切换当前配置。")
+            if !allConfigured {
+                Text("仅显示尚未添加的新服务；添加到下方表单后，选择模型并保存。")
+            }
         }
     }
 
@@ -822,18 +878,23 @@ public struct ModelHubSettingsView: View {
             if let feedbackMessage {
                 feedbackRow(feedbackMessage)
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) {
-                    readinessInline
-                    Spacer(minLength: 8)
-                    saveButton
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    readinessInline
-                    HStack {
-                        Spacer(minLength: 0)
-                        saveButton
+            HStack(spacing: 12) {
+                readinessInline
+                Spacer(minLength: 8)
+                if hasUnsavedChanges {
+                    Button("取消") {
+                        revertDraftEdits()
                     }
+                    .buttonStyle(.bordered)
+                    .fixedSize()
+
+                    saveButton
+                } else {
+                    Button("完成") {
+                        dismiss()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .fixedSize()
                 }
             }
         }
@@ -843,6 +904,10 @@ public struct ModelHubSettingsView: View {
         .overlay(alignment: .top) {
             Divider()
         }
+    }
+
+    private func revertDraftEdits() {
+        loadDraftIntoEditor(initialDraftSnapshot, apiKey: initialApiKeySnapshot, updateBaseline: false)
     }
 
     private var saveButton: some View {
@@ -1154,8 +1219,16 @@ public struct ModelHubSettingsView: View {
         )
     }
 
-    private func loadDraftIntoEditor(_ nextDraft: ModelProfileDraft, apiKey: String) {
+    private func loadDraftIntoEditor(
+        _ nextDraft: ModelProfileDraft,
+        apiKey: String,
+        updateBaseline: Bool = true
+    ) {
         draft = nextDraft
+        if updateBaseline {
+            initialDraftSnapshot = nextDraft
+            initialApiKeySnapshot = apiKey
+        }
         draftProbeResult = nil
         sensitiveHeaderInputs = [:]
         headerValidationError = nil

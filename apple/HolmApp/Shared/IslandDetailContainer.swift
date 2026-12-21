@@ -487,6 +487,12 @@ public struct IslandDetailContainer: View {
                 onToggleGrant: { grant, enabled in
                     Task { await appModel.toggleCrossIslandGrant(grant, enabled: enabled) }
                 },
+                onAddLinkToCurrentIsland: appModel.store.currentIslandId != nil ? {
+                    Task { await appModel.startCrossIslandLinkOnCurrentIsland() }
+                } : nil,
+                onCreateCrossIslandDashboard: {
+                    Task { await appModel.startCreateCrossIslandOverview() }
+                },
                 onClose: {
                     appModel.isCrossIslandGrantsPresented = false
                 }

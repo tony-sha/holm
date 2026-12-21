@@ -251,7 +251,7 @@ public struct GhostPreviewBanner: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
 
-                Button(HolmKitL10n.isEnglish() ? "Apply Revision" : "应用新版本", action: onApply)
+                Button(HolmKitL10n.isEnglish() ? "Apply Changes" : "应用新版本", action: onApply)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
             }

@@ -8,9 +8,12 @@ pub mod shaper;
 pub mod theme_normalize;
 
 pub use context::{
-    build_create_user_prompt, build_patch_user_prompt, estimate_tokens, generate_synthetic_samples,
-    prune_ir_for_node, ActionBrief, AncestorStub, PackedIrContext, PromptPayload, PrunedIrContext,
-    L3_CREATE_EXAMPLE_JSON, MAX_SYNTHETIC_SAMPLES, PATCH_EXAMPLE_JSON,
+    append_other_islands_to_user_prompt, build_create_user_prompt, build_patch_user_prompt,
+    collect_other_islands_catalog, estimate_tokens, generate_synthetic_samples,
+    pack_other_islands_catalog_block, prune_ir_for_node, wants_cross_island, ActionBrief,
+    AncestorStub, OtherIslandCatalogEntry, PackedIrContext, PromptPayload, PrunedIrContext,
+    CROSS_ISLAND_SYNTAX_HINT, L3_CREATE_EXAMPLE_JSON, MAX_SYNTHETIC_SAMPLES,
+    OTHER_ISLANDS_CATALOG_HEADER, OTHER_ISLANDS_CATALOG_TOKEN_LIMIT, PATCH_EXAMPLE_JSON,
     SHAPER_PROMPT_TOKEN_BASELINE, SHAPER_PROMPT_TOKEN_LIMIT, SHAPER_SYSTEM_PROMPT,
 };
 pub use error::BridgeError;

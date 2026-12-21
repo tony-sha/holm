@@ -43,6 +43,8 @@ public struct HolmHubListView: View {
                         await appModel.selectIsland(islandId)
                         onSelectIsland?(islandId)
                     }
+                case let .newIslandDraft(draftId):
+                    Task { await appModel.selectNewIslandDraft(draftId) }
                 case .newIsland:
                     Task { await appModel.openShaperForNewIsland() }
                 }
@@ -110,23 +112,59 @@ public struct HolmHubListView: View {
 
     private var actionsSection: some View {
         Section(isEnglish ? "Create & Manage" : "创造与维护") {
+            ForEach(appModel.newIslandDrafts) { draft in
+                let status = appModel.shaperStatus(for: .newIsland(draft.id))
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    Button {
+                        Task { await appModel.selectNewIslandDraft(draft.id) }
+                    } label: {
+                        HStack(spacing: DesignTokens.Spacing.sm) {
+                            Image(systemName: "sparkles")
+                                .foregroundStyle(Color.accentColor)
+                            Text(appModel.title(for: draft))
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            sidebarStatusIndicator(
+                                status: status,
+                                isNewIsland: true
+                            )
+                        }
+                    }
+                    .buttonStyle(.plain)
+
+                    if !appModel.isDraftBlank(draft.id) || appModel.newIslandDrafts.count > 1 {
+                        Button {
+                            Task { await appModel.discardNewIslandDraft(draft.id) }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.tertiary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isEnglish ? "Close Draft" : "关闭草稿")
+                    }
+                }
+            }
+
             Button {
                 Task { await appModel.openShaperForNewIsland() }
             } label: {
                 HStack(spacing: DesignTokens.Spacing.sm) {
-                    Label(isEnglish ? "New Custom Island (AI)" : "新建自定义小岛 (AI)", systemImage: "sparkles")
+                    Label(isEnglish ? "New Island (AI)" : "新建小岛 (AI)", systemImage: "plus.circle")
                     Spacer(minLength: 4)
-                    sidebarStatusIndicator(
-                        status: appModel.shaperStatus(for: .newIsland),
-                        isNewIsland: true
-                    )
+                    if appModel.newIslandDrafts.isEmpty {
+                        EmptyView()
+                    } else if appModel.newIslandDrafts.count >= HolmAppModel.maxConcurrentNewIslandDrafts {
+                        Text("\(appModel.newIslandDrafts.count)/\(HolmAppModel.maxConcurrentNewIslandDrafts)")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
             Button {
                 appModel.isSettingsPresented = true
             } label: {
-                Label(isEnglish ? "Models & Providers" : "模型与渠道中心", systemImage: "cpu")
+                Label(isEnglish ? "Models & Providers" : "模型与渠道", systemImage: "cpu")
             }
         }
     }
@@ -134,31 +172,84 @@ public struct HolmHubListView: View {
     #if os(macOS)
     private var macOSSidebarActionsSection: some View {
         Section(isEnglish ? "Create & Manage" : "创造与维护") {
-            macOSSidebarActionRow(
-                title: isEnglish ? "New Island" : "新建小岛",
-                systemImage: "sparkles",
-                accessibilityLabel: isEnglish ? "New Custom Island (AI)" : "新建自定义小岛 (AI)",
-                status: appModel.shaperStatus(for: .newIsland),
-                isNewIsland: true
-            )
-            .accessibilityHint(isEnglish ? "Open Shaper to create a new island" : "打开 Shaper 新建小岛流程")
-            .tag(HolmSidebarSelection.newIsland)
+            ForEach(appModel.newIslandDrafts) { draft in
+                macOSNewIslandDraftRow(draft)
+                    .tag(HolmSidebarSelection.newIslandDraft(draft.id))
+            }
+
+            Button {
+                Task { await appModel.openShaperForNewIsland() }
+            } label: {
+                macOSSidebarActionRow(
+                    title: isEnglish ? "New Island" : "新建小岛",
+                    systemImage: "sparkles",
+                    accessibilityLabel: isEnglish ? "New Island (AI)" : "新建小岛 (AI)",
+                    status: .idle,
+                    isNewIsland: true
+                )
+            }
+            .buttonStyle(.plain)
+            .selectionDisabled(true)
+            .accessibilityHint(isEnglish ? "Open a new AI island draft" : "开启或复用新建小岛草稿")
 
             Button {
                 appModel.isSettingsPresented = true
             } label: {
                 macOSSidebarActionRow(
-                    title: isEnglish ? "Models & Providers" : "模型与渠道中心",
+                    title: isEnglish ? "Models & Providers" : "模型与渠道",
                     systemImage: "cpu",
-                    accessibilityLabel: isEnglish ? "Models & Providers" : "模型与渠道中心",
+                    accessibilityLabel: isEnglish ? "Models & Providers" : "模型与渠道",
                     status: .idle,
                     isNewIsland: false
                 )
             }
             .buttonStyle(.plain)
             .selectionDisabled(true)
-            .accessibilityHint(isEnglish ? "Open Models & Providers settings" : "打开模型与渠道中心")
+            .accessibilityHint(isEnglish ? "Open Models & Providers settings" : "打开模型与渠道设置")
         }
+    }
+
+    private func macOSNewIslandDraftRow(_ draft: NewIslandDraft) -> some View {
+        let status = appModel.shaperStatus(for: .newIsland(draft.id))
+        let showClose = !appModel.isDraftBlank(draft.id) || appModel.newIslandDrafts.count > 1
+        return HStack(spacing: DesignTokens.Spacing.sm) {
+            Image(systemName: "sparkles")
+                .font(.body)
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 24, height: 28)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(appModel.title(for: draft))
+                    .font(.body)
+                    .lineLimit(1)
+                if status == .idle {
+                    Text(isEnglish ? "Draft" : "草稿")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            sidebarStatusIndicator(status: status, isNewIsland: true)
+
+            if showClose {
+                Button {
+                    Task { await appModel.discardNewIslandDraft(draft.id) }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .help(isEnglish ? "Close Draft" : "关闭草稿")
+                .accessibilityLabel(isEnglish ? "Close Draft" : "关闭草稿")
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
     }
 
     private func macOSSidebarActionRow(
@@ -256,16 +347,22 @@ public struct HolmHubListView: View {
                 Circle()
                     .fill(Color.accentColor)
                     .frame(width: 7, height: 7)
-                Text(isEnglish ? "Preview ready" : "预览就绪")
+                Text(isEnglish ? "Preview ready" : "预览待确认")
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(Color.accentColor)
                     .lineLimit(1)
             }
         case .attention:
-            Circle()
-                .fill(DesignTokens.toneColor(.warning))
-                .frame(width: 7, height: 7)
-                .accessibilityLabel(isEnglish ? "Needs attention" : "需要留意")
+            HStack(spacing: 3) {
+                Circle()
+                    .fill(DesignTokens.toneColor(.warning))
+                    .frame(width: 7, height: 7)
+                Text(isEnglish ? "Needs attention" : "需要处理")
+                    .font(.caption2)
+                    .foregroundStyle(DesignTokens.toneColor(.warning))
+                    .lineLimit(1)
+            }
+            .accessibilityLabel(isEnglish ? "Needs attention" : "需要处理")
         }
     }
 

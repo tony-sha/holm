@@ -16,8 +16,9 @@ use serde_json::{Map, Value};
 use ulid::Ulid;
 
 use crate::context::{
-    append_memories_to_user_prompt, build_create_user_prompt, build_patch_user_prompt,
-    build_refine_user_prompt, SHAPER_SYSTEM_PROMPT,
+    append_memories_to_user_prompt, append_other_islands_to_user_prompt, build_create_user_prompt,
+    build_patch_user_prompt, build_refine_user_prompt, collect_other_islands_catalog,
+    pack_other_islands_catalog_block, wants_cross_island, SHAPER_SYSTEM_PROMPT,
 };
 use crate::error::BridgeError;
 use crate::normalize::{normalize_output, AppliedRepair, NormalizeContext};
@@ -180,6 +181,8 @@ struct ShaperSession {
     inject_memories: bool,
     /// Snapshot of eligible memories captured at `begin_shape` for follow-up refinement rounds.
     captured_memories: Vec<holm_storage::ShaperMemory>,
+    /// Compact read-only schema catalog of other islands captured at `begin_shape` (never records).
+    other_islands_catalog_block: String,
     /// Original persisted IR in SQLite before this session started (`None` for `CreateIsland`).
     original_base_ir: Option<IslandIr>,
     /// Latest validated preview (always preserved during follow-up refine, cancel, or failure).
@@ -254,11 +257,23 @@ impl ShaperSessionStore {
             ShapeMode::CreateIsland => (None, build_create_user_prompt(&req.instruction), 0),
         };
 
+        let exclude_island_id = match &req.mode {
+            ShapeMode::PatchIsland { island_id, .. } => Some(island_id.as_str()),
+            ShapeMode::CreateIsland => None,
+        };
+        let other_islands = collect_other_islands_catalog(storage, exclude_island_id)?;
+        let include_cross_island_hint = matches!(&req.mode, ShapeMode::CreateIsland)
+            || wants_cross_island(&req.instruction, &other_islands);
+        let (other_islands_catalog_block, _) =
+            pack_other_islands_catalog_block(&other_islands, include_cross_island_hint);
+
         let (user_prompt, _included_memories) = if inject_memories {
             append_memories_to_user_prompt(&raw_user_prompt, &captured_memories)
         } else {
             (raw_user_prompt, 0)
         };
+        let user_prompt =
+            append_other_islands_to_user_prompt(&user_prompt, &other_islands_catalog_block);
 
         let session_id = Ulid::new().to_string();
         let system_prompt = SHAPER_SYSTEM_PROMPT.to_string();
@@ -268,6 +283,7 @@ impl ShaperSessionStore {
             system_prompt: system_prompt.clone(),
             inject_memories,
             captured_memories,
+            other_islands_catalog_block,
             original_base_ir: base_ir.clone(),
             pending_commit: None,
             in_flight: Some(InFlightRefinement {
@@ -348,6 +364,8 @@ impl ShaperSessionStore {
         } else {
             (raw_user_prompt, 0)
         };
+        let user_prompt =
+            append_other_islands_to_user_prompt(&user_prompt, &entry.other_islands_catalog_block);
         let next_round = prev.refinement_round + 1;
         let system_prompt = entry.system_prompt.clone();
 

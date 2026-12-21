@@ -103,8 +103,8 @@ public struct ThemeStudioView: View {
                         .font(.headline)
                     Text(
                         isEnglish
-                            ? "0 tokens · Saves as a new revision (Time Machine ready)"
-                            : "零耗 Token · 保存后写入新版本（可时光机回滚）"
+                            ? "Live preview · Reversible anytime in History"
+                            : "即时预览，保存后随时可恢复旧版"
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -231,7 +231,7 @@ public struct ThemeStudioView: View {
     private var styleGallerySection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(isEnglish ? "Visual Gene" : "策展视觉基因")
+                Text(isEnglish ? "Theme Style" : "主题风格")
                     .font(.headline)
                 Spacer()
                 if store.draft != .default {
@@ -324,7 +324,7 @@ public struct ThemeStudioView: View {
 
     private var tuningKnobsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(isEnglish ? "Fine Tuning" : "安全微调旋钮")
+            Text(isEnglish ? "Fine-Tuning" : "外观微调")
                 .font(.headline)
 
             accentKnobRow

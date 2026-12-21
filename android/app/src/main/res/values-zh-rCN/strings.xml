@@ -27,7 +27,7 @@
     <string name="menu_export_html_archive">导出离线 HTML（含记录）…</string>
     <string name="menu_export_package_json">导出纯模板包（.holm.json）…</string>
     <string name="menu_theme_studio">外观主题</string>
-    <string name="menu_reminders">提醒与节律</string>
+    <string name="menu_reminders">提醒设置</string>
     <string name="menu_sync_settings">端到端加密同步</string>
     <string name="menu_model_settings">AI 模型设置（BYOK）</string>
     <string name="menu_time_machine">版本历史</string>
@@ -121,7 +121,7 @@
     <string name="sync_webdav_pass">密码 / 令牌</string>
     <string name="sync_now">通过 WebDAV 同步</string>
     <string name="sync_done">同步完成：应用 %1$d 条，推送 %2$d 批</string>
-    <string name="sync_local_only_note">跨岛写授权与提醒去重记录仅存本地，永不进入同步包。</string>
+    <string name="sync_local_only_note">跨岛权限与提醒记录仅保存在本机，不会上传或同步。</string>
 
     <!-- Import / Export / Deep Link / QR -->
     <string name="import_preview_title">导入小岛预览</string>
@@ -134,21 +134,21 @@
     <string name="qr_grant_permission">授予相机权限</string>
     <string name="qr_tier3_notice">复杂小岛（&gt;1,400 B）不生成难以扫描的超密二维码，请改用 .holm.html 或 .holm.json 文件分享。</string>
     <string name="deeplink_gallery_preview">已识别画廊模板：%1$s（主题：%2$s）</string>
-    <string name="deeplink_blueprint_received">已接收蓝图链接（%1$d 字节）。完整预览待 Integrator 接入 v0.3.0 FFI 蓝图接口。</string>
+    <string name="deeplink_blueprint_received">已识别蓝图链接（%1$d 字节），准备预览。</string>
     <string name="deeplink_pair_imported">已从二维码/链接导入配对密钥。</string>
 
     <!-- Reminders -->
-    <string name="reminders_title">提醒与节律</string>
+    <string name="reminders_title">提醒设置</string>
     <string name="reminders_enable">开启本地提醒</string>
     <string name="reminders_permission_note">仅在你开启提醒时按需申请通知权限，绝不首屏弹窗。</string>
     <string name="reminders_request_permission">允许通知</string>
     <string name="reminders_permission_denied">当前未授予通知权限。</string>
     <string name="reminders_quiet_hours">静默时段（本地时间）</string>
-    <string name="reminders_reconcile">刷新提醒调度</string>
-    <string name="reminders_scheduled_count">已完成提醒调度对齐</string>
+    <string name="reminders_reconcile">立即刷新提醒</string>
+    <string name="reminders_scheduled_count">提醒计划已更新</string>
     <string name="reminders_channel_name">Holm 本地提醒</string>
-    <string name="reminders_channel_desc">纯本地设备端定时提醒，零云端推送。</string>
-    <string name="reminders_ffi_note">待 Integrator 合入 v0.3.0 提醒 FFI 后自动连接核心计算队列。</string>
+    <string name="reminders_channel_desc">仅在本机定时发送提醒，不经过任何云端服务器。</string>
+    <string name="reminders_ffi_note">所有提醒均在本机离线计算与调度。</string>
 
     <!-- Time Machine -->
     <string name="history_title">版本历史</string>

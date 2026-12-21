@@ -6,6 +6,8 @@ public struct CrossIslandGrantsView: View {
     public let islandNames: [String: String]
     public let filterSourceIslandId: String?
     public let onToggleGrant: (_ grant: CrossIslandGrantRecord, _ enabled: Bool) -> Void
+    public let onAddLinkToCurrentIsland: (() -> Void)?
+    public let onCreateCrossIslandDashboard: (() -> Void)?
     public let onClose: (() -> Void)?
 
     public init(
@@ -13,12 +15,16 @@ public struct CrossIslandGrantsView: View {
         islandNames: [String: String] = [:],
         filterSourceIslandId: String? = nil,
         onToggleGrant: @escaping (_ grant: CrossIslandGrantRecord, _ enabled: Bool) -> Void,
+        onAddLinkToCurrentIsland: (() -> Void)? = nil,
+        onCreateCrossIslandDashboard: (() -> Void)? = nil,
         onClose: (() -> Void)? = nil
     ) {
         self.grants = grants
         self.islandNames = islandNames
         self.filterSourceIslandId = filterSourceIslandId
         self.onToggleGrant = onToggleGrant
+        self.onAddLinkToCurrentIsland = onAddLinkToCurrentIsland
+        self.onCreateCrossIslandDashboard = onCreateCrossIslandDashboard
         self.onClose = onClose
     }
 
@@ -54,15 +60,42 @@ public struct CrossIslandGrantsView: View {
             Divider()
 
             if visibleGrants.isEmpty {
-                ContentUnavailableView(
-                    isEnglish ? "No Cross-Island Grants" : "暂无跨岛写授权",
-                    systemImage: "link.circle",
-                    description: Text(
-                        isEnglish
-                            ? "Read-only links work without write permission. You will be asked explicitly before any island writes to another."
-                            : "只读跨岛聚合与跳转无需授权。任何小岛尝试写入另一座小岛时，都会先请你显式确认。"
+                ContentUnavailableView {
+                    Label(
+                        isEnglish ? "No Cross-Island Links Yet" : "还没有跨岛联动",
+                        systemImage: "link.circle"
                     )
-                )
+                } description: {
+                    Text(
+                        isEnglish
+                            ? "Read-only summaries and links work without permission. Holm always asks before one island writes to another."
+                            : "只读汇总与跳转无需授权。任何小岛要写入另一座小岛时，都会先请你确认。"
+                    )
+                } actions: {
+                    if onAddLinkToCurrentIsland != nil || onCreateCrossIslandDashboard != nil {
+                        VStack(spacing: DesignTokens.Spacing.sm) {
+                            if let onAddLinkToCurrentIsland {
+                                Button(action: onAddLinkToCurrentIsland) {
+                                    Label(
+                                        isEnglish ? "Add Link with AI" : "用 AI 给当前小岛加联动",
+                                        systemImage: "sparkles"
+                                    )
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+                            if let onCreateCrossIslandDashboard {
+                                Button(action: onCreateCrossIslandDashboard) {
+                                    Label(
+                                        isEnglish ? "New Cross-Island Overview" : "新建跨岛今日总览",
+                                        systemImage: "square.grid.2x2"
+                                    )
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                        .padding(.top, DesignTokens.Spacing.xs)
+                    }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(DesignTokens.Spacing.xl)
             } else {

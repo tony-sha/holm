@@ -49,7 +49,8 @@ struct HolmMacAppSidebarTests {
         #expect(appModel.sidebarSelection == .island(previousIslandId))
 
         await appModel.openShaperForNewIsland()
-        #expect(appModel.sidebarSelection == .newIsland)
+        let draftId = try #require(appModel.activeNewIslandDraftId)
+        #expect(appModel.sidebarSelection == .newIslandDraft(draftId))
         #expect(appModel.store.currentIslandId == previousIslandId)
 
         let task = appModel.shaper.startShaping(
@@ -58,15 +59,17 @@ struct HolmMacAppSidebarTests {
             instruction: "创建一个阅读记录岛"
         )
         #expect(appModel.shaper.isRunning)
-        #expect(appModel.sidebarSelection == .newIsland)
+        #expect(appModel.sidebarSelection == .newIslandDraft(draftId))
 
         await task.value
         #expect(appModel.shaper.isPreviewReady)
-        #expect(appModel.sidebarSelection == .newIsland)
+        #expect(appModel.sidebarSelection == .newIslandDraft(draftId))
 
         let revision = try await appModel.applyShaperPreview()
         #expect(revision.schemaRev == 1)
         #expect(!appModel.isShaperPresented)
+        #expect(appModel.newIslandDrafts.isEmpty)
+        #expect(appModel.newIslandShapers[draftId] == nil)
         guard let createdIslandId = appModel.store.currentIslandId else {
             Issue.record("Expected the created island to become current")
             return
@@ -92,7 +95,8 @@ struct HolmMacAppSidebarTests {
         }
 
         await appModel.openShaperForNewIsland()
-        #expect(appModel.sidebarSelection == .newIsland)
+        let draftId = try #require(appModel.activeNewIslandDraftId)
+        #expect(appModel.sidebarSelection == .newIslandDraft(draftId))
         appModel.isShaperPresented = false
         #expect(appModel.sidebarSelection == .island(previousIslandId))
 
@@ -125,13 +129,14 @@ struct HolmMacAppSidebarTests {
         }
 
         await appModel.openShaperForNewIsland()
+        let draftId = try #require(appModel.activeNewIslandDraftId)
         let task = appModel.shaper.startShaping(
             islandId: nil,
             targetIrNodeId: nil,
             instruction: "稍后取消的新岛"
         )
         #expect(appModel.shaper.isRunning)
-        #expect(appModel.sidebarSelection == .newIsland)
+        #expect(appModel.sidebarSelection == .newIslandDraft(draftId))
 
         await appModel.shaper.discardOrCancel()
         await task.value
@@ -139,7 +144,7 @@ struct HolmMacAppSidebarTests {
         #expect(appModel.shaper.phase == .idle)
         #expect(appModel.isShaperPresented)
         #expect(appModel.store.currentIslandId == previousIslandId)
-        #expect(appModel.sidebarSelection == .newIsland)
+        #expect(appModel.sidebarSelection == .newIslandDraft(draftId))
 
         appModel.isShaperPresented = false
         #expect(appModel.sidebarSelection == .island(previousIslandId))
@@ -155,6 +160,7 @@ struct HolmMacAppSidebarTests {
         let previousIslandId = try #require(appModel.store.currentIslandId)
         let previousArena = appModel.store.arena
         await appModel.openShaperForNewIsland()
+        let draftId = try #require(appModel.activeNewIslandDraftId)
         let task = appModel.shaper.startShaping(islandId: nil, targetIrNodeId: nil, instruction: "新建草稿")
 
         await appModel.toggleShaperForCurrentIsland()
@@ -166,7 +172,7 @@ struct HolmMacAppSidebarTests {
         #expect(appModel.store.arena == previousArena)
 
         await appModel.toggleShaperForCurrentIsland()
-        #expect(appModel.sidebarSelection == .newIsland)
+        #expect(appModel.sidebarSelection == .newIslandDraft(draftId))
         #expect(appModel.isShaperPreviewVisible)
         #expect(appModel.shaper.phase == draft)
         #expect(appModel.shaperRequest?.islandId == nil)
@@ -174,9 +180,9 @@ struct HolmMacAppSidebarTests {
         appModel.isShaperPresented = false
         #expect(appModel.sidebarSelection == .island(previousIslandId))
         #expect(!appModel.isShaperPreviewVisible)
-        await appModel.openShaperForNewIsland()
+        await appModel.selectNewIslandDraft(draftId)
         #expect(appModel.shaper.phase == draft)
-        #expect(appModel.sidebarSelection == .newIsland)
+        #expect(appModel.sidebarSelection == .newIslandDraft(draftId))
     }
 
     @Test("Selecting another island preserves new-island generation and preview draft", arguments: [false, true])
@@ -188,7 +194,10 @@ struct HolmMacAppSidebarTests {
         await appModel.store.loadIslands()
         let previousIslandId = try #require(appModel.store.currentIslandId)
         await appModel.openShaperForNewIsland()
-        appModel.newIslandShaper.setDraftText("新建草稿", for: "__create__#__root__")
+        let draftId = try #require(appModel.activeNewIslandDraftId)
+        let draftScope = ShaperScopeKey.newIsland(draftId)
+        let draftKey = "\(draftScope.draftPrefix)#__root__"
+        appModel.newIslandShaper.setDraftText("新建草稿", for: draftKey)
         await appModel.newIslandShaper.startShaping(islandId: nil, targetIrNodeId: nil, instruction: "新建草稿").value
         let expectedDraftPhase = appModel.newIslandShaper.phase
         let followUp = duringFollowUp ? appModel.newIslandShaper.refineShaping(instruction: "追加微调") : nil
@@ -200,15 +209,15 @@ struct HolmMacAppSidebarTests {
         #expect(appModel.store.currentIslandId == previousIslandId)
         #expect(appModel.shaperRequest?.islandId == previousIslandId)
         #expect(appModel.newIslandShaper.isPreviewReady)
-        #expect(appModel.shaperStatus(for: .newIsland) == .previewReady)
-        #expect(appModel.newIslandShaper.draftText(for: "__create__#__root__") == "新建草稿")
+        #expect(appModel.shaperStatus(for: draftScope) == .previewReady)
+        #expect(appModel.newIslandShaper.draftText(for: draftKey) == "新建草稿")
         if !duringFollowUp {
             #expect(appModel.newIslandShaper.phase == expectedDraftPhase)
         }
 
-        // Clicking back to New Island restores the intact Ghost preview seamlessly.
-        await appModel.openShaperForNewIsland()
-        #expect(appModel.sidebarSelection == .newIsland)
+        // Clicking back to that draft row restores its intact Ghost preview seamlessly.
+        await appModel.selectNewIslandDraft(draftId)
+        #expect(appModel.sidebarSelection == .newIslandDraft(draftId))
         #expect(appModel.isShaperPreviewVisible)
         #expect(appModel.newIslandShaper.isPreviewReady)
     }
@@ -221,16 +230,17 @@ struct HolmMacAppSidebarTests {
         )
         await appModel.store.loadIslands()
         await appModel.openShaperForNewIsland()
+        let draftId = try #require(appModel.activeNewIslandDraftId)
         await appModel.shaper.startShaping(islandId: nil, targetIrNodeId: nil, instruction: "新建草稿").value
         let draft = appModel.shaper.phase
         let followUp = appModel.shaper.refineShaping(instruction: "保留前一轮草稿")
 
-        #expect(appModel.sidebarSelection == .newIsland)
+        #expect(appModel.sidebarSelection == .newIslandDraft(draftId))
         await appModel.shaper.discardOrCancel()
         await followUp.value
 
         #expect(appModel.shaper.phase == draft)
-        #expect(appModel.sidebarSelection == .newIsland)
+        #expect(appModel.sidebarSelection == .newIslandDraft(draftId))
         #expect(appModel.isShaperPreviewVisible)
     }
 
@@ -250,15 +260,16 @@ struct HolmMacAppSidebarTests {
 
         // Opening New Island leaves the existing island's preview intact in its own scope.
         await appModel.openShaperForNewIsland()
+        let draftId = try #require(appModel.activeNewIslandDraftId)
         #expect(appModel.newIslandShaper.phase == .idle)
-        #expect(appModel.sidebarSelection == .newIsland)
+        #expect(appModel.sidebarSelection == .newIslandDraft(draftId))
         #expect(!appModel.isShaperPreviewVisible)
         #expect(appModel.coordinator(for: .island(previousIslandId)).phase == editPhase)
 
         // Start & finish New Island preview, then switch back to editing the existing island.
         await appModel.newIslandShaper.startShaping(islandId: nil, targetIrNodeId: nil, instruction: "新建草稿").value
         let createPhase = appModel.newIslandShaper.phase
-        #expect(appModel.shaperStatus(for: .newIsland) == .previewReady)
+        #expect(appModel.shaperStatus(for: .newIsland(draftId)) == .previewReady)
 
         await appModel.openShaperForCurrentIsland(targetIrNodeId: "card_today_total")
         #expect(appModel.shaper.phase == editPhase)
@@ -319,6 +330,130 @@ struct HolmMacAppSidebarTests {
         #expect(appModel.store.islands.count == 3)
         #expect(appModel.store.currentIslandId != nil)
         #expect(appModel.store.arena != nil)
+    }
+
+    @Test("Multiple new-island drafts run concurrently without cross-talk and commit/discard independently")
+    func testConcurrentNewIslandDraftPool() async throws {
+        let engine = try LiveHolmEngineClient.inMemory()
+        _ = try await engine.installBundledSeedsIfEmpty()
+
+        let readingResponse = """
+        {
+          "kind": "create_island",
+          "ir_version": "0.5",
+          "meta": {
+            "island_id": "reading_log_parallel",
+            "name": "读书笔记并行",
+            "description": "并发草稿 A",
+            "icon": "book",
+            "accent": "indigo",
+            "capabilities": ["local_storage"]
+          },
+          "schema": {
+            "entities": {
+              "books": {
+                "fields": {
+                  "title": { "field_type": "text", "required": true }
+                }
+              }
+            }
+          },
+          "state": {},
+          "queries": {
+            "all_books": { "entity": "books" }
+          },
+          "views": {
+            "home": {
+              "id": "home_page",
+              "type": "page",
+              "title": "读书笔记并行",
+              "children": [
+                {
+                  "id": "books_list",
+                  "type": "list",
+                  "data": "queries.all_books",
+                  "item_template": {
+                    "id": "book_row",
+                    "type": "record_row",
+                    "title": "{{item.title}}"
+                  },
+                  "empty_state": {
+                    "id": "books_empty",
+                    "type": "empty_state",
+                    "title": "暂无书目"
+                  }
+                }
+              ]
+            }
+          },
+          "actions": {}
+        }
+        """
+
+        let sleepResponse = readingResponse
+            .replacingOccurrences(of: "reading_log_parallel", with: "sleep_tracker_parallel")
+            .replacingOccurrences(of: "读书笔记并行", with: "睡眠追踪并行")
+
+        let appModel = HolmAppModel(
+            engineClient: engine,
+            shaperLlmClient: SidebarTestLlmClient(responses: [readingResponse, sleepResponse])
+        )
+        await appModel.store.loadIslands()
+
+        // Open draft 1 with prompt -> blank draft allocated -> clicking again reuses blank? NO, non-blank allocates draft 2!
+        await appModel.openShaperForNewIsland(prefillPrompt: "创建一个读书笔记并行小岛记录书名")
+        let draft1Id = try #require(appModel.activeNewIslandDraftId)
+        let draft1Scope = ShaperScopeKey.newIsland(draft1Id)
+        let draft1Coord = appModel.coordinator(for: draft1Scope)
+        #expect(appModel.newIslandDrafts.count == 1)
+
+        // Opening another new-island draft while draft 1 is non-blank allocates a second concurrent slot.
+        await appModel.openShaperForNewIsland(prefillPrompt: "创建一个睡眠追踪并行小岛")
+        let draft2Id = try #require(appModel.activeNewIslandDraftId)
+        let draft2Scope = ShaperScopeKey.newIsland(draft2Id)
+        let draft2Coord = appModel.coordinator(for: draft2Scope)
+        #expect(draft1Id != draft2Id)
+        #expect(appModel.newIslandDrafts.count == 2)
+        #expect(draft1Coord !== draft2Coord)
+
+        // Draft buffers stay strictly isolated.
+        #expect(draft1Coord.draftText(for: "\(draft1Scope.draftPrefix)#__root__").contains("读书笔记"))
+        #expect(draft2Coord.draftText(for: "\(draft2Scope.draftPrefix)#__root__").contains("睡眠追踪"))
+
+        // Opening with NO active blank draft allocates draft 3; clicking again while draft 3 IS blank reuses draft 3.
+        await appModel.openShaperForNewIsland()
+        let draft3Id = try #require(appModel.activeNewIslandDraftId)
+        #expect(appModel.newIslandDrafts.count == 3)
+        await appModel.openShaperForNewIsland()
+        #expect(appModel.activeNewIslandDraftId == draft3Id)
+        #expect(appModel.newIslandDrafts.count == 3)
+
+        // Shape drafts 1 and 2 concurrently!
+        let t1 = draft1Coord.startShaping(islandId: nil, targetIrNodeId: nil, instruction: "创建一个读书笔记并行小岛")
+        let t2 = draft2Coord.startShaping(islandId: nil, targetIrNodeId: nil, instruction: "创建一个睡眠追踪并行小岛")
+        await t1.value
+        await t2.value
+        #expect(appModel.shaperStatus(for: draft1Scope) == .previewReady)
+        #expect(appModel.shaperStatus(for: draft2Scope) == .previewReady)
+
+        // Switch between draft 1 and draft 2 without losing either preview.
+        await appModel.selectNewIslandDraft(draft1Id)
+        #expect(appModel.sidebarSelection == .newIslandDraft(draft1Id))
+        #expect(appModel.isShaperPreviewVisible)
+        let draft1Title = appModel.title(for: try #require(appModel.newIslandDrafts.first { $0.id == draft1Id }))
+        #expect(draft1Title == "读书笔记并行")
+
+        // Discard draft 2 and blank draft 3; draft 1 remains intact and commits cleanly.
+        await appModel.discardNewIslandDraft(draft2Id)
+        await appModel.discardNewIslandDraft(draft3Id)
+        #expect(appModel.newIslandDrafts.count == 1)
+        #expect(appModel.shaperStatus(for: draft1Scope) == .previewReady)
+
+        await appModel.selectNewIslandDraft(draft1Id)
+        let committed = try await appModel.applyShaperPreview()
+        #expect(committed.islandId == "reading_log_parallel")
+        #expect(appModel.newIslandDrafts.isEmpty)
+        #expect(appModel.store.currentIslandId == "reading_log_parallel")
     }
 
     @Test("Applying a Shaper edit on an existing island exposes a 5-second rollback toast action")
