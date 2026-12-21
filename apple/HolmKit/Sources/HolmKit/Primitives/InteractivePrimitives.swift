@@ -263,10 +263,20 @@ public struct HolmFormView: View {
     public let props: FormProps
     public let context: RenderContext
 
+    @State private var smartFormState = SmartFormState()
+    @Environment(\.holmSmartFormFillHandler) private var smartFormHandler
+
     public init(node: FlatResolvedNode, props: FormProps, context: RenderContext) {
         self.node = node
         self.props = props
         self.context = context
+    }
+
+    private func hasFieldInputs(in children: [FlatResolvedNode]) -> Bool {
+        children.contains {
+            if case .fieldInput = $0.kind { return true }
+            return false
+        }
     }
 
     private var formKey: FormDraftKey {
@@ -335,7 +345,18 @@ public struct HolmFormView: View {
         let childContext = context.entering(node)
         let children = context.children(of: node)
         let autoFocusId = firstEditableFieldRenderId
+        let showSmartFillBar = !context.isPreviewMode && !context.isSelectionMode && hasFieldInputs(in: children)
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
+            if showSmartFillBar {
+                SmartFormFillBar(
+                    form: props,
+                    formKey: formKey,
+                    children: children,
+                    context: childContext,
+                    state: smartFormState
+                )
+            }
+
             ForEach(children, id: \.renderId) { child in
                 if case let .fieldInput(fieldProps) = child.kind {
                     HolmFieldInputView(
@@ -344,7 +365,8 @@ public struct HolmFormView: View {
                         props: fieldProps,
                         formKey: formKey,
                         context: childContext,
-                        autoFocusOnAppear: child.renderId == autoFocusId
+                        autoFocusOnAppear: child.renderId == autoFocusId,
+                        smartFormState: showSmartFillBar ? smartFormState : nil
                     )
                     .holmSelectionAnchor(node: child, context: childContext)
                     .id(child.renderId)
@@ -373,6 +395,7 @@ public struct HolmFormView: View {
                                     field: field,
                                     nodeId: child.irNodeId
                                 )
+                                smartFormState.markFieldManuallyEdited(field)
                             }
                             if let stateKey = dialProps.stateKey {
                                 Task {
@@ -402,6 +425,15 @@ public struct HolmFormView: View {
                 }
             }
 
+            if let attachedImage = smartFormState.attachedImage, !context.isPreviewMode {
+                SmartFormAttachmentStrip(
+                    image: attachedImage,
+                    onRemove: {
+                        smartFormState.removeAttachedImage()
+                    }
+                )
+            }
+
             if let formErrorText, !formErrorText.isEmpty {
                 HStack(alignment: .top, spacing: DesignTokens.Spacing.sm) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -427,12 +459,8 @@ public struct HolmFormView: View {
                     formKey: formKey,
                     draftStore: context.store.formDraftStore
                 )
-                Task {
-                    await context.store.submitForm(
-                        form: props,
-                        viewId: context.viewId,
-                        formNodeId: node.irNodeId
-                    )
+                Task { @MainActor in
+                    await handleSubmit(children: children)
                 }
             } label: {
                 Text(props.submitLabel)
@@ -457,6 +485,7 @@ public struct HolmFormView: View {
                 formKey: formKey,
                 draftStore: context.store.formDraftStore
             )
+            smartFormState.seedInitialValues(props.initialValues)
         }
         .onChange(of: props.fieldDefaults) { _, newDefaults in
             context.store.formDraftStore.hydrateIfNeeded(
@@ -471,6 +500,59 @@ public struct HolmFormView: View {
             )
         }
     }
+
+    @MainActor
+    private func handleSubmit(children: [FlatResolvedNode]) async {
+        let draftStore = context.store.formDraftStore
+        let mediaField = SmartFormFieldMath.detectMediaField(in: children)
+        var attachmentId = smartFormState.savedAttachmentId
+
+        if let image = smartFormState.attachedImage,
+           attachmentId == nil,
+           let islandId = context.store.currentIslandId,
+           let saveAttachment = smartFormHandler?.saveAttachment {
+            do {
+                let savedId = try await saveAttachment(islandId, image)
+                smartFormState.recordSavedAttachmentId(savedId)
+                attachmentId = savedId
+            } catch {
+                smartFormState.inlineNotice = HolmKitL10n.isEnglish()
+                    ? "Could not save attached photo locally. Your record will still be saved."
+                    : "图片未能写入本地存储，本次仍会保存记录内容。"
+            }
+        }
+
+        if let attachmentId,
+           let mediaField,
+           SmartFormFieldMath.isEffectivelyEmpty(draftStore.value(for: formKey, field: mediaField.props.field)) {
+            draftStore.setValue(
+                .text(attachmentId),
+                for: formKey,
+                field: mediaField.props.field,
+                nodeId: mediaField.nodeId
+            )
+        }
+
+        await context.store.submitForm(
+            form: props,
+            viewId: context.viewId,
+            formNodeId: node.irNodeId
+        )
+
+        let submitSucceeded = draftStore.draft(for: formKey).isEmpty
+            && (draftStore.fieldErrors[formKey]?.isEmpty ?? true)
+        if submitSucceeded {
+            if let attachmentId,
+               let mediaField,
+               props.mode == .edit,
+               let recordId = props.recordId,
+               let islandId = context.store.currentIslandId,
+               let bindAttachment = smartFormHandler?.bindAttachment {
+                try? await bindAttachment(islandId, props.entity, recordId, mediaField.props.field, attachmentId)
+            }
+            smartFormState.resetAfterSubmit()
+        }
+    }
 }
 
 public struct HolmFieldInputView: View {
@@ -480,8 +562,10 @@ public struct HolmFieldInputView: View {
     public let formKey: FormDraftKey
     public let context: RenderContext
     public let autoFocusOnAppear: Bool
+    public let smartFormState: SmartFormState?
 
     @FocusState private var isFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         nodeId: String? = nil,
@@ -489,7 +573,8 @@ public struct HolmFieldInputView: View {
         props: FieldInputProps,
         formKey: FormDraftKey,
         context: RenderContext,
-        autoFocusOnAppear: Bool = false
+        autoFocusOnAppear: Bool = false,
+        smartFormState: SmartFormState? = nil
     ) {
         let resolvedNodeId = nodeId ?? props.field
         self.nodeId = resolvedNodeId
@@ -498,6 +583,7 @@ public struct HolmFieldInputView: View {
         self.formKey = formKey
         self.context = context
         self.autoFocusOnAppear = autoFocusOnAppear
+        self.smartFormState = smartFormState
     }
 
     private var draftStore: FormDraftStore {
@@ -509,7 +595,28 @@ public struct HolmFieldInputView: View {
             ?? draftStore.errorMessage(for: formKey, field: nodeId)
     }
 
+    private var isEstimated: Bool {
+        smartFormState?.isEstimated(props.field) ?? false
+    }
+
+    private var isShimmering: Bool {
+        smartFormState?.isShimmering(props.field) ?? false
+    }
+
+    private var isEstimateExpanded: Bool {
+        smartFormState?.expandedEstimateField == props.field
+    }
+
     public var body: some View {
+        let cardFill: Color = isShimmering
+            ? context.accentColor.opacity(0.06)
+            : DesignTokens.surfaceBackground.opacity(0.6)
+        let cardBorder: Color = {
+            if errorText != nil { return Color.red.opacity(0.75) }
+            if isShimmering { return context.accentColor.opacity(0.32) }
+            return DesignTokens.subtleBorder
+        }()
+
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 Text(props.label)
@@ -518,9 +625,40 @@ public struct HolmFieldInputView: View {
                     Text("*")
                         .foregroundStyle(.red)
                 }
+                Spacer(minLength: 4)
+                if isEstimated, let smartFormState {
+                    SmartFormEstimateBadge(isExpanded: isEstimateExpanded) {
+                        HolmReducedMotion.perform(.easeOut(duration: 0.16), reduceMotion: reduceMotion) {
+                            smartFormState.expandedEstimateField = isEstimateExpanded ? nil : props.field
+                        }
+                    }
+                }
             }
 
             inputControl
+
+            if isEstimated, isEstimateExpanded, let smartFormState {
+                let note = smartFormState.estimationNote(for: props.field)
+                let adjustments = smartFormState.adjustments(for: props.field)
+                if (note?.isEmpty == false) || !adjustments.isEmpty {
+                    SmartFormEstimatePopover(
+                        note: note,
+                        adjustments: adjustments,
+                        onSelectAdjustment: { adj in
+                            HolmReducedMotion.perform(.easeOut(duration: 0.15), reduceMotion: reduceMotion) {
+                                smartFormState.applyQuickAdjustment(
+                                    adj,
+                                    props: props,
+                                    nodeId: nodeId,
+                                    formKey: formKey,
+                                    draftStore: draftStore
+                                )
+                            }
+                        }
+                    )
+                    .transition(.opacity)
+                }
+            }
 
             if let errorText {
                 Text(errorText)
@@ -529,11 +667,12 @@ public struct HolmFieldInputView: View {
             }
         }
         .padding(DesignTokens.Spacing.sm)
-        .background(DesignTokens.surfaceBackground.opacity(0.6), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+        .background(cardFill, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
         .overlay(
             RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                .strokeBorder(errorText != nil ? Color.red.opacity(0.75) : DesignTokens.subtleBorder, lineWidth: 1)
+                .strokeBorder(cardBorder, lineWidth: 1)
         )
+        .holmMotionAnimation(.easeOut(duration: 0.3), value: isShimmering)
         .onAppear {
             if autoFocusOnAppear, !context.isPreviewMode, !context.isSelectionMode {
                 Task { @MainActor in
@@ -561,7 +700,10 @@ public struct HolmFieldInputView: View {
                 props.placeholder ?? props.label,
                 text: Binding(
                     get: { draftStore.value(for: formKey, field: props.field)?.stringValue ?? "" },
-                    set: { draftStore.setValue(.text($0), for: formKey, field: props.field, nodeId: nodeId) }
+                    set: {
+                        draftStore.setValue(.text($0), for: formKey, field: props.field, nodeId: nodeId)
+                        smartFormState?.markFieldManuallyEdited(props.field)
+                    }
                 )
             )
             .textFieldStyle(.roundedBorder)
@@ -575,6 +717,7 @@ public struct HolmFieldInputView: View {
                 nodeId: nodeId,
                 formKey: formKey,
                 draftStore: draftStore,
+                smartFormState: smartFormState,
                 isFocused: $isFocused
             )
 
@@ -586,6 +729,7 @@ public struct HolmFieldInputView: View {
                 nodeId: nodeId,
                 formKey: formKey,
                 draftStore: draftStore,
+                smartFormState: smartFormState,
                 isFocused: $isFocused
             )
 
@@ -598,7 +742,10 @@ public struct HolmFieldInputView: View {
                             ?? options.first?.value
                             ?? ""
                     },
-                    set: { draftStore.setValue(.text($0), for: formKey, field: props.field, nodeId: nodeId) }
+                    set: {
+                        draftStore.setValue(.text($0), for: formKey, field: props.field, nodeId: nodeId)
+                        smartFormState?.markFieldManuallyEdited(props.field)
+                    }
                 )
             ) {
                 ForEach(options, id: \.value) { option in
@@ -618,6 +765,7 @@ public struct HolmFieldInputView: View {
                     set: { date in
                         let ms = Int64(date.timeIntervalSince1970 * 1000)
                         draftStore.setValue(.timestampMs(ms), for: formKey, field: props.field, nodeId: nodeId)
+                        smartFormState?.markFieldManuallyEdited(props.field)
                     }
                 ),
                 displayedComponents: props.fieldType == .date ? [.date] : [.date, .hourAndMinute]
@@ -629,7 +777,10 @@ public struct HolmFieldInputView: View {
                 props.label,
                 isOn: Binding(
                     get: { draftStore.value(for: formKey, field: props.field)?.boolValue ?? false },
-                    set: { draftStore.setValue(.bool($0), for: formKey, field: props.field, nodeId: nodeId) }
+                    set: {
+                        draftStore.setValue(.bool($0), for: formKey, field: props.field, nodeId: nodeId)
+                        smartFormState?.markFieldManuallyEdited(props.field)
+                    }
                 )
             )
         }
@@ -866,6 +1017,7 @@ private struct HolmNumericFieldControl: View {
     let nodeId: String
     let formKey: FormDraftKey
     let draftStore: FormDraftStore
+    let smartFormState: SmartFormState?
     @FocusState.Binding var isFocused: Bool
 
     @State private var rawText: String = ""
@@ -898,6 +1050,7 @@ private struct HolmNumericFieldControl: View {
                     field: field,
                     nodeId: nodeId
                 )
+                smartFormState?.markFieldManuallyEdited(field)
             }
     }
 }
