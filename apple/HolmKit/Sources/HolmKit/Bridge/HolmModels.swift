@@ -92,6 +92,19 @@ public enum SemanticTone: String, Sendable, Equatable, Hashable, Codable {
     case positive
     case warning
     case critical
+
+    /// Maps a `tone_expr` evaluation string (`"neutral"|"accent"|"positive"|"warning"|"critical"|"danger"`)
+    /// into a `SemanticTone`. Both `"critical"` and `"danger"` map to `.critical` (mirroring `holm_ir::Tone::Danger`).
+    public static func fromExprString(_ raw: String) -> SemanticTone? {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "neutral": return .neutral
+        case "accent": return .accent
+        case "positive": return .positive
+        case "warning": return .warning
+        case "critical", "danger": return .critical
+        default: return nil
+        }
+    }
 }
 
 public enum StackAlignment: String, Sendable, Equatable, Hashable, Codable {
@@ -315,17 +328,20 @@ public struct PageProps: Sendable, Equatable, Hashable, Codable {
     public let subtitle: String?
     public let desktopLayout: String?
     public let toolbarIndices: [UInt32]
+    public let archetype: PageArchetype?
 
     public init(
         title: String,
         subtitle: String? = nil,
         desktopLayout: String? = nil,
-        toolbarIndices: [UInt32] = []
+        toolbarIndices: [UInt32] = [],
+        archetype: PageArchetype? = nil
     ) {
         self.title = title
         self.subtitle = subtitle
         self.desktopLayout = desktopLayout
         self.toolbarIndices = toolbarIndices
+        self.archetype = archetype
     }
 }
 
@@ -334,17 +350,20 @@ public struct SectionProps: Sendable, Equatable, Hashable, Codable {
     public let subtitle: String?
     public let collapsible: Bool
     public let aiEditable: Bool
+    public let variant: SectionVariant?
 
     public init(
         title: String? = nil,
         subtitle: String? = nil,
         collapsible: Bool = false,
-        aiEditable: Bool = true
+        aiEditable: Bool = true,
+        variant: SectionVariant? = nil
     ) {
         self.title = title
         self.subtitle = subtitle
         self.collapsible = collapsible
         self.aiEditable = aiEditable
+        self.variant = variant
     }
 }
 
@@ -372,19 +391,28 @@ public struct MetricCardProps: Sendable, Equatable, Hashable, Codable {
     public let subtitle: String?
     public let icon: String?
     public let tone: SemanticTone
+    public let variant: MetricCardVariant?
+    public let targetRatio: Double?
+    public let sparkValues: [Double]
 
     public init(
         label: String,
         value: String,
         subtitle: String? = nil,
         icon: String? = nil,
-        tone: SemanticTone = .neutral
+        tone: SemanticTone = .neutral,
+        variant: MetricCardVariant? = nil,
+        targetRatio: Double? = nil,
+        sparkValues: [Double] = []
     ) {
         self.label = label
         self.value = value
         self.subtitle = subtitle
         self.icon = icon
         self.tone = tone
+        self.variant = variant
+        self.targetRatio = targetRatio
+        self.sparkValues = sparkValues
     }
 }
 
@@ -504,6 +532,9 @@ public struct RecordRowProps: Sendable, Equatable, Hashable, Codable {
     public let icon: String?
     public let onTapAction: ActionInvocation?
     public let onDeleteAction: ActionInvocation?
+    public let variant: RecordRowVariant?
+    public let cardLayout: MicroAtomNode?
+    public let fieldValues: [String: String]
 
     public init(
         recordKey: String,
@@ -515,7 +546,10 @@ public struct RecordRowProps: Sendable, Equatable, Hashable, Codable {
         progress: Double? = nil,
         icon: String? = nil,
         onTapAction: ActionInvocation? = nil,
-        onDeleteAction: ActionInvocation? = nil
+        onDeleteAction: ActionInvocation? = nil,
+        variant: RecordRowVariant? = nil,
+        cardLayout: MicroAtomNode? = nil,
+        fieldValues: [String: String] = [:]
     ) {
         self.recordKey = recordKey
         self.title = title
@@ -527,6 +561,9 @@ public struct RecordRowProps: Sendable, Equatable, Hashable, Codable {
         self.icon = icon
         self.onTapAction = onTapAction
         self.onDeleteAction = onDeleteAction
+        self.variant = variant
+        self.cardLayout = cardLayout
+        self.fieldValues = fieldValues
     }
 }
 
@@ -830,24 +867,583 @@ public enum FlatNodeKind: Sendable, Equatable, Hashable, Codable {
     case creativeCanvas(CreativeCanvasProps, onSaveSketch: ActionInvocation?, onMoveItem: ActionInvocation?)
 }
 
-/// Minimal placeholder props for IR v1.0 `LayoutFrame` (full rendering lands in WS-B).
+// MARK: - IR v1.0 Orthogonal Layout, Style, MicroAtoms & VisualPlot Models
+
+public let holmMaxMicroAtomDepth: Int = 3
+public let holmMaxMicroAtomChildren: Int = 6
+public let holmMaxMicroAtomNodes: Int = 16
+public let holmMaxToneExprBytes: Int = 256
+public let holmMaxPebbles: Int = 60
+
+public enum PageArchetype: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case heroCockpit = "hero_cockpit"
+    case editorialMagazine = "editorial_magazine"
+    case artifactCard = "artifact_card"
+    case journeyPath = "journey_path"
+    case workbenchSplit = "workbench_split"
+}
+
+public enum NodeSurface: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case inherit
+    case card
+    case tinted
+    case translucent
+    case outlined
+    case inverted
+}
+
+public enum NodeEmphasis: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case subtle
+    case `default`
+    case elevated
+    case hero
+}
+
+public enum NodeShape: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case themeDefault = "theme_default"
+    case sharp
+    case rounded
+    case pill
+    case chamfer
+}
+
+public enum NodeSpan: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case one = "1"
+    case two = "2"
+    case full
+}
+
+public enum NodePattern: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case none
+    case dots
+    case grid
+    case diagonal
+    case paperGrain = "paper_grain"
+    case linenWeave = "linen_weave"
+    case halftoneSoft = "halftone_soft"
+    case terrazzoSubtle = "terrazzo_subtle"
+}
+
+public enum NodeMotion: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case none
+    case spring
+    case float
+    case pulse
+}
+
+public struct NodeStyle: Sendable, Equatable, Hashable, Codable {
+    public let surface: NodeSurface
+    public let emphasis: NodeEmphasis
+    public let shape: NodeShape
+    public let span: NodeSpan
+    public let rowSpan: UInt8?
+    public let pattern: NodePattern
+    public let motion: NodeMotion
+
+    public init(
+        surface: NodeSurface = .inherit,
+        emphasis: NodeEmphasis = .default,
+        shape: NodeShape = .themeDefault,
+        span: NodeSpan = .one,
+        rowSpan: UInt8? = nil,
+        pattern: NodePattern = .none,
+        motion: NodeMotion = .none
+    ) {
+        self.surface = surface
+        self.emphasis = emphasis
+        self.shape = shape
+        self.span = span
+        self.rowSpan = rowSpan.map { min(max($0, 1), 2) }
+        self.pattern = pattern
+        self.motion = motion
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.surface = try c.decodeIfPresent(NodeSurface.self, forKey: .surface) ?? .inherit
+        self.emphasis = try c.decodeIfPresent(NodeEmphasis.self, forKey: .emphasis) ?? .default
+        self.shape = try c.decodeIfPresent(NodeShape.self, forKey: .shape) ?? .themeDefault
+        self.span = try c.decodeIfPresent(NodeSpan.self, forKey: .span) ?? .one
+        let rawRowSpan = try c.decodeIfPresent(UInt8.self, forKey: .rowSpan)
+        self.rowSpan = rawRowSpan.map { min(max($0, 1), 2) }
+        self.pattern = try c.decodeIfPresent(NodePattern.self, forKey: .pattern) ?? .none
+        self.motion = try c.decodeIfPresent(NodeMotion.self, forKey: .motion) ?? .none
+    }
+
+    public var isDefault: Bool {
+        surface == .inherit
+            && emphasis == .default
+            && shape == .themeDefault
+            && span == .one
+            && (rowSpan ?? 1) == 1
+            && pattern == .none
+            && motion == .none
+    }
+}
+
+public enum CrossFilterSpec: Sendable, Equatable, Hashable, Codable {
+    case source(channel: String, valueField: String)
+    case target(channel: String, matchField: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case role
+        case channel
+        case valueField = "value_field"
+        case matchField = "match_field"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let role = try c.decode(String.self, forKey: .role)
+        let channel = try c.decode(String.self, forKey: .channel)
+        switch role {
+        case "source":
+            self = .source(channel: channel, valueField: try c.decode(String.self, forKey: .valueField))
+        case "target":
+            self = .target(channel: channel, matchField: try c.decode(String.self, forKey: .matchField))
+        default:
+            throw DecodingError.dataCorruptedError(
+                forKey: .role,
+                in: c,
+                debugDescription: "Unknown CrossFilterSpec role: \(role)"
+            )
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .source(channel, valueField):
+            try c.encode("source", forKey: .role)
+            try c.encode(channel, forKey: .channel)
+            try c.encode(valueField, forKey: .valueField)
+        case let .target(channel, matchField):
+            try c.encode("target", forKey: .role)
+            try c.encode(channel, forKey: .channel)
+            try c.encode(matchField, forKey: .matchField)
+        }
+    }
+}
+
+public enum MetricCardVariant: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case tile
+    case hero
+    case gauge
+    case ring
+    case spark
+    case ticker
+}
+
+public enum RecordRowVariant: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case list
+    case ticket
+    case card
+    case bubble
+    case compact
+}
+
+public enum SectionVariant: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case card
+    case bare
+    case notebook
+    case terminal
+}
+
+public enum MicroMeterKind: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case bar
+    case ring
+    case dots
+}
+
+public enum MicroThumbAspect: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case square
+    case portrait
+    case landscape
+}
+
+public enum SparkMark: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case line
+    case bar
+    case area
+}
+
+/// Bounded micro-atom card layout tree (depth `<= 3`, direct children `<= 6`, total nodes `<= 16`).
+public indirect enum MicroAtomNode: Sendable, Equatable, Hashable, Codable {
+    case row(spacing: UInt8? = nil, children: [MicroAtomNode])
+    case col(spacing: UInt8? = nil, children: [MicroAtomNode])
+    case microText(value: String, style: TextStyleKind? = nil, maxLines: UInt8? = nil, toneExpr: String? = nil)
+    case microBadge(label: String, icon: String? = nil, toneExpr: String? = nil)
+    case microMeter(current: String, target: String, kind: MicroMeterKind? = nil, toneExpr: String? = nil)
+    case microThumb(field: String, aspect: MicroThumbAspect? = nil)
+    case microSpark(data: String, mark: SparkMark? = nil, toneExpr: String? = nil)
+    case microSpacer(weight: UInt8? = nil)
+
+    public var depth: Int {
+        switch self {
+        case let .row(_, children), let .col(_, children):
+            return 1 + (children.map(\.depth).max() ?? 0)
+        case .microText, .microBadge, .microMeter, .microThumb, .microSpark, .microSpacer:
+            return 1
+        }
+    }
+
+    public var totalNodeCount: Int {
+        switch self {
+        case let .row(_, children), let .col(_, children):
+            return 1 + children.reduce(0) { $0 + $1.totalNodeCount }
+        case .microText, .microBadge, .microMeter, .microThumb, .microSpark, .microSpacer:
+            return 1
+        }
+    }
+
+    public var maxChildCount: Int {
+        switch self {
+        case let .row(_, children), let .col(_, children):
+            return max(children.count, children.map(\.maxChildCount).max() ?? 0)
+        case .microText, .microBadge, .microMeter, .microThumb, .microSpark, .microSpacer:
+            return 0
+        }
+    }
+
+    public var isWithinBounds: Bool {
+        depth <= holmMaxMicroAtomDepth
+            && maxChildCount <= holmMaxMicroAtomChildren
+            && totalNodeCount <= holmMaxMicroAtomNodes
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case atom, spacing, children, value, style
+        case maxLines = "max_lines"
+        case toneExpr = "tone_expr"
+        case label, icon, current, target, kind, field, aspect, data, mark, weight
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let atom = try c.decode(String.self, forKey: .atom)
+        switch atom {
+        case "row":
+            self = .row(
+                spacing: try c.decodeIfPresent(UInt8.self, forKey: .spacing),
+                children: try c.decodeIfPresent([MicroAtomNode].self, forKey: .children) ?? []
+            )
+        case "col":
+            self = .col(
+                spacing: try c.decodeIfPresent(UInt8.self, forKey: .spacing),
+                children: try c.decodeIfPresent([MicroAtomNode].self, forKey: .children) ?? []
+            )
+        case "micro_text":
+            self = .microText(
+                value: try c.decode(String.self, forKey: .value),
+                style: try c.decodeIfPresent(TextStyleKind.self, forKey: .style),
+                maxLines: try c.decodeIfPresent(UInt8.self, forKey: .maxLines),
+                toneExpr: try c.decodeIfPresent(String.self, forKey: .toneExpr)
+            )
+        case "micro_badge":
+            self = .microBadge(
+                label: try c.decode(String.self, forKey: .label),
+                icon: try c.decodeIfPresent(String.self, forKey: .icon),
+                toneExpr: try c.decodeIfPresent(String.self, forKey: .toneExpr)
+            )
+        case "micro_meter":
+            self = .microMeter(
+                current: try c.decode(String.self, forKey: .current),
+                target: try c.decode(String.self, forKey: .target),
+                kind: try c.decodeIfPresent(MicroMeterKind.self, forKey: .kind),
+                toneExpr: try c.decodeIfPresent(String.self, forKey: .toneExpr)
+            )
+        case "micro_thumb":
+            self = .microThumb(
+                field: try c.decode(String.self, forKey: .field),
+                aspect: try c.decodeIfPresent(MicroThumbAspect.self, forKey: .aspect)
+            )
+        case "micro_spark":
+            self = .microSpark(
+                data: try c.decode(String.self, forKey: .data),
+                mark: try c.decodeIfPresent(SparkMark.self, forKey: .mark),
+                toneExpr: try c.decodeIfPresent(String.self, forKey: .toneExpr)
+            )
+        case "micro_spacer":
+            self = .microSpacer(weight: try c.decodeIfPresent(UInt8.self, forKey: .weight))
+        default:
+            throw DecodingError.dataCorruptedError(
+                forKey: .atom,
+                in: c,
+                debugDescription: "Unknown MicroAtomNode atom: \(atom)"
+            )
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .row(spacing, children):
+            try c.encode("row", forKey: .atom)
+            try c.encodeIfPresent(spacing, forKey: .spacing)
+            try c.encode(children, forKey: .children)
+        case let .col(spacing, children):
+            try c.encode("col", forKey: .atom)
+            try c.encodeIfPresent(spacing, forKey: .spacing)
+            try c.encode(children, forKey: .children)
+        case let .microText(value, style, maxLines, toneExpr):
+            try c.encode("micro_text", forKey: .atom)
+            try c.encode(value, forKey: .value)
+            try c.encodeIfPresent(style, forKey: .style)
+            try c.encodeIfPresent(maxLines, forKey: .maxLines)
+            try c.encodeIfPresent(toneExpr, forKey: .toneExpr)
+        case let .microBadge(label, icon, toneExpr):
+            try c.encode("micro_badge", forKey: .atom)
+            try c.encode(label, forKey: .label)
+            try c.encodeIfPresent(icon, forKey: .icon)
+            try c.encodeIfPresent(toneExpr, forKey: .toneExpr)
+        case let .microMeter(current, target, kind, toneExpr):
+            try c.encode("micro_meter", forKey: .atom)
+            try c.encode(current, forKey: .current)
+            try c.encode(target, forKey: .target)
+            try c.encodeIfPresent(kind, forKey: .kind)
+            try c.encodeIfPresent(toneExpr, forKey: .toneExpr)
+        case let .microThumb(field, aspect):
+            try c.encode("micro_thumb", forKey: .atom)
+            try c.encode(field, forKey: .field)
+            try c.encodeIfPresent(aspect, forKey: .aspect)
+        case let .microSpark(data, mark, toneExpr):
+            try c.encode("micro_spark", forKey: .atom)
+            try c.encode(data, forKey: .data)
+            try c.encodeIfPresent(mark, forKey: .mark)
+            try c.encodeIfPresent(toneExpr, forKey: .toneExpr)
+        case let .microSpacer(weight):
+            try c.encode("micro_spacer", forKey: .atom)
+            try c.encodeIfPresent(weight, forKey: .weight)
+        }
+    }
+}
+
+public enum LayoutFrameKind: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case bentoGrid = "bento_grid"
+    case tabs
+    case carousel
+    case viewLens = "view_lens"
+}
+
+public struct FrameTabSpec: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let label: String
+    public let icon: String?
+
+    public init(id: String, label: String, icon: String? = nil) {
+        self.id = id
+        self.label = label
+        self.icon = icon
+    }
+}
+
+public enum ViewLensMode: String, CaseIterable, Sendable, Equatable, Hashable, Codable, Identifiable {
+    case kanban
+    case quadrant
+    case shelf
+    case timeline
+    case list
+
+    public var id: String { rawValue }
+
+    public var localizedLabel: String {
+        if HolmKitL10n.isEnglish() {
+            switch self {
+            case .kanban: return "Board"
+            case .quadrant: return "Quadrant"
+            case .shelf: return "Shelf"
+            case .timeline: return "Timeline"
+            case .list: return "List"
+            }
+        }
+        switch self {
+        case .kanban: return "看板"
+        case .quadrant: return "四象限"
+        case .shelf: return "书架"
+        case .timeline: return "时间轴"
+        case .list: return "列表"
+        }
+    }
+
+    public var systemImage: String {
+        switch self {
+        case .kanban: return "rectangle.split.3x1"
+        case .quadrant: return "square.grid.2x2"
+        case .shelf: return "books.vertical"
+        case .timeline: return "clock.arrow.circlepath"
+        case .list: return "list.bullet"
+        }
+    }
+}
+
+public struct ViewLensSpec: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let label: String
+    public let icon: String?
+    public let mode: ViewLensMode
+    public let groupField: String?
+    public let xField: String?
+    public let yField: String?
+    public let coverField: String?
+    public let dateField: String?
+    public let title: String?
+    public let subtitle: String?
+    public let badge: String?
+
+    public init(
+        id: String,
+        label: String,
+        icon: String? = nil,
+        mode: ViewLensMode,
+        groupField: String? = nil,
+        xField: String? = nil,
+        yField: String? = nil,
+        coverField: String? = nil,
+        dateField: String? = nil,
+        title: String? = nil,
+        subtitle: String? = nil,
+        badge: String? = nil
+    ) {
+        self.id = id
+        self.label = label
+        self.icon = icon
+        self.mode = mode
+        self.groupField = groupField
+        self.xField = xField
+        self.yField = yField
+        self.coverField = coverField
+        self.dateField = dateField
+        self.title = title
+        self.subtitle = subtitle
+        self.badge = badge
+    }
+}
+
+/// Shared single-query row projection consumed by `ViewLensView` across all 5 lenses.
+public struct ViewLensItem: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let title: String
+    public let subtitle: String?
+    public let badge: String?
+    public let badgeTone: SemanticTone?
+    public let group: String
+    public let dateLabel: String?
+    public let xNorm: Double?
+    public let yNorm: Double?
+    public let coverAttachmentId: String?
+    public let icon: String?
+    public let onTap: ActionInvocation?
+
+    public init(
+        id: String,
+        title: String,
+        subtitle: String? = nil,
+        badge: String? = nil,
+        badgeTone: SemanticTone? = nil,
+        group: String = "默认",
+        dateLabel: String? = nil,
+        xNorm: Double? = nil,
+        yNorm: Double? = nil,
+        coverAttachmentId: String? = nil,
+        icon: String? = nil,
+        onTap: ActionInvocation? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.badge = badge
+        self.badgeTone = badgeTone
+        self.group = group
+        self.dateLabel = dateLabel
+        self.xNorm = xNorm
+        self.yNorm = yNorm
+        self.coverAttachmentId = coverAttachmentId
+        self.icon = icon
+        self.onTap = onTap
+    }
+}
+
+public enum PlotMark: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case bar
+    case line
+    case area
+    case point
+    case arc
+    case lollipop
+    case band
+}
+
+public struct PlotReferenceLine: Sendable, Equatable, Hashable, Codable {
+    public let value: Double
+    public let label: String?
+    public let tone: SemanticTone?
+    public let dashed: Bool
+
+    public init(value: Double, label: String? = nil, tone: SemanticTone? = nil, dashed: Bool = true) {
+        self.value = value
+        self.label = label
+        self.tone = tone
+        self.dashed = dashed
+    }
+}
+
+public enum PlotAnnotation: Sendable, Equatable, Hashable, Codable {
+    case peak(label: String? = nil, tone: SemanticTone? = nil)
+    case trough(label: String? = nil, tone: SemanticTone? = nil)
+    case anomaly(zThreshold: Double? = nil, label: String? = nil, tone: SemanticTone? = nil)
+    case pointIndex(index: Int, label: String, tone: SemanticTone? = nil)
+}
+
+public struct PlotBandRange: Sendable, Equatable, Hashable, Codable {
+    public let low: Double
+    public let high: Double
+
+    public init(low: Double, high: Double) {
+        self.low = low
+        self.high = high
+    }
+}
+
+/// Full props for IR v1.0 `LayoutFrame` (`bento_grid` / `tabs` / `carousel` / `view_lens`).
 public struct LayoutFrameProps: Sendable, Equatable, Hashable, Codable {
     public let frameKind: String
     public let columns: UInt8?
     public let stateKey: String?
     public let data: String?
     public let snap: Bool?
+    public let tabs: [FrameTabSpec]
+    public let lenses: [ViewLensSpec]
+    public let lensItems: [ViewLensItem]
+    public let cardLayout: MicroAtomNode?
 
-    public init(frameKind: String, columns: UInt8?, stateKey: String?, data: String?, snap: Bool?) {
+    public init(
+        frameKind: String,
+        columns: UInt8? = nil,
+        stateKey: String? = nil,
+        data: String? = nil,
+        snap: Bool? = nil,
+        tabs: [FrameTabSpec] = [],
+        lenses: [ViewLensSpec] = [],
+        lensItems: [ViewLensItem] = [],
+        cardLayout: MicroAtomNode? = nil
+    ) {
         self.frameKind = frameKind
         self.columns = columns
         self.stateKey = stateKey
         self.data = data
         self.snap = snap
+        self.tabs = tabs
+        self.lenses = lenses
+        self.lensItems = lensItems
+        self.cardLayout = cardLayout
+    }
+
+    public var resolvedKind: LayoutFrameKind {
+        LayoutFrameKind(rawValue: frameKind) ?? .bentoGrid
     }
 }
 
-/// Minimal placeholder props for IR v1.0 `VisualPlot` (full rendering lands in WS-B).
+/// Full props for IR v1.0 `VisualPlot` (Canvas grammar-of-graphics chart with bands, rules, annotations & cross-filter).
 public struct VisualPlotProps: Sendable, Equatable, Hashable, Codable {
     public let mark: String
     public let title: String?
@@ -855,18 +1451,38 @@ public struct VisualPlotProps: Sendable, Equatable, Hashable, Codable {
     public let tone: SemanticTone?
     public let crossFilterKey: String?
     public let points: [ChartPoint]
+    public let bandRanges: [PlotBandRange]
+    public let referenceLines: [PlotReferenceLine]
+    public let annotations: [PlotAnnotation]
 
-    public init(mark: String, title: String?, yLabel: String?, tone: SemanticTone?, crossFilterKey: String?, points: [ChartPoint]) {
+    public init(
+        mark: String,
+        title: String? = nil,
+        yLabel: String? = nil,
+        tone: SemanticTone? = nil,
+        crossFilterKey: String? = nil,
+        points: [ChartPoint] = [],
+        bandRanges: [PlotBandRange] = [],
+        referenceLines: [PlotReferenceLine] = [],
+        annotations: [PlotAnnotation] = []
+    ) {
         self.mark = mark
         self.title = title
         self.yLabel = yLabel
         self.tone = tone
         self.crossFilterKey = crossFilterKey
         self.points = points
+        self.bandRanges = bandRanges
+        self.referenceLines = referenceLines
+        self.annotations = annotations
+    }
+
+    public var resolvedMark: PlotMark {
+        PlotMark(rawValue: mark) ?? .bar
     }
 }
 
-/// Minimal placeholder props for IR v1.0 `PebbleJar` (full rendering lands in WS-C).
+/// Full props for IR v1.0 `PebbleJar` (WS-C delegates rendering; WS-B ships default placeholder).
 public struct PebbleJarProps: Sendable, Equatable, Hashable, Codable {
     public let title: String?
     public let jarShape: String
@@ -881,7 +1497,7 @@ public struct PebbleJarProps: Sendable, Equatable, Hashable, Codable {
     }
 }
 
-/// Minimal placeholder props for IR v1.0 `LivingScene` (full rendering lands in WS-C).
+/// Full props for IR v1.0 `LivingScene` (WS-C delegates rendering; WS-B ships default placeholder).
 public struct LivingSceneProps: Sendable, Equatable, Hashable, Codable {
     public let sceneKind: String
     public let title: String?
@@ -896,7 +1512,7 @@ public struct LivingSceneProps: Sendable, Equatable, Hashable, Codable {
     }
 }
 
-/// Minimal placeholder props for IR v1.0 `CreativeCanvas` (full rendering lands in WS-C).
+/// Full props for IR v1.0 `CreativeCanvas` (WS-C delegates rendering; WS-B ships default placeholder).
 public struct CreativeCanvasProps: Sendable, Equatable, Hashable, Codable {
     public let canvasKind: String
     public let title: String?
@@ -1074,6 +1690,9 @@ public struct FlatResolvedNode: Sendable, Equatable, Hashable, Codable {
     public let childrenIndices: [UInt32]
     public let diffStatus: DiffStatus?
     public let desktopColumn: DesktopColumn?
+    public let nodeStyle: NodeStyle?
+    public let toneExpr: String?
+    public let crossFilter: CrossFilterSpec?
 
     public init(
         irNodeId: String,
@@ -1081,7 +1700,10 @@ public struct FlatResolvedNode: Sendable, Equatable, Hashable, Codable {
         kind: FlatNodeKind,
         childrenIndices: [UInt32] = [],
         diffStatus: DiffStatus? = nil,
-        desktopColumn: DesktopColumn? = nil
+        desktopColumn: DesktopColumn? = nil,
+        nodeStyle: NodeStyle? = nil,
+        toneExpr: String? = nil,
+        crossFilter: CrossFilterSpec? = nil
     ) {
         self.irNodeId = irNodeId
         self.renderId = renderId
@@ -1089,6 +1711,9 @@ public struct FlatResolvedNode: Sendable, Equatable, Hashable, Codable {
         self.childrenIndices = childrenIndices
         self.diffStatus = diffStatus
         self.desktopColumn = desktopColumn
+        self.nodeStyle = nodeStyle
+        self.toneExpr = toneExpr
+        self.crossFilter = crossFilter
     }
 }
 

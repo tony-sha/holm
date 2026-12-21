@@ -202,6 +202,106 @@ public enum HolmThemeBanner: String, CaseIterable, Identifiable, Sendable, Equat
     }
 }
 
+/// Progress bar geometry token for `HolmThemeSpec` (IR v1.0).
+public enum HolmThemeProgressStyle: String, CaseIterable, Identifiable, Sendable, Equatable, Hashable, Codable {
+    case auto
+    case barRounded = "bar_rounded"
+    case barSharp = "bar_sharp"
+    case segmented
+    case ticks
+    case inkBrush = "ink_brush"
+
+    public var id: String { rawValue }
+}
+
+/// Divider rule geometry token for `HolmThemeSpec` (IR v1.0).
+public enum HolmThemeDividerStyle: String, CaseIterable, Identifiable, Sendable, Equatable, Hashable, Codable {
+    case auto
+    case hairline
+    case dashed
+    case doubleRule = "double_rule"
+    case dotted
+    case spacer
+
+    public var id: String { rawValue }
+}
+
+/// Chart geometry token for `HolmThemeSpec` (IR v1.0).
+public enum HolmThemeChartGeometry: String, CaseIterable, Identifiable, Sendable, Equatable, Hashable, Codable {
+    case auto
+    case smooth
+    case crisp
+    case stepped
+    case capsule
+    case hatched
+
+    public var id: String { rawValue }
+}
+
+/// Surface elevation model token for `HolmThemeSpec` (IR v1.0).
+public enum HolmThemeElevationModel: String, CaseIterable, Identifiable, Sendable, Equatable, Hashable, Codable {
+    case auto
+    case flat
+    case softShadow = "soft_shadow"
+    case hardOffset = "hard_offset"
+    case frosted
+    case recessed
+
+    public var id: String { rawValue }
+}
+
+/// Concrete morphological tokens resolved from `HolmThemeSpec` (never `.auto`).
+public struct HolmResolvedThemeMorphology: Sendable, Equatable, Hashable {
+    public let progressStyle: HolmThemeProgressStyle
+    public let dividerStyle: HolmThemeDividerStyle
+    public let chartGeometry: HolmThemeChartGeometry
+    public let elevationModel: HolmThemeElevationModel
+
+    public init(
+        progressStyle: HolmThemeProgressStyle,
+        dividerStyle: HolmThemeDividerStyle,
+        chartGeometry: HolmThemeChartGeometry,
+        elevationModel: HolmThemeElevationModel
+    ) {
+        self.progressStyle = progressStyle
+        self.dividerStyle = dividerStyle
+        self.chartGeometry = chartGeometry
+        self.elevationModel = elevationModel
+    }
+}
+
+public extension HolmThemeStyle {
+    /// Exact 1:1 mirror of `holm_ir::ThemeStyle::default_morphology`.
+    var defaultMorphology: HolmResolvedThemeMorphology {
+        switch self {
+        case .native:
+            return HolmResolvedThemeMorphology(progressStyle: .barRounded, dividerStyle: .hairline, chartGeometry: .smooth, elevationModel: .softShadow)
+        case .editorialPaper:
+            return HolmResolvedThemeMorphology(progressStyle: .inkBrush, dividerStyle: .doubleRule, chartGeometry: .smooth, elevationModel: .flat)
+        case .swissBrutal:
+            return HolmResolvedThemeMorphology(progressStyle: .barSharp, dividerStyle: .doubleRule, chartGeometry: .stepped, elevationModel: .hardOffset)
+        case .cyberTelemetry:
+            return HolmResolvedThemeMorphology(progressStyle: .ticks, dividerStyle: .dashed, chartGeometry: .crisp, elevationModel: .recessed)
+        case .bentoGlass:
+            return HolmResolvedThemeMorphology(progressStyle: .barRounded, dividerStyle: .hairline, chartGeometry: .capsule, elevationModel: .frosted)
+        case .einkMono:
+            return HolmResolvedThemeMorphology(progressStyle: .segmented, dividerStyle: .dotted, chartGeometry: .hatched, elevationModel: .flat)
+        case .washiJournal:
+            return HolmResolvedThemeMorphology(progressStyle: .inkBrush, dividerStyle: .dashed, chartGeometry: .smooth, elevationModel: .flat)
+        case .retroArcade:
+            return HolmResolvedThemeMorphology(progressStyle: .segmented, dividerStyle: .doubleRule, chartGeometry: .stepped, elevationModel: .hardOffset)
+        case .filmStudio:
+            return HolmResolvedThemeMorphology(progressStyle: .ticks, dividerStyle: .hairline, chartGeometry: .crisp, elevationModel: .recessed)
+        case .botanicalZen:
+            return HolmResolvedThemeMorphology(progressStyle: .barRounded, dividerStyle: .spacer, chartGeometry: .smooth, elevationModel: .softShadow)
+        case .blueprintArch:
+            return HolmResolvedThemeMorphology(progressStyle: .ticks, dividerStyle: .dotted, chartGeometry: .crisp, elevationModel: .flat)
+        case .warmClay:
+            return HolmResolvedThemeMorphology(progressStyle: .barRounded, dividerStyle: .spacer, chartGeometry: .capsule, elevationModel: .softShadow)
+        }
+    }
+}
+
 /// Curated declarative theme spec matching `holm_ir::ThemeSpec` byte-for-byte in JSON.
 public struct HolmThemeSpec: Sendable, Equatable, Hashable, Codable {
     public var style: HolmThemeStyle
@@ -210,6 +310,10 @@ public struct HolmThemeSpec: Sendable, Equatable, Hashable, Codable {
     public var typography: HolmThemeTypography
     public var density: HolmThemeDensity
     public var banner: HolmThemeBanner
+    public var progressStyle: HolmThemeProgressStyle
+    public var dividerStyle: HolmThemeDividerStyle
+    public var chartGeometry: HolmThemeChartGeometry
+    public var elevationModel: HolmThemeElevationModel
 
     public static let `default` = HolmThemeSpec()
 
@@ -225,7 +329,11 @@ public struct HolmThemeSpec: Sendable, Equatable, Hashable, Codable {
         surface: HolmThemeSurface = .auto,
         typography: HolmThemeTypography = .auto,
         density: HolmThemeDensity = .comfortable,
-        banner: HolmThemeBanner = .none
+        banner: HolmThemeBanner = .none,
+        progressStyle: HolmThemeProgressStyle = .auto,
+        dividerStyle: HolmThemeDividerStyle = .auto,
+        chartGeometry: HolmThemeChartGeometry = .auto,
+        elevationModel: HolmThemeElevationModel = .auto
     ) {
         self.style = style
         self.accent = Self.sanitizeAccent(accent)
@@ -233,6 +341,10 @@ public struct HolmThemeSpec: Sendable, Equatable, Hashable, Codable {
         self.typography = typography
         self.density = density
         self.banner = banner
+        self.progressStyle = progressStyle
+        self.dividerStyle = dividerStyle
+        self.chartGeometry = chartGeometry
+        self.elevationModel = elevationModel
     }
 
     public init(from decoder: Decoder) throws {
@@ -244,6 +356,28 @@ public struct HolmThemeSpec: Sendable, Equatable, Hashable, Codable {
         self.typography = try container.decodeIfPresent(HolmThemeTypography.self, forKey: .typography) ?? .auto
         self.density = try container.decodeIfPresent(HolmThemeDensity.self, forKey: .density) ?? .comfortable
         self.banner = try container.decodeIfPresent(HolmThemeBanner.self, forKey: .banner) ?? .none
+        self.progressStyle = try container.decodeIfPresent(HolmThemeProgressStyle.self, forKey: .progressStyle) ?? .auto
+        self.dividerStyle = try container.decodeIfPresent(HolmThemeDividerStyle.self, forKey: .dividerStyle) ?? .auto
+        self.chartGeometry = try container.decodeIfPresent(HolmThemeChartGeometry.self, forKey: .chartGeometry) ?? .auto
+        self.elevationModel = try container.decodeIfPresent(HolmThemeElevationModel.self, forKey: .elevationModel) ?? .auto
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case style, accent, surface, typography, density, banner
+        case progressStyle = "progress_style"
+        case dividerStyle = "divider_style"
+        case chartGeometry = "chart_geometry"
+        case elevationModel = "elevation_model"
+    }
+
+    public var resolvedMorphology: HolmResolvedThemeMorphology {
+        let base = style.defaultMorphology
+        return HolmResolvedThemeMorphology(
+            progressStyle: progressStyle == .auto ? base.progressStyle : progressStyle,
+            dividerStyle: dividerStyle == .auto ? base.dividerStyle : dividerStyle,
+            chartGeometry: chartGeometry == .auto ? base.chartGeometry : chartGeometry,
+            elevationModel: elevationModel == .auto ? base.elevationModel : elevationModel
+        )
     }
 
     public static func sanitizeAccent(_ raw: String?) -> String? {
@@ -264,6 +398,10 @@ public struct HolmThemeSpec: Sendable, Equatable, Hashable, Codable {
         if typography != .auto { dict["typography"] = typography.rawValue }
         if density != .comfortable { dict["density"] = density.rawValue }
         if banner != .none { dict["banner"] = banner.rawValue }
+        if progressStyle != .auto { dict["progress_style"] = progressStyle.rawValue }
+        if dividerStyle != .auto { dict["divider_style"] = dividerStyle.rawValue }
+        if chartGeometry != .auto { dict["chart_geometry"] = chartGeometry.rawValue }
+        if elevationModel != .auto { dict["elevation_model"] = elevationModel.rawValue }
         return dict
     }
 
@@ -418,6 +556,9 @@ public struct HolmResolvedTheme: Sendable, Equatable {
     public var usesBlueprintGrid: Bool { spec.style == .blueprintArch && spec.surface != .clean && spec.surface != .flat }
     public var usesClayShadow: Bool { spec.style == .warmClay && spec.surface != .flat }
     public var usesTapeBadges: Bool { spec.style == .washiJournal }
+
+    /// Concrete morphological geometry tokens resolved from `spec` (`auto` expanded per `ThemeStyle`).
+    public var morphology: HolmResolvedThemeMorphology { spec.resolvedMorphology }
 
     public var heatmapCellCornerRadius: CGFloat {
         switch spec.style {
@@ -984,44 +1125,145 @@ public extension View {
         environment(\.holmThemeSpec, spec)
     }
 
-    /// Applies card fill, border, corner radius, glass blur, hard brutalist offset, or glow shadow
-    /// matching `crates/holm-html/src/assets.rs`.
+    /// Applies card fill, border, corner radius, and morphological `elevationModel`
+    /// (`flat`, `softShadow`, `hardOffset`, `frosted`, `recessed`) matching `crates/holm-html/src/assets.rs`.
     func holmThemedCard(theme: HolmResolvedTheme, radius: CGFloat? = nil) -> some View {
         let r = radius ?? theme.radiusMD
         let shape = RoundedRectangle(cornerRadius: r)
+        let elevation = theme.morphology.elevationModel
+        let effectiveFrosted = theme.usesGlassBackdrop || elevation == .frosted
+        let effectiveHardOffset: CGFloat = elevation == .hardOffset
+            ? max(theme.hardShadowOffset, 3)
+            : (elevation == .flat ? 0 : theme.hardShadowOffset)
+        let effectiveSoftShadow = elevation == .softShadow || theme.usesClayShadow
+        let effectiveRecessed = elevation == .recessed
+
         return self
-            .background {
-                if theme.usesGlassBackdrop {
-                    shape.fill(.ultraThinMaterial)
-                        .overlay(shape.fill(theme.cardColor))
-                } else {
-                    shape.fill(theme.cardColor)
-                }
-            }
-            .overlay(shape.strokeBorder(theme.borderColor, lineWidth: theme.borderWidth))
-            .background {
-                if theme.hardShadowOffset > 0 {
-                    shape
-                        .fill(theme.borderColor)
-                        .offset(x: theme.hardShadowOffset, y: theme.hardShadowOffset)
-                }
-            }
+            .background(HolmThemedCardBackgroundView(theme: theme, shape: shape, effectiveFrosted: effectiveFrosted, effectiveRecessed: effectiveRecessed))
+            .overlay(HolmThemedCardOverlayView(theme: theme, shape: shape, effectiveRecessed: effectiveRecessed))
+            .background(HolmThemedCardHardShadowView(theme: theme, shape: shape, offset: effectiveHardOffset))
             .shadow(
-                color: theme.usesClayShadow
-                    ? (theme.isDark ? Color.black.opacity(0.36) : theme.accentColor.opacity(0.11))
-                    : (theme.glowShadowRadius > 0 ? theme.accentColor.opacity(0.18) : .clear),
-                radius: theme.usesClayShadow ? 8 : theme.glowShadowRadius,
+                color: primaryShadowColor(theme: theme, effectiveSoftShadow: effectiveSoftShadow),
+                radius: theme.usesClayShadow ? 8 : (effectiveSoftShadow ? 10 : theme.glowShadowRadius),
                 x: theme.usesClayShadow ? 4 : 0,
-                y: theme.usesClayShadow ? 4 : 0
+                y: theme.usesClayShadow ? 4 : (effectiveSoftShadow ? 3 : 0)
             )
             .shadow(
-                color: theme.usesClayShadow
-                    ? (theme.isDark ? Color.white.opacity(0.05) : Color.white.opacity(0.75))
-                    : .clear,
+                color: secondaryShadowColor(theme: theme),
                 radius: theme.usesClayShadow ? 6 : 0,
                 x: theme.usesClayShadow ? -3 : 0,
                 y: theme.usesClayShadow ? -3 : 0
             )
+    }
+
+    private func primaryShadowColor(theme: HolmResolvedTheme, effectiveSoftShadow: Bool) -> Color {
+        if theme.usesClayShadow {
+            return theme.isDark ? Color.black.opacity(0.36) : theme.accentColor.opacity(0.11)
+        }
+        if effectiveSoftShadow {
+            return Color.black.opacity(theme.isDark ? 0.28 : 0.07)
+        }
+        return theme.glowShadowRadius > 0 ? theme.accentColor.opacity(0.18) : .clear
+    }
+
+    private func secondaryShadowColor(theme: HolmResolvedTheme) -> Color {
+        guard theme.usesClayShadow else { return .clear }
+        return theme.isDark ? Color.white.opacity(0.05) : Color.white.opacity(0.75)
+    }
+}
+
+private struct HolmThemedCardBackgroundView: View {
+    let theme: HolmResolvedTheme
+    let shape: RoundedRectangle
+    let effectiveFrosted: Bool
+    let effectiveRecessed: Bool
+
+    var body: some View {
+        if effectiveFrosted {
+            shape.fill(.ultraThinMaterial)
+                .overlay(shape.fill(theme.cardColor))
+        } else if effectiveRecessed {
+            shape.fill(theme.subtleColor)
+        } else {
+            shape.fill(theme.cardColor)
+        }
+    }
+}
+
+private struct HolmThemedCardOverlayView: View {
+    let theme: HolmResolvedTheme
+    let shape: RoundedRectangle
+    let effectiveRecessed: Bool
+
+    var body: some View {
+        if effectiveRecessed {
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [Color.black.opacity(theme.isDark ? 0.35 : 0.14), Color.white.opacity(theme.isDark ? 0.06 : 0.45)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: max(1, theme.borderWidth)
+            )
+        } else {
+            shape.strokeBorder(theme.borderColor, lineWidth: theme.borderWidth)
+        }
+    }
+}
+
+private struct HolmThemedCardHardShadowView: View {
+    let theme: HolmResolvedTheme
+    let shape: RoundedRectangle
+    let offset: CGFloat
+
+    var body: some View {
+        if offset > 0 {
+            shape
+                .fill(theme.borderColor)
+                .offset(x: offset, y: offset)
+        }
+    }
+}
+
+/// Morphologically themed horizontal divider (`hairline | dashed | double_rule | dotted | spacer`).
+public struct HolmThemedDivider: View {
+    public let theme: HolmResolvedTheme
+
+    public init(theme: HolmResolvedTheme) {
+        self.theme = theme
+    }
+
+    public var body: some View {
+        let style = theme.morphology.dividerStyle
+        switch style {
+        case .spacer:
+            Color.clear.frame(height: 10)
+        case .hairline, .auto:
+            Rectangle()
+                .fill(theme.borderColor.opacity(0.85))
+                .frame(height: 1)
+        case .doubleRule:
+            VStack(spacing: 2) {
+                Rectangle().fill(theme.borderColor).frame(height: 1.2)
+                Rectangle().fill(theme.borderColor.opacity(0.7)).frame(height: 0.8)
+            }
+        case .dashed:
+            Canvas { context, size in
+                var path = Path()
+                path.move(to: CGPoint(x: 0, y: size.height / 2))
+                path.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+                context.stroke(path, with: .color(theme.borderColor), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+            }
+            .frame(height: 2)
+        case .dotted:
+            Canvas { context, size in
+                var path = Path()
+                path.move(to: CGPoint(x: 0, y: size.height / 2))
+                path.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+                context.stroke(path, with: .color(theme.borderColor), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [0.5, 5]))
+            }
+            .frame(height: 2)
+        }
     }
 }
 

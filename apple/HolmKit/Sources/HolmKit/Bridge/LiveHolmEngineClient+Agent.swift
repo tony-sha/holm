@@ -551,4 +551,22 @@ extension LiveHolmEngineClient {
             throw Self.mapError(error)
         }
     }
+
+    public func dispatchReadonlyRoutineToolCall(
+        context: AgentToolContextModel,
+        toolName: String,
+        argsJson: String
+    ) async throws -> AgentToolOutputModel {
+        let ffiCtx = Self.toFfiAgentToolContext(context)
+        do {
+            let output = try engine.dispatchReadonlyRoutineToolCall(
+                ctx: ffiCtx,
+                toolName: toolName,
+                argsJson: argsJson
+            )
+            return Self.mapAgentToolOutput(output)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
 }

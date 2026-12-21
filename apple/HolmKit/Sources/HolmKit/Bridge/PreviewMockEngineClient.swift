@@ -66,6 +66,9 @@ public actor PreviewMockEngineClient: HolmEngineClient {
     private var agentSessions: [String: AgentSessionModel] = [:]
     private var agentMessagesBySession: [String: [AgentMessageModel]] = [:]
     private var agentTodos: [String: AgentTodoModel] = [:]
+    private var agentRoutines: [String: AgentRoutineModel] = [:]
+    private var agentRoutineRuns: [String: AgentRoutineRunModel] = [:]
+    private var todaySpacePins: [String: TodaySpacePinModel] = [:]
     private var caffeineHalfLifeBanner: String?
     private var ledgerBudgetWarningThreshold: Double?
 
@@ -1185,6 +1188,13 @@ public actor PreviewMockEngineClient: HolmEngineClient {
         customRecordsByIsland.removeValue(forKey: islandId)
         customIslandBannerByIsland.removeValue(forKey: islandId)
         shapeSessions = shapeSessions.filter { $0.value.islandId != islandId }
+        // Cascade island-scoped routines, runs, and Today Space pins while keeping global routines intact.
+        let removedRoutineIds = Set(agentRoutines.values.filter { $0.islandId == islandId }.map(\.routineId))
+        for rid in removedRoutineIds {
+            agentRoutines.removeValue(forKey: rid)
+        }
+        agentRoutineRuns = agentRoutineRuns.filter { $0.value.islandId != islandId && !removedRoutineIds.contains($0.value.routineId) }
+        todaySpacePins.removeValue(forKey: islandId)
         switch islandId {
         case "caffeine_tracker":
             caffeineRecords.removeAll()
@@ -2979,6 +2989,160 @@ public actor PreviewMockEngineClient: HolmEngineClient {
             completedAt: status == "done" ? nowMs : nil
         )
         return true
+    }
+
+    // MARK: - v0.6.0 Local Read-Only Agent Routines & Today Space Pins
+
+    private static let readonlyRoutineToolAllowlist: Set<String> = [
+        "list_islands",
+        "get_island_schema",
+        "query_records",
+        "aggregate_records",
+        "get_recent_activity",
+        "list_todos",
+    ]
+
+    public func listAgentRoutines(
+        islandId: String? = nil,
+        enabledOnly: Bool = false
+    ) async throws -> [AgentRoutineModel] {
+        agentRoutines.values
+            .filter { row in
+                if let islandId, row.islandId != islandId { return false }
+                if enabledOnly && !row.enabled { return false }
+                return true
+            }
+            .sorted { ($0.updatedAt, $0.routineId) > ($1.updatedAt, $1.routineId) }
+    }
+
+    public func upsertAgentRoutine(_ input: UpsertAgentRoutineInput) async throws -> AgentRoutineModel {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let existing = agentRoutines[input.routineId]
+        let row = AgentRoutineModel(
+            routineId: input.routineId,
+            islandId: input.islandId,
+            title: input.title,
+            promptText: input.promptText,
+            triggerKind: input.triggerKind,
+            triggerJson: input.triggerJson,
+            cooldownBucket: input.cooldownBucket,
+            lastFiredKey: existing?.lastFiredKey,
+            enabled: input.enabled,
+            readOnly: true,
+            createdAt: existing?.createdAt ?? nowMs,
+            updatedAt: nowMs
+        )
+        agentRoutines[row.routineId] = row
+        return row
+    }
+
+    public func setAgentRoutineEnabled(routineId: String, enabled: Bool) async throws -> Bool {
+        guard let existing = agentRoutines[routineId] else { return false }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        agentRoutines[routineId] = AgentRoutineModel(
+            routineId: existing.routineId,
+            islandId: existing.islandId,
+            title: existing.title,
+            promptText: existing.promptText,
+            triggerKind: existing.triggerKind,
+            triggerJson: existing.triggerJson,
+            cooldownBucket: existing.cooldownBucket,
+            lastFiredKey: existing.lastFiredKey,
+            enabled: enabled,
+            readOnly: true,
+            createdAt: existing.createdAt,
+            updatedAt: nowMs
+        )
+        return true
+    }
+
+    public func deleteAgentRoutine(routineId: String) async throws -> Bool {
+        guard agentRoutines.removeValue(forKey: routineId) != nil else { return false }
+        agentRoutineRuns = agentRoutineRuns.filter { $0.value.routineId != routineId }
+        return true
+    }
+
+    public func listAgentRoutineRuns(
+        status: String? = nil,
+        limit: UInt32 = 50
+    ) async throws -> [AgentRoutineRunModel] {
+        let filtered = agentRoutineRuns.values
+            .filter { row in
+                guard let status else { return true }
+                return row.status == status
+            }
+            .sorted { ($0.createdAt, $0.runId) > ($1.createdAt, $1.runId) }
+        return Array(filtered.prefix(Int(limit)))
+    }
+
+    public func updateAgentRoutineRunStatus(runId: String, status: String) async throws -> Bool {
+        let allowed: Set<String> = ["unread", "read", "dismissed", "pinned"]
+        guard allowed.contains(status), let existing = agentRoutineRuns[runId] else { return false }
+        agentRoutineRuns[runId] = AgentRoutineRunModel(
+            runId: existing.runId,
+            routineId: existing.routineId,
+            islandId: existing.islandId,
+            dedupKey: existing.dedupKey,
+            status: status,
+            title: existing.title,
+            summaryMarkdown: existing.summaryMarkdown,
+            widgetJson: existing.widgetJson,
+            engineMode: existing.engineMode,
+            createdAt: existing.createdAt
+        )
+        return true
+    }
+
+    public func dispatchReadonlyRoutineToolCall(
+        context: AgentToolContextModel,
+        toolName: String,
+        argsJson: String
+    ) async throws -> AgentToolOutputModel {
+        guard Self.readonlyRoutineToolAllowlist.contains(toolName) else {
+            return AgentToolOutputModel(
+                ok: false,
+                toolName: toolName,
+                sideEffect: .read,
+                payloadJson: "{}",
+                errorCode: "ROUTINE_TOOL_FORBIDDEN"
+            )
+        }
+        return AgentToolOutputModel(
+            ok: true,
+            toolName: toolName,
+            sideEffect: .read,
+            payloadJson: "{\"islands\":\(islands.count)}"
+        )
+    }
+
+    public func listTodaySpacePins() async throws -> [TodaySpacePinModel] {
+        todaySpacePins.values.sorted {
+            if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
+            return $0.pinnedAt < $1.pinnedAt
+        }
+    }
+
+    public func upsertTodaySpacePin(
+        islandId: String,
+        sortOrder: Int64,
+        tileSpan: String,
+        showLiveVector: Bool
+    ) async throws -> TodaySpacePinModel {
+        let clampedSpan: String = ["1", "2", "full"].contains(tileSpan) ? tileSpan : "1"
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let pin = TodaySpacePinModel(
+            islandId: islandId,
+            sortOrder: sortOrder,
+            tileSpan: clampedSpan,
+            showLiveVector: showLiveVector,
+            pinnedAt: todaySpacePins[islandId]?.pinnedAt ?? nowMs
+        )
+        todaySpacePins[islandId] = pin
+        return pin
+    }
+
+    public func removeTodaySpacePin(islandId: String) async throws -> Bool {
+        todaySpacePins.removeValue(forKey: islandId) != nil
     }
 }
 

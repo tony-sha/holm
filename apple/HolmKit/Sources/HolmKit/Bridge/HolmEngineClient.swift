@@ -1282,6 +1282,22 @@ public extension HolmEngineClient {
         false
     }
 
+    func dispatchReadonlyRoutineToolCall(
+        context: AgentToolContextModel,
+        toolName: String,
+        argsJson: String
+    ) async throws -> AgentToolOutputModel {
+        AgentToolOutputModel(
+            ok: false,
+            toolName: toolName,
+            sideEffect: .read,
+            payloadJson: "{}",
+            undoToken: nil,
+            previewId: nil,
+            errorCode: "routines_readonly_not_supported"
+        )
+    }
+
     func getActionConfirm(islandId: String, actionId: String) async throws -> ConfirmSpec? {
         nil
     }

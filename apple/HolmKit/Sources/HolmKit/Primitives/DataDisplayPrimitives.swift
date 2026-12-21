@@ -36,6 +36,7 @@ public struct HolmMetricCardView: View {
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(node: FlatResolvedNode, props: MetricCardProps, context: RenderContext) {
         self.node = node
@@ -46,40 +47,135 @@ public struct HolmMetricCardView: View {
     public var body: some View {
         let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
         let usesCustomTheme = themeSpec != .default
+        let resolvedTone = HolmToneExprEvaluator.evaluate(
+            node.toneExpr,
+            values: ["value": props.value, "label": props.label],
+            fallback: props.tone
+        )
         let fgTone = usesCustomTheme
-            ? DesignTokens.toneColor(props.tone, theme: theme)
-            : DesignTokens.toneColor(props.tone, accent: context.accentColor)
+            ? DesignTokens.toneColor(resolvedTone, theme: theme)
+            : DesignTokens.toneColor(resolvedTone, accent: context.accentColor)
+        let variant = props.variant ?? .tile
 
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
-            HStack(spacing: DesignTokens.Spacing.xs) {
-                if let icon = props.icon {
-                    Image(systemName: IconRegistry.symbolName(for: icon))
-                        .font(.caption)
+        Group {
+            switch variant {
+            case .hero:
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+                    metricHeader(theme: theme, usesCustomTheme: usesCustomTheme, fgTone: fgTone)
+                    Text(props.value)
+                        .font(.system(.largeTitle, design: theme.headingFontDesign, weight: .bold).monospacedDigit())
                         .foregroundStyle(fgTone)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    if let subtitle = props.subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(.footnote, design: theme.bodyFontDesign))
+                            .foregroundStyle(usesCustomTheme ? theme.textSecondaryColor : .secondary)
+                    }
                 }
-                Text(props.label)
-                    .font(.system(.caption, design: theme.bodyFontDesign, weight: .medium))
-                    .foregroundStyle(usesCustomTheme ? theme.textSecondaryColor : .secondary)
-                    .lineLimit(1)
-            }
-
-            Text(props.value)
-                .font(.system(.title3, design: themeSpec.style == .swissBrutal ? .monospaced : theme.headingFontDesign, weight: themeSpec.style == .swissBrutal ? .heavy : .bold).monospacedDigit())
-                .foregroundStyle(fgTone)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-
-            if let subtitle = props.subtitle, !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(.system(.caption2, design: theme.bodyFontDesign))
-                    .foregroundStyle(usesCustomTheme ? theme.textTertiaryColor : .secondary)
-                    .lineLimit(2)
+            case .gauge:
+                let ratio = min(max((props.targetRatio ?? 0.65).isFinite ? (props.targetRatio ?? 0.65) : 0, 0), 1)
+                VStack(alignment: .leading, spacing: 6) {
+                    metricHeader(theme: theme, usesCustomTheme: usesCustomTheme, fgTone: fgTone)
+                    HStack(alignment: .lastTextBaseline, spacing: 8) {
+                        Text(props.value)
+                            .font(.system(.title3, design: theme.headingFontDesign, weight: .bold).monospacedDigit())
+                            .foregroundStyle(fgTone)
+                        Spacer()
+                        Text("\(Int((ratio * 100).rounded()))%")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(theme.textSecondaryColor)
+                    }
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(fgTone.opacity(0.16))
+                            Capsule().fill(fgTone).frame(width: max(0, proxy.size.width * ratio))
+                        }
+                    }
+                    .frame(height: 7)
+                }
+            case .ring:
+                let ratio = min(max((props.targetRatio ?? 0.68).isFinite ? (props.targetRatio ?? 0.68) : 0, 0), 1)
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    ZStack {
+                        Circle().stroke(fgTone.opacity(0.18), lineWidth: 5)
+                        Circle()
+                            .trim(from: 0, to: ratio)
+                            .stroke(fgTone, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    .frame(width: 40, height: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        metricHeader(theme: theme, usesCustomTheme: usesCustomTheme, fgTone: fgTone)
+                        Text(props.value)
+                            .font(.system(.title3, design: theme.headingFontDesign, weight: .bold).monospacedDigit())
+                            .foregroundStyle(fgTone)
+                    }
+                }
+            case .spark:
+                VStack(alignment: .leading, spacing: 6) {
+                    metricHeader(theme: theme, usesCustomTheme: usesCustomTheme, fgTone: fgTone)
+                    HStack(alignment: .bottom) {
+                        Text(props.value)
+                            .font(.system(.title3, design: theme.headingFontDesign, weight: .bold).monospacedDigit())
+                            .foregroundStyle(fgTone)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Spacer(minLength: 4)
+                        MicroSparkCanvas(values: props.sparkValues, mark: .area, color: fgTone)
+                    }
+                }
+            case .ticker:
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    metricHeader(theme: theme, usesCustomTheme: usesCustomTheme, fgTone: fgTone)
+                    Spacer()
+                    Text(props.value)
+                        .font(.system(.headline, design: .monospaced, weight: .bold).monospacedDigit())
+                        .foregroundStyle(fgTone)
+                    if let subtitle = props.subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(fgTone.opacity(0.14), in: Capsule())
+                            .foregroundStyle(fgTone)
+                    }
+                }
+            case .tile:
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
+                    metricHeader(theme: theme, usesCustomTheme: usesCustomTheme, fgTone: fgTone)
+                    Text(props.value)
+                        .font(.system(.title3, design: themeSpec.style == .swissBrutal ? .monospaced : theme.headingFontDesign, weight: themeSpec.style == .swissBrutal ? .heavy : .bold).monospacedDigit())
+                        .foregroundStyle(fgTone)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    if let subtitle = props.subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(.caption2, design: theme.bodyFontDesign))
+                            .foregroundStyle(usesCustomTheme ? theme.textTertiaryColor : .secondary)
+                            .lineLimit(2)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(theme.cardPadding)
         .modifier(ThemedOrDefaultCardModifier(theme: theme, usesCustomTheme: usesCustomTheme))
         .holmAiModifiable(irNodeId: node.irNodeId, context: context)
+    }
+
+    private func metricHeader(theme: HolmResolvedTheme, usesCustomTheme: Bool, fgTone: Color) -> some View {
+        HStack(spacing: DesignTokens.Spacing.xs) {
+            if let icon = props.icon {
+                Image(systemName: IconRegistry.symbolName(for: icon))
+                    .font(.caption)
+                    .foregroundStyle(fgTone)
+            }
+            Text(props.label)
+                .font(.system(.caption, design: theme.bodyFontDesign, weight: .medium))
+                .foregroundStyle(usesCustomTheme ? theme.textSecondaryColor : .secondary)
+                .lineLimit(1)
+        }
     }
 }
 
@@ -108,6 +204,7 @@ public struct HolmChartView: View {
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(node: FlatResolvedNode, props: ChartProps, context: RenderContext) {
         self.node = node
@@ -210,10 +307,11 @@ public struct HolmChartView: View {
     }
 
     private var lineInterpolation: InterpolationMethod {
-        let style = resolvedTheme.chart
-        if style.usesSteppedLine { return .stepEnd }
-        if style.usesSmoothCurve { return .catmullRom }
-        return .linear
+        switch resolvedTheme.morphology.chartGeometry {
+        case .stepped: return .stepEnd
+        case .smooth, .capsule: return .catmullRom
+        case .crisp, .hatched, .auto: return .linear
+        }
     }
 
     private var cartesianChart: some View {
@@ -386,6 +484,7 @@ public struct HolmProgressBarView: View {
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(node: FlatResolvedNode, props: ProgressBarProps, context: RenderContext) {
         self.node = node
@@ -433,16 +532,15 @@ public struct HolmProgressBarView: View {
             }
 
             GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(tone.opacity(0.14))
-                    Capsule()
-                        .fill(tone.gradient)
-                        .frame(width: max(0, proxy.size.width * ratio))
-                }
+                morphologicalProgressTrack(
+                    width: proxy.size.width,
+                    ratio: ratio,
+                    tone: tone,
+                    style: theme.morphology.progressStyle
+                )
             }
             .frame(height: Self.trackHeight)
-            .animation(.snappy(duration: 0.3), value: ratio)
+            .holmMotionAnimation(.snappy(duration: 0.3), value: ratio)
 
             if let subtitle = props.subtitle, !subtitle.isEmpty {
                 Text(subtitle)
@@ -458,6 +556,58 @@ public struct HolmProgressBarView: View {
         .accessibilityValue(Self.percentText(ratio: ratio))
         .holmAiModifiable(irNodeId: node.irNodeId, context: context)
     }
+
+    @ViewBuilder
+    private func morphologicalProgressTrack(
+        width: CGFloat,
+        ratio: Double,
+        tone: Color,
+        style: HolmThemeProgressStyle
+    ) -> some View {
+        switch style {
+        case .barSharp:
+            ZStack(alignment: .leading) {
+                Rectangle().fill(tone.opacity(0.14))
+                Rectangle().fill(tone).frame(width: max(0, width * ratio))
+            }
+        case .segmented:
+            let count = 10
+            let filled = Int((ratio * Double(count)).rounded(.up))
+            HStack(spacing: 3) {
+                ForEach(0..<count, id: \.self) { idx in
+                    RoundedRectangle(cornerRadius: 1)
+                        .fill(idx < filled ? tone : tone.opacity(0.14))
+                }
+            }
+        case .ticks:
+            let count = 20
+            let filled = Int((ratio * Double(count)).rounded())
+            HStack(spacing: 2) {
+                ForEach(0..<count, id: \.self) { idx in
+                    Rectangle()
+                        .fill(idx < filled ? tone : tone.opacity(0.18))
+                        .frame(maxWidth: .infinity)
+                }
+            }
+        case .inkBrush:
+            Canvas { ctx, sz in
+                var bg = Path()
+                bg.move(to: CGPoint(x: 2, y: sz.height / 2))
+                bg.addLine(to: CGPoint(x: sz.width - 2, y: sz.height / 2))
+                ctx.stroke(bg, with: .color(tone.opacity(0.15)), style: StrokeStyle(lineWidth: sz.height * 0.72, lineCap: .round))
+                let endX = max(2, (sz.width - 4) * ratio)
+                var fg = Path()
+                fg.move(to: CGPoint(x: 2, y: sz.height / 2))
+                fg.addQuadCurve(to: CGPoint(x: endX, y: sz.height / 2), control: CGPoint(x: endX * 0.5, y: sz.height * 0.25))
+                ctx.stroke(fg, with: .color(tone), style: StrokeStyle(lineWidth: sz.height * 0.85, lineCap: .round))
+            }
+        case .barRounded, .auto:
+            ZStack(alignment: .leading) {
+                Capsule().fill(tone.opacity(0.14))
+                Capsule().fill(tone.gradient).frame(width: max(0, width * ratio))
+            }
+        }
+    }
 }
 
 public struct HolmListView: View {
@@ -465,14 +615,33 @@ public struct HolmListView: View {
     public let props: ListProps
     public let context: RenderContext
 
+    @Environment(\.holmCrossFilterStore) private var crossFilterStore
+
     public init(node: FlatResolvedNode, props: ListProps, context: RenderContext) {
         self.node = node
         self.props = props
         self.context = context
     }
 
+    private func filteredRows(_ rows: [FlatResolvedNode]) -> [FlatResolvedNode] {
+        guard case let .target(channel, matchField)? = node.crossFilter,
+              let activeVal = crossFilterStore?.value(for: channel),
+              !activeVal.isEmpty else {
+            return rows
+        }
+        return rows.filter { row in
+            guard case let .recordRow(rp) = row.kind else { return true }
+            if let field = rp.fieldValues[matchField], field.localizedCaseInsensitiveContains(activeVal) {
+                return true
+            }
+            return rp.title.localizedCaseInsensitiveContains(activeVal)
+                || (rp.subtitle?.localizedCaseInsensitiveContains(activeVal) ?? false)
+                || (rp.badge?.localizedCaseInsensitiveContains(activeVal) ?? false)
+        }
+    }
+
     public var body: some View {
-        let rows = context.children(of: node)
+        let rows = filteredRows(context.children(of: node))
         let childContext = context.entering(node)
         if rows.isEmpty {
             if let emptyIdx = props.emptyStateIndex,
@@ -502,6 +671,7 @@ public struct HolmRecordRowView: View {
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(node: FlatResolvedNode, props: RecordRowProps, context: RenderContext) {
         self.node = node
@@ -513,12 +683,52 @@ public struct HolmRecordRowView: View {
         let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
         let usesCustomTheme = themeSpec != .default
         let rowAccent = usesCustomTheme ? theme.accentColor : context.accentColor
+        let badgeTone = HolmToneExprEvaluator.evaluate(
+            node.toneExpr,
+            values: props.fieldValues.merging(["title": props.title, "badge": props.badge ?? ""]) { a, _ in a },
+            fallback: props.badgeTone ?? .accent
+        )
         let badgeColor = usesCustomTheme
-            ? DesignTokens.toneColor(props.badgeTone ?? .accent, theme: theme)
-            : DesignTokens.toneColor(props.badgeTone ?? .accent, accent: context.accentColor)
-        let rowRadius = usesCustomTheme ? theme.radiusSM : DesignTokens.Radius.sm
+            ? DesignTokens.toneColor(badgeTone, theme: theme)
+            : DesignTokens.toneColor(badgeTone, accent: context.accentColor)
+        let rowRadius: CGFloat = switch props.variant ?? .list {
+        case .bubble: 18
+        case .card: usesCustomTheme ? theme.radiusMD : DesignTokens.Radius.md
+        case .ticket: 4
+        case .compact: max(4, (usesCustomTheme ? theme.radiusSM : DesignTokens.Radius.sm) - 2)
+        case .list: usesCustomTheme ? theme.radiusSM : DesignTokens.Radius.sm
+        }
+        let verticalPad: CGFloat = (props.variant == .compact) ? 5 : DesignTokens.Spacing.sm
 
-        let rowContent = VStack(alignment: .leading, spacing: 6) {
+        let rowContent: AnyView = if let layout = props.cardLayout {
+            AnyView(
+                HolmMicroAtomView(
+                    root: layout,
+                    fieldValues: props.fieldValues.merging([
+                        "title": props.title,
+                        "subtitle": props.subtitle ?? "",
+                        "trailing": props.trailing ?? "",
+                        "badge": props.badge ?? "",
+                    ]) { a, _ in a },
+                    fallbackTone: badgeTone,
+                    thumbnailLoader: context.store.localMediaCache.map { c in { id in c.loadThumbnailData(attachmentId: id) } }
+                )
+                .padding(.horizontal, DesignTokens.Spacing.md)
+                .padding(.vertical, verticalPad)
+                .background(
+                    usesCustomTheme ? theme.subtleColor : DesignTokens.surfaceBackground.opacity(0.55),
+                    in: RoundedRectangle(cornerRadius: rowRadius)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: rowRadius)
+                        .strokeBorder(
+                            usesCustomTheme ? theme.borderColor.opacity(0.65) : .clear,
+                            lineWidth: usesCustomTheme ? max(0.75, min(theme.borderWidth, 1.5)) : 0
+                        )
+                )
+            )
+        } else {
+            AnyView(VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: DesignTokens.Spacing.sm) {
                 if let icon = props.icon {
                     Image(systemName: IconRegistry.symbolName(for: icon))
@@ -600,7 +810,7 @@ public struct HolmRecordRowView: View {
             }
         }
         .padding(.horizontal, DesignTokens.Spacing.md)
-        .padding(.vertical, DesignTokens.Spacing.sm)
+        .padding(.vertical, verticalPad)
         .background(
             usesCustomTheme ? theme.subtleColor : DesignTokens.surfaceBackground.opacity(0.55),
             in: RoundedRectangle(cornerRadius: rowRadius)
@@ -608,10 +818,13 @@ public struct HolmRecordRowView: View {
         .overlay(
             RoundedRectangle(cornerRadius: rowRadius)
                 .strokeBorder(
-                    usesCustomTheme ? theme.borderColor.opacity(themeSpec.style == .swissBrutal || themeSpec.style == .einkMono ? 0.9 : 0.55) : .clear,
-                    lineWidth: usesCustomTheme ? max(0.75, min(theme.borderWidth, 1.5)) : 0
+                    usesCustomTheme ? theme.borderColor.opacity(themeSpec.style == .swissBrutal || themeSpec.style == .einkMono ? 0.9 : 0.55) : (props.variant == .ticket ? badgeColor.opacity(0.45) : .clear),
+                    style: props.variant == .ticket
+                        ? StrokeStyle(lineWidth: 1, dash: [4, 3])
+                        : StrokeStyle(lineWidth: usesCustomTheme ? max(0.75, min(theme.borderWidth, 1.5)) : 0)
                 )
-        )
+        ))
+        }
 
         rowContent
             .contentShape(Rectangle())
@@ -657,6 +870,7 @@ public struct HolmEmptyStateView: View {
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(props: EmptyStateProps, context: RenderContext) {
         self.props = props
@@ -721,6 +935,7 @@ public struct HolmTextView: View {
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(props: TextProps, context: RenderContext) {
         self.props = props
