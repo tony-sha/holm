@@ -8,14 +8,42 @@ public struct HolmIOSRootView: View {
     @Bindable public var appModel: HolmAppModel
     @State private var navigationPath: [String] = []
     @State private var pendingOpenSettings: Bool = false
+    @State private var isTodaySpacePresented: Bool = false
+    @State private var isRoutineInboxPresented: Bool = false
+    @State private var todaySpaceStore: TodaySpaceStore?
+    @State private var routineInboxStore: RoutineInboxStore?
 
     public init(appModel: HolmAppModel) {
         self.appModel = appModel
     }
 
+    private func ensureV060Stores() {
+        if todaySpaceStore == nil {
+            todaySpaceStore = TodaySpaceStore(engine: appModel.engineService.client)
+        }
+        if routineInboxStore == nil {
+            routineInboxStore = RoutineInboxStore(
+                engine: appModel.engineService.client,
+                reminderScheduler: appModel.reminderScheduler
+            )
+        }
+    }
+
     public var body: some View {
         NavigationStack(path: $navigationPath) {
-            HolmHubListView(appModel: appModel)
+            HolmHubListView(
+                appModel: appModel,
+                isTodaySpaceActive: isTodaySpacePresented,
+                unreadBriefingCount: routineInboxStore?.unreadCount ?? 0,
+                onOpenTodaySpace: {
+                    ensureV060Stores()
+                    isTodaySpacePresented = true
+                },
+                onOpenRoutineInbox: {
+                    ensureV060Stores()
+                    isRoutineInboxPresented = true
+                }
+            )
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         if let syncCoordinator = appModel.syncCoordinator {
@@ -148,6 +176,16 @@ public struct HolmIOSRootView: View {
                                             Label(
                                                 isEnglish ? "Reminders…" : "提醒设置…",
                                                 systemImage: "bell.badge"
+                                            )
+                                        }
+
+                                        Button {
+                                            ensureV060Stores()
+                                            isRoutineInboxPresented = true
+                                        } label: {
+                                            Label(
+                                                isEnglish ? "Routine Briefings…" : "例行简报箱…",
+                                                systemImage: "tray.full"
                                             )
                                         }
 
@@ -324,6 +362,78 @@ public struct HolmIOSRootView: View {
                     appModel.isSyncSettingsPresented = false
                 }
             }
+        }
+        .sheet(isPresented: $isTodaySpacePresented) {
+            if let todayStore = todaySpaceStore {
+                NavigationStack {
+                    TodaySpaceView(
+                        store: todayStore,
+                        islands: appModel.store.islands.map {
+                            SeedLocalizationOverlay.localizedSummary($0, language: appModel.appLanguage)
+                        },
+                        onSelectIsland: { islandId in
+                            isTodaySpacePresented = false
+                            Task {
+                                await appModel.selectIsland(islandId)
+                                navigationPath = [islandId]
+                            }
+                        },
+                        onOpenRoutineInbox: {
+                            isTodaySpacePresented = false
+                            ensureV060Stores()
+                            isRoutineInboxPresented = true
+                        },
+                        onCreateIsland: {
+                            isTodaySpacePresented = false
+                            Task { await appModel.openShaperForNewIsland() }
+                        }
+                    )
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(appModel.appLanguage.isEnglish() ? "Done" : "完成") {
+                                isTodaySpacePresented = false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $isRoutineInboxPresented) {
+            if let routineStore = routineInboxStore {
+                RoutineInboxView(
+                    store: routineStore,
+                    islands: appModel.store.islands.map {
+                        SeedLocalizationOverlay.localizedSummary($0, language: appModel.appLanguage)
+                    },
+                    onPreviewAdjustment: { run in
+                        isRoutineInboxPresented = false
+                        Task {
+                            if let islandId = run.islandId {
+                                await appModel.selectIsland(islandId)
+                            }
+                            await appModel.openShaperForCurrentIsland(suggestedPrompt: run.summaryMarkdown)
+                        }
+                    },
+                    onOpenIsland: { islandId in
+                        isRoutineInboxPresented = false
+                        Task {
+                            await appModel.selectIsland(islandId)
+                            navigationPath = [islandId]
+                        }
+                    },
+                    onClose: {
+                        isRoutineInboxPresented = false
+                    }
+                )
+            }
+        }
+        .task {
+            ensureV060Stores()
+            await routineInboxStore?.refresh()
+        }
+        .onChange(of: appModel.store.islands.map(\.islandId)) { _, _ in
+            todaySpaceStore?.reconcileWithAvailableIslands(appModel.store.islands)
+            Task { await appModel.reminderScheduler.reconcile(reason: .rulesChanged("islands")) }
         }
         .confirmationDialog(
             deleteIslandDialogTitle,

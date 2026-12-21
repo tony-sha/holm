@@ -123,6 +123,20 @@ public actor HolmAgentSession {
         pendingAttachmentId = nil
     }
 
+    /// Builds a deterministic `PatchOp::UiInsertNode` sandbox preview to pin an inline mini-widget
+    /// onto an island's home view. Zero silent writes — human confirmation applies it in `✨ 塑岛`.
+    public nonisolated func preparePinMiniWidget(
+        islandId: String,
+        payload: MiniWidgetPayload,
+        locale: String = "zh-Hans"
+    ) throws -> PinMiniWidgetSandboxPreview {
+        try MiniWidgetPinBuilder.preparePinMiniWidget(
+            islandId: islandId,
+            payload: payload,
+            locale: locale
+        )
+    }
+
     // MARK: - Main Event Stream Execution
 
     public func run(
@@ -798,12 +812,23 @@ public actor HolmAgentSession {
                     stalledOut = true
                 }
 
+                let miniWidget = Self.extractMiniWidget(
+                    toolName: call.name,
+                    output: output,
+                    targetIslandId: routedIslandId ?? context.activeIslandId,
+                    locale: context.locale
+                )
+                if let miniWidget {
+                    continuation.yield(.miniWidgetReady(miniWidget))
+                }
+
                 // Append tool result in active wire format & persist safely.
                 let uiMeta = AgentUiMeta(
                     attachmentIds: pendingAttachmentId.map { [$0] },
                     previewId: output.previewId,
                     undoToken: output.undoToken,
-                    routedIslandId: routedFromOtherIsland ? routedIslandId : nil
+                    routedIslandId: routedFromOtherIsland ? routedIslandId : nil,
+                    miniWidget: miniWidget
                 ).sanitizedJson()
 
                 if useJsonProtocol {
@@ -976,9 +1001,13 @@ public actor HolmAgentSession {
         uiMetaJson: String? = nil
     ) async {
         guard let sessionId else { return }
-        // Guard against any accidental base64/data-URL leak into persisted ui_meta_json.
+        // Guard against oversized payloads or accidental base64/data-URL leaks into persisted ui_meta_json.
         let safeMeta: String?
-        if let uiMetaJson, !uiMetaJson.contains("data:image"), !uiMetaJson.contains("base64,") {
+        if let uiMetaJson,
+           uiMetaJson.utf8.count < MiniWidgetPayload.maxUiMetaBytes,
+           !uiMetaJson.lowercased().contains("data:image"),
+           !uiMetaJson.lowercased().contains("base64,")
+        {
             safeMeta = uiMetaJson
         } else {
             safeMeta = nil
@@ -1061,6 +1090,31 @@ public actor HolmAgentSession {
         case "sync_markdown": .syncMarkdown
         default: .batchMutation
         }
+    }
+
+    private static func extractMiniWidget(
+        toolName: String,
+        output: AgentToolOutputModel,
+        targetIslandId: String?,
+        locale: String
+    ) -> MiniWidgetPayload? {
+        guard output.ok else { return nil }
+        if let dict = parseJsonDict(output.payloadJson),
+           let rawWidget = dict["mini_widget"] as? [String: Any],
+           let data = try? JSONSerialization.data(withJSONObject: rawWidget),
+           let str = String(data: data, encoding: .utf8),
+           let decoded = MiniWidgetPayload.decodeSafe(from: str)
+        {
+            return decoded
+        }
+        if toolName == "aggregate_records", let targetIslandId, !targetIslandId.isEmpty {
+            return MiniWidgetPayload.fromAggregateResult(
+                islandId: targetIslandId,
+                payloadJson: output.payloadJson,
+                locale: locale
+            )
+        }
+        return nil
     }
 
     private static func parseJsonDict(_ json: String) -> [String: Any]? {

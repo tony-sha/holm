@@ -7,17 +7,68 @@ import SwiftUI
 /// and `⌘K` Command Palette overlay.
 public struct HolmMacRootView: View {
     @Bindable public var appModel: HolmAppModel
+    @State private var isShowingTodaySpace: Bool = false
+    @State private var isRoutineInboxPresented: Bool = false
+    @State private var todaySpaceStore: TodaySpaceStore?
+    @State private var routineInboxStore: RoutineInboxStore?
 
     public init(appModel: HolmAppModel) {
         self.appModel = appModel
     }
 
+    private func ensureV060Stores() {
+        if todaySpaceStore == nil {
+            todaySpaceStore = TodaySpaceStore(engine: appModel.engineService.client)
+        }
+        if routineInboxStore == nil {
+            routineInboxStore = RoutineInboxStore(
+                engine: appModel.engineService.client,
+                reminderScheduler: appModel.reminderScheduler
+            )
+        }
+    }
+
     public var body: some View {
         ZStack {
             NavigationSplitView {
-                HolmHubListView(appModel: appModel)
-                    .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 320)
+                HolmHubListView(
+                    appModel: appModel,
+                    isTodaySpaceActive: isShowingTodaySpace,
+                    unreadBriefingCount: routineInboxStore?.unreadCount ?? 0,
+                    onOpenTodaySpace: {
+                        ensureV060Stores()
+                        isShowingTodaySpace = true
+                    },
+                    onOpenRoutineInbox: {
+                        ensureV060Stores()
+                        isRoutineInboxPresented = true
+                    },
+                    onSelectIsland: { _ in
+                        isShowingTodaySpace = false
+                    }
+                )
+                .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 320)
             } detail: {
+                if isShowingTodaySpace, let todayStore = todaySpaceStore {
+                    TodaySpaceView(
+                        store: todayStore,
+                        islands: appModel.store.islands.map {
+                            SeedLocalizationOverlay.localizedSummary($0, language: appModel.appLanguage)
+                        },
+                        onSelectIsland: { islandId in
+                            isShowingTodaySpace = false
+                            Task { await appModel.selectIsland(islandId) }
+                        },
+                        onOpenRoutineInbox: {
+                            ensureV060Stores()
+                            isRoutineInboxPresented = true
+                        },
+                        onCreateIsland: {
+                            isShowingTodaySpace = false
+                            Task { await appModel.openShaperForNewIsland() }
+                        }
+                    )
+                } else {
                 IslandDetailContainer(appModel: appModel)
                     .toolbar {
                         ToolbarItemGroup(placement: .automatic) {
@@ -159,6 +210,16 @@ public struct HolmMacRootView: View {
                                 }
 
                                 Button {
+                                    ensureV060Stores()
+                                    isRoutineInboxPresented = true
+                                } label: {
+                                    Label(
+                                        isEnglish ? "Routine Briefings…" : "例行简报箱…",
+                                        systemImage: "tray.full"
+                                    )
+                                }
+
+                                Button {
                                     Task { await appModel.openCrossIslandGrants() }
                                 } label: {
                                     Label(
@@ -274,6 +335,7 @@ public struct HolmMacRootView: View {
                             .help(isEnglish ? "Appearance, reminders, links, history, sync, preferences, and island actions" : "外观主题、提醒设置、跨岛联动、版本历史、同步、偏好设置与小岛操作")
                         }
                     }
+                }
             }
             .inspector(isPresented: $appModel.isShaperPresented) {
                 let req = appModel.shaperRequest
@@ -459,6 +521,43 @@ public struct HolmMacRootView: View {
                 }
                 .frame(minWidth: 580, minHeight: 540)
             }
+        }
+        .sheet(isPresented: $isRoutineInboxPresented) {
+            if let routineStore = routineInboxStore {
+                RoutineInboxView(
+                    store: routineStore,
+                    islands: appModel.store.islands.map {
+                        SeedLocalizationOverlay.localizedSummary($0, language: appModel.appLanguage)
+                    },
+                    onPreviewAdjustment: { run in
+                        isRoutineInboxPresented = false
+                        isShowingTodaySpace = false
+                        Task {
+                            if let islandId = run.islandId {
+                                await appModel.selectIsland(islandId)
+                            }
+                            await appModel.openShaperForCurrentIsland(suggestedPrompt: run.summaryMarkdown)
+                        }
+                    },
+                    onOpenIsland: { islandId in
+                        isRoutineInboxPresented = false
+                        isShowingTodaySpace = false
+                        Task { await appModel.selectIsland(islandId) }
+                    },
+                    onClose: {
+                        isRoutineInboxPresented = false
+                    }
+                )
+                .frame(minWidth: 520, minHeight: 500)
+            }
+        }
+        .task {
+            ensureV060Stores()
+            await routineInboxStore?.refresh()
+        }
+        .onChange(of: appModel.store.islands.map(\.islandId)) { _, _ in
+            todaySpaceStore?.reconcileWithAvailableIslands(appModel.store.islands)
+            Task { await appModel.reminderScheduler.reconcile(reason: .rulesChanged("islands")) }
         }
         .confirmationDialog(
             deleteIslandDialogTitle,

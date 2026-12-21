@@ -60,6 +60,7 @@ public struct AgentConversationBubble: Sendable, Equatable, Identifiable {
     public let role: Role
     public let text: String
     public let hasAttachment: Bool
+    public let miniWidget: MiniWidgetPayload?
     public let createdAtMs: Int64
 
     public init(
@@ -67,12 +68,14 @@ public struct AgentConversationBubble: Sendable, Equatable, Identifiable {
         role: Role,
         text: String,
         hasAttachment: Bool = false,
+        miniWidget: MiniWidgetPayload? = nil,
         createdAtMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
     ) {
         self.id = id
         self.role = role
         self.text = text
         self.hasAttachment = hasAttachment
+        self.miniWidget = miniWidget
         self.createdAtMs = createdAtMs
     }
 }
@@ -143,6 +146,9 @@ public final class AgentTalkController {
     public private(set) var pendingBatchProposal: AgentBatchProposal?
     public private(set) var pendingFieldAddition: AgentFieldAdditionProposal?
     public private(set) var activePreviewProposal: AgentPreviewProposal?
+    public private(set) var activeMiniWidget: MiniWidgetPayload?
+    public private(set) var lastPinnedPreview: PinMiniWidgetSandboxPreview?
+    public private(set) var isPinningMiniWidget: Bool = false
     public private(set) var livePreviewTheme: HolmThemeSpec?
     public private(set) var focusedTarget: AgentFocusTarget?
 
@@ -173,6 +179,7 @@ public final class AgentTalkController {
     private var voiceBaseText: String = ""
     private var runEmittedUndoForAddRecord: Bool = false
     private var runEmittedPreviewOrModal: Bool = false
+    private var runLatestMiniWidget: MiniWidgetPayload?
 
     public init(
         session: HolmAgentSession,
@@ -196,7 +203,7 @@ public final class AgentTalkController {
     }
 
     public var hasCollapsedAnswerCapsule: Bool {
-        !isAnswerExpanded && !(lastAnswerText ?? "").isEmpty && !isRunning
+        !isAnswerExpanded && (!(lastAnswerText ?? "").isEmpty || activeMiniWidget != nil) && !isRunning
     }
 
     // MARK: - Island & Session Lifecycle
@@ -213,6 +220,8 @@ public final class AgentTalkController {
         }
         isAnswerExpanded = false
         lastAnswerText = nil
+        activeMiniWidget = nil
+        runLatestMiniWidget = nil
         steps = []
         isStepsExpanded = false
         streamingReply = ""
@@ -224,11 +233,17 @@ public final class AgentTalkController {
     public func restoreHistory(for islandId: String?) async {
         let (_, messages) = await session.restoreSession(islandId: islandId)
         var restored: [AgentConversationBubble] = []
+        var pendingToolWidget: MiniWidgetPayload?
         for msg in messages {
             let trimmed = msg.contentText.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { continue }
             switch msg.role {
+            case "tool":
+                if let w = AgentUiMeta.decode(from: msg.uiMetaJson)?.miniWidget {
+                    pendingToolWidget = w
+                }
             case "user":
+                pendingToolWidget = nil
+                guard !trimmed.isEmpty else { continue }
                 let isSteer = msg.uiMetaJson?.contains("\"steering\"") == true
                 restored.append(
                     AgentConversationBubble(
@@ -240,15 +255,20 @@ public final class AgentTalkController {
                     )
                 )
             case "assistant":
+                guard !trimmed.isEmpty else { continue }
                 // Skip raw JSON tool protocol echoes so users never see technical payloads.
                 if JsonProtocolCodec.looksLikeJsonEnvelope(trimmed) {
                     continue
                 }
+                let decodedMeta = AgentUiMeta.decode(from: msg.uiMetaJson)
+                let attachedWidget = decodedMeta?.miniWidget ?? pendingToolWidget
+                pendingToolWidget = nil
                 restored.append(
                     AgentConversationBubble(
                         id: msg.messageId,
                         role: .assistant,
                         text: trimmed,
+                        miniWidget: attachedWidget,
                         createdAtMs: msg.createdAt
                     )
                 )
@@ -275,6 +295,9 @@ public final class AgentTalkController {
         pendingBatchProposal = nil
         pendingFieldAddition = nil
         activePreviewProposal = nil
+        activeMiniWidget = nil
+        runLatestMiniWidget = nil
+        lastPinnedPreview = nil
         livePreviewTheme = nil
         transcript = []
         clearPendingImage()
@@ -304,8 +327,38 @@ public final class AgentTalkController {
     }
 
     public func reopenLastAnswer() {
-        guard !(lastAnswerText ?? "").isEmpty else { return }
+        guard !(lastAnswerText ?? "").isEmpty || activeMiniWidget != nil else { return }
         isAnswerExpanded = true
+    }
+
+    /// Deterministically prepares a `PatchOp::UiInsertNode` sandbox preview for `payload`
+    /// and smoothly opens the `✨ 塑岛` drawer/sheet for human confirmation (reversible anytime).
+    @discardableResult
+    public func pinMiniWidget(_ payload: MiniWidgetPayload) -> PinMiniWidgetSandboxPreview? {
+        guard !isPinningMiniWidget else { return nil }
+        isPinningMiniWidget = true
+        defer { isPinningMiniWidget = false }
+
+        do {
+            let preview = try session.preparePinMiniWidget(
+                islandId: payload.targetIslandId,
+                payload: payload,
+                locale: currentLocaleTag
+            )
+            let proposal = preview.asAgentPreviewProposal()
+            lastPinnedPreview = preview
+            activePreviewProposal = proposal
+            noticeBanner = HolmKitL10n.isEnglish()
+                ? "Preview ready — confirm in Shape to pin it."
+                : "预览已准备好，请在「塑岛」里确认应用，可随时撤回。"
+            isOfflineNotice = false
+            onOpenShaperDrawer?(proposal)
+            return preview
+        } catch {
+            noticeBanner = error.localizedDescription
+            isOfflineNotice = false
+            return nil
+        }
     }
 
     public func dismissNotice() {
@@ -685,6 +738,7 @@ public final class AgentTalkController {
         currentStatusLabel = HolmKitL10n.isEnglish() ? "Thinking…" : "正在理解你的意思…"
         runEmittedUndoForAddRecord = false
         runEmittedPreviewOrModal = openDrawerIfNeeded
+        runLatestMiniWidget = nil
 
         transcript.append(
             AgentConversationBubble(
@@ -773,6 +827,11 @@ public final class AgentTalkController {
             runEmittedPreviewOrModal = true
             pendingFieldAddition = proposal
 
+        case let .miniWidgetReady(widget):
+            runLatestMiniWidget = widget
+            activeMiniWidget = widget
+            isAnswerExpanded = true
+
         case let .compactionApplied(_, humanNotice):
             noticeBanner = humanNotice
             isOfflineNotice = false
@@ -797,15 +856,27 @@ public final class AgentTalkController {
 
             switch reason {
             case .completed:
-                if !displayFinal.isEmpty {
-                    transcript.append(AgentConversationBubble(role: .assistant, text: displayFinal))
+                let widgetForTurn = runLatestMiniWidget
+                runLatestMiniWidget = nil
+                if !displayFinal.isEmpty || widgetForTurn != nil {
+                    transcript.append(
+                        AgentConversationBubble(
+                            role: .assistant,
+                            text: displayFinal,
+                            miniWidget: widgetForTurn
+                        )
+                    )
                 }
                 // Design v3 UE #4: Pure record capture clears input and stays out of canvas height (only 4s Toast).
-                if runEmittedUndoForAddRecord && !runEmittedPreviewOrModal {
+                if runEmittedUndoForAddRecord && !runEmittedPreviewOrModal && widgetForTurn == nil {
                     isAnswerExpanded = false
                     lastAnswerText = nil
-                } else if !displayFinal.isEmpty && !runEmittedPreviewOrModal {
-                    lastAnswerText = displayFinal
+                    activeMiniWidget = nil
+                } else if (!displayFinal.isEmpty || widgetForTurn != nil) && !runEmittedPreviewOrModal {
+                    lastAnswerText = displayFinal.isEmpty ? nil : displayFinal
+                    if let widgetForTurn {
+                        activeMiniWidget = widgetForTurn
+                    }
                     isAnswerExpanded = true
                 }
 
@@ -979,8 +1050,13 @@ public struct AgentTalkBarView: View {
 
     @ViewBuilder
     private var floatingUpperCards: some View {
-        if controller.isAnswerExpanded, let answer = controller.lastAnswerText, !answer.isEmpty {
-            answerCard(answer)
+        if controller.isAnswerExpanded,
+           let answer = controller.lastAnswerText, !answer.isEmpty
+        {
+            answerCard(answer, miniWidget: controller.activeMiniWidget)
+                .transition(.opacity.combined(with: .move(edge: style == .floatingCapsule ? .bottom : .top)))
+        } else if controller.isAnswerExpanded, let widget = controller.activeMiniWidget {
+            answerCard("", miniWidget: widget)
                 .transition(.opacity.combined(with: .move(edge: style == .floatingCapsule ? .bottom : .top)))
         } else if controller.hasCollapsedAnswerCapsule {
             Button {
@@ -1275,32 +1351,52 @@ public struct AgentTalkBarView: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(DesignTokens.subtleBorder, lineWidth: 1))
     }
 
-    private func answerCard(_ answer: String) -> some View {
-        HStack(alignment: .top, spacing: DesignTokens.Spacing.sm) {
-            Image(systemName: "sparkles")
-                .font(.caption)
-                .foregroundStyle(accentColor)
-                .padding(.top, 2)
+    private func answerCard(_ answer: String, miniWidget: MiniWidgetPayload? = nil) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            HStack(alignment: .top, spacing: DesignTokens.Spacing.sm) {
+                Image(systemName: "sparkles")
+                    .font(.caption)
+                    .foregroundStyle(accentColor)
+                    .padding(.top, 2)
 
-            Text(answer)
-                .font(.callout)
-                .foregroundStyle(.primary)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Button {
-                HolmReducedMotion.perform(.easeOut(duration: 0.16), reduceMotion: reduceMotion) {
-                    controller.collapseAnswerCard()
+                if !answer.isEmpty {
+                    Text(answer)
+                        .font(.callout)
+                        .foregroundStyle(.primary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Text(isEnglish ? "Quick view from your records" : "根据记录生成的即时视图")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(4)
+
+                Button {
+                    HolmReducedMotion.perform(.easeOut(duration: 0.16), reduceMotion: reduceMotion) {
+                        controller.collapseAnswerCard()
+                    }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(4)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isEnglish ? "Collapse answer" : "收起问答")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isEnglish ? "Collapse answer" : "收起问答")
+
+            if let miniWidget {
+                MiniWidgetBubbleView(
+                    payload: miniWidget,
+                    accentColor: accentColor,
+                    isPinning: controller.isPinningMiniWidget,
+                    onPin: { payload in
+                        controller.pinMiniWidget(payload)
+                    }
+                )
+            }
         }
         .padding(DesignTokens.Spacing.md)
         .background(DesignTokens.cardBackground, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.md))

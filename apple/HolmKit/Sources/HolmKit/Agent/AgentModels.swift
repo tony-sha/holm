@@ -318,6 +318,7 @@ public enum AgentEvent: Sendable, Equatable {
     case undoAvailable(AgentUndoNotice)
     case batchProposalReady(AgentBatchProposal)
     case fieldAdditionProposalReady(AgentFieldAdditionProposal)
+    case miniWidgetReady(MiniWidgetPayload)
     case compactionApplied(savedTokens: Int, humanNotice: String)
     case notice(humanMessage: String)
     case turnEnd(turnIndex: Int, toolCallCount: Int)
@@ -378,6 +379,8 @@ public enum AgentStatusCopy {
             return isEn ? "Drafting a new island…" : "正在起草新小岛预览…"
         case "dry_run_preview":
             return isEn ? "Checking how this looks with your data…" : "正在用你的真实数据试跑预览…"
+        case "pin_mini_widget":
+            return isEn ? "Preparing a card preview for your home page…" : "正在准备钉到首页的预览…"
         case "list_revisions":
             return isEn ? "Looking through past versions…" : "正在翻看历史版本…"
         case "preview_rollback":
@@ -417,7 +420,7 @@ public enum AgentStatusCopy {
             return isEn ? "To-do completed" : "已完成待办"
         case "schedule_reminder":
             return isEn ? "Reminder set" : "已设好提醒"
-        case "set_theme", "apply_layout_tweak", "patch_island", "create_island", "preview_rollback":
+        case "set_theme", "apply_layout_tweak", "patch_island", "create_island", "preview_rollback", "pin_mini_widget":
             return isEn ? "Preview ready" : "预览已准备好"
         case "propose_batch_mutation", "export_html", "sync_markdown":
             return isEn ? "Ready for your confirmation" : "等待你确认后执行"
@@ -637,6 +640,649 @@ public struct SmartFormFillOutput: Sendable, Equatable, Codable {
     }
 }
 
+// MARK: - Inline Mini-Widget & Deterministic Pin to Home (IR v1.0, zero WebView, zero base64)
+
+public enum MiniWidgetKind: String, Sendable, Equatable, Hashable, Codable {
+    case metricCard = "metric_card"
+    case visualPlot = "visual_plot"
+    case progressBar = "progress_bar"
+}
+
+public struct MiniWidgetPlotPoint: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public var id: String { "\(x)#\(y)" }
+    public let x: String
+    public let y: Double
+    public let label: String?
+
+    public init(x: String, y: Double, label: String? = nil) {
+        self.x = x
+        self.y = y
+        self.label = label
+    }
+}
+
+public struct MiniWidgetMetricSnapshot: Sendable, Equatable, Hashable, Codable {
+    public let label: String
+    public let value: String
+    public let subtitle: String?
+    public let tone: SemanticTone
+
+    public init(label: String, value: String, subtitle: String? = nil, tone: SemanticTone = .accent) {
+        self.label = label
+        self.value = value
+        self.subtitle = subtitle
+        self.tone = tone
+    }
+}
+
+public struct MiniWidgetPlotSnapshot: Sendable, Equatable, Hashable, Codable {
+    public let mark: String
+    public let points: [MiniWidgetPlotPoint]
+    public let referenceValue: Double?
+    public let referenceLabel: String?
+    public let yLabel: String?
+    public let tone: SemanticTone
+
+    public init(
+        mark: String = "bar",
+        points: [MiniWidgetPlotPoint],
+        referenceValue: Double? = nil,
+        referenceLabel: String? = nil,
+        yLabel: String? = nil,
+        tone: SemanticTone = .accent
+    ) {
+        self.mark = mark
+        self.points = points
+        self.referenceValue = referenceValue
+        self.referenceLabel = referenceLabel
+        self.yLabel = yLabel
+        self.tone = tone
+    }
+}
+
+public struct MiniWidgetProgressSnapshot: Sendable, Equatable, Hashable, Codable {
+    public let label: String
+    public let current: Double
+    public let target: Double
+    public let subtitle: String?
+    public let tone: SemanticTone
+
+    public var ratio: Double {
+        guard target > 0, current.isFinite, target.isFinite else { return 0 }
+        return min(max(current / target, 0), 1)
+    }
+
+    public init(
+        label: String,
+        current: Double,
+        target: Double,
+        subtitle: String? = nil,
+        tone: SemanticTone = .accent
+    ) {
+        self.label = label
+        self.current = current
+        self.target = target
+        self.subtitle = subtitle
+        self.tone = tone
+    }
+}
+
+/// Declarative inline mini-widget payload matching Rust `holm_agent_bridge::pin_widget::MiniWidgetPayload`.
+/// Persisted in `agent_messages.ui_meta_json` (`< 65_536 B`, strictly zero base64 or `attachment_id`).
+public struct MiniWidgetPayload: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public static let maxUiMetaBytes: Int = 65_536
+    public static let maxRoutineWidgetBytes: Int = 8_192
+
+    public var id: String { "\(targetIslandId)::\(widgetKind.rawValue)::\(title)" }
+    public let widgetKind: MiniWidgetKind
+    public let targetIslandId: String
+    public let title: String
+    public let suggestedQueryId: String?
+    public let suggestedQueryJson: String?
+    public let previewNodeJson: String
+    public let pinNodeJson: String
+
+    public init(
+        widgetKind: MiniWidgetKind,
+        targetIslandId: String,
+        title: String,
+        suggestedQueryId: String? = nil,
+        suggestedQueryJson: String? = nil,
+        previewNodeJson: String,
+        pinNodeJson: String
+    ) {
+        self.widgetKind = widgetKind
+        self.targetIslandId = targetIslandId
+        self.title = title
+        self.suggestedQueryId = suggestedQueryId
+        self.suggestedQueryJson = suggestedQueryJson
+        self.previewNodeJson = previewNodeJson
+        self.pinNodeJson = pinNodeJson
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case widgetKind = "widget_kind"
+        case targetIslandId = "target_island_id"
+        case title
+        case suggestedQueryId = "suggested_query_id"
+        case suggestedQuery = "suggested_query"
+        case previewNode = "preview_node"
+        case pinNode = "pin_node"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        widgetKind = try container.decode(MiniWidgetKind.self, forKey: .widgetKind)
+        targetIslandId = try container.decode(String.self, forKey: .targetIslandId)
+        title = try container.decode(String.self, forKey: .title)
+        suggestedQueryId = try container.decodeIfPresent(String.self, forKey: .suggestedQueryId)
+        if let rawQuery = try container.decodeIfPresent(RawJsonValue.self, forKey: .suggestedQuery) {
+            suggestedQueryJson = rawQuery.canonicalJsonString()
+        } else {
+            suggestedQueryJson = nil
+        }
+        let rawPreview = try container.decode(RawJsonValue.self, forKey: .previewNode)
+        previewNodeJson = rawPreview.canonicalJsonString() ?? "{}"
+        let rawPin = try container.decode(RawJsonValue.self, forKey: .pinNode)
+        pinNodeJson = rawPin.canonicalJsonString() ?? "{}"
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(widgetKind, forKey: .widgetKind)
+        try container.encode(targetIslandId, forKey: .targetIslandId)
+        try container.encode(title, forKey: .title)
+        try container.encodeIfPresent(suggestedQueryId, forKey: .suggestedQueryId)
+        if let suggestedQueryJson, let raw = RawJsonValue.parse(suggestedQueryJson) {
+            try container.encode(raw, forKey: .suggestedQuery)
+        }
+        try container.encode(RawJsonValue.parse(previewNodeJson) ?? .object([:]), forKey: .previewNode)
+        try container.encode(RawJsonValue.parse(pinNodeJson) ?? .object([:]), forKey: .pinNode)
+    }
+
+    /// Strict safety validation: enforces UTF-8 byte cap and forbids base64, data URLs, and attachment IDs.
+    public func isSafe(maxBytes: Int = MiniWidgetPayload.maxUiMetaBytes) -> Bool {
+        guard !targetIslandId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let encoded = canonicalJson()
+        else {
+            return false
+        }
+        return Self.isSafeJsonString(encoded, maxBytes: maxBytes)
+    }
+
+    public static func isSafeJsonString(_ json: String, maxBytes: Int = MiniWidgetPayload.maxUiMetaBytes) -> Bool {
+        guard json.utf8.count < maxBytes else { return false }
+        let lower = json.lowercased()
+        if lower.contains("data:image/") || lower.contains(";base64,") || lower.contains("base64,") {
+            return false
+        }
+        if lower.contains("\"attachment_id\"")
+            || lower.contains("\"base_attachment_id\"")
+            || lower.contains("\"cover_attachment_id\"")
+        {
+            return false
+        }
+        return true
+    }
+
+    public func canonicalJson() -> String? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(self),
+              let str = String(data: data, encoding: .utf8)
+        else {
+            return nil
+        }
+        return str
+    }
+
+    public static func decodeSafe(from json: String, maxBytes: Int = MiniWidgetPayload.maxUiMetaBytes) -> MiniWidgetPayload? {
+        guard isSafeJsonString(json, maxBytes: maxBytes),
+              let data = json.data(using: .utf8),
+              let payload = try? JSONDecoder().decode(MiniWidgetPayload.self, from: data),
+              payload.isSafe(maxBytes: maxBytes)
+        else {
+            return nil
+        }
+        return payload
+    }
+
+    /// Extracts scalar metric display data from `previewNodeJson` for zero-WebView rendering.
+    public var metricSnapshot: MiniWidgetMetricSnapshot {
+        let dict = Self.jsonDict(previewNodeJson) ?? [:]
+        let label = (dict["label"] as? String) ?? title
+        let value: String = {
+            if let s = dict["value"] as? String, !s.isEmpty { return s }
+            if let n = dict["value"] as? NSNumber {
+                return Self.formatCompactNumber(n.doubleValue)
+            }
+            if let s = dict["display_value"] as? String, !s.isEmpty { return s }
+            return "—"
+        }()
+        let subtitle = dict["subtitle"] as? String
+        let tone = Self.parseTone(dict["tone"] as? String)
+        return MiniWidgetMetricSnapshot(label: label, value: value, subtitle: subtitle, tone: tone)
+    }
+
+    /// Extracts scalar plot points from `previewNodeJson` for pure SwiftUI `Canvas` rendering.
+    public var plotSnapshot: MiniWidgetPlotSnapshot {
+        let dict = Self.jsonDict(previewNodeJson) ?? [:]
+        let mark = (dict["mark"] as? String) ?? "bar"
+        let yLabel = dict["y_label"] as? String
+        let tone = Self.parseTone(dict["tone"] as? String)
+
+        var points: [MiniWidgetPlotPoint] = []
+        if let rawPoints = dict["points"] as? [[String: Any]] {
+            for (idx, item) in rawPoints.prefix(32).enumerated() {
+                let x = (item["x"] as? String)
+                    ?? (item["label"] as? String)
+                    ?? "\(idx + 1)"
+                let y: Double = {
+                    if let n = item["y"] as? NSNumber { return n.doubleValue }
+                    if let n = item["value"] as? NSNumber { return n.doubleValue }
+                    return 0
+                }()
+                guard y.isFinite else { continue }
+                points.append(MiniWidgetPlotPoint(x: x, y: y, label: item["label"] as? String))
+            }
+        }
+
+        var refValue: Double?
+        var refLabel: String?
+        if let refs = dict["reference_lines"] as? [[String: Any]], let first = refs.first {
+            if let v = first["value"] as? NSNumber, v.doubleValue.isFinite {
+                refValue = v.doubleValue
+            }
+            refLabel = first["label"] as? String
+        }
+
+        return MiniWidgetPlotSnapshot(
+            mark: mark,
+            points: points,
+            referenceValue: refValue,
+            referenceLabel: refLabel,
+            yLabel: yLabel,
+            tone: tone
+        )
+    }
+
+    /// Extracts scalar progress bar state from `previewNodeJson`.
+    public var progressSnapshot: MiniWidgetProgressSnapshot {
+        let dict = Self.jsonDict(previewNodeJson) ?? [:]
+        let label = (dict["label"] as? String) ?? title
+        let current = (dict["current"] as? NSNumber)?.doubleValue
+            ?? (dict["value"] as? NSNumber)?.doubleValue
+            ?? 0
+        let target = max(0, (dict["target"] as? NSNumber)?.doubleValue ?? 100)
+        let subtitle = dict["subtitle"] as? String
+        let tone = Self.parseTone(dict["tone"] as? String)
+        return MiniWidgetProgressSnapshot(
+            label: label,
+            current: current.isFinite ? current : 0,
+            target: target.isFinite ? target : 100,
+            subtitle: subtitle,
+            tone: tone
+        )
+    }
+
+    /// Builds a scalar `MiniWidgetPayload` from an `aggregate_records` tool response JSON if numeric data exists.
+    public static func fromAggregateResult(
+        islandId: String,
+        payloadJson: String,
+        title: String? = nil,
+        locale: String = "zh-Hans"
+    ) -> MiniWidgetPayload? {
+        guard !islandId.isEmpty,
+              let dict = jsonDict(payloadJson)
+        else {
+            return nil
+        }
+
+        let isEn = locale.lowercased().hasPrefix("en")
+        let metricName = (dict["metric"] as? String)
+            ?? (dict["field"] as? String)
+            ?? (dict["op"] as? String)
+            ?? ""
+        let resolvedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            ? title!
+            : (metricName.isEmpty
+                ? (isEn ? "Summary" : "汇总统计")
+                : (isEn ? "\(metricName) Summary" : "\(metricName)汇总"))
+
+        // Case 1: grouped buckets -> visual_plot
+        if let buckets = dict["buckets"] as? [[String: Any]] ?? dict["groups"] as? [[String: Any]],
+           !buckets.isEmpty
+        {
+            var points: [[String: Any]] = []
+            for item in buckets.prefix(16) {
+                let x = (item["key"] as? String)
+                    ?? (item["label"] as? String)
+                    ?? (item["bucket"] as? String)
+                    ?? ""
+                guard !x.isEmpty,
+                      let v = (item["value"] as? NSNumber) ?? (item["count"] as? NSNumber),
+                      v.doubleValue.isFinite
+                else { continue }
+                points.append(["x": x, "y": v.doubleValue])
+            }
+            if !points.isEmpty {
+                let nodeId = "pin_plot_\(stableShortId(islandId + resolvedTitle))"
+                let previewObj: [String: Any] = [
+                    "id": nodeId,
+                    "type": "visual_plot",
+                    "mark": "bar",
+                    "title": resolvedTitle,
+                    "tone": "accent",
+                    "points": points,
+                ]
+                let pinObj: [String: Any] = [
+                    "id": nodeId,
+                    "type": "visual_plot",
+                    "mark": "bar",
+                    "title": resolvedTitle,
+                    "tone": "accent",
+                    "data": "queries.summary",
+                    "x": "key",
+                    "y": "value",
+                ]
+                guard let previewJson = serializeDict(previewObj),
+                      let pinJson = serializeDict(pinObj)
+                else { return nil }
+                let payload = MiniWidgetPayload(
+                    widgetKind: .visualPlot,
+                    targetIslandId: islandId,
+                    title: resolvedTitle,
+                    previewNodeJson: previewJson,
+                    pinNodeJson: pinJson
+                )
+                return payload.isSafe() ? payload : nil
+            }
+        }
+
+        // Case 2: scalar aggregate value -> metric_card
+        if let num = (dict["value"] as? NSNumber) ?? (dict["result"] as? NSNumber) ?? (dict["total"] as? NSNumber),
+           num.doubleValue.isFinite
+        {
+            let formatted = formatCompactNumber(num.doubleValue)
+            let count = (dict["count"] as? NSNumber)?.intValue
+            let subtitle: String? = count.map { isEn ? "Based on \($0) records" : "基于 \($0) 条记录" }
+            let nodeId = "pin_metric_\(stableShortId(islandId + resolvedTitle))"
+            var previewObj: [String: Any] = [
+                "id": nodeId,
+                "type": "metric_card",
+                "label": resolvedTitle,
+                "value": formatted,
+                "tone": "accent",
+            ]
+            if let subtitle { previewObj["subtitle"] = subtitle }
+            var pinObj: [String: Any] = [
+                "id": nodeId,
+                "type": "metric_card",
+                "label": resolvedTitle,
+                "value": formatted,
+                "tone": "accent",
+            ]
+            if let subtitle { pinObj["subtitle"] = subtitle }
+            guard let previewJson = serializeDict(previewObj),
+                  let pinJson = serializeDict(pinObj)
+            else { return nil }
+            let payload = MiniWidgetPayload(
+                widgetKind: .metricCard,
+                targetIslandId: islandId,
+                title: resolvedTitle,
+                previewNodeJson: previewJson,
+                pinNodeJson: pinJson
+            )
+            return payload.isSafe() ? payload : nil
+        }
+
+        return nil
+    }
+
+    private static func jsonDict(_ raw: String) -> [String: Any]? {
+        guard let data = raw.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        return obj
+    }
+
+    private static func serializeDict(_ dict: [String: Any]) -> String? {
+        guard let data = try? JSONSerialization.data(withJSONObject: dict, options: [.sortedKeys]),
+              let str = String(data: data, encoding: .utf8)
+        else { return nil }
+        return str
+    }
+
+    private static func parseTone(_ raw: String?) -> SemanticTone {
+        switch raw?.lowercased() {
+        case "positive": return .positive
+        case "warning": return .warning
+        case "danger", "critical": return .critical
+        case "neutral": return .neutral
+        default: return .accent
+        }
+    }
+
+    static func formatCompactNumber(_ value: Double) -> String {
+        guard value.isFinite else { return "—" }
+        if value.rounded() == value && abs(value) < 1_000_000_000 {
+            return String(Int64(value))
+        }
+        return String(format: "%.1f", value)
+    }
+
+    static func stableShortId(_ seed: String) -> String {
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        for byte in seed.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 1_099_511_628_211
+        }
+        return String(format: "%08x", UInt32(truncatingIfNeeded: hash))
+    }
+}
+
+/// Deterministic patch bundle error for Pin-to-Home preparation.
+public enum MiniWidgetPinError: Error, LocalizedError, Sendable, Equatable {
+    case unsafePayload
+    case islandMismatch(expected: String, actual: String)
+    case encodingFailed
+
+    public var errorDescription: String? {
+        switch self {
+        case .unsafePayload:
+            return HolmKitL10n.isEnglish()
+                ? "This card could not be prepared for pinning right now."
+                : "这张卡片暂时无法钉到首页，请换一个问答重试。"
+        case .islandMismatch:
+            return HolmKitL10n.isEnglish()
+                ? "Please switch to the matching island before pinning this card."
+                : "请先切换到对应的小岛，再将这张卡片钉到首页。"
+        case .encodingFailed:
+            return HolmKitL10n.isEnglish()
+                ? "Could not prepare the home page preview."
+                : "暂时无法生成首页预览，请稍后再试。"
+        }
+    }
+}
+
+/// Deterministic sandbox preview output generated by `preparePinMiniWidget`.
+/// Always uses `ui.insert_node` (`PatchOp::UiInsertNode`) — never `UiAddNode` — and zero silent writes.
+public struct PinMiniWidgetSandboxPreview: Sendable, Equatable {
+    public let previewId: String
+    public let islandId: String
+    public let summary: String
+    public let patchBundleJson: String
+    public let operationNames: [String]
+
+    public init(
+        previewId: String,
+        islandId: String,
+        summary: String,
+        patchBundleJson: String,
+        operationNames: [String]
+    ) {
+        self.previewId = previewId
+        self.islandId = islandId
+        self.summary = summary
+        self.patchBundleJson = patchBundleJson
+        self.operationNames = operationNames
+    }
+
+    public func asAgentPreviewProposal() -> AgentPreviewProposal {
+        AgentPreviewProposal(
+            previewId: previewId,
+            toolName: "pin_mini_widget",
+            kind: .patch,
+            islandId: islandId,
+            summary: summary,
+            payloadJson: patchBundleJson
+        )
+    }
+}
+
+/// Deterministic builder matching Rust `holm_agent_bridge::pin_widget::prepare_pin_mini_widget`.
+public enum MiniWidgetPinBuilder {
+    public static func preparePinMiniWidget(
+        islandId: String,
+        payload: MiniWidgetPayload,
+        locale: String = "zh-Hans"
+    ) throws -> PinMiniWidgetSandboxPreview {
+        let trimmedIsland = islandId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedIsland.isEmpty, payload.isSafe() else {
+            throw MiniWidgetPinError.unsafePayload
+        }
+        guard payload.targetIslandId == trimmedIsland else {
+            throw MiniWidgetPinError.islandMismatch(
+                expected: payload.targetIslandId,
+                actual: trimmedIsland
+            )
+        }
+        guard let pinNodeData = payload.pinNodeJson.data(using: .utf8),
+              let pinNodeObj = try? JSONSerialization.jsonObject(with: pinNodeData) as? [String: Any]
+        else {
+            throw MiniWidgetPinError.encodingFailed
+        }
+
+        var ops: [[String: Any]] = []
+        var opNames: [String] = []
+
+        if let queryId = payload.suggestedQueryId,
+           !queryId.isEmpty,
+           let queryJson = payload.suggestedQueryJson,
+           let queryData = queryJson.data(using: .utf8),
+           let queryObj = try? JSONSerialization.jsonObject(with: queryData) as? [String: Any]
+        {
+            ops.append([
+                "op": "query.upsert",
+                "id": queryId,
+                "spec": queryObj,
+            ])
+            opNames.append("query.upsert")
+        }
+
+        ops.append([
+            "op": "ui.insert_node",
+            "view_id": "home",
+            "parent_id": "home_root",
+            "index": 0,
+            "slot": "children",
+            "node": pinNodeObj,
+        ])
+        opNames.append("ui.insert_node")
+
+        let isEn = locale.lowercased().hasPrefix("en")
+        let summary = isEn
+            ? "Pin “\(payload.title)” to the top of this island's home page. You can roll back anytime."
+            : "将「\(payload.title)」钉到首页顶部，确认后生效，可随时撤回。"
+
+        let previewId = "pin_\(MiniWidgetPayload.stableShortId("\(trimmedIsland)::\(payload.title)::\(payload.pinNodeJson)"))"
+        let bundleObj: [String: Any] = [
+            "preview_id": previewId,
+            "island_id": trimmedIsland,
+            "summary": summary,
+            "patch_bundle": [
+                "summary": summary,
+                "ops": ops,
+            ],
+        ]
+
+        guard let bundleData = try? JSONSerialization.data(withJSONObject: bundleObj, options: [.sortedKeys]),
+              let bundleJson = String(data: bundleData, encoding: .utf8),
+              MiniWidgetPayload.isSafeJsonString(bundleJson)
+        else {
+            throw MiniWidgetPinError.encodingFailed
+        }
+
+        return PinMiniWidgetSandboxPreview(
+            previewId: previewId,
+            islandId: trimmedIsland,
+            summary: summary,
+            patchBundleJson: bundleJson,
+            operationNames: opNames
+        )
+    }
+}
+
+/// Lightweight JSON container allowing `MiniWidgetPayload` to round-trip arbitrary IR subtrees cleanly.
+public enum RawJsonValue: Sendable, Equatable, Hashable, Codable {
+    case null
+    case bool(Bool)
+    case int(Int64)
+    case double(Double)
+    case string(String)
+    case array([RawJsonValue])
+    case object([String: RawJsonValue])
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+        } else if let b = try? container.decode(Bool.self) {
+            self = .bool(b)
+        } else if let i = try? container.decode(Int64.self) {
+            self = .int(i)
+        } else if let d = try? container.decode(Double.self) {
+            self = .double(d)
+        } else if let s = try? container.decode(String.self) {
+            self = .string(s)
+        } else if let arr = try? container.decode([RawJsonValue].self) {
+            self = .array(arr)
+        } else if let obj = try? container.decode([String: RawJsonValue].self) {
+            self = .object(obj)
+        } else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unsupported JSON value")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .null: try container.encodeNil()
+        case let .bool(b): try container.encode(b)
+        case let .int(i): try container.encode(i)
+        case let .double(d): try container.encode(d)
+        case let .string(s): try container.encode(s)
+        case let .array(arr): try container.encode(arr)
+        case let .object(obj): try container.encode(obj)
+        }
+    }
+
+    public func canonicalJsonString() -> String? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(self),
+              let str = String(data: data, encoding: .utf8)
+        else { return nil }
+        return str
+    }
+
+    public static func parse(_ json: String) -> RawJsonValue? {
+        guard let data = json.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(RawJsonValue.self, from: data)
+    }
+}
+
 // MARK: - Safe Persisted UI Metadata (Strictly Zero Raw Bytes / Base64)
 
 public struct AgentUiMeta: Sendable, Equatable, Codable {
@@ -647,6 +1293,7 @@ public struct AgentUiMeta: Sendable, Equatable, Codable {
     public let focusedNodeId: String?
     public let focusedRecordId: String?
     public let kind: String?
+    public let miniWidget: MiniWidgetPayload?
 
     public init(
         attachmentIds: [String]? = nil,
@@ -655,7 +1302,8 @@ public struct AgentUiMeta: Sendable, Equatable, Codable {
         routedIslandId: String? = nil,
         focusedNodeId: String? = nil,
         focusedRecordId: String? = nil,
-        kind: String? = nil
+        kind: String? = nil,
+        miniWidget: MiniWidgetPayload? = nil
     ) {
         let validIds = attachmentIds?.filter { LocalMediaProcessor.isValidAttachmentId($0) }
         self.attachmentIds = (validIds?.isEmpty == false) ? validIds : nil
@@ -665,9 +1313,10 @@ public struct AgentUiMeta: Sendable, Equatable, Codable {
         self.focusedNodeId = focusedNodeId
         self.focusedRecordId = focusedRecordId
         self.kind = kind
+        self.miniWidget = (miniWidget?.isSafe() == true) ? miniWidget : nil
     }
 
-    /// Serializes only safe reference metadata; guarantees zero base64 or `data:` image URLs.
+    /// Serializes only safe reference metadata; guarantees `< 65_536 B`, zero base64 or `data:` image URLs.
     public func sanitizedJson() -> String? {
         guard attachmentIds != nil
             || previewId != nil
@@ -676,19 +1325,32 @@ public struct AgentUiMeta: Sendable, Equatable, Codable {
             || focusedNodeId != nil
             || focusedRecordId != nil
             || kind != nil
+            || miniWidget != nil
         else {
             return nil
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(self),
+              data.count < MiniWidgetPayload.maxUiMetaBytes,
               let str = String(data: data, encoding: .utf8)
         else {
             return nil
         }
-        if str.contains("data:image") || str.contains("base64,") {
+        let lower = str.lowercased()
+        if lower.contains("data:image") || lower.contains("base64,") {
             return nil
         }
         return str
+    }
+
+    public static func decode(from json: String?) -> AgentUiMeta? {
+        guard let json,
+              json.utf8.count < MiniWidgetPayload.maxUiMetaBytes,
+              let data = json.data(using: .utf8)
+        else {
+            return nil
+        }
+        return try? JSONDecoder().decode(AgentUiMeta.self, from: data)
     }
 }

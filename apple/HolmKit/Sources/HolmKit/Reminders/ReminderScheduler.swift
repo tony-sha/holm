@@ -25,6 +25,7 @@ public final class ReminderScheduler {
     private let horizonDays: UInt32
     private var lastScheduledFireTimes: [String: Int64] = [:]
     private var thresholdIdentifiersByIsland: [String: Set<String>] = [:]
+    private var routineIdentifiersByIsland: [String: Set<String>] = [:]
     private var timeZoneObserver: (any NSObjectProtocol)?
 
     #if os(iOS)
@@ -114,14 +115,31 @@ public final class ReminderScheduler {
             return lhs.identifier < rhs.identifier
         }
 
-        let quota = isIOSQuotaEnforced ? ReminderConstants.iosPendingQuota : sortedDesired.count
-        let desired = Array(sortedDesired.prefix(quota))
-        let truncated = max(0, sortedDesired.count - desired.count)
+        // Deduplicate by identifier keeping the earliest upcoming fire time.
+        // Rust's `compute_reminder_schedule` emits recurring `holm.rem.routine.<id>` entries
+        // with a shared identifier across days in the horizon, so deduplicating here prevents
+        // duplicate-key traps while ensuring the next scheduled run stays intact.
+        var seenDesiredIdentifiers: Set<String> = []
+        var uniqueDesired: [ScheduledReminder] = []
+        uniqueDesired.reserveCapacity(sortedDesired.count)
+        for item in sortedDesired {
+            if seenDesiredIdentifiers.insert(item.identifier).inserted {
+                uniqueDesired.append(item)
+            }
+        }
+
+        let quota = isIOSQuotaEnforced ? ReminderConstants.iosPendingQuota : uniqueDesired.count
+        let desired = Array(uniqueDesired.prefix(quota))
+        let truncated = max(0, uniqueDesired.count - desired.count)
         let desiredByID = Dictionary(uniqueKeysWithValues: desired.map { ($0.identifier, $0) })
 
         let existingPending = await notificationCenter.pendingIdentifiers()
         // Exclude dedicated threshold identifiers (`holm.rem.thr.`) so scheduled-plan reconciliation
         // never cancels deferred quiet-hours threshold alerts; island deletion cleans them explicitly.
+        // Routine reminders (`holm.rem.routine.*`) are intentionally included here because Rust's
+        // `list_scheduled_reminders` / `compute_reminder_schedule` merges all enabled schedule
+        // routines into `desiredAll` — active routines are preserved and deleted-island/disabled
+        // routines are automatically removed.
         let existingHolm = existingPending.filter {
             $0.hasPrefix(ReminderConstants.identifierPrefix)
                 && !$0.hasPrefix(ReminderConstants.thresholdIdentifierPrefix)
@@ -133,12 +151,22 @@ public final class ReminderScheduler {
             await notificationCenter.removePending(identifiers: removed)
             for id in removed {
                 lastScheduledFireTimes.removeValue(forKey: id)
+                if id.hasPrefix(ReminderConstants.routineIdentifierPrefix) {
+                    for (islandId, var set) in routineIdentifiersByIsland where set.contains(id) {
+                        set.remove(id)
+                        routineIdentifiersByIsland[islandId] = set.isEmpty ? nil : set
+                    }
+                }
             }
         }
 
         var addedCount = 0
         var updatedCount = 0
         for item in desired {
+            if item.identifier.hasPrefix(ReminderConstants.routineIdentifierPrefix),
+               item.islandId != ReminderConstants.globalScopeId {
+                routineIdentifiersByIsland[item.islandId, default: []].insert(item.identifier)
+            }
             let isExisting = existingHolmSet.contains(item.identifier)
             let previousFireAt = lastScheduledFireTimes[item.identifier]
             let needsSchedule = !isExisting || previousFireAt != item.fireAtMs
@@ -161,7 +189,7 @@ public final class ReminderScheduler {
         scheduledReminders = desired
         let report = ReminderReconcileReport(
             reason: reason,
-            totalDesiredCount: sortedDesired.count,
+            totalDesiredCount: uniqueDesired.count,
             scheduledCount: desired.count,
             addedCount: addedCount,
             updatedCount: updatedCount,
@@ -200,18 +228,29 @@ public final class ReminderScheduler {
         }
     }
 
-    /// Reconciles pending notifications after an island is deleted, clearing both scheduled
-    /// (`holm.rem.`) and deferred threshold (`holm.rem.thr.<islandId>.`) reminders for that island.
+    /// Reconciles pending notifications immediately after creating, toggling, updating, or deleting
+    /// a local proactive agent routine so OS notifications match Rust's `list_scheduled_reminders`.
+    @discardableResult
+    public func handleRoutineChanged(routineId: String) async -> ReminderReconcileReport {
+        await reconcile(reason: .routineChanged(routineId))
+    }
+
+    /// Reconciles pending notifications after an island is deleted, clearing scheduled
+    /// (`holm.rem.`), island-scoped routine (`holm.rem.routine.*`), and deferred threshold
+    /// (`holm.rem.thr.<islandId>.`) reminders for that island while preserving global routines.
     @discardableResult
     public func handleIslandDeleted(islandId: String) async -> ReminderReconcileReport {
         let prefix = "\(ReminderConstants.thresholdIdentifierPrefix)\(islandId)."
         let existingPending = await notificationCenter.pendingIdentifiers()
-        var thresholdToRemove = Set(existingPending.filter { $0.hasPrefix(prefix) })
+        var explicitToRemove = Set(existingPending.filter { $0.hasPrefix(prefix) })
         if let tracked = thresholdIdentifiersByIsland.removeValue(forKey: islandId) {
-            thresholdToRemove.formUnion(tracked)
+            explicitToRemove.formUnion(tracked)
         }
-        if !thresholdToRemove.isEmpty {
-            let sortedIds = thresholdToRemove.sorted()
+        if let trackedRoutines = routineIdentifiersByIsland.removeValue(forKey: islandId) {
+            explicitToRemove.formUnion(trackedRoutines)
+        }
+        if !explicitToRemove.isEmpty {
+            let sortedIds = explicitToRemove.sorted()
             await notificationCenter.removePending(identifiers: sortedIds)
             await notificationCenter.removeDelivered(identifiers: sortedIds)
             for id in sortedIds {
