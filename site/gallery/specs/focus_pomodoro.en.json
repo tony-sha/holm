@@ -1,0 +1,157 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "focus_pomodoro",
+    "name": "Focus Pomodoro",
+    "description": "Warm matte clay Pomodoro timer with preset focus blocks and session streak logging.",
+    "icon": "clock.fill",
+    "accent": "orange",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "warm_clay",
+    "accent": "orange",
+    "surface": "clean",
+    "typography": "rounded",
+    "density": "comfortable",
+    "banner": "horizon"
+  },
+  "reminders": [
+    {
+      "id": "focus_morning",
+      "title": "Start a calm focus block",
+      "body": "Pick one task and protect 25 quiet minutes.",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 9,
+        "minute": 30
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "sessions": {
+        "label": "Focus Sessions",
+        "fields": {
+          "topic": {
+            "field_type": "text",
+            "required": true,
+            "default": "Deep work"
+          },
+          "minutes": {
+            "field_type": "number",
+            "required": true,
+            "default": 25,
+            "min": 1.0,
+            "max": 240.0
+          },
+          "completed_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          }
+        }
+      }
+    }
+  },
+  "state": {},
+  "queries": {
+    "focus_summary": {
+      "entity": "sessions",
+      "aggregate": {
+        "total_sessions": "count()",
+        "total_minutes": "sum(minutes)"
+      }
+    },
+    "recent_sessions": {
+      "entity": "sessions",
+      "order_by": {
+        "expr": "completed_at",
+        "direction": "desc"
+      },
+      "limit": 20
+    }
+  },
+  "views": {
+    "home": {
+      "id": "focus_home_page",
+      "type": "page",
+      "title": "Focus Pomodoro",
+      "subtitle": "Warm clay calm focus clock",
+      "children": [
+        {
+          "id": "focus_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "card_sessions",
+              "type": "metric_card",
+              "label": "Completed Blocks",
+              "value": "{{queries.focus_summary.total_sessions}}",
+              "tone": "accent"
+            },
+            {
+              "id": "card_minutes",
+              "type": "metric_card",
+              "label": "Total Minutes",
+              "value": "{{queries.focus_summary.total_minutes}} m",
+              "tone": "neutral"
+            }
+          ]
+        },
+        {
+          "id": "pomodoro_timer",
+          "type": "live_timer",
+          "title": "Deep Focus",
+          "mode": "countdown",
+          "default_seconds": 1500,
+          "preset_seconds": [900, 1500, 2700, 3600],
+          "tone": "accent",
+          "on_complete": {
+            "action": "log_focus_session"
+          }
+        },
+        {
+          "id": "focus_list",
+          "type": "list",
+          "data": "queries.recent_sessions",
+          "item_template": {
+            "id": "focus_row",
+            "type": "record_row",
+            "title": "{{item.topic}}",
+            "trailing": "{{item.minutes}} min"
+          },
+          "empty_state": {
+            "id": "focus_empty",
+            "type": "empty_state",
+            "title": "No sessions yet",
+            "subtitle": "Finish a focus block to save it automatically."
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "log_focus_session": {
+      "steps": [
+        {
+          "op": "insert_record",
+          "entity": "sessions",
+          "data": {
+            "topic": "'Deep focus'",
+            "minutes": "25",
+            "completed_at": "now()"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Focus session saved",
+          "tone": "positive"
+        }
+      ]
+    }
+  }
+}

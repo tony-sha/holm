@@ -1,0 +1,147 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "quarterly_board",
+    "name": "Quarterly Project Board",
+    "description": "Blueprint-styled Kanban workflow paired with an impact-effort quadrant board.",
+    "icon": "tray.fill",
+    "accent": "blue",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "blueprint_arch",
+    "accent": "blue",
+    "surface": "flat",
+    "typography": "mono",
+    "density": "compact",
+    "banner": "grid"
+  },
+  "reminders": [
+    {
+      "id": "weekly_review",
+      "title": "Weekly milestone check",
+      "body": "Move completed deliverables and reprioritize next week.",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 10,
+        "minute": 0,
+        "weekdays": [1]
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "tasks": {
+        "label": "Project Tasks",
+        "fields": {
+          "title": {
+            "field_type": "text",
+            "required": true
+          },
+          "status": {
+            "field_type": "enum",
+            "required": true,
+            "default": "todo",
+            "enum_values": ["todo", "doing", "done"],
+            "index_slot": "text_1"
+          },
+          "impact": {
+            "field_type": "number",
+            "required": true,
+            "default": 5,
+            "min": 1.0,
+            "max": 10.0
+          },
+          "effort": {
+            "field_type": "number",
+            "required": true,
+            "default": 5,
+            "min": 1.0,
+            "max": 10.0
+          }
+        }
+      }
+    }
+  },
+  "state": {},
+  "queries": {
+    "all_tasks": {
+      "entity": "tasks",
+      "limit": 100
+    },
+    "task_stats": {
+      "entity": "tasks",
+      "aggregate": {
+        "total": "count()"
+      }
+    }
+  },
+  "views": {
+    "home": {
+      "id": "board_home_page",
+      "type": "page",
+      "title": "Quarterly Project Board",
+      "subtitle": "Blueprint grid · Kanban + Quadrant",
+      "children": [
+        {
+          "id": "board_total",
+          "type": "metric_card",
+          "label": "Active Tasks",
+          "value": "{{queries.task_stats.total}}",
+          "tone": "accent"
+        },
+        {
+          "id": "project_kanban",
+          "type": "kanban_board",
+          "data": "queries.all_tasks",
+          "group_field": "status",
+          "title": "{{item.title}}",
+          "subtitle": "Impact {{item.impact}} · Effort {{item.effort}}",
+          "tone": "accent",
+          "on_move": {
+            "action": "move_task",
+            "params": {
+              "record_id": "{{item._id}}",
+              "target_group": "'done'"
+            }
+          }
+        },
+        {
+          "id": "project_quadrant",
+          "type": "quadrant_board",
+          "data": "queries.all_tasks",
+          "x_field": "effort",
+          "y_field": "impact",
+          "label": "{{item.title}}",
+          "x_min": 0.0,
+          "x_max": 10.0,
+          "y_min": 0.0,
+          "y_max": 10.0,
+          "quadrant_labels": ["Quick Wins", "Major Bets", "Fill-ins", "Reconsider"],
+          "tone": "accent"
+        }
+      ]
+    }
+  },
+  "actions": {
+    "move_task": {
+      "steps": [
+        {
+          "op": "update_record",
+          "entity": "tasks",
+          "record_id": "args.record_id",
+          "data": {
+            "status": "args.target_group"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Task moved",
+          "tone": "positive"
+        }
+      ]
+    }
+  }
+}

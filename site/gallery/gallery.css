@@ -32,6 +32,20 @@
 .swatch-eink_mono .tpl-swatch-title{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:18px}
 .swatch-native{background:#f5f5f7;color:#1d1d1f;border-bottom-color:#e2e2e7}
 .swatch-native .tpl-style-pill{background:#0071e3;color:#fff}
+.swatch-botanical_zen{background:#f1f5ee;color:#1f3023;border-bottom-color:#ced9c9;background-image:radial-gradient(#c6d4bf 1px,transparent 1px);background-size:16px 16px}
+.swatch-botanical_zen .tpl-style-pill{background:#34623f;color:#fff}
+.swatch-warm_clay{background:#f7efe8;color:#38261e;border-bottom-color:#e3d2c5}
+.swatch-warm_clay .tpl-style-pill{background:#b45836;color:#fff}
+.swatch-blueprint_arch{background:#0f3a5d;color:#edf6ff;border-bottom-color:#2c628d;background-image:linear-gradient(#1f5179 1px,transparent 1px),linear-gradient(90deg,#1f5179 1px,transparent 1px);background-size:16px 16px}
+.swatch-blueprint_arch .tpl-style-pill{background:#d9edff;color:#0f3a5d;border-radius:3px}
+.swatch-blueprint_arch .tpl-swatch-title{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:18px}
+.swatch-washi_journal{background:#f9f4eb;color:#342a22;border-bottom-color:#e5dac8;background-image:linear-gradient(90deg,rgba(193,95,70,.08) 1px,transparent 1px);background-size:20px 20px}
+.swatch-washi_journal .tpl-style-pill{background:#b34733;color:#fff;border-radius:4px}
+.swatch-washi_journal .tpl-swatch-title{font-family:var(--serif)}
+.swatch-retro_arcade{background:#d8e3c5;color:#182b18;border-bottom:2px solid #2b4a2b}
+.swatch-retro_arcade .tpl-style-pill{background:#1f3b1f;color:#d8e3c5;border-radius:2px}
+.swatch-film_studio{background:#171516;color:#ece7e4;border-bottom-color:#3a3133}
+.swatch-film_studio .tpl-style-pill{background:#b83227;color:#fff;border-radius:2px}
 .tpl-body{padding:18px 20px 20px;display:flex;flex-direction:column;flex:1;gap:14px}
 .tpl-body p{font-size:14px;line-height:1.6;color:var(--muted);flex:1}
 .tpl-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}

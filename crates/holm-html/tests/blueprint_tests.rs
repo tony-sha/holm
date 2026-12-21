@@ -82,18 +82,36 @@ fn make_minimal_custom_ir(island_id: &str, name: &str, description: &str) -> Isl
 }
 
 #[test]
-fn all_six_gallery_templates_pass_gates_1_through_4() {
-    assert_eq!(GALLERY_TEMPLATES.len(), 6);
-    let expected_styles = [
-        ThemeStyle::EditorialPaper,
-        ThemeStyle::SwissBrutal,
-        ThemeStyle::CyberTelemetry,
-        ThemeStyle::BentoGlass,
-        ThemeStyle::EinkMono,
-        ThemeStyle::Native,
-    ];
-    for (idx, meta) in GALLERY_TEMPLATES.iter().enumerate() {
-        assert_eq!(meta.style, expected_styles[idx]);
+fn all_catalog_gallery_templates_pass_gates_1_through_4() {
+    let catalog_path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../site/gallery/catalog.json");
+    let catalog_raw = std::fs::read_to_string(&catalog_path).expect("read catalog.json");
+    let catalog_json: serde_json::Value =
+        serde_json::from_str(&catalog_raw).expect("parse catalog.json");
+    let entries = catalog_json["templates"]
+        .as_array()
+        .expect("catalog.templates must be an array");
+
+    assert!(
+        entries.len() >= 10,
+        "expected at least 10 curated gallery templates, found {}",
+        entries.len()
+    );
+    assert_eq!(
+        GALLERY_TEMPLATES.len(),
+        entries.len(),
+        "GALLERY_TEMPLATES must stay in sync with site/gallery/catalog.json"
+    );
+
+    for (entry, meta) in entries.iter().zip(GALLERY_TEMPLATES.iter()) {
+        let slug = entry["slug"].as_str().expect("catalog slug");
+        let style_str = entry["style"].as_str().expect("catalog style");
+        assert_eq!(meta.slug, slug);
+        assert_eq!(
+            holm_html::blueprint::parse_theme_style(style_str),
+            Some(meta.style),
+            "catalog style mismatch for '{slug}'"
+        );
         for locale in [HtmlLocale::En, HtmlLocale::ZhHans] {
             let ir = load_gallery_template_ir(meta.slug, locale, None, None)
                 .expect("load gallery template IR");

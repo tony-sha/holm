@@ -1,0 +1,140 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "dinner_wheel",
+    "name": "Dinner Blind Box",
+    "description": "Washi journal meal picker combining a playful blind-box draw with a dining timeline.",
+    "icon": "sparkles",
+    "accent": "amber",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "washi_journal",
+    "accent": "amber",
+    "surface": "textured",
+    "typography": "serif",
+    "density": "comfortable",
+    "banner": "dots"
+  },
+  "reminders": [
+    {
+      "id": "dinner_nudge",
+      "title": "What's for dinner tonight?",
+      "body": "Open the blind box and save yourself from decision fatigue.",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 17,
+        "minute": 30
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "meals": {
+        "label": "Meal History",
+        "fields": {
+          "dish": {
+            "field_type": "text",
+            "required": true
+          },
+          "photo": {
+            "field_type": "text",
+            "required": false
+          },
+          "note": {
+            "field_type": "text",
+            "required": false
+          },
+          "eaten_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          }
+        }
+      }
+    }
+  },
+  "state": {},
+  "queries": {
+    "recent_meals": {
+      "entity": "meals",
+      "order_by": {
+        "expr": "eaten_at",
+        "direction": "desc"
+      },
+      "limit": 30
+    }
+  },
+  "views": {
+    "home": {
+      "id": "dinner_home_page",
+      "type": "page",
+      "title": "Dinner Blind Box",
+      "subtitle": "Washi journal · Spin & savor",
+      "children": [
+        {
+          "id": "dinner_picker",
+          "type": "random_picker",
+          "options": [
+            "Ramen",
+            "Dumplings",
+            "Matcha Soba",
+            "Curry Rice",
+            "Tomato Egg Noodles",
+            "Salmon Poke",
+            "Mushroom Risotto",
+            "Hot Pot"
+          ],
+          "title": "Tonight's Menu",
+          "button_label": "Pick a Meal",
+          "style": "blind_box",
+          "tone": "accent",
+          "on_pick": {
+            "action": "log_picked_meal",
+            "params": {
+              "dish": "'Ramen'"
+            }
+          }
+        },
+        {
+          "id": "meal_timeline",
+          "type": "timeline",
+          "data": "queries.recent_meals",
+          "date_field": "eaten_at",
+          "title": "{{item.dish}}",
+          "subtitle": "{{item.note}}",
+          "media_field": "photo",
+          "tone": "neutral",
+          "empty_state": {
+            "id": "meal_empty",
+            "type": "empty_state",
+            "title": "No meals saved yet",
+            "subtitle": "Draw from the blind box above to start your journal."
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "log_picked_meal": {
+      "steps": [
+        {
+          "op": "insert_record",
+          "entity": "meals",
+          "data": {
+            "dish": "args.dish",
+            "note": "'Picked from blind box'",
+            "eaten_at": "now()"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Meal saved to your journal",
+          "tone": "positive"
+        }
+      ]
+    }
+  }
+}
