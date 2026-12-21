@@ -7,6 +7,7 @@ data class ReminderPlanItem(
     val body: String,
     val triggerAtMs: Long,
     val viewId: String? = null,
+    val identifier: String = "",
 )
 
 data class ReminderReconcileDiff(
@@ -16,15 +17,32 @@ data class ReminderReconcileDiff(
 
 /**
  * Pure Kotlin reminder diff-reconcile and quiet-hours math for unit testing.
- * Mirrors docs/v0.3.0-design.md §5.2.
+ * Mirrors docs/v0.3.0-design.md §5.2 and docs/v0.6.0-design.md §6.2 (`holm.rem.routine.*`).
  */
 object ReminderLogic {
+    const val ROUTINE_IDENTIFIER_PREFIX = "holm.rem.routine."
+    const val AGENT_IDENTIFIER_PREFIX = "holm.rem.agent."
+    const val THREAD_IDENTIFIER_PREFIX = "holm.rem.thr."
+    const val GLOBAL_SCOPE_ID = "__global__"
+
+    fun isRoutineIdentifier(identifier: String): Boolean =
+        identifier.startsWith(ROUTINE_IDENTIFIER_PREFIX)
+
+    fun isRoutineItem(item: ReminderPlanItem): Boolean =
+        isRoutineIdentifier(item.identifier) || item.dedupKey.startsWith("routine_")
+
+    fun isGlobalRoutineItem(item: ReminderPlanItem): Boolean =
+        isRoutineItem(item) && (item.islandId.isBlank() || item.islandId == GLOBAL_SCOPE_ID)
+
+    fun routineKeys(items: List<ReminderPlanItem>): Set<String> =
+        items.filter { isRoutineItem(it) }.map { it.dedupKey }.toSet()
+
     /**
-     * Stable content fingerprint capturing fire time and visible copy so timezone shifts,
-     * quiet-hours changes, or edited titles/bodies force WorkManager rescheduling.
+     * Stable content fingerprint capturing fire time, identifier prefix, and visible copy so
+     * timezone shifts, quiet-hours changes, or edited titles/bodies force WorkManager rescheduling.
      */
     fun fingerprint(item: ReminderPlanItem): String =
-        "${item.triggerAtMs}|${item.title.length}:${item.title.hashCode()}|${item.body.length}:${item.body.hashCode()}|${item.viewId.orEmpty()}"
+        "${item.triggerAtMs}|${item.title.length}:${item.title.hashCode()}|${item.body.length}:${item.body.hashCode()}|${item.viewId.orEmpty()}|${item.identifier}"
 
     fun reconcile(
         currentlyScheduledKeys: Set<String>,

@@ -46,6 +46,7 @@ class HolmAgentSession(
     private val initialMaxTurns: Int = AgentLoopMechanics.DEFAULT_MAX_TURNS,
     private val onDataMutated: (islandId: String?) -> Unit = {},
     private val onOpenShaperRequested: (AgentSandboxPreview) -> Unit = {},
+    private val onReminderReconcileNeeded: (() -> Unit)? = null,
     private val nowMsProvider: () -> Long = { System.currentTimeMillis() },
 ) {
     private val _state = MutableStateFlow(AgentUiState())
@@ -171,6 +172,72 @@ class HolmAgentSession(
 
     fun clearSandboxPreview() {
         _state.update { it.copy(pendingSandboxPreview = null, shouldOpenShaperSheet = false) }
+    }
+
+    /**
+     * Prepares a deterministic `PatchOp::UiInsertNode` preview for pinning a Q&A mini-widget
+     * onto its target island's home view and opens the confirmation preview sheet.
+     * Never mutates the live island silently.
+     */
+    fun pinMiniWidget(payload: MiniWidgetPayload) {
+        val targetIslandId = payload.targetIslandId.ifBlank { activeIslandId ?: return }
+        val isZh = isChineseProvider()
+        scope.launch {
+            val prep = withContext(ioDispatcher) {
+                runCatching {
+                    engine.preparePinMiniWidget(targetIslandId, payload, nowMsProvider())
+                }.getOrNull()
+            }
+            val safeBundle = prep?.patchBundleJson ?: payload.toPatchBundleJson()
+            val preview = AgentSandboxPreview(
+                previewId = prep?.previewId ?: "local_pin_${UUID.randomUUID().toString().take(8)}",
+                islandId = targetIslandId,
+                toolName = "patch_island",
+                summary = prep?.summary ?: if (isZh) {
+                    "将「${payload.title}」钉到首页"
+                } else {
+                    "Pin \"${payload.title}\" to home"
+                },
+                scopeLabel = if (isZh) "首页布局" else "Home layout",
+                dryRunPassed = prep?.dryRunPassed ?: false,
+                patchBundleJson = safeBundle,
+            )
+            _state.update {
+                it.copy(
+                    pendingSandboxPreview = preview,
+                    shouldOpenShaperSheet = true,
+                )
+            }
+            onOpenShaperRequested(preview)
+        }
+    }
+
+    /**
+     * Routes a read-only routine briefing card's "预览调整" action into the sandbox preview flow.
+     */
+    fun triggerRoutineBriefingPreview(run: AgentRoutineRunItem) {
+        val widget = run.parsedMiniWidget()
+        if (widget != null) {
+            pinMiniWidget(widget)
+            return
+        }
+        val targetIslandId = run.islandId ?: activeIslandId
+        val isZh = isChineseProvider()
+        val preview = AgentSandboxPreview(
+            previewId = "routine_preview_${run.runId.take(8)}",
+            islandId = targetIslandId,
+            toolName = "patch_island",
+            summary = if (isZh) "基于「${run.title}」预览调整" else "Preview adjustment from \"${run.title}\"",
+            scopeLabel = if (isZh) "结构" else "Layout",
+            dryRunPassed = true,
+        )
+        _state.update {
+            it.copy(
+                pendingSandboxPreview = preview,
+                shouldOpenShaperSheet = true,
+            )
+        }
+        onOpenShaperRequested(preview)
     }
 
     /**
@@ -447,6 +514,7 @@ class HolmAgentSession(
         var loggedRecordInRun = false
         var lastWriteToast: AgentActionToast? = null
         var openedShaperInRun = false
+        var pendingMiniWidgetForRun: MiniWidgetPayload? = null
         var turnsUsed = if (isContinuing) _state.value.turnCount else 0
         var lastUserQuestion = initialUserMessage?.contentText.orEmpty()
 
@@ -634,7 +702,11 @@ class HolmAgentSession(
                     createdAtMs = nowMsProvider(),
                 )
                 history.add(assistantMsg)
-                persistMessage(sessionId, assistantMsg)
+                persistMessage(
+                    sessionId = sessionId,
+                    message = assistantMsg,
+                    miniWidget = if (resolvedCalls.isEmpty()) pendingMiniWidgetForRun else null,
+                )
 
                 // No more tool calls -> turn completed.
                 if (resolvedCalls.isEmpty()) {
@@ -646,7 +718,8 @@ class HolmAgentSession(
                         _state.value.pendingConfirmation == null &&
                         _state.value.pendingSchemaChoice == null &&
                         lastWriteToast != null &&
-                        trimmedReply.length <= 120
+                        trimmedReply.length <= 120 &&
+                        pendingMiniWidgetForRun == null
 
                     _state.update { st ->
                         st.copy(
@@ -655,12 +728,13 @@ class HolmAgentSession(
                             streamingText = "",
                             messages = history.toList(),
                             toast = lastWriteToast ?: st.toast,
-                            qaCard = if (!isPureWrite && trimmedReply.isNotEmpty()) {
+                            qaCard = if (!isPureWrite && (trimmedReply.isNotEmpty() || pendingMiniWidgetForRun != null)) {
                                 AgentQaCard(
                                     question = lastUserQuestion,
                                     answerText = trimmedReply,
                                     isStreaming = false,
                                     isCollapsed = false,
+                                    miniWidget = pendingMiniWidgetForRun,
                                 )
                             } else {
                                 st.qaCard
@@ -705,6 +779,19 @@ class HolmAgentSession(
 
                     if (toolOut.ok) {
                         stallDetector.recordSuccess()
+                        if (call.name == "aggregate_records" || call.name == "query_records") {
+                            MiniWidgetPayload.tryBuildFromToolResult(
+                                toolName = call.name,
+                                targetIslandId = extractIslandIdFromPayload(toolOut.payloadJson) ?: activeIslandId,
+                                payloadJson = toolOut.payloadJson,
+                                isChinese = isZh,
+                            )?.let { widget ->
+                                pendingMiniWidgetForRun = widget
+                            }
+                        }
+                        if (call.name == "schedule_reminder") {
+                            onReminderReconcileNeeded?.invoke()
+                        }
                         if (AgentHumanCopy.isWriteTool(toolOut.sideEffect)) {
                             runMutationCount += 1
                             completedWriteCallIds.add(call.id)
@@ -853,9 +940,10 @@ class HolmAgentSession(
         sessionId: String,
         message: AgentConversationMessage,
         extraPreviewId: String? = null,
+        miniWidget: MiniWidgetPayload? = null,
     ) {
         val toolCallsJson = AgentLoopMechanics.encodeToolCallsJson(message.toolCalls)
-        val uiMetaJson = message.toUiMetaJson(extraPreviewId)
+        val uiMetaJson = message.toUiMetaJson(extraPreviewId = extraPreviewId, miniWidget = miniWidget)
         withContext(ioDispatcher) {
             runCatching {
                 engine.appendAgentMessage(

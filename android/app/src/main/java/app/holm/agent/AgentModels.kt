@@ -1,9 +1,13 @@
 package app.holm.agent
 
 import app.holm.core.LlmConfig
+import org.json.JSONArray
+import org.json.JSONObject
 import uniffi.holm_ffi.FfiAgentChatMessage
 import uniffi.holm_ffi.FfiAgentMessage
 import uniffi.holm_ffi.FfiAgentMessageRole
+import uniffi.holm_ffi.FfiAgentRoutine
+import uniffi.holm_ffi.FfiAgentRoutineRun
 import uniffi.holm_ffi.FfiAgentSession
 import uniffi.holm_ffi.FfiAgentTodo
 import uniffi.holm_ffi.FfiAgentToolCall
@@ -15,6 +19,8 @@ import uniffi.holm_ffi.FfiLlmMappedError
 import uniffi.holm_ffi.FfiResolvedArena
 import uniffi.holm_ffi.FfiSmartFormFillResult
 import uniffi.holm_ffi.FfiSmartFormMode
+import uniffi.holm_ffi.FfiUpsertAgentRoutineInput
+import java.nio.charset.StandardCharsets
 import java.util.UUID
 
 /**
@@ -81,16 +87,28 @@ data class AgentConversationMessage(
         imageDataUrl = imageDataUrl,
     )
 
-    fun toUiMetaJson(extraPreviewId: String? = null): String? {
-        val parts = mutableListOf<String>()
+    fun toUiMetaJson(
+        extraPreviewId: String? = null,
+        miniWidget: MiniWidgetPayload? = null,
+    ): String? {
+        val obj = JSONObject()
         attachmentRef?.takeIf { HEX_64_REGEX.matches(it) }?.let {
-            parts.add("\"attachment_id\":\"$it\"")
+            obj.put("attachment_id", it)
         }
         extraPreviewId?.takeIf { it.isNotBlank() }?.let {
-            parts.add("\"preview_id\":\"${escapeJson(it)}\"")
+            obj.put("preview_id", it)
         }
-        if (parts.isEmpty()) return null
-        return "{${parts.joinToString(",")}}"
+        miniWidget?.takeIf { it.isSafeForUiMeta() }?.let {
+            obj.put("mini_widget", it.toJsonObject())
+        }
+        if (obj.length() == 0) return null
+        val encoded = obj.toString()
+        val byteLen = encoded.toByteArray(StandardCharsets.UTF_8).size
+        if (byteLen >= MiniWidgetPayload.MAX_UI_META_BYTES) {
+            obj.remove("mini_widget")
+            return if (obj.length() == 0) null else obj.toString()
+        }
+        return encoded
     }
 
     companion object {
@@ -115,9 +133,6 @@ data class AgentConversationMessage(
             val match = Regex("\"attachment_id\"\\s*:\\s*\"([a-f0-9]{64})\"").find(metaJson)
             return match?.groupValues?.getOrNull(1)
         }
-
-        private fun escapeJson(raw: String): String =
-            raw.replace("\\", "\\\\").replace("\"", "\\\"")
     }
 }
 
@@ -189,10 +204,12 @@ data class AgentSandboxPreview(
     val scopeLabel: String,
     val previewArena: FfiResolvedArena? = null,
     val dryRunPassed: Boolean = true,
+    val patchBundleJson: String? = null,
 )
 
 /**
  * Q&A card shown above the bottom pill bar, collapsible to a tiny "上次问答" chip.
+ * Optionally embeds a native [miniWidget] that can be pinned to the island home screen.
  */
 data class AgentQaCard(
     val id: String = UUID.randomUUID().toString(),
@@ -200,7 +217,400 @@ data class AgentQaCard(
     val answerText: String,
     val isStreaming: Boolean = false,
     val isCollapsed: Boolean = false,
+    val miniWidget: MiniWidgetPayload? = null,
 )
+
+/**
+ * Supported inline mini-widget kinds rendered natively inside chat bubbles (0 WebView).
+ */
+enum class MiniWidgetKind(val wireName: String) {
+    METRIC_CARD("metric_card"),
+    VISUAL_PLOT("visual_plot"),
+    PROGRESS_BAR("progress_bar");
+
+    companion object {
+        fun fromWire(raw: String?): MiniWidgetKind = when (raw?.lowercase()) {
+            "visual_plot", "chart", "plot" -> VISUAL_PLOT
+            "progress_bar", "progress" -> PROGRESS_BAR
+            else -> METRIC_CARD
+        }
+    }
+}
+
+data class MiniWidgetChartPoint(
+    val label: String,
+    val value: Double,
+)
+
+/**
+ * Declarative mini-widget payload stored safely in `agent_messages.ui_meta_json`
+ * (`< 65_536 B`, strictly zero `attachment_id`, zero `data:image/`, zero `;base64,`).
+ */
+data class MiniWidgetPayload(
+    val widgetKind: MiniWidgetKind,
+    val targetIslandId: String,
+    val title: String,
+    val valueText: String = "",
+    val subtitle: String? = null,
+    val progress: Double? = null,
+    val points: List<MiniWidgetChartPoint> = emptyList(),
+    val suggestedQueryId: String? = null,
+    val suggestedQueryJson: String? = null,
+    val previewNodeJson: String? = null,
+    val pinNodeJson: String? = null,
+) {
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        put("widget_kind", widgetKind.wireName)
+        put("target_island_id", targetIslandId)
+        put("title", title)
+        if (valueText.isNotBlank()) put("value_text", valueText)
+        subtitle?.takeIf { it.isNotBlank() }?.let { put("subtitle", it) }
+        progress?.let { put("progress", it.coerceIn(0.0, 1.0)) }
+        if (points.isNotEmpty()) {
+            val arr = JSONArray()
+            points.take(MAX_PLOT_POINTS).forEach { pt ->
+                arr.put(JSONObject().put("label", pt.label).put("value", pt.value))
+            }
+            put("points", arr)
+        }
+        suggestedQueryId?.takeIf { it.isNotBlank() }?.let { put("suggested_query_id", it) }
+        suggestedQueryJson?.takeIf { it.isNotBlank() }?.let { put("suggested_query_json", it) }
+        previewNodeJson?.takeIf { it.isNotBlank() }?.let { put("preview_node_json", it) }
+        pinNodeJson?.takeIf { it.isNotBlank() }?.let { put("pin_node_json", it) }
+    }
+
+    fun toJsonString(): String = toJsonObject().toString()
+
+    /**
+     * Checks size & privacy safety constraints required by `ui_meta_json` / `widget_json`.
+     */
+    fun isSafeForUiMeta(maxBytes: Int = MAX_UI_META_BYTES): Boolean {
+        val raw = toJsonString()
+        if (raw.toByteArray(StandardCharsets.UTF_8).size >= maxBytes) return false
+        val lower = raw.lowercase()
+        if (lower.contains("data:image/") || lower.contains(";base64,")) return false
+        if (HEX_64_EMBEDDED.containsMatchIn(lower)) return false
+        return true
+    }
+
+    /**
+     * Builds a deterministic `PatchBundle` JSON targeting `targetIslandId`'s home view.
+     * Strictly emits `ui.insert_node` (matching Rust `PatchOp::UiInsertNode`).
+     */
+    fun toPatchBundleJson(
+        nodeId: String = "pinned_${UUID.randomUUID().toString().take(8)}",
+        targetViewId: String = "home",
+    ): String {
+        val ops = JSONArray()
+        val qId = suggestedQueryId?.takeIf { it.isNotBlank() }
+        val qJson = suggestedQueryJson?.takeIf { it.isNotBlank() }
+        if (qId != null && qJson != null) {
+            runCatching { JSONObject(qJson) }.getOrNull()?.let { queryObj ->
+                ops.put(
+                    JSONObject()
+                        .put("op", "query.upsert")
+                        .put("id", qId)
+                        .put("spec", queryObj),
+                )
+            }
+        }
+        val pinNodeObj = pinNodeJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+            ?: JSONObject().apply {
+                put("id", nodeId)
+                when (widgetKind) {
+                    MiniWidgetKind.METRIC_CARD -> {
+                        put("type", "metric_card")
+                        put("label", title)
+                        put("value", valueText.ifBlank { "—" })
+                        subtitle?.let { put("subtitle", it) }
+                    }
+                    MiniWidgetKind.VISUAL_PLOT -> {
+                        put("type", "visual_plot")
+                        put("mark", "bar")
+                        put("title", title)
+                        if (qId != null) put("data", "queries.$qId")
+                        put("x", "label")
+                        put("y", "value")
+                    }
+                    MiniWidgetKind.PROGRESS_BAR -> {
+                        put("type", "progress_bar")
+                        put("label", title)
+                        put("value", (progress ?: 0.0).coerceIn(0.0, 1.0))
+                        put("max", 1.0)
+                    }
+                }
+            }
+        ops.put(
+            JSONObject()
+                .put("op", "ui.insert_node")
+                .put("parent_id", targetViewId)
+                .put("slot", "children")
+                .put("node", pinNodeObj),
+        )
+        return JSONObject()
+            .put("version", 1)
+            .put("summary", title)
+            .put("ops", ops)
+            .toString()
+    }
+
+    companion object {
+        const val MAX_UI_META_BYTES = 65_536
+        const val MAX_ROUTINE_WIDGET_BYTES = 8_192
+        private const val MAX_PLOT_POINTS = 24
+        private val HEX_64_EMBEDDED = Regex("\\b[a-f0-9]{64}\\b")
+
+        fun fromJsonObject(obj: JSONObject): MiniWidgetPayload? {
+            val targetId = obj.optString("target_island_id").trim()
+            val title = obj.optString("title").trim()
+            if (title.isEmpty()) return null
+            val pts = mutableListOf<MiniWidgetChartPoint>()
+            obj.optJSONArray("points")?.let { arr ->
+                for (i in 0 until arr.length().coerceAtMost(MAX_PLOT_POINTS)) {
+                    val p = arr.optJSONObject(i) ?: continue
+                    val lbl = p.optString("label").ifBlank { "${i + 1}" }
+                    val v = p.optDouble("value", Double.NaN)
+                    if (!v.isNaN() && v.isFinite()) {
+                        pts.add(MiniWidgetChartPoint(label = lbl, value = v))
+                    }
+                }
+            }
+            val payload = MiniWidgetPayload(
+                widgetKind = MiniWidgetKind.fromWire(obj.optString("widget_kind")),
+                targetIslandId = targetId,
+                title = title,
+                valueText = obj.optString("value_text"),
+                subtitle = obj.optString("subtitle").takeIf { it.isNotBlank() },
+                progress = if (obj.has("progress") && !obj.isNull("progress")) {
+                    obj.optDouble("progress").takeIf { !it.isNaN() && it.isFinite() }?.coerceIn(0.0, 1.0)
+                } else {
+                    null
+                },
+                points = pts,
+                suggestedQueryId = obj.optString("suggested_query_id").takeIf { it.isNotBlank() },
+                suggestedQueryJson = obj.optString("suggested_query_json").takeIf { it.isNotBlank() },
+                previewNodeJson = obj.optString("preview_node_json").takeIf { it.isNotBlank() },
+                pinNodeJson = obj.optString("pin_node_json").takeIf { it.isNotBlank() },
+            )
+            return payload.takeIf { it.isSafeForUiMeta() }
+        }
+
+        fun fromJsonString(raw: String?, maxBytes: Int = MAX_UI_META_BYTES): MiniWidgetPayload? {
+            if (raw.isNullOrBlank()) return null
+            if (raw.toByteArray(StandardCharsets.UTF_8).size > maxBytes) return null
+            val lower = raw.lowercase()
+            if (lower.contains("data:image/") || lower.contains(";base64,") || HEX_64_EMBEDDED.containsMatchIn(lower)) {
+                return null
+            }
+            val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+            val nested = obj.optJSONObject("mini_widget") ?: obj
+            return fromJsonObject(nested)
+        }
+
+        /**
+         * Attempts to derive a clean, zero-base64 inline mini-widget preview from a read tool result.
+         */
+        fun tryBuildFromToolResult(
+            toolName: String,
+            targetIslandId: String?,
+            payloadJson: String,
+            isChinese: Boolean,
+        ): MiniWidgetPayload? {
+            if (toolName != "aggregate_records" && toolName != "query_records") return null
+            val islandId = targetIslandId?.takeIf { it.isNotBlank() } ?: return null
+            val obj = runCatching { JSONObject(payloadJson) }.getOrNull() ?: return null
+
+            if (toolName == "aggregate_records") {
+                val explicitWidget = obj.optJSONObject("mini_widget")
+                if (explicitWidget != null) {
+                    fromJsonObject(explicitWidget)?.let { return it }
+                }
+                val groups = obj.optJSONArray("groups") ?: obj.optJSONArray("buckets") ?: obj.optJSONArray("rows")
+                if (groups != null && groups.length() >= 2) {
+                    val points = mutableListOf<MiniWidgetChartPoint>()
+                    for (i in 0 until groups.length().coerceAtMost(MAX_PLOT_POINTS)) {
+                        val row = groups.optJSONObject(i) ?: continue
+                        val label = row.optString("label")
+                            .ifBlank { row.optString("key") }
+                            .ifBlank { row.optString("group") }
+                            .ifBlank { "${i + 1}" }
+                        val num = when {
+                            row.has("value") -> row.optDouble("value", Double.NaN)
+                            row.has("sum") -> row.optDouble("sum", Double.NaN)
+                            row.has("count") -> row.optDouble("count", Double.NaN)
+                            row.has("avg") -> row.optDouble("avg", Double.NaN)
+                            else -> Double.NaN
+                        }
+                        if (!num.isNaN() && num.isFinite()) {
+                            points.add(MiniWidgetChartPoint(label.take(10), num))
+                        }
+                    }
+                    if (points.size >= 2) {
+                        val title = obj.optString("title").ifBlank {
+                            if (isChinese) "汇总图表" else "Summary Chart"
+                        }
+                        return MiniWidgetPayload(
+                            widgetKind = MiniWidgetKind.VISUAL_PLOT,
+                            targetIslandId = islandId,
+                            title = title,
+                            subtitle = if (isChinese) "${points.size} 组数据" else "${points.size} groups",
+                            points = points,
+                        ).takeIf { it.isSafeForUiMeta() }
+                    }
+                }
+                val scalarVal = when {
+                    obj.has("value") && !obj.isNull("value") -> obj.opt("value")?.toString()
+                    obj.has("total") && !obj.isNull("total") -> obj.opt("total")?.toString()
+                    obj.has("result") && !obj.isNull("result") -> obj.opt("result")?.toString()
+                    obj.has("count") && !obj.isNull("count") -> obj.opt("count")?.toString()
+                    else -> null
+                }?.takeIf { it.isNotBlank() && it.length <= 32 }
+                if (scalarVal != null) {
+                    val field = obj.optString("field").takeIf { it.isNotBlank() }
+                    val op = obj.optString("op").takeIf { it.isNotBlank() }
+                    val title = obj.optString("title").ifBlank {
+                        if (field != null && op != null) "$op · $field"
+                        else if (isChinese) "汇总统计" else "Quick Metric"
+                    }
+                    val target = obj.optDouble("target", Double.NaN)
+                    val numeric = scalarVal.toDoubleOrNull()
+                    if (!target.isNaN() && target > 0.0 && numeric != null) {
+                        return MiniWidgetPayload(
+                            widgetKind = MiniWidgetKind.PROGRESS_BAR,
+                            targetIslandId = islandId,
+                            title = title,
+                            valueText = scalarVal,
+                            subtitle = if (isChinese) "目标 $target" else "Target $target",
+                            progress = (numeric / target).coerceIn(0.0, 1.0),
+                        ).takeIf { it.isSafeForUiMeta() }
+                    }
+                    return MiniWidgetPayload(
+                        widgetKind = MiniWidgetKind.METRIC_CARD,
+                        targetIslandId = islandId,
+                        title = title,
+                        valueText = scalarVal,
+                        subtitle = obj.optString("period").takeIf { it.isNotBlank() },
+                    ).takeIf { it.isSafeForUiMeta() }
+                }
+            }
+            return null
+        }
+    }
+}
+
+/**
+ * Result of preparing a `PatchOp::UiInsertNode` pin preview for human confirmation in `ShaperSheet`.
+ */
+data class PinMiniWidgetPreview(
+    val previewId: String?,
+    val islandId: String,
+    val title: String,
+    val patchBundleJson: String,
+    val summary: String,
+    val dryRunPassed: Boolean,
+)
+
+/**
+ * Strictly local, read-only proactive routine definition (SQLite v8 `agent_routines`).
+ */
+data class AgentRoutineItem(
+    val routineId: String,
+    val islandId: String?,
+    val title: String,
+    val promptText: String,
+    val triggerKind: String,
+    val triggerJson: String,
+    val cooldownBucket: String,
+    val lastFiredKey: String?,
+    val enabled: Boolean,
+    val readOnly: Boolean = true,
+    val createdAt: Long,
+    val updatedAt: Long,
+) {
+    val isSchedule: Boolean get() = triggerKind == "schedule"
+
+    fun scheduleSummary(isChinese: Boolean): String {
+        val obj = runCatching { JSONObject(triggerJson) }.getOrNull() ?: return triggerKind
+        return if (isSchedule) {
+            val h = obj.optInt("hour", 9).coerceIn(0, 23)
+            val m = obj.optInt("minute", 0).coerceIn(0, 59)
+            val timeStr = String.format("%02d:%02d", h, m)
+            val daysArr = obj.optJSONArray("weekdays")
+            if (daysArr == null || daysArr.length() == 0) {
+                if (isChinese) "每天 $timeStr" else "Daily $timeStr"
+            } else {
+                val labels = if (isChinese) {
+                    listOf("", "一", "二", "三", "四", "五", "六", "日")
+                } else {
+                    listOf("", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+                }
+                val joined = (0 until daysArr.length())
+                    .mapNotNull { idx -> daysArr.optInt(idx).takeIf { it in 1..7 }?.let { labels[it] } }
+                    .joinToString(if (isChinese) "、" else ", ")
+                if (isChinese) "每周$joined $timeStr" else "$joined $timeStr"
+            }
+        } else {
+            val field = obj.optString("field").ifBlank { "value" }
+            val op = obj.optString("op").ifBlank { ">" }
+            val threshold = obj.opt("threshold")?.toString().orEmpty()
+            "$field $op $threshold"
+        }
+    }
+
+    companion object {
+        fun fromFfi(row: FfiAgentRoutine): AgentRoutineItem = AgentRoutineItem(
+            routineId = row.routineId,
+            islandId = row.islandId,
+            title = row.title,
+            promptText = row.promptText,
+            triggerKind = row.triggerKind,
+            triggerJson = row.triggerJson,
+            cooldownBucket = row.cooldownBucket,
+            lastFiredKey = row.lastFiredKey,
+            enabled = row.enabled,
+            readOnly = row.readOnly,
+            createdAt = row.createdAt,
+            updatedAt = row.updatedAt,
+        )
+    }
+}
+
+/**
+ * Read-only briefing inbox entry generated by a local proactive routine (SQLite v8 `agent_routine_runs`).
+ */
+data class AgentRoutineRunItem(
+    val runId: String,
+    val routineId: String,
+    val islandId: String?,
+    val dedupKey: String,
+    val status: String,
+    val title: String,
+    val summaryMarkdown: String,
+    val widgetJson: String?,
+    val engineMode: String,
+    val createdAt: Long,
+) {
+    val isUnread: Boolean get() = status == "unread"
+    val isPinned: Boolean get() = status == "pinned"
+
+    fun parsedMiniWidget(): MiniWidgetPayload? =
+        MiniWidgetPayload.fromJsonString(widgetJson, maxBytes = MiniWidgetPayload.MAX_ROUTINE_WIDGET_BYTES)
+
+    companion object {
+        fun fromFfi(row: FfiAgentRoutineRun): AgentRoutineRunItem = AgentRoutineRunItem(
+            runId = row.runId,
+            routineId = row.routineId,
+            islandId = row.islandId,
+            dedupKey = row.dedupKey,
+            status = row.status,
+            title = row.title,
+            summaryMarkdown = row.summaryMarkdown,
+            widgetJson = row.widgetJson,
+            engineMode = row.engineMode,
+            createdAt = row.createdAt,
+        )
+    }
+}
 
 /**
  * Notice emitted gently when the model rejects images or fails over cleanly.
@@ -306,6 +716,20 @@ interface AgentEngineBridge {
     fun updateAgentTodoStatus(todoId: String, status: String, nowMs: Long): Boolean
     fun islandDisplayName(islandId: String): String? = null
     fun savePendingImage(bytes: AgentPendingImage, nowMs: Long): String? = bytes.attachmentId
+
+    // --- v0.6.0 Ask -> Pin to Island & Read-Only Routines ---
+    fun preparePinMiniWidget(islandId: String, payload: MiniWidgetPayload, nowMs: Long): PinMiniWidgetPreview? = null
+    fun dispatchReadonlyRoutineToolCall(
+        ctx: FfiAgentToolContext,
+        toolName: String,
+        argsJson: String,
+    ): FfiAgentToolOutput = error("not implemented")
+    fun listAgentRoutines(islandId: String? = null, enabledOnly: Boolean = false): List<FfiAgentRoutine> = emptyList()
+    fun upsertAgentRoutine(input: FfiUpsertAgentRoutineInput): FfiAgentRoutine = error("not implemented")
+    fun setAgentRoutineEnabled(routineId: String, enabled: Boolean): Boolean = false
+    fun deleteAgentRoutine(routineId: String): Boolean = false
+    fun listAgentRoutineRuns(status: String? = null, limit: UInt = 50u): List<FfiAgentRoutineRun> = emptyList()
+    fun updateAgentRoutineRunStatus(runId: String, status: String): Boolean = false
 }
 
 /**

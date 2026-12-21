@@ -10,21 +10,31 @@ import app.holm.agent.AgentConversationMessage
 import app.holm.agent.AgentLoopMechanics
 import app.holm.agent.AgentMessageRole
 import app.holm.agent.AgentPendingImage
+import app.holm.agent.AgentRoutineItem
+import app.holm.agent.AgentRoutineRunItem
 import app.holm.agent.AgentSandboxPreview
 import app.holm.agent.AgentSseTransport
 import app.holm.agent.HolmAgentSession
+import app.holm.agent.MiniWidgetPayload
 import app.holm.agent.SmartFormFillProvider
 import app.holm.core.DeepLinkParser
 import app.holm.core.HolmAndroidEngine
 import app.holm.core.HolmDeepLink
 import app.holm.core.LlmConfig
 import app.holm.core.SeedAssets
+import app.holm.media.LocalVisualGenerator
+import app.holm.media.Tier2ImageGenRequest
 import app.holm.network.LlmHttpClient
 import app.holm.primitives.HolmFormHelpers
 import app.holm.primitives.SmartFormFillOutcome
+import app.holm.reminders.ReminderScheduler
 import app.holm.shaper.ShaperController
 import app.holm.sync.SyncCoordinator
 import app.holm.theme.HolmThemeSpec
+import app.holm.today.TodayIslandTileData
+import app.holm.today.TodaySpaceLayoutHelper
+import app.holm.today.TodaySpacePinItem
+import app.holm.today.TodaySpaceUiState
 import app.holm.widget.IslandOrderHelper
 import app.holm.widget.WidgetIslandSummary
 import app.holm.widget.WidgetSnapshot
@@ -241,11 +251,19 @@ data class HolmUiState(
     val evolutionErrorMessage: String? = null,
     val themePacks: List<FfiStoredThemePack> = emptyList(),
     val deleteTargetIsland: FfiIslandSummary? = null,
+    // v0.6.0 Today Space, Read-Only Routine Briefings & Local Cover Generator
+    val showTodaySpace: Boolean = false,
+    val todaySpaceState: TodaySpaceUiState = TodaySpaceUiState(),
+    val showRoutineInboxSheet: Boolean = false,
+    val routines: List<AgentRoutineItem> = emptyList(),
+    val routineRuns: List<AgentRoutineRunItem> = emptyList(),
+    val pendingTier2CoverRequest: Tier2ImageGenRequest? = null,
     val loading: Boolean = false,
 ) {
     val activeRoute: RouteEntry get() = viewStack.lastOrNull() ?: RouteEntry("home")
     val activeIsland: FfiIslandSummary? get() = islands.firstOrNull { it.islandId == activeIslandId }
     val effectiveTheme: HolmThemeSpec get() = previewThemeSpec ?: themeSpec
+    val unreadRoutineCount: Int get() = routineRuns.count { it.isUnread }
 }
 
 class HolmViewModel(
@@ -262,6 +280,12 @@ class HolmViewModel(
     val state: StateFlow<HolmUiState> = _state.asStateFlow()
 
     private var snapshotSeq: ULong = 1uL
+    private var appContext: Context? = null
+    private var allowTodayRecommendations = true
+
+    fun attachAppContext(context: Context) {
+        appContext = context.applicationContext
+    }
 
     private val agentTransport = AgentSseTransport(
         llmClient = llmClient,
@@ -290,6 +314,9 @@ class HolmViewModel(
                     shaperInitialPrompt = preview.summary,
                 )
             }
+        },
+        onReminderReconcileNeeded = {
+            appContext?.let { ctx -> reconcileReminders(ctx) }
         },
     )
 
@@ -407,17 +434,18 @@ class HolmViewModel(
 
     fun refreshIslands(selectIslandId: String? = null) {
         viewModelScope.launch {
-            val list = withContext(Dispatchers.IO) {
-                runCatching { engine.listIslands() }.getOrElse { emptyList() }
+            val (list, currentId, effectiveTheme) = withContext(Dispatchers.IO) {
+                val islands = runCatching { engine.listIslands() }.getOrElse { emptyList() }
+                val resolvedId = selectIslandId
+                    ?: _state.value.activeIslandId?.takeIf { id -> islands.any { it.islandId == id } }
+                    ?: islands.firstOrNull()?.islandId
+                val resolvedTheme = resolvedId?.let { id ->
+                    runCatching { engine.getIslandTheme(id).toKotlin() }.getOrNull()
+                        ?.also { engine.keyStore.saveIslandThemeJson(id, it.toJson()) }
+                        ?: HolmThemeSpec.fromJson(engine.keyStore.getIslandThemeJson(id))
+                } ?: HolmThemeSpec.fromJson(engine.keyStore.getGlobalThemeJson())
+                Triple(islands, resolvedId, resolvedTheme)
             }
-            val currentId = selectIslandId
-                ?: _state.value.activeIslandId?.takeIf { id -> list.any { it.islandId == id } }
-                ?: list.firstOrNull()?.islandId
-            val effectiveTheme = currentId?.let { id ->
-                runCatching { engine.getIslandTheme(id).toKotlin() }.getOrNull()
-                    ?.also { engine.keyStore.saveIslandThemeJson(id, it.toJson()) }
-                    ?: HolmThemeSpec.fromJson(engine.keyStore.getIslandThemeJson(id))
-            } ?: HolmThemeSpec.fromJson(engine.keyStore.getGlobalThemeJson())
 
             _state.update {
                 it.copy(
@@ -434,6 +462,8 @@ class HolmViewModel(
                 agentSession.attachIsland(null)
                 _state.update { it.copy(snapshot = null) }
             }
+            refreshRoutinesAndInbox()
+            refreshTodaySpace(list)
         }
     }
 
@@ -518,6 +548,7 @@ class HolmViewModel(
         )
         _state.update {
             it.copy(
+                showTodaySpace = false,
                 activeIslandId = islandId,
                 viewState = emptyMap(),
                 fieldErrors = emptyMap(),
@@ -723,14 +754,20 @@ class HolmViewModel(
     fun confirmDeleteIsland(context: Context? = null) {
         val target = _state.value.deleteTargetIsland ?: return
         _state.update { it.copy(deleteTargetIsland = null) }
+        val effectiveContext = context ?: appContext
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) {
-                runCatching { engine.deleteIsland(target.islandId) }
+                runCatching {
+                    engine.deleteIsland(target.islandId)
+                    // Immediately cancel island-scoped notifications and reconcile against Rust
+                    // so deleted-island `holm.rem.routine.*` entries disappear while global ones stay.
+                    if (effectiveContext != null) {
+                        ReminderScheduler.cancelForIsland(effectiveContext, target.islandId)
+                        ReminderScheduler.reconcileFromEngine(effectiveContext, engine)
+                    }
+                }
             }
             res.onSuccess {
-                if (context != null) {
-                    app.holm.reminders.ReminderScheduler.cancelForIsland(context, target.islandId)
-                }
                 refreshIslands()
             }.onFailure { err ->
                 _state.update { it.copy(errorMessage = err.message) }
@@ -950,6 +987,10 @@ class HolmViewModel(
     fun setShowQrScanner(show: Boolean) = _state.update { it.copy(showQrScanner = show) }
 
     fun handleIncomingLink(raw: String) {
+        if (raw.trim().equals("holm://routines", ignoreCase = true)) {
+            openRoutineInbox()
+            return
+        }
         when (val link = DeepLinkParser.parse(raw)) {
             is HolmDeepLink.OpenIsland -> {
                 val targetId = if (link.islandId == "home") {
@@ -1201,6 +1242,303 @@ class HolmViewModel(
             res.onSuccess { refreshIslands(selectIslandId = islandId) }
                 .onFailure { err -> _state.update { it.copy(errorMessage = err.message) } }
         }
+    }
+
+    // --- v0.6.0 Today Space, Read-Only Routine Briefings, Reminder Reconcile & Procedural Cover ---
+
+    fun reconcileReminders(context: Context? = appContext) {
+        val ctx = context?.applicationContext ?: return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { ReminderScheduler.reconcileFromEngine(ctx, engine) }
+            }
+        }
+    }
+
+    fun setShowTodaySpace(show: Boolean) {
+        _state.update { it.copy(showTodaySpace = show) }
+        if (show) {
+            refreshTodaySpace(_state.value.islands)
+            refreshRoutinesAndInbox()
+        }
+    }
+
+    fun refreshTodaySpace(islandList: List<FfiIslandSummary> = _state.value.islands) {
+        viewModelScope.launch {
+            _state.update { st -> st.copy(todaySpaceState = st.todaySpaceState.copy(loading = true)) }
+            val next = withContext(Dispatchers.IO) {
+                runCatching {
+                    val storedPins = engine.listTodaySpacePins().map { TodaySpacePinItem.fromFfi(it) }
+                    val (visiblePins, usingRecs) = TodaySpaceLayoutHelper.resolveVisiblePins(
+                        allIslands = islandList,
+                        storedPins = storedPins,
+                        allowRecommendations = allowTodayRecommendations,
+                    )
+                    val byId = islandList.associateBy { it.islandId }
+                    val tiles = visiblePins.mapNotNull { pin ->
+                        val summary = byId[pin.islandId] ?: return@mapNotNull null
+                        val themeSpec = runCatching { engine.getIslandTheme(summary.islandId).toKotlin() }
+                            .getOrNull() ?: HolmThemeSpec()
+                        val metricCard = runCatching {
+                            engine.loadIslandSnapshot(islandId = summary.islandId, viewId = "home")
+                                .arena.nodes
+                                .firstNotNullOfOrNull { node -> node.kind as? uniffi.holm_ffi.FfiFlatNodeKind.MetricCard }
+                        }.getOrNull()
+                        TodayIslandTileData(
+                            summary = summary,
+                            pin = pin,
+                            themeStyle = themeSpec.style,
+                            accentHex = themeSpec.accent ?: summary.accent,
+                            metricLabel = metricCard?.label,
+                            metricValue = metricCard?.value,
+                            progressRatio = null,
+                            isRecommended = usingRecs,
+                        )
+                    }
+                    val todos = runCatching { engine.listAgentTodos(statusFilter = "open", limit = 20u) }
+                        .getOrDefault(emptyList())
+                    val unreadRuns = runCatching {
+                        engine.listAgentRoutineRuns(status = "unread", limit = 20u)
+                            .map { AgentRoutineRunItem.fromFfi(it) }
+                    }.getOrDefault(emptyList())
+                    TodaySpaceUiState(
+                        tiles = tiles,
+                        explicitPins = storedPins.filter { it.islandId in byId.keys },
+                        isUsingRecommendations = usingRecs,
+                        todayTodos = todos,
+                        unreadRuns = unreadRuns,
+                        loading = false,
+                        errorMessage = null,
+                    )
+                }.getOrElse { err ->
+                    _state.value.todaySpaceState.copy(loading = false, errorMessage = err.message)
+                }
+            }
+            _state.update { it.copy(todaySpaceState = next) }
+        }
+    }
+
+    fun toggleTodaySpacePin(islandId: String, currentlyPinned: Boolean) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    if (currentlyPinned) {
+                        engine.removeTodaySpacePin(islandId)
+                        allowTodayRecommendations = false
+                    } else {
+                        val existing = engine.listTodaySpacePins()
+                        if (existing.size < TodaySpaceLayoutHelper.MAX_PINNED_ISLANDS) {
+                            engine.upsertTodaySpacePin(
+                                islandId = islandId,
+                                sortOrder = existing.size.toLong(),
+                                tileSpan = "1",
+                                showLiveVector = true,
+                            )
+                            allowTodayRecommendations = true
+                        }
+                    }
+                }
+            }
+            refreshTodaySpace(_state.value.islands)
+        }
+    }
+
+    fun updateTodaySpaceTileSpan(islandId: String, tileSpan: String) {
+        val safeSpan = if (tileSpan == "full" || tileSpan == "2") tileSpan else "1"
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val existing = engine.listTodaySpacePins().firstOrNull { it.islandId == islandId }
+                    engine.upsertTodaySpacePin(
+                        islandId = islandId,
+                        sortOrder = existing?.sortOrder ?: 0L,
+                        tileSpan = safeSpan,
+                        showLiveVector = existing?.showLiveVector ?: true,
+                    )
+                }
+            }
+            refreshTodaySpace(_state.value.islands)
+        }
+    }
+
+    fun completeTodayTodo(todoId: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { engine.updateAgentTodoStatus(todoId, "done") }
+            }
+            refreshTodaySpace(_state.value.islands)
+        }
+    }
+
+    fun openRoutineInbox() {
+        _state.update { it.copy(showRoutineInboxSheet = true) }
+        refreshRoutinesAndInbox()
+    }
+
+    fun closeRoutineInbox() {
+        _state.update { it.copy(showRoutineInboxSheet = false) }
+    }
+
+    fun refreshRoutinesAndInbox() {
+        viewModelScope.launch {
+            val (routines, runs) = withContext(Dispatchers.IO) {
+                val r = runCatching {
+                    engine.listAgentRoutines(islandId = null, enabledOnly = false)
+                        .map { AgentRoutineItem.fromFfi(it) }
+                }.getOrDefault(emptyList())
+                val inbox = runCatching {
+                    engine.listAgentRoutineRuns(status = null, limit = 50u)
+                        .map { AgentRoutineRunItem.fromFfi(it) }
+                }.getOrDefault(emptyList())
+                r to inbox
+            }
+            _state.update { st ->
+                st.copy(
+                    routines = routines,
+                    routineRuns = runs,
+                    todaySpaceState = st.todaySpaceState.copy(unreadRuns = runs.filter { it.isUnread }),
+                )
+            }
+        }
+    }
+
+    fun upsertRoutine(input: uniffi.holm_ffi.FfiUpsertAgentRoutineInput, context: Context? = appContext) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { engine.upsertAgentRoutine(input) }
+                context?.applicationContext?.let { ctx ->
+                    runCatching { ReminderScheduler.reconcileFromEngine(ctx, engine) }
+                }
+            }
+            refreshRoutinesAndInbox()
+        }
+    }
+
+    fun toggleRoutineEnabled(routineId: String, enabled: Boolean, context: Context? = appContext) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { engine.setAgentRoutineEnabled(routineId, enabled) }
+                context?.applicationContext?.let { ctx ->
+                    runCatching { ReminderScheduler.reconcileFromEngine(ctx, engine) }
+                }
+            }
+            refreshRoutinesAndInbox()
+        }
+    }
+
+    fun deleteRoutine(routineId: String, context: Context? = appContext) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { engine.deleteAgentRoutine(routineId) }
+                context?.applicationContext?.let { ctx ->
+                    runCatching { ReminderScheduler.reconcileFromEngine(ctx, engine) }
+                }
+            }
+            refreshRoutinesAndInbox()
+        }
+    }
+
+    fun updateRoutineRunStatus(runId: String, status: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { engine.updateAgentRoutineRunStatus(runId, status) }
+            }
+            refreshRoutinesAndInbox()
+        }
+    }
+
+    fun convertRoutineRunToTodo(run: AgentRoutineRunItem, isChinese: Boolean) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    engine.createAgentTodo(
+                        title = run.title,
+                        note = run.summaryMarkdown.take(180),
+                        islandId = run.islandId,
+                    )
+                    engine.updateAgentRoutineRunStatus(run.runId, "pinned")
+                }
+            }
+            res.onSuccess {
+                _state.update {
+                    it.copy(
+                        bannerMessage = if (isChinese) "已转为待办" else "Added to to-dos",
+                    )
+                }
+                refreshRoutinesAndInbox()
+                refreshTodaySpace(_state.value.islands)
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun previewRoutineRunEdit(run: AgentRoutineRunItem) {
+        _state.update { it.copy(showRoutineInboxSheet = false) }
+        agentSession.triggerRoutineBriefingPreview(run)
+    }
+
+    fun pinMiniWidgetFromInbox(payload: MiniWidgetPayload) {
+        _state.update { it.copy(showRoutineInboxSheet = false) }
+        agentSession.pinMiniWidget(payload)
+    }
+
+    fun generateAndSaveProceduralCover(island: FfiIslandSummary, isDark: Boolean, isChinese: Boolean) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val themeSpec = runCatching { engine.getIslandTheme(island.islandId).toKotlin() }
+                        .getOrNull() ?: HolmThemeSpec()
+                    val generated = LocalVisualGenerator.generateProceduralCover(
+                        title = island.name,
+                        themeStyle = themeSpec.style,
+                        accentHex = themeSpec.accent ?: island.accent,
+                        iconName = island.icon,
+                        isDark = isDark,
+                    )
+                    LocalVisualGenerator.saveCoverToEngine(engine, island.islandId, generated).getOrThrow()
+                }
+            }
+            res.onSuccess {
+                _state.update {
+                    it.copy(
+                        bannerMessage = if (isChinese) "已为「${island.name}」生成本地封面" else "Generated local cover for \"${island.name}\"",
+                    )
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun requestTier2CoverConfirm(island: FfiIslandSummary, visualKeywords: String, isChinese: Boolean) {
+        viewModelScope.launch {
+            val themeSpec = withContext(Dispatchers.IO) {
+                runCatching { engine.getIslandTheme(island.islandId).toKotlin() }
+                    .getOrNull() ?: HolmThemeSpec()
+            }
+            val prompt = LocalVisualGenerator.buildSanitizedTier2Prompt(
+                islandTitle = island.name,
+                themeStyle = themeSpec.style,
+                visualKeywords = visualKeywords,
+                isChinese = isChinese,
+            )
+            _state.update {
+                it.copy(
+                    pendingTier2CoverRequest = Tier2ImageGenRequest(
+                        islandId = island.islandId,
+                        islandTitle = island.name,
+                        themeStyle = themeSpec.style,
+                        visualKeywords = visualKeywords,
+                        sanitizedPrompt = prompt,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun dismissTier2CoverConfirm() {
+        _state.update { it.copy(pendingTier2CoverRequest = null) }
     }
 
     private fun isChineseLocale(context: Context): Boolean {
