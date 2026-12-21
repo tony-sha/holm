@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, TimeZone};
+use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, NaiveDateTime, TimeZone};
 use holm_ir::{EntitySpec, FieldSpec, FieldType, HolmValue};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -809,7 +809,7 @@ pub fn revalidate_import_row(
             continue;
         }
 
-        let candidate = match normalize_raw_field(raw, field_spec, tz_offset_secs) {
+        let candidate = match normalize_raw_field(raw, field_spec, now_ms, tz_offset_secs) {
             Ok(val) => val,
             Err(err_msg) => {
                 fields.insert(field_name.clone(), raw.to_string());
@@ -857,18 +857,34 @@ pub fn typed_row_to_storage_payload(
     Ok(payload)
 }
 
-/// Strip common currency symbols (`¥`, `￥`, `$`, `€`, `£`, `CNY`, `RMB`, `USD`), whitespace,
-/// and thousand-separator commas from numeric strings.
+/// Strip common currency symbols (`¥`, `￥`, `$`, `€`, `£`, `₩`, `NT$`, `HK$`, `US$`,
+/// `CNY`, `RMB`, `USD`, `EUR`, `GBP`, `JPY`, `HKD`, `TWD`, `SGD`, `CAD`, `AUD`, `KRW`, `CHF`),
+/// accounting parentheses `(123.45)`, full-width whitespace, and thousand-separator commas.
 #[must_use]
 pub fn clean_number_str(raw: &str) -> String {
     let mut s = raw
         .trim()
         .replace(['\u{3000}', ' '], "")
-        .replace([',', '，'], "");
+        .replace([',', '，'], "")
+        .replace('．', ".");
 
     let mut is_negative = false;
+    // Accounting negative notation: "(123.45)" or "（123.45）".
+    if (s.starts_with('(') && s.ends_with(')')) || (s.starts_with('（') && s.ends_with('）')) {
+        let inner = s
+            .strip_prefix('(')
+            .and_then(|v| v.strip_suffix(')'))
+            .or_else(|| s.strip_prefix('（').and_then(|v| v.strip_suffix('）')));
+        if let Some(inner_str) = inner {
+            if !inner_str.is_empty() && inner_str.chars().any(|c| c.is_ascii_digit()) {
+                is_negative = true;
+                s = inner_str.to_string();
+            }
+        }
+    }
+
     loop {
-        if let Some(rest) = s.strip_prefix('-') {
+        if let Some(rest) = s.strip_prefix('-').or_else(|| s.strip_prefix('−')) {
             is_negative = !is_negative;
             s = rest.to_string();
         } else if let Some(rest) = s.strip_prefix('+') {
@@ -894,9 +910,34 @@ pub fn clean_number_str(raw: &str) -> String {
 /// Parse Unix ms/s, RFC 3339, or common `YYYY-MM-DD[ HH:mm[:ss]]` / `YYYY/MM/DD` strings to Unix ms.
 #[must_use]
 pub fn parse_timestamp_to_ms(raw: &str, tz_offset_secs: i32) -> Option<i64> {
+    parse_timestamp_to_ms_with_ref(raw, None, tz_offset_secs)
+}
+
+/// Parse timestamps with an optional reference `now_ms` to support short dates (`MM-DD`, `M月D日`)
+/// and relative keywords (`今天`, `昨天`, `前天`, `today`, `yesterday`) during offline batch import.
+#[must_use]
+pub fn parse_timestamp_to_ms_with_ref(
+    raw: &str,
+    ref_now_ms: Option<i64>,
+    tz_offset_secs: i32,
+) -> Option<i64> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
+    }
+
+    // Recognize compact 8-digit calendar dates (YYYYMMDD) before falling back to Unix seconds.
+    if trimmed.len() == 8 && trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        if let Ok(nd) = NaiveDate::parse_from_str(trimmed, "%Y%m%d") {
+            if (1900..=2100).contains(&nd.year()) {
+                let ndt = nd.and_hms_opt(0, 0, 0)?;
+                if let Some(offset) = FixedOffset::east_opt(tz_offset_secs) {
+                    if let Some(dt) = offset.from_local_datetime(&ndt).earliest() {
+                        return Some(dt.timestamp_millis());
+                    }
+                }
+            }
+        }
     }
 
     // Pure integer Unix timestamp (seconds or milliseconds).
@@ -916,6 +957,28 @@ pub fn parse_timestamp_to_ms(raw: &str, tz_offset_secs: i32) -> Option<i64> {
 
     let offset = FixedOffset::east_opt(tz_offset_secs)?;
 
+    // Relative keywords anchored to ref_now_ms when provided.
+    if let Some(now_ms) = ref_now_ms {
+        if let Some(now_dt) = offset.timestamp_millis_opt(now_ms).single() {
+            let today = now_dt.date_naive();
+            let lower = trimmed.to_lowercase();
+            let rel_days = match lower.as_str() {
+                "今天" | "今日" | "today" | "刚刚" | "now" => Some(0i64),
+                "昨天" | "昨日" | "yesterday" => Some(-1i64),
+                "前天" | "day before yesterday" => Some(-2i64),
+                _ => None,
+            };
+            if let Some(delta) = rel_days {
+                let d = today + chrono::Duration::days(delta);
+                let ndt = d.and_hms_opt(0, 0, 0)?;
+                return offset
+                    .from_local_datetime(&ndt)
+                    .earliest()
+                    .map(|dt| dt.timestamp_millis());
+            }
+        }
+    }
+
     const DATETIME_FORMATS: &[&str] = &[
         "%Y-%m-%d %H:%M:%S",
         "%Y-%m-%d %H:%M",
@@ -927,6 +990,7 @@ pub fn parse_timestamp_to_ms(raw: &str, tz_offset_secs: i32) -> Option<i64> {
         "%Y.%m.%d %H:%M",
         "%Y年%m月%d日 %H:%M:%S",
         "%Y年%m月%d日 %H:%M",
+        "%Y年%m月%d日%H时%M分",
     ];
     for fmt in DATETIME_FORMATS {
         if let Ok(ndt) = NaiveDateTime::parse_from_str(trimmed, fmt) {
@@ -936,8 +1000,13 @@ pub fn parse_timestamp_to_ms(raw: &str, tz_offset_secs: i32) -> Option<i64> {
         }
     }
 
-    const DATE_FORMATS: &[&str] = &["%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d", "%Y年%m月%d日"];
+    const DATE_FORMATS: &[&str] = &["%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d", "%Y年%m月%d日", "%Y%m%d"];
     for fmt in DATE_FORMATS {
+        // Avoid interpreting random short integers as YYYYMMDD unless exact 8 digits.
+        if *fmt == "%Y%m%d" && (trimmed.len() != 8 || !trimmed.bytes().all(|b| b.is_ascii_digit()))
+        {
+            continue;
+        }
         if let Ok(nd) = NaiveDate::parse_from_str(trimmed, fmt) {
             let ndt = nd.and_hms_opt(0, 0, 0)?;
             if let Some(dt) = offset.from_local_datetime(&ndt).earliest() {
@@ -946,12 +1015,50 @@ pub fn parse_timestamp_to_ms(raw: &str, tz_offset_secs: i32) -> Option<i64> {
         }
     }
 
+    // Short yearless dates (MM-DD, MM/DD, M.D, M月D日) anchored to reference year.
+    if let Some(now_ms) = ref_now_ms {
+        if let Some(now_dt) = offset.timestamp_millis_opt(now_ms).single() {
+            let year = now_dt.year();
+            if let Some(nd) = parse_short_month_day(trimmed, year) {
+                let ndt = nd.and_hms_opt(0, 0, 0)?;
+                if let Some(dt) = offset.from_local_datetime(&ndt).earliest() {
+                    return Some(dt.timestamp_millis());
+                }
+            }
+        }
+    }
+
+    None
+}
+
+fn parse_short_month_day(raw: &str, year: i32) -> Option<NaiveDate> {
+    let normalized = raw.trim().replace(['号', '日'], "");
+    if let Some((m_str, d_str)) = normalized.split_once('月') {
+        let m: u32 = m_str.trim().parse().ok()?;
+        let d: u32 = d_str.trim().parse().ok()?;
+        return NaiveDate::from_ymd_opt(year, m, d);
+    }
+    for sep in ['-', '/', '.'] {
+        if let Some((m_str, d_str)) = raw.split_once(sep) {
+            if d_str.contains(sep) {
+                continue;
+            }
+            if m_str.len() <= 2 && d_str.len() <= 2 {
+                let m: u32 = m_str.trim().parse().ok()?;
+                let d: u32 = d_str.trim().parse().ok()?;
+                if let Some(nd) = NaiveDate::from_ymd_opt(year, m, d) {
+                    return Some(nd);
+                }
+            }
+        }
+    }
     None
 }
 
 fn normalize_raw_field(
     raw: &str,
     spec: &FieldSpec,
+    now_ms: i64,
     tz_offset_secs: i32,
 ) -> Result<HolmValue, String> {
     match spec.field_type {
@@ -970,12 +1077,16 @@ fn normalize_raw_field(
                 Err(format!("无法解析为数字：`{raw}`"))
             }
         }
-        FieldType::Timestamp => parse_timestamp_to_ms(raw, tz_offset_secs)
+        FieldType::Timestamp => parse_timestamp_to_ms_with_ref(raw, Some(now_ms), tz_offset_secs)
             .map(HolmValue::TimestampMs)
             .ok_or_else(|| format!("无法解析日期时间：`{raw}`")),
         FieldType::Bool => match raw.trim().to_lowercase().as_str() {
-            "true" | "yes" | "y" | "1" | "是" | "对" => Ok(HolmValue::Bool(true)),
-            "false" | "no" | "n" | "0" | "否" | "错" => Ok(HolmValue::Bool(false)),
+            "true" | "t" | "yes" | "y" | "1" | "on" | "ok" | "done" | "是" | "对" | "已"
+            | "已完成" | "完成" | "✓" | "✔" | "☑" | "enabled" => {
+                Ok(HolmValue::Bool(true))
+            }
+            "false" | "f" | "no" | "n" | "0" | "off" | "否" | "错" | "未" | "未完成" | "×"
+            | "✗" | "☐" | "disabled" => Ok(HolmValue::Bool(false)),
             _ => Err(format!("无法解析布尔值：`{raw}`（支持 true/false/是/否）")),
         },
     }
@@ -1056,13 +1167,16 @@ fn format_holm_value(val: &HolmValue) -> String {
 }
 
 fn strip_currency_prefix(s: &str) -> Option<&str> {
-    const SYMBOLS: &[&str] = &["¥", "￥", "$", "€", "£"];
+    const SYMBOLS: &[&str] = &["¥", "￥", "$", "＄", "€", "£", "₩", "₫"];
     for sym in SYMBOLS {
         if let Some(rest) = s.strip_prefix(sym) {
             return Some(rest);
         }
     }
-    const ASCII_PREFIXES: &[&str] = &["hk$", "us$", "cny", "rmb", "usd", "eur", "gbp"];
+    const ASCII_PREFIXES: &[&str] = &[
+        "hk$", "us$", "nt$", "sg$", "ca$", "au$", "cny", "rmb", "usd", "eur", "gbp", "jpy", "hkd",
+        "twd", "sgd", "cad", "aud", "krw", "chf",
+    ];
     let lower = s.to_lowercase();
     for prefix in ASCII_PREFIXES {
         if lower.starts_with(prefix) && s.is_char_boundary(prefix.len()) {
@@ -1073,13 +1187,33 @@ fn strip_currency_prefix(s: &str) -> Option<&str> {
 }
 
 fn strip_currency_suffix(s: &str) -> Option<&str> {
-    const SYMBOLS: &[&str] = &["¥", "￥", "$", "€", "£", "元", "块"];
+    const SYMBOLS: &[&str] = &[
+        "¥",
+        "￥",
+        "$",
+        "＄",
+        "€",
+        "£",
+        "₩",
+        "人民币",
+        "块钱",
+        "美元",
+        "港币",
+        "欧元",
+        "英镑",
+        "日元",
+        "新台币",
+        "元",
+        "块",
+    ];
     for sym in SYMBOLS {
         if let Some(rest) = s.strip_suffix(sym) {
             return Some(rest);
         }
     }
-    const ASCII_SUFFIXES: &[&str] = &["cny", "rmb", "usd", "eur", "gbp"];
+    const ASCII_SUFFIXES: &[&str] = &[
+        "cny", "rmb", "usd", "eur", "gbp", "jpy", "hkd", "twd", "sgd", "cad", "aud", "krw", "chf",
+    ];
     let lower = s.to_lowercase();
     for suffix in ASCII_SUFFIXES {
         if lower.ends_with(suffix) && s.is_char_boundary(s.len() - suffix.len()) {
@@ -1144,8 +1278,8 @@ const SYNONYM_GROUPS: &[(&[&str], &[&str])] = &[
     (
         &["title", "name", "item", "label", "merchant"],
         &[
-            "title", "name", "item", "subject", "merchant", "drink", "product", "名称", "标题",
-            "项目", "商户", "商家", "商品", "饮品", "事项", "主题",
+            "title", "name", "item", "subject", "merchant", "drink", "product", "book", "名称",
+            "标题", "项目", "商户", "商家", "商品", "饮品", "事项", "主题", "书名", "书籍", "作品",
         ],
     ),
     (
@@ -1200,6 +1334,103 @@ const SYNONYM_GROUPS: &[(&[&str], &[&str])] = &[
             "时长",
             "分钟",
             "耗时",
+            "用时",
+            "运动时长",
+        ],
+    ),
+    (
+        &["distance", "km", "distancekm", "mileage"],
+        &[
+            "distance",
+            "distancekm",
+            "km",
+            "mileage",
+            "dist",
+            "距离",
+            "公里",
+            "公里数",
+            "里程",
+            "千米",
+        ],
+    ),
+    (
+        &["pages", "page", "progress"],
+        &[
+            "pages",
+            "page",
+            "pagecount",
+            "progress",
+            "页数",
+            "页",
+            "已读页数",
+            "进度",
+            "读完页数",
+        ],
+    ),
+    (
+        &["rating", "score", "stars", "grade"],
+        &[
+            "rating", "score", "star", "stars", "grade", "rate", "评分", "打分", "星级", "分数",
+            "得分",
+        ],
+    ),
+    (
+        &["sizeml", "ml", "volume", "water"],
+        &[
+            "sizeml",
+            "ml",
+            "volume",
+            "vol",
+            "water",
+            "capacity",
+            "容量",
+            "毫升",
+            "体积",
+            "杯量",
+            "饮水量",
+        ],
+    ),
+    (
+        &["weight", "kg", "mass"],
+        &["weight", "weightkg", "kg", "mass", "体重", "重量", "公斤"],
+    ),
+    (
+        &["status", "state"],
+        &["status", "state", "阶段", "状态", "阅读状态", "完成状态"],
+    ),
+    (
+        &["completed", "done", "checked", "reimbursable"],
+        &[
+            "completed",
+            "done",
+            "finished",
+            "checked",
+            "isdone",
+            "已完成",
+            "是否完成",
+            "完成状态",
+            "完成",
+            "可报销",
+            "报销",
+        ],
+    ),
+    (
+        &["count", "qty", "quantity", "times"],
+        &[
+            "count", "qty", "quantity", "times", "num", "数量", "次数", "件数", "份数",
+        ],
+    ),
+    (
+        &["book", "author", "album", "movie"],
+        &[
+            "book",
+            "booktitle",
+            "书名",
+            "书籍",
+            "作品",
+            "作者",
+            "电影",
+            "专辑",
         ],
     ),
     (
@@ -1231,6 +1462,7 @@ const SYNONYM_GROUPS: &[(&[&str], &[&str])] = &[
             "交易时间",
             "消费时间",
             "打卡时间",
+            "账单日期",
         ],
     ),
 ];
@@ -1540,6 +1772,148 @@ mod tests {
             Some(expected_utc_ms)
         );
         assert_eq!(parse_timestamp_to_ms("not-a-date", TZ_UTC8), None);
+    }
+
+    #[test]
+    fn v040_offline_heuristics_handle_accounting_currency_short_dates_bools_and_synonyms() {
+        assert_eq!(clean_number_str("(1,234.50)"), "-1234.50");
+        assert_eq!(clean_number_str("（¥98.00）"), "-98.00");
+        assert_eq!(clean_number_str("NT$320"), "320");
+        assert_eq!(clean_number_str("JPY 1,500"), "1500");
+        assert_eq!(clean_number_str("99.5美元"), "99.5");
+        assert_eq!(clean_number_str("42块钱"), "42");
+        assert_eq!(clean_number_str("−12.5"), "-12.5");
+
+        // Short yearless dates anchored to 2026-12-20 (+08:00).
+        let ref_ms = 1_797_696_000_000i64; // 2026-12-20 00:00:00 +08:00
+        let expected_dec18 = 1_797_523_200_000i64; // 2026-12-18 00:00:00 +08:00
+        assert_eq!(
+            parse_timestamp_to_ms_with_ref("12-18", Some(ref_ms), TZ_UTC8),
+            Some(expected_dec18)
+        );
+        assert_eq!(
+            parse_timestamp_to_ms_with_ref("12/18", Some(ref_ms), TZ_UTC8),
+            Some(expected_dec18)
+        );
+        assert_eq!(
+            parse_timestamp_to_ms_with_ref("12月18日", Some(ref_ms), TZ_UTC8),
+            Some(expected_dec18)
+        );
+        assert_eq!(
+            parse_timestamp_to_ms_with_ref("前天", Some(ref_ms), TZ_UTC8),
+            Some(expected_dec18)
+        );
+        assert_eq!(
+            parse_timestamp_to_ms_with_ref("20261218", Some(ref_ms), TZ_UTC8),
+            Some(expected_dec18)
+        );
+
+        let csv = "书名,已读页数,评分,完成状态,账单日期\n\
+小王子,96,5,已完成,12月18日\n\
+海边的卡夫卡,120,4,未完成,昨天\n";
+        let mut fields = BTreeMap::new();
+        fields.insert(
+            "title".to_string(),
+            FieldSpec {
+                field_type: FieldType::Text,
+                required: true,
+                default: None,
+                min: None,
+                max: None,
+                enum_values: None,
+                index_slot: None,
+                deprecated_at: None,
+            },
+        );
+        fields.insert(
+            "pages".to_string(),
+            FieldSpec {
+                field_type: FieldType::Number,
+                required: true,
+                default: None,
+                min: Some(1.0),
+                max: None,
+                enum_values: None,
+                index_slot: None,
+                deprecated_at: None,
+            },
+        );
+        fields.insert(
+            "rating".to_string(),
+            FieldSpec {
+                field_type: FieldType::Number,
+                required: false,
+                default: None,
+                min: Some(1.0),
+                max: Some(5.0),
+                enum_values: None,
+                index_slot: None,
+                deprecated_at: None,
+            },
+        );
+        fields.insert(
+            "completed".to_string(),
+            FieldSpec {
+                field_type: FieldType::Bool,
+                required: false,
+                default: None,
+                min: None,
+                max: None,
+                enum_values: None,
+                index_slot: None,
+                deprecated_at: None,
+            },
+        );
+        fields.insert(
+            "logged_at".to_string(),
+            FieldSpec {
+                field_type: FieldType::Timestamp,
+                required: true,
+                default: None,
+                min: None,
+                max: None,
+                enum_values: None,
+                index_slot: None,
+                deprecated_at: None,
+            },
+        );
+        let book_entity = EntitySpec {
+            label: Some("阅读".to_string()),
+            fields,
+        };
+        let parsed = parse_batch_input(
+            "book",
+            &book_entity,
+            csv,
+            BatchInputFormat::Auto,
+            &BTreeMap::new(),
+            ref_ms,
+            TZ_UTC8,
+        )
+        .unwrap();
+        assert!(
+            parsed.unmapped_columns.is_empty(),
+            "unmapped: {:?}",
+            parsed.unmapped_columns
+        );
+        assert!(
+            parsed.rows[0].valid,
+            "row0 errors: {:?}",
+            parsed.rows[0].field_errors
+        );
+        assert!(
+            parsed.rows[1].valid,
+            "row1 errors: {:?}",
+            parsed.rows[1].field_errors
+        );
+        assert_eq!(
+            parsed.rows[0].typed_values["completed"],
+            HolmValue::Bool(true)
+        );
+        assert_eq!(
+            parsed.rows[1].typed_values["completed"],
+            HolmValue::Bool(false)
+        );
     }
 
     #[test]

@@ -1,0 +1,299 @@
+import SwiftUI
+
+/// Single-line offline quick-capture bar reusable across the main island topbar,
+/// macOS MenuBarExtra popover, and `⌘K` Command Palette.
+///
+/// Uses `TextField.onSubmit` so Chinese IME candidate confirmation never triggers accidental saves.
+/// All commits emit a 4.0s Undo toast request matching v0.4.0 UX invariant #2.
+public struct QuickCaptureBarView: View {
+    public let islandId: String
+    public let entity: String
+    public let fieldHints: [QuickCaptureFieldHint]
+    public let engine: any QuickCaptureEngineProtocol
+    public let aiProvider: OnDeviceLightAiProvider
+    public let isEnglish: Bool
+    public let compact: Bool
+    public let onSave: @MainActor ([String: HolmValue], QuickCaptureUndoToastRequest) async -> Void
+    public let onOpenForm: (([String: HolmValue]) -> Void)?
+
+    @State private var inputText: String = ""
+    @State private var resolution: QuickCaptureResolution?
+    @State private var isParsing: Bool = false
+    @State private var isSaving: Bool = false
+    @State private var errorText: String?
+    @State private var debounceTask: Task<Void, Never>?
+    @FocusState private var isInputFocused: Bool
+
+    public init(
+        islandId: String,
+        entity: String,
+        fieldHints: [QuickCaptureFieldHint] = [],
+        engine: any QuickCaptureEngineProtocol,
+        aiProvider: OnDeviceLightAiProvider = OnDeviceLightAiProvider(),
+        isEnglish: Bool = HolmKitL10n.isEnglish(),
+        compact: Bool = false,
+        onSave: @escaping @MainActor ([String: HolmValue], QuickCaptureUndoToastRequest) async -> Void,
+        onOpenForm: (([String: HolmValue]) -> Void)? = nil
+    ) {
+        self.islandId = islandId
+        self.entity = entity
+        self.fieldHints = fieldHints
+        self.engine = engine
+        self.aiProvider = aiProvider
+        self.isEnglish = isEnglish
+        self.compact = compact
+        self.onSave = onSave
+        self.onOpenForm = onOpenForm
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 6 : DesignTokens.Spacing.xs) {
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                Image(systemName: resolution?.usedOnDeviceAi == true ? "sparkles" : "bolt.fill")
+                    .font(compact ? .caption : .subheadline)
+                    .foregroundStyle(
+                        resolution?.usedOnDeviceAi == true
+                            ? Color.accentColor
+                            : DesignTokens.toneColor(.positive)
+                    )
+
+                TextField(
+                    QuickCaptureCopy.placeholder(isEnglish: isEnglish),
+                    text: $inputText
+                )
+                .textFieldStyle(.plain)
+                .font(compact ? .caption : .subheadline)
+                .focused($isInputFocused)
+                .onSubmit {
+                    Task { await commitCurrentDraft() }
+                }
+
+                if !inputText.isEmpty {
+                    Button {
+                        clearInput()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isEnglish ? "Clear input" : "清空输入")
+                }
+
+                if isParsing || isSaving {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+
+                Button {
+                    Task { await commitCurrentDraft() }
+                } label: {
+                    Text(QuickCaptureCopy.saveButton(isEnglish: isEnglish))
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(compact ? .mini : .small)
+                .disabled(!canSave || isSaving)
+            }
+            .padding(.horizontal, compact ? DesignTokens.Spacing.sm : DesignTokens.Spacing.md)
+            .padding(.vertical, compact ? 6 : DesignTokens.Spacing.sm)
+            .background(
+                DesignTokens.cardBackground,
+                in: RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                    .strokeBorder(
+                        isInputFocused ? Color.accentColor.opacity(0.6) : DesignTokens.subtleBorder,
+                        lineWidth: 1
+                    )
+            )
+
+            if let resolution, !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                previewStrip(for: resolution)
+            } else if let errorText {
+                Text(errorText)
+                    .font(.caption2)
+                    .foregroundStyle(DesignTokens.toneColor(.critical))
+            }
+        }
+        .onChange(of: inputText) { _, newValue in
+            schedulePreviewParse(for: newValue)
+        }
+        .onDisappear {
+            debounceTask?.cancel()
+        }
+    }
+
+    private var canSave: Bool {
+        guard let resolution else { return false }
+        return resolution.draft.isReadyToSave && (resolution.validation?.valid ?? true)
+    }
+
+    @ViewBuilder
+    private func previewStrip(for resolution: QuickCaptureResolution) -> some View {
+        let draft = resolution.draft
+        VStack(alignment: .leading, spacing: 4) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    Text(draft.source.badgeTitle(isEnglish: isEnglish))
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            (draft.source == .onDeviceAi ? Color.accentColor : DesignTokens.toneColor(.positive))
+                                .opacity(0.14),
+                            in: Capsule()
+                        )
+                        .foregroundStyle(
+                            draft.source == .onDeviceAi ? Color.accentColor : DesignTokens.toneColor(.positive)
+                        )
+
+                    ForEach(sortedFieldPairs(draft.fields), id: \.key) { pair in
+                        Text("\(displayFieldLabel(pair.key)): \(formatValue(pair.value))")
+                            .font(.caption2)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(DesignTokens.subtleBorder, in: Capsule())
+                            .foregroundStyle(.primary)
+                    }
+
+                    if !draft.missingRequired.isEmpty {
+                        Text(QuickCaptureCopy.missingHint(fields: draft.missingRequired, isEnglish: isEnglish))
+                            .font(.caption2.weight(.medium))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(DesignTokens.toneColor(.warning).opacity(0.16), in: Capsule())
+                            .foregroundStyle(DesignTokens.toneColor(.warning))
+                    } else if draft.isLowConfidence, let onOpenForm {
+                        Button(QuickCaptureCopy.editFullForm(isEnglish: isEnglish)) {
+                            onOpenForm(draft.fields)
+                        }
+                        .font(.caption2.weight(.medium))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.accentColor)
+                    }
+                }
+            }
+
+            if let firstWarning = draft.warnings.first {
+                Text(firstWarning)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            } else if draft.missingRequired.isEmpty && draft.isLowConfidence {
+                Text(QuickCaptureCopy.lowConfidenceHint(isEnglish: isEnglish))
+                    .font(.caption2)
+                    .foregroundStyle(DesignTokens.toneColor(.warning))
+            }
+        }
+    }
+
+    private func schedulePreviewParse(for text: String) {
+        debounceTask?.cancel()
+        errorText = nil
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            resolution = nil
+            isParsing = false
+            return
+        }
+        isParsing = true
+        debounceTask = Task {
+            try? await Task.sleep(for: QuickCaptureConstants.previewDebounceDuration)
+            guard !Task.isCancelled else { return }
+            await runParse(for: trimmed)
+        }
+    }
+
+    @MainActor
+    private func runParse(for text: String) async {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let tzOffset = Int32(TimeZone.current.secondsFromGMT())
+        do {
+            let resolved = try await aiProvider.resolve(
+                engine: engine,
+                islandId: islandId,
+                entity: entity,
+                inputText: text,
+                fieldHints: fieldHints,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffset
+            )
+            if inputText.trimmingCharacters(in: .whitespacesAndNewlines) == text {
+                resolution = resolved
+                isParsing = false
+            }
+        } catch {
+            errorText = error.localizedDescription
+            isParsing = false
+        }
+    }
+
+    @MainActor
+    private func commitCurrentDraft() async {
+        let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if resolution == nil {
+            await runParse(for: trimmed)
+        }
+        guard let resolution else { return }
+        guard resolution.draft.isReadyToSave else {
+            onOpenForm?(resolution.draft.fields)
+            return
+        }
+        let payload = resolution.validation?.sanitizedFields ?? resolution.draft.fields
+        guard resolution.validation?.valid ?? true else {
+            onOpenForm?(payload)
+            return
+        }
+
+        isSaving = true
+        let toastRequest = QuickCaptureUndoToastRequest.saved(
+            summary: trimmed,
+            isEnglish: isEnglish
+        )
+        await onSave(payload, toastRequest)
+        isSaving = false
+        clearInput()
+    }
+
+    private func clearInput() {
+        debounceTask?.cancel()
+        inputText = ""
+        resolution = nil
+        errorText = nil
+        isParsing = false
+    }
+
+    private func sortedFieldPairs(_ fields: [String: HolmValue]) -> [(key: String, value: HolmValue)] {
+        fields
+            .filter { !$0.value.isNull }
+            .sorted { $0.key < $1.key }
+            .map { (key: $0.key, value: $0.value) }
+    }
+
+    private func displayFieldLabel(_ key: String) -> String {
+        fieldHints.first(where: { $0.name == key })?.displayLabel ?? key
+    }
+
+    private func formatValue(_ value: HolmValue) -> String {
+        switch value {
+        case .null:
+            return ""
+        case let .bool(flag):
+            return flag ? (isEnglish ? "Yes" : "是") : (isEnglish ? "No" : "否")
+        case let .int(num):
+            return String(num)
+        case let .float(num):
+            return String(format: num.rounded() == num ? "%.0f" : "%.1f", num)
+        case let .text(text):
+            return text
+        case let .timestampMs(ms):
+            let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
+            let formatter = DateFormatter()
+            formatter.dateFormat = "MM-dd HH:mm"
+            return formatter.string(from: date)
+        }
+    }
+}

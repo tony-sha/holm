@@ -1,0 +1,302 @@
+import Foundation
+import Testing
+@testable import HolmKit
+
+private actor MockQuickCaptureEngine: QuickCaptureEngineProtocol {
+    var baseDraft: QuickCaptureDraft
+    var rejectValidationFields: Set<String>
+    var validationCallCount: Int = 0
+
+    init(baseDraft: QuickCaptureDraft, rejectValidationFields: Set<String> = []) {
+        self.baseDraft = baseDraft
+        self.rejectValidationFields = rejectValidationFields
+    }
+
+    func parseQuickCapture(
+        islandId: String,
+        entity: String,
+        inputText: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> QuickCaptureDraft {
+        baseDraft
+    }
+
+    func validateQuickCaptureDraft(
+        islandId: String,
+        entity: String,
+        draftFields: [String: HolmValue],
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> QuickCaptureValidationResult {
+        validationCallCount += 1
+        let badKeys = Set(draftFields.keys).intersection(rejectValidationFields)
+        if !badKeys.isEmpty {
+            var errs: [String: String] = [:]
+            for k in badKeys { errs[k] = "超出范围" }
+            return QuickCaptureValidationResult(
+                entity: entity,
+                valid: false,
+                sanitizedFields: draftFields,
+                fieldErrors: errs
+            )
+        }
+        return QuickCaptureValidationResult(
+            entity: entity,
+            valid: true,
+            sanitizedFields: draftFields
+        )
+    }
+
+    func getValidationCallCount() -> Int { validationCallCount }
+}
+
+private struct MockTextGenerator: OnDeviceTextGenerating {
+    let status: OnDeviceLightAiStatus
+    let resultJson: String?
+    let delay: Duration
+    let shouldThrow: Bool
+
+    init(
+        status: OnDeviceLightAiStatus = .available,
+        resultJson: String? = nil,
+        delay: Duration = .zero,
+        shouldThrow: Bool = false
+    ) {
+        self.status = status
+        self.resultJson = resultJson
+        self.delay = delay
+        self.shouldThrow = shouldThrow
+    }
+
+    func currentStatus() -> OnDeviceLightAiStatus { status }
+
+    func generateJsonDraft(instructions: String, prompt: String) async throws -> String {
+        if delay > .zero {
+            try await Task.sleep(for: delay)
+        }
+        if shouldThrow {
+            throw OnDeviceLightAiError.modelUnavailable
+        }
+        return resultJson ?? "{}"
+    }
+}
+
+@Suite("QuickCapture & OnDeviceLightAiProvider Tests")
+struct QuickCaptureTests {
+    private let hints = [
+        QuickCaptureFieldHint(name: "drink", typeName: "text", required: true),
+        QuickCaptureFieldHint(name: "mg", typeName: "number", required: true),
+    ]
+
+    @Test("Undo toast duration is locked to 4.0 seconds across quick capture saves")
+    func undoToastDurationIsFourSeconds() {
+        #expect(QuickCaptureConstants.undoToastDuration == .seconds(4.0))
+        let zh = QuickCaptureUndoToastRequest.saved(summary: "冰美式 32 元", isEnglish: false)
+        #expect(zh.duration == .seconds(4.0))
+        #expect(zh.actionLabel == "撤回")
+        #expect(zh.message.contains("冰美式"))
+
+        let en = QuickCaptureUndoToastRequest.saved(summary: "Iced latte", isEnglish: true)
+        #expect(en.duration == .seconds(4.0))
+        #expect(en.actionLabel == "Undo")
+    }
+
+    @Test("High-confidence deterministic draft skips on-device AI completely")
+    func highConfidenceSkipsAi() async throws {
+        let base = QuickCaptureDraft(
+            entity: "entry",
+            rawInput: "Iced latte 120mg",
+            fields: ["drink": .text("Iced latte"), "mg": .int(120)],
+            confidence: 0.92,
+            missingRequired: [],
+            source: .deterministic
+        )
+        let engine = MockQuickCaptureEngine(baseDraft: base)
+        let provider = OnDeviceLightAiProvider(
+            isEnabled: true,
+            generator: MockTextGenerator(status: .available, resultJson: #"{"drink":"Wrong","mg":999}"#)
+        )
+        let resolved = try await provider.resolve(
+            engine: engine,
+            islandId: "caffeine_tracker",
+            entity: "entry",
+            inputText: "Iced latte 120mg",
+            fieldHints: hints,
+            nowMs: 1_700_000_000_000,
+            tzOffsetSecs: 28_800
+        )
+        #expect(!resolved.usedOnDeviceAi)
+        #expect(resolved.draft.source == .deterministic)
+        #expect(resolved.draft.fields["drink"] == .text("Iced latte"))
+    }
+
+    @Test("Valid AI output is accepted only after Rust validator passes")
+    func aiOutputValidatedByRust() async throws {
+        let base = QuickCaptureDraft(
+            entity: "entry",
+            rawInput: "morning pick-me-up",
+            fields: ["drink": .text("morning pick-me-up")],
+            confidence: 0.35,
+            missingRequired: ["mg"],
+            source: .deterministic
+        )
+        let engine = MockQuickCaptureEngine(baseDraft: base)
+        let provider = OnDeviceLightAiProvider(
+            isEnabled: true,
+            generator: MockTextGenerator(
+                status: .available,
+                resultJson: "```json\n{\"drink\": \"Espresso\", \"mg\": 75}\n```"
+            )
+        )
+        let resolved = try await provider.resolve(
+            engine: engine,
+            islandId: "caffeine_tracker",
+            entity: "entry",
+            inputText: "morning pick-me-up",
+            fieldHints: hints,
+            nowMs: 1_700_000_000_000,
+            tzOffsetSecs: 28_800
+        )
+        #expect(resolved.usedOnDeviceAi)
+        #expect(resolved.draft.source == .onDeviceAi)
+        #expect(resolved.draft.fields["drink"] == .text("Espresso"))
+        #expect(resolved.draft.fields["mg"] == .int(75))
+        #expect(await engine.getValidationCallCount() >= 2)
+    }
+
+    @Test("Invalid AI output rejected by validator seamlessly falls back to deterministic engine")
+    func invalidAiOutputFallsBack() async throws {
+        let base = QuickCaptureDraft(
+            entity: "entry",
+            rawInput: "double shot",
+            fields: ["drink": .text("double shot")],
+            confidence: 0.40,
+            missingRequired: ["mg"],
+            source: .deterministic
+        )
+        let engine = MockQuickCaptureEngine(baseDraft: base, rejectValidationFields: ["hallucinated"])
+        let provider = OnDeviceLightAiProvider(
+            isEnabled: true,
+            generator: MockTextGenerator(
+                status: .available,
+                resultJson: #"{"drink":"Double Espresso","mg":150,"hallucinated":"bad"}"#
+            )
+        )
+        let resolved = try await provider.resolve(
+            engine: engine,
+            islandId: "caffeine_tracker",
+            entity: "entry",
+            inputText: "double shot",
+            fieldHints: hints,
+            nowMs: 1_700_000_000_000,
+            tzOffsetSecs: 28_800
+        )
+        #expect(!resolved.usedOnDeviceAi)
+        #expect(resolved.fallbackReason == "validation_rejected")
+        #expect(resolved.draft.source == .deterministic)
+    }
+
+    @Test("AI timeout and unavailability fall back without errors")
+    func timeoutAndUnavailableFallBack() async throws {
+        let base = QuickCaptureDraft(
+            entity: "entry",
+            rawInput: "tea",
+            fields: ["drink": .text("tea")],
+            confidence: 0.45,
+            missingRequired: ["mg"],
+            source: .deterministic
+        )
+        let engine = MockQuickCaptureEngine(baseDraft: base)
+
+        let timeoutProvider = OnDeviceLightAiProvider(
+            isEnabled: true,
+            timeout: .milliseconds(50),
+            generator: MockTextGenerator(
+                status: .available,
+                resultJson: #"{"drink":"Green Tea","mg":40}"#,
+                delay: .milliseconds(400)
+            )
+        )
+        let timedOut = try await timeoutProvider.resolve(
+            engine: engine,
+            islandId: "caffeine_tracker",
+            entity: "entry",
+            inputText: "tea",
+            fieldHints: hints,
+            nowMs: 1_700_000_000_000,
+            tzOffsetSecs: 28_800
+        )
+        #expect(!timedOut.usedOnDeviceAi)
+        #expect(timedOut.fallbackReason == "ai_timeout_or_unavailable")
+
+        let unavailableProvider = OnDeviceLightAiProvider(
+            isEnabled: true,
+            generator: MockTextGenerator(status: .unavailableOSVersion)
+        )
+        let unavailable = try await unavailableProvider.resolve(
+            engine: engine,
+            islandId: "caffeine_tracker",
+            entity: "entry",
+            inputText: "tea",
+            fieldHints: hints,
+            nowMs: 1_700_000_000_000,
+            tzOffsetSecs: 28_800
+        )
+        #expect(!unavailable.usedOnDeviceAi)
+        #expect(unavailable.fallbackReason == "unavailable")
+    }
+
+    @Test("SystemFoundationModelsGenerator reports valid availability state without crashing")
+    func systemGeneratorStatusIsSafe() {
+        let status = SystemFoundationModelsGenerator().currentStatus()
+        switch status {
+        case .available, .disabled, .unavailableFramework, .unavailableOSVersion, .unavailableModel:
+            #expect(true)
+        }
+    }
+
+    @Test("IslandStore undo toast integration accepts 4.0s QuickCaptureUndoToastRequest")
+    @MainActor
+    func islandStoreUndoToastIntegration() async {
+        let mockClient = PreviewMockEngineClient()
+        let service = HolmEngineService(client: mockClient)
+        let store = IslandStore(engine: service)
+        var didUndo = false
+
+        let req = QuickCaptureUndoToastRequest.saved(summary: "美式 32 元", isEnglish: false)
+        store.showToast(
+            ToastMessage(message: req.message, tone: .positive),
+            actionLabel: req.actionLabel,
+            duration: req.duration
+        ) {
+            didUndo = true
+        }
+
+        #expect(store.activeToast?.message == "已记录 · 美式 32 元")
+        #expect(store.activeToastAction?.label == "撤回")
+        await store.performActiveToastAction()
+        #expect(didUndo)
+        #expect(store.activeToast == nil)
+    }
+
+    @Test("Plain-language bilingual copy contains zero forbidden engineering jargon")
+    func copyHasZeroJargon() {
+        let forbidden = ["IR", "Schema", "SQLite", "WAL", "HLC", "UniFFI", "SHA-256"]
+        let samples = [
+            QuickCaptureCopy.placeholder(isEnglish: false),
+            QuickCaptureCopy.placeholder(isEnglish: true),
+            QuickCaptureCopy.saveButton(isEnglish: false),
+            QuickCaptureCopy.saveButton(isEnglish: true),
+            QuickCaptureCopy.offlineBadge(isEnglish: false),
+            QuickCaptureCopy.offlineBadge(isEnglish: true),
+            QuickCaptureCopy.lowConfidenceHint(isEnglish: false),
+            QuickCaptureCopy.lowConfidenceHint(isEnglish: true),
+        ]
+        for text in samples {
+            for word in forbidden {
+                #expect(!text.contains(word), "Forbidden term '\(word)' leaked in '\(text)'")
+            }
+        }
+    }
+}
