@@ -179,6 +179,36 @@ block = block.replace('get() = "message=${ `message` }"', 'get() = `errorMessage
 block = block.replace("value.`message`", "value.`errorMessage`")
 text = text[:exc_start] + block + text[end_idx:]
 
+# 3. Avoid API 33 java.lang.ref.Cleaner NewApi lint errors on minSdk 26 by using UniffiJnaCleaner directly.
+old_cleaner = """private fun UniffiCleaner.Companion.create(): UniffiCleaner =
+    try {
+        // For safety's sake: if the library hasn't been run in android_cleaner = true
+        // mode, but is being run on Android, then we still need to think about
+        // Android API versions.
+        // So we check if java.lang.ref.Cleaner is there, and use that…
+        java.lang.Class.forName("java.lang.ref.Cleaner")
+        JavaLangRefCleaner()
+    } catch (e: ClassNotFoundException) {
+        // … otherwise, fallback to the JNA cleaner.
+        UniffiJnaCleaner()
+    }
+
+private class JavaLangRefCleaner : UniffiCleaner {
+    val cleaner = java.lang.ref.Cleaner.create()
+
+    override fun register(value: Any, cleanUpTask: Runnable): UniffiCleaner.Cleanable =
+        JavaLangRefCleanable(cleaner.register(value, cleanUpTask))
+}
+
+private class JavaLangRefCleanable(
+    val cleanable: java.lang.ref.Cleaner.Cleanable
+) : UniffiCleaner.Cleanable {
+    override fun clean() = cleanable.clean()
+}"""
+new_cleaner = """private fun UniffiCleaner.Companion.create(): UniffiCleaner = UniffiJnaCleaner()"""
+if old_cleaner in text:
+    text = text.replace(old_cleaner, new_cleaner)
+
 path.write_text(text, encoding="utf-8")
 PYEOF
 fi

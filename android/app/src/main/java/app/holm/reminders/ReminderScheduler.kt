@@ -185,8 +185,18 @@ class ReminderWorker(
             .setContentIntent(pendingIntent)
             .build()
 
-        runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                applicationContext,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return Result.success()
+        }
+        try {
             NotificationManagerCompat.from(applicationContext).notify(dedup.hashCode(), notification)
+        } catch (_: SecurityException) {
+            // Permission may be revoked between the check and notify().
         }
         return Result.success()
     }
