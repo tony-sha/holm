@@ -31,7 +31,7 @@ def read_default_version():
         match = re.search(r"^\s*MARKETING_VERSION\s*=\s*(\d+\.\d+\.\d+)\s*$", xcconfig.read_text(encoding="utf-8"), re.M)
         if match:
             return match.group(1)
-    return "0.3.0"
+    return "0.4.0"
 
 
 def dependency_inventory(destination, require_mpl_text=False):

@@ -6,7 +6,7 @@
 
 **Small tools. Made yours. Local-first, AI-malleable native apps for macOS & iOS.**
 
-[![Release](https://img.shields.io/badge/Release-v0.3.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v0.4.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/tony-sha/holm/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/tony-sha/holm/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)](./LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-macOS%2015%2B%20%C2%B7%20iOS%2018%2B%20%C2%B7%20Android%208%2B-0EA5E9?style=flat-square)](#quick-start)
@@ -44,16 +44,15 @@
 
 ## Quick Start
 
-**v0.3.0 preview (MIT License):** macOS 15+ on Apple silicon is available as an experimental ad hoc signed DMG (`Holm-0.3.0-macos-arm64.dmg`) alongside an Android preview APK (`Holm-0.3.0-android-preview.apk`) on the [latest GitHub Release](https://github.com/tony-sha/holm/releases/latest) (not Developer ID signed or notarized — review the Gatekeeper notes before launching). The repository includes the multiplatform Xcode project (`apple/Holm.xcodeproj`) for macOS and iOS 18+ plus the native Jetpack Compose Android app (`android/`). There are no App Store, TestFlight, or Play Store builds yet. See the [installation guide](./docs/launch/INSTALL.md) or visit the [bilingual website](https://tony-sha.github.io/holm/).
+**v0.4.0 preview (MIT License):** macOS 15+ on Apple silicon is available as an experimental ad hoc signed DMG (`Holm-0.4.0-macos-arm64.dmg`) alongside an Android preview APK (`Holm-0.4.0-android-preview.apk`) on the [latest GitHub Release](https://github.com/tony-sha/holm/releases/latest) (not Developer ID signed or notarized — review the Gatekeeper notes before launching). The repository includes the multiplatform Xcode project (`apple/Holm.xcodeproj`) for macOS and iOS 18+ plus the native Jetpack Compose Android app (`android/`), alongside Homebrew Cask, F-Droid metadata, and iOS `PrivacyInfo.xcprivacy` / TestFlight packaging readiness. See the [installation guide](./docs/launch/INSTALL.md) or visit the [bilingual website](https://tony-sha.github.io/holm/).
 
-### What's New in v0.3.0
+### What's New in v0.4.0
 
-- **Native Android (Jetpack Compose)** — Full Kotlin + Jetpack Compose client sharing the exact same zero-network Rust core via UniFFI (`build-android-core.sh` + CI workflow).
-- **Archipelago Cross-Island Links** — Loose-coupled read-only cross-island aggregations (`source_island_id`), deep-link navigation (`navigate_island`), explicit device-local write grants (`insert_cross_island_record` / `dispatch_island_action`), and read-only schema catalog context for Shaper.
-- **Local Declarative Reminders** — Pure on-device scheduled, due-date, and threshold reminders with quiet hours and timezone-safe reconciliation (zero cloud push).
-- **Theme Studio (6 Curated Styles)** — Native SwiftUI / Compose and offline single-file HTML share the exact same 6 visual themes (`Native`, `Editorial Paper`, `Swiss Brutal`, `Cyber Telemetry`, `Bento Glass`, `E-Ink Mono`) with 4 safe fine-tuning knobs.
-- **Zero-Backend Gallery & Blueprint Posters** — 12 prebuilt EN/ZH offline template previews and an adaptive 3-tier blueprint poster generator (`holm://` deep links & QR codes).
-- **Zero-Key Local Discovery & Polish** — Automatic local model discovery (Ollama / LM Studio / MLX / Magpie), parallel new-island creation drafts (up to 5), slimmed 6-item macOS toolbar, clean Model Hub & Preferences split, plain-language EN/ZH copy, and 240s Shaper timeouts with upgraded L3 self-healing.
+- **1-Second System Entry & Reordering** — macOS `MenuBarExtra` v2 (with opt-in Carbon global hotkey), zero-Rust iOS Widgets + App Intents/Shortcuts, Android Glance 1.1.1 Widgets + dynamic shortcuts, and custom island reordering across all three platforms.
+- **Theme Studio (12 Curated Themes / 24 AA Palettes)** — Expanded from 6 to 12 distinct visual styles shared across SwiftUI, Jetpack Compose, and offline single-file HTML, all tuned for WCAG AA contrast.
+- **9 Expressive Creative Primitives** — `HeatmapGrid` (with 365-day year switching), `LiveTimer`, `Timeline`, `CoverShelf`, `KanbanBoard` (one-tap/drag lane moves), `QuadrantBoard` (edge-adaptive scatter bubbles), `StampGrid`, `RandomPicker`, and local-only `MediaGallery` with EXIF-safe thumbnails and full-res lightbox.
+- **Zero-Key Offline Quick Capture & Natural Memory** — Instant pure-Rust natural-language quick capture with human labels, cross-island suggestions, explicit-click AI parse fallback, and natural-language preference memory with offline auto-discovery inbox (zero `key_slug` forms).
+- **12-Template Bilingual Gallery & Distribution Prep** — 24 prebuilt EN/ZH offline HTML previews (3×4 grid matching all 12 themes and 9 creative primitives), conditional macOS Developer ID signing/notarization, Homebrew Cask recipe, F-Droid metadata, iOS `PrivacyInfo.xcprivacy`, Android R8 release build, and `THIRD_PARTY_LICENSES.md`.
 
 ### Launch the macOS App Immediately (Zero API Key Required)
 
@@ -218,18 +217,15 @@ Holm treats local privacy as an architectural invariant, not a policy toggle. Se
   - Explicit model selection with no built-in default model (`holm-model-hub`), dual-pane macOS shell, aligned sidebar actions, Menu Bar micro-view, and `⌘K` command palette
   - True Point-to-Edit with breadcrumb ascent, deterministic IR normalization/repair, `holm-eval` crate, and 20-case Golden Eval v2 suite
 - **v0.2.0 — Multi-Model Shaper Resilience, Portability & Local AI Memory**
-- **v0.3.0 — Android (Compose), Cross-Island Archipelago, Local Reminders, Theme Studio & Gallery** *(Current)*
-  - **Shaper stability & Gate 3 form dry-run**: Deterministic `form.*` / `args.*` scoping, bare template expression wrapping, layout `u32` token coercion, non-destructive `state.*` defaults, and real Shadow Arena dry-runs for `Form(create)`, `Form(edit)`, and static quick-add actions
-  - **Background-persistent shaping & preview Point-to-Edit**: Independent per-scope sessions (`.newIsland` and `.island(id)`) keep generations and Ghost previews alive across island switches and panel close; Discard retains the prompt draft; direct Point-to-Edit works inside new-island previews
-  - **Live contextual suggestions & E2EE preference memory**: SQLite v3 preference memories (optional opt-in v2 sync, isolated from v0.1.0 peers) and contextual prompt chips
-  - **Single-file offline HTML & smart batch import**: Pure-Rust zero-network `holm-html` bidirectional export/import, plus model-assisted CSV/TSV/JSON/text batch record import
-  - **Full EN / `zh-Hans` Apple UI & safe island lifecycle**: Bilingual String Catalogs across macOS/iOS, atomic `delete_island` with v2 sync tombstones, 0-island empty state with one-click seed recovery, toast Undo/Rollback, form auto-focus, and non-silent error banners
-  - **Zero-network `holm-cli` + stdio MCP Server**: Local CLI and MCP integration reusing the synchronous Rust engine with zero network crates
-- **Phase 2 — Android Native Shell & Cross-Island Data Fabric** *(Planned)*
-  - Kotlin + Jetpack Compose thin shell consuming the same `holm-core` via UniFFI
-  - Read-only cross-island Data Fabric projections and CSV / structured exports
-- **Phase 3 — System Integrations & Community Seed Gallery** *(Planned)*
-  - Further platform integrations (WidgetKit, HealthKit / App Intents), notarized public binary releases, App Store / TestFlight distribution, community Seed Gallery, and on-device model runtimes
+- **v0.3.0 — Android (Compose), Cross-Island Archipelago, Local Reminders, Theme Studio & Gallery** *(Released)*
+- **v0.4.0 — 1-Second System Entry, 12 Themes, 9 Creative Primitives, Offline Quick Capture & Natural Memory** *(Current)*
+  - **System-level entry & island reordering**: macOS `MenuBarExtra` v2 (opt-in global hotkey), zero-Rust iOS Widgets + App Intents/Shortcuts, Android Glance 1.1.1 Widgets + dynamic shortcuts, and custom island reordering across all three platforms
+  - **12-theme matrix & 9 creative primitives**: 24 WCAG AA light/dark palettes across SwiftUI, Compose, and offline HTML; `HeatmapGrid` (365-day year switching), `LiveTimer`, `Timeline`, `CoverShelf`, `KanbanBoard`, `QuadrantBoard`, `StampGrid`, `RandomPicker`, and local-only `MediaGallery`
+  - **Zero-key offline quick capture & natural preference memory**: Pure-Rust natural-language quick capture with explicit-click AI parse fallback, plus natural-language memory entry and auto-discovery inbox (zero `key_slug` forms)
+  - **12-template bilingual gallery & distribution prep**: 24 prebuilt EN/ZH offline HTML previews, conditional Developer ID signing/notarization, Homebrew Cask, F-Droid metadata, iOS `PrivacyInfo.xcprivacy`, Android R8 release build, and `THIRD_PARTY_LICENSES.md`
+- **v0.5.0 — Live Activities, Apple Watch Companion & Richer Formula Templates** *(Planned)*
+- **v0.6.0 — Signed/Notarized Public Binaries, TestFlight & F-Droid Publication** *(Planned)*
+- **v1.0.0 — Stable IR v1 Contract, Community Template Hub & Long-Term Support** *(Planned)*
 
 ---
 

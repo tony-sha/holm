@@ -55,7 +55,7 @@ read_xcconfig_value() {
 }
 
 APP_VERSION="${HOLM_VERSION:-$(read_xcconfig_value MARKETING_VERSION)}"
-APP_VERSION="${APP_VERSION:-0.3.0}"
+APP_VERSION="${APP_VERSION:-0.4.0}"
 APP_BUILD="${HOLM_BUILD_NUMBER:-$(read_xcconfig_value CURRENT_PROJECT_VERSION)}"
 APP_BUILD="${APP_BUILD:-3}"
 
