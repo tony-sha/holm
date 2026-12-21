@@ -978,6 +978,46 @@ class HolmAndroidEngine private constructor(
                 ).attachmentId
             }.getOrNull()
         }
+
+        override fun preparePinMiniWidget(
+            islandId: String,
+            payload: app.holm.agent.MiniWidgetPayload,
+            nowMs: Long,
+        ): app.holm.agent.PinMiniWidgetPreview =
+            this@HolmAndroidEngine.preparePinMiniWidget(islandId, payload, nowMs)
+
+        override fun dispatchReadonlyRoutineToolCall(
+            ctx: uniffi.holm_ffi.FfiAgentToolContext,
+            toolName: String,
+            argsJson: String,
+        ): uniffi.holm_ffi.FfiAgentToolOutput =
+            this@HolmAndroidEngine.dispatchReadonlyRoutineToolCall(ctx, toolName, argsJson)
+
+        override fun listAgentRoutines(
+            islandId: String?,
+            enabledOnly: Boolean,
+        ): List<uniffi.holm_ffi.FfiAgentRoutine> =
+            this@HolmAndroidEngine.listAgentRoutines(islandId, enabledOnly)
+
+        override fun upsertAgentRoutine(
+            input: uniffi.holm_ffi.FfiUpsertAgentRoutineInput,
+        ): uniffi.holm_ffi.FfiAgentRoutine =
+            this@HolmAndroidEngine.upsertAgentRoutine(input)
+
+        override fun setAgentRoutineEnabled(routineId: String, enabled: Boolean): Boolean =
+            this@HolmAndroidEngine.setAgentRoutineEnabled(routineId, enabled)
+
+        override fun deleteAgentRoutine(routineId: String): Boolean =
+            this@HolmAndroidEngine.deleteAgentRoutine(routineId)
+
+        override fun listAgentRoutineRuns(
+            status: String?,
+            limit: UInt,
+        ): List<uniffi.holm_ffi.FfiAgentRoutineRun> =
+            this@HolmAndroidEngine.listAgentRoutineRuns(status, limit)
+
+        override fun updateAgentRoutineRunStatus(runId: String, status: String): Boolean =
+            this@HolmAndroidEngine.updateAgentRoutineRunStatus(runId, status)
     }
 
     fun asSmartFormEngineBridge(): app.holm.agent.SmartFormEngineBridge = object : app.holm.agent.SmartFormEngineBridge {
@@ -1026,6 +1066,146 @@ class HolmAndroidEngine private constructor(
             nowMs,
             tzOffsetSecs,
         )
+    }
+
+    // --- v0.6.0 Routines, Pin Mini-Widget, Today Space & Cover Attachment ---
+
+    fun dispatchReadonlyRoutineToolCall(
+        ctx: uniffi.holm_ffi.FfiAgentToolContext,
+        toolName: String,
+        argsJson: String,
+    ): uniffi.holm_ffi.FfiAgentToolOutput =
+        engine.dispatchReadonlyRoutineToolCall(ctx, toolName, argsJson)
+
+    /**
+     * Deterministically prepares a `PatchOp::UiInsertNode` pin preview for `payload` and stages it
+     * through Rust `patch_island` Gate 1–4 validation when available. Never silently mutates the
+     * live island HEAD revision.
+     */
+    fun preparePinMiniWidget(
+        islandId: String,
+        payload: app.holm.agent.MiniWidgetPayload,
+        nowMs: Long = System.currentTimeMillis(),
+    ): app.holm.agent.PinMiniWidgetPreview {
+        val targetId = islandId.ifBlank { payload.targetIslandId }
+        val safeBundle = payload.toPatchBundleJson()
+        require(payload.isSafeForUiMeta()) {
+            "Mini-widget payload rejected by safety checks (size or forbidden content)"
+        }
+        val tz = currentTzOffsetSecs()
+        val ctx = uniffi.holm_ffi.FfiAgentToolContext(
+            activeIslandId = targetId,
+            focusedNodeId = null,
+            focusedRecordId = null,
+            attachedImageRef = null,
+            allowedExportRoots = emptyList(),
+            sessionId = null,
+            nowMs = nowMs,
+            tzOffsetSecs = tz,
+            locale = java.util.Locale.getDefault().toLanguageTag(),
+            runMutationCount = 0u,
+            platformUsesFilePicker = true,
+        )
+        val stagedArgs = org.json.JSONObject()
+            .put("island_id", targetId)
+            .put("patch", org.json.JSONObject(safeBundle))
+            .put("summary", payload.title)
+            .toString()
+        val out = runCatching {
+            engine.dispatchAgentTool(ctx, "patch_island", stagedArgs)
+        }.getOrNull()
+        val isZh = java.util.Locale.getDefault().language.startsWith("zh")
+        val passed = out?.ok == true && out.previewId != null
+        val summary = if (passed) {
+            if (isZh) "将「${payload.title}」钉到首页" else "Pin \"${payload.title}\" to home"
+        } else {
+            if (isZh) "「${payload.title}」预览待确认" else "Preview ready for \"${payload.title}\""
+        }
+        return app.holm.agent.PinMiniWidgetPreview(
+            previewId = out?.previewId?.takeIf { out.ok },
+            islandId = targetId,
+            title = payload.title,
+            patchBundleJson = safeBundle,
+            summary = summary,
+            dryRunPassed = passed,
+        )
+    }
+
+    /**
+     * Persists a metadata-stripped cover image (PNG main + white-background JPEG thumbnail) inside
+     * private local storage. Returns the 64-hex `attachment_id`.
+     */
+    fun saveCoverAttachment(
+        mainBytes: ByteArray,
+        thumbBytes: ByteArray,
+        width: Int,
+        height: Int,
+        nowMs: Long = System.currentTimeMillis(),
+    ): FfiMediaAttachmentMeta? {
+        val root = storageBaseDir()
+        if (root.isBlank()) return null
+        return runCatching {
+            engine.saveMediaAttachment(
+                attachmentsRoot = root,
+                mainBytes = mainBytes,
+                thumbBytes = thumbBytes,
+                width = width.toUInt(),
+                height = height.toUInt(),
+                nowMs = nowMs,
+            )
+        }.getOrNull()
+    }
+
+    /**
+     * Commits `IslandMeta.cover_attachment_id` via Rust `patch_island` + `confirmAgentSandboxPreview`
+     * so the 64-hex cover ID lives inside HEAD `revisions.ir_json` (protected from 7-day GC).
+     */
+    fun updateIslandCoverAttachmentId(
+        islandId: String,
+        attachmentId: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (attachmentId.length != 64 || !attachmentId.all { it in '0'..'9' || it in 'a'..'f' }) {
+            return false
+        }
+        val patchObj = org.json.JSONObject()
+            .put("version", 1)
+            .put("summary", "Update island cover")
+            .put(
+                "ops",
+                org.json.JSONArray().put(
+                    org.json.JSONObject()
+                        .put("op", "meta.update")
+                        .put("field", "cover_attachment_id")
+                        .put("value", attachmentId),
+                ),
+            )
+        val ctx = uniffi.holm_ffi.FfiAgentToolContext(
+            activeIslandId = islandId,
+            focusedNodeId = null,
+            focusedRecordId = null,
+            attachedImageRef = null,
+            allowedExportRoots = emptyList(),
+            sessionId = null,
+            nowMs = nowMs,
+            tzOffsetSecs = currentTzOffsetSecs(),
+            locale = java.util.Locale.getDefault().toLanguageTag(),
+            runMutationCount = 0u,
+            platformUsesFilePicker = true,
+        )
+        val stagedArgs = org.json.JSONObject()
+            .put("island_id", islandId)
+            .put("patch", patchObj)
+            .toString()
+        val staged = runCatching {
+            engine.dispatchAgentTool(ctx, "patch_island", stagedArgs)
+        }.getOrNull() ?: return false
+        val previewId = staged.previewId ?: return false
+        if (!staged.ok) return false
+        return runCatching {
+            engine.confirmAgentSandboxPreview(previewId, nowMs)
+            true
+        }.getOrDefault(false)
     }
 
     fun listAgentRoutines(

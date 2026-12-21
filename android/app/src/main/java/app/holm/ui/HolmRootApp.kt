@@ -28,9 +28,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
@@ -77,6 +80,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.holm.R
 import app.holm.agent.AgentTalkBar
+import app.holm.agent.RoutineInboxSheet
+import app.holm.media.Tier2ImageConfirmDialog
 import app.holm.modelhub.ModelSettingsSheet
 import app.holm.primitives.ArenaCallbacks
 import app.holm.primitives.ArenaRenderer
@@ -92,6 +97,7 @@ import app.holm.theme.HolmThemeTokens
 import app.holm.theme.LocalHolmTheme
 import app.holm.theme.ThemePackSheet
 import app.holm.theme.ThemeStudioSheet
+import app.holm.today.TodaySpaceScreen
 import app.holm.widget.HolmDynamicShortcuts
 import app.holm.widget.HolmWidgetUpdater
 import kotlinx.coroutines.withTimeoutOrNull
@@ -167,6 +173,10 @@ fun HolmRootApp(
     val sensoryEngine = rememberHolmSensoryEngine()
     val layoutUndoLabel = stringResource(R.string.layout_undo_action)
 
+    LaunchedEffect(context) {
+        viewModel.attachAppContext(context)
+    }
+
     LaunchedEffect(state.layoutUndoPrevRevId, state.layoutUndoMessage) {
         val revId = state.layoutUndoPrevRevId ?: return@LaunchedEffect
         val message = state.layoutUndoMessage ?: return@LaunchedEffect
@@ -210,7 +220,10 @@ fun HolmRootApp(
                         },
                         title = {
                             Text(
-                                text = state.activeIsland?.name ?: stringResource(R.string.app_name),
+                                text = when {
+                                    state.showTodaySpace -> if (isChineseLocale) "今日空间" else "Today"
+                                    else -> state.activeIsland?.name ?: stringResource(R.string.app_name)
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.SemiBold,
@@ -391,6 +404,39 @@ fun HolmRootApp(
                                         },
                                     )
                                     DropdownMenuItem(
+                                        text = {
+                                            val badge = state.unreadRoutineCount
+                                            Text(
+                                                if (isChineseLocale) {
+                                                    if (badge > 0) "例行简报 ($badge)" else "例行简报"
+                                                } else {
+                                                    if (badge > 0) "Briefings ($badge)" else "Briefings"
+                                                },
+                                            )
+                                        },
+                                        leadingIcon = { Icon(Icons.Outlined.Inbox, null) },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            viewModel.openRoutineInbox()
+                                        },
+                                    )
+                                    state.activeIsland?.let { activeForCover ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(if (isChineseLocale) "生成本地封面" else "Generate cover")
+                                            },
+                                            leadingIcon = { Icon(Icons.Outlined.Image, null) },
+                                            onClick = {
+                                                moreMenuExpanded = false
+                                                viewModel.generateAndSaveProceduralCover(
+                                                    island = activeForCover,
+                                                    isDark = systemDark,
+                                                    isChinese = isChineseLocale,
+                                                )
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
                                         text = { Text(stringResource(R.string.menu_sync_settings)) },
                                         leadingIcon = { Icon(Icons.Outlined.CloudSync, null) },
                                         onClick = {
@@ -460,8 +506,32 @@ fun HolmRootApp(
                                 modifier = Modifier.weight(1f),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                item(key = "__today_space__") {
+                                    val unread = state.unreadRoutineCount
+                                    FilterChip(
+                                        selected = state.showTodaySpace,
+                                        onClick = { viewModel.setShowTodaySpace(!state.showTodaySpace) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Dashboard,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = if (isChineseLocale) {
+                                                    if (unread > 0) "今日空间 ($unread)" else "今日空间"
+                                                } else {
+                                                    if (unread > 0) "Today ($unread)" else "Today"
+                                                },
+                                                maxLines = 1,
+                                            )
+                                        },
+                                    )
+                                }
                                 items(state.islands, key = { it.islandId }) { island ->
-                                    val selected = island.islandId == state.activeIslandId
+                                    val selected = !state.showTodaySpace && island.islandId == state.activeIslandId
                                     FilterChip(
                                         selected = selected,
                                         onClick = { viewModel.selectIsland(island.islandId) },
@@ -524,7 +594,63 @@ fun HolmRootApp(
                             }
                         }
 
-                        // Active island Arena content + bottom floating pill bar (Design v3 §5.2)
+                        // Optional Today Space Bento canvas OR Active island Arena content
+                        if (state.showTodaySpace) {
+                            val isModelConfiguredToday = remember(state.showModelSheet, state.activeIslandId) {
+                                viewModel.engine.keyStore.getLlmConfig().isConfigured
+                            }
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState()),
+                                ) {
+                                    TodaySpaceScreen(
+                                        uiState = state.todaySpaceState,
+                                        allIslands = state.islands,
+                                        onOpenIsland = { id -> viewModel.selectIsland(id) },
+                                        onOpenBriefings = { viewModel.openRoutineInbox() },
+                                        onTogglePin = { id, pinned -> viewModel.toggleTodaySpacePin(id, pinned) },
+                                        onUpdateSpan = { id, span -> viewModel.updateTodaySpaceTileSpan(id, span) },
+                                        onCompleteTodo = { todoId -> viewModel.completeTodayTodo(todoId) },
+                                        onGenerateCover = { island ->
+                                            viewModel.generateAndSaveProceduralCover(
+                                                island = island,
+                                                isDark = systemDark,
+                                                isChinese = isChineseLocale,
+                                            )
+                                        },
+                                        isChinese = isChineseLocale,
+                                    )
+                                    Spacer(Modifier.height(112.dp))
+                                }
+
+                                AgentTalkBar(
+                                    session = viewModel.agentSession,
+                                    activeIslandName = if (isChineseLocale) "今日空间" else "Today",
+                                    isModelConfigured = isModelConfiguredToday,
+                                    onOpenModelSettings = { viewModel.setShowModelSheet(true) },
+                                    onNavigateToIsland = { targetId -> viewModel.selectIsland(targetId) },
+                                    onRequestExportFileTarget = { confirm ->
+                                        viewModel.agentSession.dismissConfirmation()
+                                        if (confirm.toolName == "export_html") {
+                                            val exportMode = if (confirm.exportMode == "full_archive") {
+                                                FfiHtmlExportMode.FULL_ARCHIVE
+                                            } else {
+                                                FfiHtmlExportMode.TEMPLATE_SYNTHETIC
+                                            }
+                                            onExportHtml(exportMode)
+                                        } else {
+                                            viewModel.setShowMarkdownSyncSheet(true)
+                                        }
+                                    },
+                                    isChinese = isChineseLocale,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .navigationBarsPadding(),
+                                )
+                            }
+                        } else {
                         val snap = state.snapshot
                         if (snap != null) {
                             var primaryEntity by remember(snap.islandId) {
@@ -669,6 +795,7 @@ fun HolmRootApp(
                                 )
                             }
                         }
+                        }
                     }
                 }
             }
@@ -792,6 +919,52 @@ fun HolmRootApp(
                     keyStore = viewModel.engine.keyStore,
                     onRequestNotificationPermission = onRequestNotificationPermission,
                     onDismiss = { viewModel.setShowRemindersSheet(false) },
+                )
+            }
+
+            if (state.showRoutineInboxSheet) {
+                RoutineInboxSheet(
+                    runs = state.routineRuns,
+                    routines = state.routines,
+                    activeIslandId = state.activeIslandId,
+                    activeIslandName = state.activeIsland?.name,
+                    onPreviewEdit = { run -> viewModel.previewRoutineRunEdit(run) },
+                    onConvertToTodo = { run -> viewModel.convertRoutineRunToTodo(run, isChineseLocale) },
+                    onUpdateRunStatus = { runId, status -> viewModel.updateRoutineRunStatus(runId, status) },
+                    onPinMiniWidget = { widget -> viewModel.pinMiniWidgetFromInbox(widget) },
+                    onUpsertRoutine = { input -> viewModel.upsertRoutine(input, context) },
+                    onToggleRoutineEnabled = { id, enabled -> viewModel.toggleRoutineEnabled(id, enabled, context) },
+                    onDeleteRoutine = { id -> viewModel.deleteRoutine(id, context) },
+                    onDismiss = { viewModel.closeRoutineInbox() },
+                    isChinese = isChineseLocale,
+                )
+            }
+
+            state.pendingTier2CoverRequest?.let { req ->
+                val targetIsland = state.islands.firstOrNull { it.islandId == req.islandId }
+                Tier2ImageConfirmDialog(
+                    request = req,
+                    isChinese = isChineseLocale,
+                    onConfirmSend = {
+                        viewModel.dismissTier2CoverConfirm()
+                        viewModel.showBanner(
+                            if (isChineseLocale) {
+                                "暂未配置云端生图接口，已改用离线封面"
+                            } else {
+                                "No image endpoint configured; generated offline cover instead"
+                            },
+                        )
+                        targetIsland?.let { island ->
+                            viewModel.generateAndSaveProceduralCover(island, systemDark, isChineseLocale)
+                        }
+                    },
+                    onUseOfflineInstead = {
+                        viewModel.dismissTier2CoverConfirm()
+                        targetIsland?.let { island ->
+                            viewModel.generateAndSaveProceduralCover(island, systemDark, isChineseLocale)
+                        }
+                    },
+                    onDismiss = { viewModel.dismissTier2CoverConfirm() },
                 )
             }
 

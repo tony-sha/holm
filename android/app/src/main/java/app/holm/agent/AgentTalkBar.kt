@@ -280,6 +280,13 @@ fun AgentTalkBar(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = theme.textPrimary,
                             )
+                            qa.miniWidget?.let { widget ->
+                                MiniWidgetBubble(
+                                    widget = widget,
+                                    onPinClick = { session.pinMiniWidget(it) },
+                                    isChinese = isChinese,
+                                )
+                            }
                         }
                     }
                 }

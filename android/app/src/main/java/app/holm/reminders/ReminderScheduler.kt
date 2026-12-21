@@ -38,6 +38,7 @@ object ReminderScheduler {
     private const val KEY_SET = "scheduled_keys"
     private const val KEY_FINGERPRINTS = "scheduled_fingerprints_json"
     private const val KEY_ISLAND_MAP = "scheduled_island_map_json"
+    private const val KEY_IDENTIFIER_MAP = "scheduled_identifier_map_json"
 
     fun ensureNotificationChannel(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -89,6 +90,7 @@ object ReminderScheduler {
                         ReminderWorker.KEY_ISLAND_ID to item.islandId,
                         ReminderWorker.KEY_VIEW_ID to item.viewId,
                         ReminderWorker.KEY_DEDUP to item.dedupKey,
+                        ReminderWorker.KEY_IDENTIFIER to item.identifier,
                     ),
                 )
                 .build()
@@ -97,14 +99,46 @@ object ReminderScheduler {
 
         val nextFingerprints = desiredPlan.associate { it.dedupKey to ReminderLogic.fingerprint(it) }
         val nextIslandMap = desiredPlan.associate { it.dedupKey to it.islandId }
+        val nextIdentifierMap = desiredPlan.associate { it.dedupKey to it.identifier }
         prefs.edit()
             .putStringSet(KEY_SET, desiredPlan.map { it.dedupKey }.toSet())
             .putString(KEY_FINGERPRINTS, writeStringMap(nextFingerprints))
             .putString(KEY_ISLAND_MAP, writeStringMap(nextIslandMap))
+            .putString(KEY_IDENTIFIER_MAP, writeStringMap(nextIdentifierMap))
             .apply()
     }
 
+    /**
+     * Reconciles WorkManager notifications directly against Rust's unified reminder plan
+     * (including `holm.rem.routine.*` entries from SQLite v8).
+     *
+     * Must be invoked off the main thread (e.g. `Dispatchers.IO`).
+     */
+    fun reconcileFromEngine(
+        context: Context,
+        engine: app.holm.core.HolmAndroidEngine,
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<ReminderPlanItem> {
+        ensureNotificationChannel(context)
+        val items = runCatching {
+            engine.computeReminderSchedule(nowMs = nowMs).map { item ->
+                ReminderPlanItem(
+                    dedupKey = item.dedupKey,
+                    islandId = item.islandId,
+                    viewId = item.targetViewId,
+                    title = item.title,
+                    body = item.body,
+                    triggerAtMs = item.fireAtMs,
+                    identifier = item.identifier,
+                )
+            }
+        }.getOrDefault(emptyList())
+        reconcilePlan(context, items, nowMs)
+        return items
+    }
+
     fun cancelForIsland(context: Context, islandId: String) {
+        if (islandId.isBlank() || islandId == ReminderLogic.GLOBAL_SCOPE_ID) return
         val prefs = context.getSharedPreferences(PREF_KEYS, Context.MODE_PRIVATE)
         val islandMap = readStringMap(prefs.getString(KEY_ISLAND_MAP, null))
         val toCancel = ReminderLogic.keysForIsland(islandMap, islandId)
@@ -117,11 +151,13 @@ object ReminderScheduler {
 
         val remainingFingerprints = readStringMap(prefs.getString(KEY_FINGERPRINTS, null)) - toCancel
         val remainingIslandMap = islandMap - toCancel
+        val remainingIdentifierMap = readStringMap(prefs.getString(KEY_IDENTIFIER_MAP, null)) - toCancel
         val remainingKeys = prefs.getStringSet(KEY_SET, emptySet()).orEmpty() - toCancel
         prefs.edit()
             .putStringSet(KEY_SET, remainingKeys)
             .putString(KEY_FINGERPRINTS, writeStringMap(remainingFingerprints))
             .putString(KEY_ISLAND_MAP, writeStringMap(remainingIslandMap))
+            .putString(KEY_IDENTIFIER_MAP, writeStringMap(remainingIdentifierMap))
             .apply()
     }
 
@@ -162,12 +198,19 @@ class ReminderWorker(
         val islandId = inputData.getString(KEY_ISLAND_ID)
         val viewId = inputData.getString(KEY_VIEW_ID)
         val dedup = inputData.getString(KEY_DEDUP) ?: "default"
+        val identifier = inputData.getString(KEY_IDENTIFIER).orEmpty()
 
         val launchIntent = Intent(applicationContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            if (!islandId.isNullOrBlank()) {
-                val query = if (!viewId.isNullOrBlank()) "?view=$viewId" else ""
-                data = Uri.parse("holm://island/$islandId$query")
+            data = when {
+                ReminderLogic.isRoutineIdentifier(identifier) &&
+                    (islandId.isNullOrBlank() || islandId == ReminderLogic.GLOBAL_SCOPE_ID) ->
+                    Uri.parse("holm://routines")
+                !islandId.isNullOrBlank() && islandId != ReminderLogic.GLOBAL_SCOPE_ID -> {
+                    val query = if (!viewId.isNullOrBlank()) "?view=$viewId" else ""
+                    Uri.parse("holm://island/$islandId$query")
+                }
+                else -> Uri.parse("holm://routines")
             }
         }
         val pendingIntent = PendingIntent.getActivity(
@@ -207,6 +250,7 @@ class ReminderWorker(
         const val KEY_ISLAND_ID = "island_id"
         const val KEY_VIEW_ID = "view_id"
         const val KEY_DEDUP = "dedup_key"
+        const val KEY_IDENTIFIER = "identifier"
     }
 }
 
@@ -224,20 +268,7 @@ class ReminderBootReceiver : BroadcastReceiver() {
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    val items = runCatching {
-                        app.engine.computeReminderSchedule()
-                            .map { item ->
-                                ReminderPlanItem(
-                                    dedupKey = item.dedupKey,
-                                    islandId = item.islandId,
-                                    viewId = item.targetViewId,
-                                    title = item.title,
-                                    body = item.body,
-                                    triggerAtMs = item.fireAtMs,
-                                )
-                            }
-                    }.getOrDefault(emptyList())
-                    ReminderScheduler.reconcilePlan(appContext, items)
+                    ReminderScheduler.reconcileFromEngine(appContext, app.engine)
                 } finally {
                     pendingResult.finish()
                 }
