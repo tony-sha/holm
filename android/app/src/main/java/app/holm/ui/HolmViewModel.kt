@@ -5,12 +5,23 @@ import android.content.res.Configuration
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import app.holm.agent.AgentCanvasFocus
+import app.holm.agent.AgentConversationMessage
+import app.holm.agent.AgentLoopMechanics
+import app.holm.agent.AgentMessageRole
+import app.holm.agent.AgentPendingImage
+import app.holm.agent.AgentSandboxPreview
+import app.holm.agent.AgentSseTransport
+import app.holm.agent.HolmAgentSession
+import app.holm.agent.SmartFormFillProvider
 import app.holm.core.DeepLinkParser
 import app.holm.core.HolmAndroidEngine
 import app.holm.core.HolmDeepLink
 import app.holm.core.LlmConfig
 import app.holm.core.SeedAssets
 import app.holm.network.LlmHttpClient
+import app.holm.primitives.HolmFormHelpers
+import app.holm.primitives.SmartFormFillOutcome
 import app.holm.shaper.ShaperController
 import app.holm.sync.SyncCoordinator
 import app.holm.theme.HolmThemeSpec
@@ -24,6 +35,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.holm_ffi.FfiAgentToolProfile
+import uniffi.holm_ffi.FfiSmartFormMode
 import uniffi.holm_ffi.FfiActionBinding
 import uniffi.holm_ffi.FfiBlueprintImportPreview
 import uniffi.holm_ffi.FfiChartTypeChoice
@@ -250,8 +263,146 @@ class HolmViewModel(
 
     private var snapshotSeq: ULong = 1uL
 
+    private val agentTransport = AgentSseTransport(
+        llmClient = llmClient,
+        compactMenuProvider = {
+            runCatching { engine.agentCompactToolsMenu(FfiAgentToolProfile.FULL) }.getOrDefault("")
+        },
+    )
+
+    /**
+     * Shared Pi-style native session serving the bottom floating pill bar, Shaper sheet,
+     * and canvas long-press focus menu (Design v3 §2.1 & §7.2 WS-4).
+     */
+    val agentSession: HolmAgentSession = HolmAgentSession(
+        engine = engine.asAgentEngineBridge(),
+        transport = agentTransport,
+        configProvider = { engine.keyStore.getLlmConfig() },
+        scope = viewModelScope,
+        ioDispatcher = Dispatchers.IO,
+        onDataMutated = { targetId ->
+            refreshIslands(selectIslandId = targetId ?: _state.value.activeIslandId)
+        },
+        onOpenShaperRequested = { preview ->
+            _state.update {
+                it.copy(
+                    showShaperSheet = true,
+                    shaperInitialPrompt = preview.summary,
+                )
+            }
+        },
+    )
+
     init {
         refreshIslands()
+    }
+
+    /**
+     * Builds the [SmartFormFillProvider] injected into `ArenaRenderer` forms.
+     * - Automatically falls back to offline Rust `extractSmartFormOffline` when unconfigured/offline.
+     * - Performs at most 1 self-heal retry in Kotlin when Rust reports non-empty `diagnostics` (P2-8).
+     * - Silently protects manual fields and never auto-submits.
+     */
+    fun buildSmartFormFillProvider(islandId: String): SmartFormFillProvider {
+        val cfg = engine.keyStore.getLlmConfig()
+        val bridge = engine.asSmartFormEngineBridge()
+        return SmartFormFillProvider(
+            isModelConfigured = cfg.isConfigured,
+            onOpenModelSettings = { setShowModelSheet(true) },
+            fill = { entity, mode, userText, currentValues, attachedImage ->
+                val latestCfg = engine.keyStore.getLlmConfig()
+                val nowMs = System.currentTimeMillis()
+                val tz = java.util.TimeZone.getDefault().getOffset(nowMs) / 1000
+                val currentJson = HolmFormHelpers.draftToJson(currentValues)
+                if (!latestCfg.isConfigured) {
+                    return@SmartFormFillProvider withContext(Dispatchers.IO) {
+                        val offline = bridge.extractOffline(islandId, entity, currentJson, userText, nowMs, tz)
+                        HolmFormHelpers.parseSmartFormFillResult(
+                            resultJson = offline.resultJson,
+                            diagnostics = offline.diagnostics,
+                            isOfflineFallback = true,
+                        )
+                    }
+                }
+                val promptContext = withContext(Dispatchers.IO) {
+                    runCatching {
+                        bridge.buildPromptContext(islandId, entity, mode, userText, currentJson, nowMs, tz)
+                    }.getOrDefault("")
+                }
+                val sys = "You fill a structured form. Return ONLY a JSON object with keys {\"fields\":{...},\"estimated\":[...],\"notes\":{...},\"quick_adjustments\":[{\"field\":\"...\",\"label\":\"...\",\"value\":...}]}. Never overwrite non-empty current_values."
+                val messages = listOf(
+                    AgentConversationMessage(
+                        role = AgentMessageRole.USER,
+                        contentText = promptContext,
+                        imageDataUrl = attachedImage?.dataUrl,
+                    ),
+                )
+                val firstResp = agentTransport.sendTurn(
+                    config = latestCfg,
+                    systemPrompt = sys,
+                    messages = messages,
+                    toolsJson = null,
+                    useJsonProtocol = false,
+                    stripImages = attachedImage == null,
+                    onTextDelta = {},
+                )
+                when (firstResp) {
+                    is app.holm.agent.AgentLlmTurnResult.Failure -> {
+                        withContext(Dispatchers.IO) {
+                            val offline = bridge.extractOffline(islandId, entity, currentJson, userText, nowMs, tz)
+                            HolmFormHelpers.parseSmartFormFillResult(
+                                resultJson = offline.resultJson,
+                                diagnostics = offline.diagnostics,
+                                isOfflineFallback = true,
+                            )
+                        }
+                    }
+                    is app.holm.agent.AgentLlmTurnResult.Success -> {
+                        val cleaned = AgentLoopMechanics.stripMarkdownCodeFence(firstResp.text)
+                        var merged = withContext(Dispatchers.IO) {
+                            bridge.validateAndMerge(islandId, entity, currentJson, cleaned)
+                        }
+                        // Host-level single self-heal retry when Rust returns diagnostics (Design v3 P2-8).
+                        if (merged.diagnostics.isNotEmpty()) {
+                            val repairMsg = listOf(
+                                AgentConversationMessage(
+                                    role = AgentMessageRole.USER,
+                                    contentText = "$promptContext\n\nPrevious output had issues: ${merged.diagnostics.joinToString("; ")}. Return corrected JSON only.",
+                                ),
+                            )
+                            val retryResp = agentTransport.sendTurn(
+                                config = latestCfg,
+                                systemPrompt = sys,
+                                messages = repairMsg,
+                                toolsJson = null,
+                                useJsonProtocol = false,
+                                stripImages = true,
+                                onTextDelta = {},
+                            )
+                            if (retryResp is app.holm.agent.AgentLlmTurnResult.Success) {
+                                val retryClean = AgentLoopMechanics.stripMarkdownCodeFence(retryResp.text)
+                                merged = withContext(Dispatchers.IO) {
+                                    bridge.validateAndMerge(islandId, entity, currentJson, retryClean)
+                                }
+                            }
+                        }
+                        HolmFormHelpers.parseSmartFormFillResult(
+                            resultJson = merged.resultJson,
+                            diagnostics = merged.diagnostics,
+                            isOfflineFallback = merged.isOfflineFallback,
+                        )
+                    }
+                }
+            },
+        )
+    }
+
+    fun focusBlockForAgent(nodeId: String, recordId: String?, label: String) {
+        agentSession.setCanvasFocus(AgentCanvasFocus(nodeId = nodeId, recordId = recordId, label = label))
+    }
+
+    fun startNewAgentConversation() {
+        agentSession.startNewSession()
     }
 
     fun refreshIslands(selectIslandId: String? = null) {
@@ -277,8 +428,10 @@ class HolmViewModel(
                 )
             }
             if (currentId != null) {
+                agentSession.attachIsland(currentId)
                 loadSnapshot(currentId, RouteEntry("home"), resetStack = true)
             } else {
+                agentSession.attachIsland(null)
                 _state.update { it.copy(snapshot = null) }
             }
         }
@@ -381,6 +534,7 @@ class HolmViewModel(
                 _state.update { it.copy(themeSpec = coreTheme) }
             }
         }
+        agentSession.attachIsland(islandId)
         loadSnapshot(islandId, RouteEntry(viewId), resetStack = true)
     }
 
@@ -652,6 +806,7 @@ class HolmViewModel(
     }
 
     fun closeShaper() {
+        agentSession.consumeShaperHandoff()
         _state.update { it.copy(showShaperSheet = false, shaperInitialPrompt = "") }
     }
 

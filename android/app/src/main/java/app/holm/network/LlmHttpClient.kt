@@ -2,7 +2,9 @@ package app.holm.network
 
 import app.holm.core.LlmConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -25,6 +27,7 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
+import kotlin.coroutines.resume
 
 sealed interface LlmCallResult {
     data class Success(val content: String) : LlmCallResult
@@ -88,11 +91,26 @@ class LlmHttpClient(
         executeSpec(protocol, spec, config.apiKey)
     }
 
-    private fun executeSpec(
+    sealed interface AgentHttpResult {
+        data object SseCompleted : AgentHttpResult
+        data class JsonBody(val rawBody: String) : AgentHttpResult
+        data class Error(
+            val httpStatus: Int?,
+            val rawBody: String,
+            val mapped: FfiLlmMappedError,
+        ) : AgentHttpResult
+    }
+
+    /**
+     * Executes a multi-turn / streaming SSE agent request built by zero-network Rust `holm-model-hub`.
+     * Properly wires coroutine cancellation straight into OkHttp `Call.cancel()` so Stop aborts in <= 500ms.
+     */
+    suspend fun executeAgentRequest(
         protocol: FfiProtocolFamily,
         spec: FfiLlmHttpRequestSpec,
         apiKey: String,
-    ): LlmCallResult {
+        onSseDataLine: (String) -> Unit,
+    ): AgentHttpResult = withContext(Dispatchers.IO) {
         val timeout = spec.timeoutSecs.toLong().coerceIn(5L, 300L)
         val callTimeout = (timeout + 60L).coerceAtMost(360L)
         val client = baseClient.newBuilder()
@@ -102,6 +120,82 @@ class LlmHttpClient(
             .callTimeout(callTimeout, TimeUnit.SECONDS)
             .build()
 
+        val reqBuilder = buildOkHttpRequest(spec, apiKey)
+        val call = client.newCall(reqBuilder.build())
+
+        suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation {
+                call.cancel()
+            }
+            try {
+                call.execute().use { resp ->
+                    val contentType = resp.header("Content-Type").orEmpty().lowercase()
+                    if (!resp.isSuccessful) {
+                        val rawBody = resp.body?.string().orEmpty()
+                        val mapped = hubMapLlmError(protocol, resp.code.toUShort(), rawBody, FfiTransportErrorKind.NONE)
+                        cont.resume(AgentHttpResult.Error(resp.code, rawBody, mapped))
+                        return@suspendCancellableCoroutine
+                    }
+                    if (contentType.contains("text/event-stream")) {
+                        val source = resp.body?.source()
+                        if (source == null) {
+                            cont.resume(AgentHttpResult.SseCompleted)
+                            return@suspendCancellableCoroutine
+                        }
+                        while (!source.exhausted() && cont.isActive) {
+                            val line = source.readUtf8Line() ?: break
+                            val trimmed = line.trim()
+                            if (trimmed.startsWith("data:")) {
+                                val dataPayload = trimmed.removePrefix("data:").trim()
+                                if (dataPayload == "[DONE]") break
+                                if (dataPayload.isNotEmpty()) {
+                                    onSseDataLine(dataPayload)
+                                }
+                            }
+                        }
+                        if (cont.isActive) {
+                            cont.resume(AgentHttpResult.SseCompleted)
+                        }
+                    } else {
+                        val rawBody = resp.body?.string().orEmpty()
+                        if (cont.isActive) {
+                            cont.resume(AgentHttpResult.JsonBody(rawBody))
+                        }
+                    }
+                }
+            } catch (e: SocketTimeoutException) {
+                if (cont.isActive) {
+                    val mapped = hubMapLlmError(protocol, null, e.message.orEmpty(), FfiTransportErrorKind.TIMED_OUT)
+                    cont.resume(AgentHttpResult.Error(null, e.message.orEmpty(), mapped))
+                }
+            } catch (e: ConnectException) {
+                if (cont.isActive) {
+                    val mapped = hubMapLlmError(protocol, null, e.message.orEmpty(), FfiTransportErrorKind.CANNOT_CONNECT)
+                    cont.resume(AgentHttpResult.Error(null, e.message.orEmpty(), mapped))
+                }
+            } catch (e: UnknownHostException) {
+                if (cont.isActive) {
+                    val mapped = hubMapLlmError(protocol, null, e.message.orEmpty(), FfiTransportErrorKind.NETWORK_OFFLINE)
+                    cont.resume(AgentHttpResult.Error(null, e.message.orEmpty(), mapped))
+                }
+            } catch (e: SSLException) {
+                if (cont.isActive) {
+                    val mapped = hubMapLlmError(protocol, null, e.message.orEmpty(), FfiTransportErrorKind.TLS_FAILURE)
+                    cont.resume(AgentHttpResult.Error(null, e.message.orEmpty(), mapped))
+                }
+            } catch (e: IOException) {
+                if (cont.isActive) {
+                    val mapped = hubMapLlmError(protocol, null, e.message.orEmpty(), FfiTransportErrorKind.OTHER)
+                    cont.resume(AgentHttpResult.Error(null, e.message.orEmpty(), mapped))
+                }
+            }
+        }
+    }
+
+    private fun buildOkHttpRequest(
+        spec: FfiLlmHttpRequestSpec,
+        apiKey: String,
+    ): Request.Builder {
         val reqBuilder = Request.Builder().url(spec.url)
         spec.headers.forEach { entry ->
             reqBuilder.header(entry.name, entry.value)
@@ -121,6 +215,24 @@ class LlmHttpClient(
                 reqBuilder.post(body)
             }
         }
+        return reqBuilder
+    }
+
+    private fun executeSpec(
+        protocol: FfiProtocolFamily,
+        spec: FfiLlmHttpRequestSpec,
+        apiKey: String,
+    ): LlmCallResult {
+        val timeout = spec.timeoutSecs.toLong().coerceIn(5L, 300L)
+        val callTimeout = (timeout + 60L).coerceAtMost(360L)
+        val client = baseClient.newBuilder()
+            .connectTimeout(timeout, TimeUnit.SECONDS)
+            .readTimeout(timeout, TimeUnit.SECONDS)
+            .writeTimeout(timeout, TimeUnit.SECONDS)
+            .callTimeout(callTimeout, TimeUnit.SECONDS)
+            .build()
+
+        val reqBuilder = buildOkHttpRequest(spec, apiKey)
 
         return try {
             client.newCall(reqBuilder.build()).execute().use { resp ->

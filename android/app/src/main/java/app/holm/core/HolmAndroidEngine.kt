@@ -829,6 +829,187 @@ class HolmAndroidEngine private constructor(
     ): uniffi.holm_ffi.FfiSmartFormFillResult =
         engine.extractSmartFormOffline(islandId, entity, currentValuesJson, rawText, nowMs, tzOffsetSecs)
 
+    /**
+     * Exposes a JVM-testable bridge matching `HolmAgentSession`'s engine contract.
+     * Note: keeps image persistence purely inside `storageBaseDir()` via `saveMediaAttachment`.
+     */
+    fun asAgentEngineBridge(): app.holm.agent.AgentEngineBridge = object : app.holm.agent.AgentEngineBridge {
+        override fun agentSystemPrompt(): String = this@HolmAndroidEngine.agentSystemPrompt()
+
+        override fun agentToolSchemasJson(profile: uniffi.holm_ffi.FfiAgentToolProfile): String =
+            this@HolmAndroidEngine.agentToolSchemasJson(profile)
+
+        override fun agentCompactToolsMenu(profile: uniffi.holm_ffi.FfiAgentToolProfile): String =
+            this@HolmAndroidEngine.agentCompactToolsMenu(profile)
+
+        override fun dispatchAgentTool(
+            ctx: uniffi.holm_ffi.FfiAgentToolContext,
+            toolName: String,
+            argsJson: String,
+        ): uniffi.holm_ffi.FfiAgentToolOutput =
+            this@HolmAndroidEngine.dispatchAgentTool(ctx, toolName, argsJson)
+
+        override fun undoAgentAction(undoToken: String, nowMs: Long): Boolean =
+            this@HolmAndroidEngine.undoAgentAction(undoToken, nowMs)
+
+        override fun confirmAgentBatchMutation(previewId: String, nowMs: Long): String =
+            this@HolmAndroidEngine.confirmAgentBatchMutation(previewId, nowMs)
+
+        override fun confirmAgentExportHtml(
+            previewId: String,
+            targetPath: String,
+            allowedRoots: List<String>,
+            nowMs: Long,
+            tzOffsetSecs: Int,
+        ): String = this@HolmAndroidEngine.confirmAgentExportHtml(
+            previewId,
+            targetPath,
+            allowedRoots,
+            nowMs,
+            tzOffsetSecs,
+        )
+
+        override fun confirmAgentSyncMarkdown(
+            previewId: String,
+            targetFolder: String,
+            allowedRoots: List<String>,
+            nowMs: Long,
+        ): String = this@HolmAndroidEngine.confirmAgentSyncMarkdown(
+            previewId,
+            targetFolder,
+            allowedRoots,
+            nowMs,
+        )
+
+        override fun createAgentSession(
+            islandId: String?,
+            title: String,
+            nowMs: Long,
+        ): uniffi.holm_ffi.FfiAgentSession =
+            this@HolmAndroidEngine.createAgentSession(islandId, title, nowMs)
+
+        override fun getActiveAgentSession(islandId: String?): uniffi.holm_ffi.FfiAgentSession? =
+            this@HolmAndroidEngine.getActiveAgentSession(islandId)
+
+        override fun listAgentSessions(
+            islandId: String?,
+            limit: UInt,
+        ): List<uniffi.holm_ffi.FfiAgentSession> =
+            this@HolmAndroidEngine.listAgentSessions(islandId, limit)
+
+        override fun deleteAgentSession(sessionId: String): Boolean =
+            this@HolmAndroidEngine.deleteAgentSession(sessionId)
+
+        override fun appendAgentMessage(
+            sessionId: String,
+            role: String,
+            contentText: String,
+            toolCallsJson: String?,
+            toolCallId: String?,
+            toolName: String?,
+            uiMetaJson: String?,
+            nowMs: Long,
+        ): uniffi.holm_ffi.FfiAgentMessage = this@HolmAndroidEngine.appendAgentMessage(
+            sessionId,
+            role,
+            contentText,
+            toolCallsJson,
+            toolCallId,
+            toolName,
+            uiMetaJson,
+            nowMs,
+        )
+
+        override fun listAgentMessages(sessionId: String): List<uniffi.holm_ffi.FfiAgentMessage> =
+            this@HolmAndroidEngine.listAgentMessages(sessionId)
+
+        override fun listAgentTodos(
+            statusFilter: String?,
+            islandId: String?,
+            limit: UInt,
+        ): List<uniffi.holm_ffi.FfiAgentTodo> =
+            this@HolmAndroidEngine.listAgentTodos(statusFilter, islandId, limit)
+
+        override fun createAgentTodo(
+            title: String,
+            note: String?,
+            islandId: String?,
+            dueAtMs: Long?,
+            nowMs: Long,
+        ): uniffi.holm_ffi.FfiAgentTodo =
+            this@HolmAndroidEngine.createAgentTodo(title, note, islandId, dueAtMs, nowMs)
+
+        override fun updateAgentTodoStatus(todoId: String, status: String, nowMs: Long): Boolean =
+            this@HolmAndroidEngine.updateAgentTodoStatus(todoId, status, nowMs)
+
+        override fun islandDisplayName(islandId: String): String? =
+            runCatching { this@HolmAndroidEngine.listIslands().firstOrNull { it.islandId == islandId }?.name }.getOrNull()
+
+        override fun savePendingImage(bytes: app.holm.agent.AgentPendingImage, nowMs: Long): String? {
+            bytes.attachmentId?.let { return it }
+            val root = storageBaseDir()
+            if (root.isBlank()) return null
+            return runCatching {
+                saveMediaAttachment(
+                    attachmentsRoot = root,
+                    mainBytes = bytes.mainJpegBytes,
+                    thumbBytes = bytes.thumbJpegBytes,
+                    width = bytes.width.toUInt(),
+                    height = bytes.height.toUInt(),
+                    nowMs = nowMs,
+                ).attachmentId
+            }.getOrNull()
+        }
+    }
+
+    fun asSmartFormEngineBridge(): app.holm.agent.SmartFormEngineBridge = object : app.holm.agent.SmartFormEngineBridge {
+        override fun buildPromptContext(
+            islandId: String,
+            entity: String,
+            mode: uniffi.holm_ffi.FfiSmartFormMode,
+            userInput: String,
+            currentValuesJson: String,
+            nowMs: Long,
+            tzOffsetSecs: Int,
+        ): String = this@HolmAndroidEngine.buildSmartFormPromptContext(
+            islandId,
+            entity,
+            mode,
+            userInput,
+            currentValuesJson,
+            nowMs,
+            tzOffsetSecs,
+        )
+
+        override fun validateAndMerge(
+            islandId: String,
+            entity: String,
+            currentValuesJson: String,
+            rawModelJson: String,
+        ): uniffi.holm_ffi.FfiSmartFormFillResult = this@HolmAndroidEngine.validateAndMergeSmartFormFill(
+            islandId,
+            entity,
+            currentValuesJson,
+            rawModelJson,
+        )
+
+        override fun extractOffline(
+            islandId: String,
+            entity: String,
+            currentValuesJson: String,
+            rawText: String,
+            nowMs: Long,
+            tzOffsetSecs: Int,
+        ): uniffi.holm_ffi.FfiSmartFormFillResult = this@HolmAndroidEngine.extractSmartFormOffline(
+            islandId,
+            entity,
+            currentValuesJson,
+            rawText,
+            nowMs,
+            tzOffsetSecs,
+        )
+    }
+
     fun close() {
         engine.close()
     }

@@ -608,9 +608,9 @@ fun QuickCaptureBar(
                             text = if (onAiParse != null) {
                                 QuickCaptureCopy.lowConfidenceHint(isChinese)
                             } else if (isChinese) {
-                                "未配置模型，当前使用纯离线解析"
+                                "离线快捷模式可用，连接模型可开启智能补全"
                             } else {
-                                "No AI model configured — using offline parsing"
+                                "Offline quick mode — connect a model for smart suggestions"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -74,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.holm.R
+import app.holm.agent.AgentTalkBar
 import app.holm.modelhub.ModelSettingsSheet
 import app.holm.primitives.ArenaCallbacks
 import app.holm.primitives.ArenaRenderer
@@ -113,6 +116,7 @@ fun HolmRootApp(
     onImportSyncBlob: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
+    val agentState by viewModel.agentSession.state.collectAsState()
     val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
     val tokens = remember(state.effectiveTheme, systemDark) {
@@ -520,7 +524,7 @@ fun HolmRootApp(
                             }
                         }
 
-                        // Active island Arena content
+                        // Active island Arena content + bottom floating pill bar (Design v3 §5.2)
                         val snap = state.snapshot
                         if (snap != null) {
                             var primaryEntity by remember(snap.islandId) {
@@ -540,128 +544,124 @@ fun HolmRootApp(
                             val availableIslandPairs = remember(state.islands) {
                                 state.islands.map { it.islandId to it.name }
                             }
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                            ) {
-                                primaryEntity?.let { (entityId, fieldKeys) ->
-                                    QuickCaptureBar(
-                                        islandId = snap.islandId,
-                                        entity = entityId,
-                                        engine = viewModel.engine,
-                                        islandName = activeIslandName,
-                                        fieldKeys = fieldKeys,
-                                        availableIslands = availableIslandPairs,
-                                        modifier = Modifier.padding(bottom = 10.dp),
-                                        onSave = { fields, undoRequest ->
-                                            val formNode = snap.arena.nodes.firstOrNull {
-                                                val k = it.kind
-                                                k is uniffi.holm_ffi.FfiFlatNodeKind.Form && k.entity == entityId
-                                            }
-                                            val submitActionId = (formNode?.kind as? uniffi.holm_ffi.FfiFlatNodeKind.Form)?.submitAction
-                                            if (submitActionId != null) {
-                                                viewModel.executeAction(
-                                                    uniffi.holm_ffi.FfiActionBinding(submitActionId, emptyMap(), null),
-                                                    fields,
-                                                    undoRequest.message,
-                                                )
+                            val isModelConfigured = remember(state.showModelSheet, state.activeIslandId) {
+                                viewModel.engine.keyStore.getLlmConfig().isConfigured
+                            }
+                            val smartFormProvider = remember(snap.islandId, isModelConfigured) {
+                                viewModel.buildSmartFormFillProvider(snap.islandId)
+                            }
+                            val dismissQaInteraction = remember { MutableInteractionSource() }
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState())
+                                        .then(
+                                            if (agentState.qaCard != null && agentState.qaCard?.isCollapsed == false) {
+                                                Modifier.clickable(
+                                                    interactionSource = dismissQaInteraction,
+                                                    indication = null,
+                                                ) { viewModel.agentSession.collapseQaCard() }
                                             } else {
-                                                viewModel.showBanner(undoRequest.message)
-                                            }
-                                        },
-                                        onSwitchIsland = { targetId ->
-                                            viewModel.selectIsland(targetId)
-                                        },
-                                        onShape = { instruction ->
-                                            viewModel.openShaper(instruction)
-                                        },
-                                        onPolishAnswer = run {
-                                            val cfg = viewModel.engine.keyStore.getLlmConfig()
-                                            if (!cfg.isConfigured) {
-                                                null
-                                            } else {
-                                                val polishCb: suspend (app.holm.quickcapture.TalkPolishPayload) -> String? = polish@{ payload ->
-                                                    val latestCfg = viewModel.engine.keyStore.getLlmConfig()
-                                                    if (!latestCfg.isConfigured) return@polish null
-                                                    val sys = if (isChineseLocale) {
-                                                        "将提供的脱敏统计汇总润色为一句自然简短的话，禁止编造数字。"
-                                                    } else {
-                                                        "Rewrite the sanitized aggregate summary into one concise sentence. Do not invent numbers."
+                                                Modifier
+                                            },
+                                        )
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                ) {
+                                    if (!isModelConfigured) {
+                                        primaryEntity?.let { (entityId, fieldKeys) ->
+                                            QuickCaptureBar(
+                                                islandId = snap.islandId,
+                                                entity = entityId,
+                                                engine = viewModel.engine,
+                                                islandName = activeIslandName,
+                                                fieldKeys = fieldKeys,
+                                                availableIslands = availableIslandPairs,
+                                                modifier = Modifier.padding(bottom = 10.dp),
+                                                onSave = { fields, undoRequest ->
+                                                    val formNode = snap.arena.nodes.firstOrNull {
+                                                        val k = it.kind
+                                                        k is uniffi.holm_ffi.FfiFlatNodeKind.Form && k.entity == entityId
                                                     }
-                                                    val user = payload.toJsonString()
-                                                    val res = viewModel.llmClient.chatCompletion(
-                                                        config = latestCfg,
-                                                        systemPrompt = sys,
-                                                        userPrompt = user,
-                                                        temperature = 0.0,
-                                                        timeoutSecs = 15u,
-                                                    )
-                                                    (res as? app.holm.network.LlmCallResult.Success)?.content?.trim()?.takeIf { it.isNotEmpty() }
-                                                }
-                                                polishCb
-                                            }
+                                                    val submitActionId = (formNode?.kind as? uniffi.holm_ffi.FfiFlatNodeKind.Form)?.submitAction
+                                                    if (submitActionId != null) {
+                                                        viewModel.executeAction(
+                                                            uniffi.holm_ffi.FfiActionBinding(submitActionId, emptyMap(), null),
+                                                            fields,
+                                                            undoRequest.message,
+                                                        )
+                                                    } else {
+                                                        viewModel.showBanner(undoRequest.message)
+                                                    }
+                                                },
+                                                onSwitchIsland = { targetId ->
+                                                    viewModel.selectIsland(targetId)
+                                                },
+                                                onShape = { instruction ->
+                                                    viewModel.openShaper(instruction)
+                                                },
+                                            )
+                                        }
+                                    }
+                                    DirectLayoutToolbarBar(
+                                        isEditing = state.isEditingLayout,
+                                        currentLayout = LayoutPageMode.SINGLE_COLUMN,
+                                        errorMessage = state.layoutErrorMessage,
+                                        isChinese = isChineseLocale,
+                                        onAction = { action ->
+                                            viewModel.applyLayoutTweakAction(action, isChineseLocale)
                                         },
-                                        onAiParse = run {
-                                            val cfg = viewModel.engine.keyStore.getLlmConfig()
-                                            if (!cfg.isConfigured) {
-                                                null
-                                            } else {
-                                                val callback: suspend (String) -> Map<String, uniffi.holm_ffi.FfiHolmValue>? = ai@{ noteText ->
-                                                    val latestCfg = viewModel.engine.keyStore.getLlmConfig()
-                                                    if (!latestCfg.isConfigured) return@ai null
-                                                    val fieldDesc = fieldKeys.joinToString(", ")
-                                                    val sys = "Extract one record for entity \"$entityId\". Return ONLY a flat JSON object with keys from [$fieldDesc] and scalar values (string, number, or boolean). No markdown fences."
-                                                    val res = viewModel.llmClient.chatCompletion(
-                                                        config = latestCfg,
-                                                        systemPrompt = sys,
-                                                        userPrompt = noteText,
-                                                        temperature = 0.0,
-                                                        timeoutSecs = 15u,
-                                                    )
-                                                    val raw = (res as? app.holm.network.LlmCallResult.Success)?.content
-                                                        ?: return@ai null
-                                                    parseQuickCaptureJson(raw)
-                                                }
-                                                callback
-                                            }
-                                        },
+                                        onDismissError = { viewModel.clearLayoutError() },
+                                        modifier = Modifier.padding(bottom = 8.dp),
                                     )
+                                    ArenaRenderer(
+                                        arena = snap.arena,
+                                        callbacks = ArenaCallbacks(
+                                            onAction = { binding, draft ->
+                                                viewModel.executeAction(binding, draft, savedToast)
+                                            },
+                                            onStateChange = { key, value ->
+                                                viewModel.onStateChange(key, value)
+                                            },
+                                            onFixInShaper = { suggestedPrompt ->
+                                                viewModel.openShaper(suggestedPrompt)
+                                            },
+                                            thumbnailLoader = { attachmentId ->
+                                                viewModel.engine.loadThumbnailBitmap(attachmentId)
+                                            },
+                                            fullImageLoader = { attachmentId ->
+                                                viewModel.engine.loadFullBitmap(attachmentId)
+                                            },
+                                            onFocusNode = { nodeId, recordId, label ->
+                                                viewModel.focusBlockForAgent(nodeId, recordId, label)
+                                            },
+                                            smartFormFillProvider = smartFormProvider,
+                                        ),
+                                        serverFieldErrors = state.fieldErrors,
+                                    )
+                                    // Generous bottom scroll margin so content never hides behind floating pill bar.
+                                    Spacer(Modifier.height(112.dp))
                                 }
-                                DirectLayoutToolbarBar(
-                                    isEditing = state.isEditingLayout,
-                                    currentLayout = LayoutPageMode.SINGLE_COLUMN,
-                                    errorMessage = state.layoutErrorMessage,
-                                    isChinese = isChineseLocale,
-                                    onAction = { action ->
-                                        viewModel.applyLayoutTweakAction(action, isChineseLocale)
+
+                                AgentTalkBar(
+                                    session = viewModel.agentSession,
+                                    activeIslandName = activeIslandName,
+                                    isModelConfigured = isModelConfigured,
+                                    onOpenModelSettings = { viewModel.setShowModelSheet(true) },
+                                    onNavigateToIsland = { targetId -> viewModel.selectIsland(targetId) },
+                                    onRequestExportFileTarget = { confirm ->
+                                        viewModel.agentSession.dismissConfirmation()
+                                        if (confirm.toolName == "export_html") {
+                                            onExportHtml(FfiHtmlExportMode.TEMPLATE_SYNTHETIC)
+                                        } else {
+                                            viewModel.setShowMarkdownSyncSheet(true)
+                                        }
                                     },
-                                    onDismissError = { viewModel.clearLayoutError() },
-                                    modifier = Modifier.padding(bottom = 8.dp),
+                                    isChinese = isChineseLocale,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .navigationBarsPadding(),
                                 )
-                                ArenaRenderer(
-                                    arena = snap.arena,
-                                    callbacks = ArenaCallbacks(
-                                        onAction = { binding, draft ->
-                                            viewModel.executeAction(binding, draft, savedToast)
-                                        },
-                                        onStateChange = { key, value ->
-                                            viewModel.onStateChange(key, value)
-                                        },
-                                        onFixInShaper = { suggestedPrompt ->
-                                            viewModel.openShaper(suggestedPrompt)
-                                        },
-                                        thumbnailLoader = { attachmentId ->
-                                            viewModel.engine.loadThumbnailBitmap(attachmentId)
-                                        },
-                                        fullImageLoader = { attachmentId ->
-                                            viewModel.engine.loadFullBitmap(attachmentId)
-                                        },
-                                    ),
-                                    serverFieldErrors = state.fieldErrors,
-                                )
-                                Spacer(Modifier.height(32.dp))
                             }
                         }
                     }
@@ -737,6 +737,14 @@ fun HolmRootApp(
                     activeIslandId = state.activeIslandId,
                     initialPrompt = state.shaperInitialPrompt,
                     engine = viewModel.engine,
+                    agentPreview = agentState.pendingSandboxPreview,
+                    onOpenHistory = {
+                        viewModel.closeShaper()
+                        viewModel.openHistorySheet()
+                    },
+                    onNewConversation = {
+                        viewModel.startNewAgentConversation()
+                    },
                     onOpenModelSettings = {
                         viewModel.closeShaper()
                         viewModel.setShowModelSheet(true)
@@ -1121,34 +1129,4 @@ private fun EmptyIslandsView(
             Text(stringResource(R.string.hub_new_island))
         }
     }
-}
-
-private fun parseQuickCaptureJson(raw: String): Map<String, uniffi.holm_ffi.FfiHolmValue>? {
-    var cleaned = raw.trim()
-    if (cleaned.startsWith("```")) {
-        cleaned = cleaned.lines()
-            .drop(1)
-            .dropLastWhile { it.trim() == "```" }
-            .joinToString("\n")
-            .trim()
-    }
-    val obj = runCatching { org.json.JSONObject(cleaned) }.getOrNull() ?: return null
-    val out = mutableMapOf<String, uniffi.holm_ffi.FfiHolmValue>()
-    val keys = obj.keys()
-    while (keys.hasNext()) {
-        val k = keys.next()
-        when (val v = obj.opt(k)) {
-            null, org.json.JSONObject.NULL -> Unit
-            is Boolean -> out[k] = uniffi.holm_ffi.FfiHolmValue.Bool(v)
-            is Int -> out[k] = uniffi.holm_ffi.FfiHolmValue.Int(v.toLong())
-            is Long -> out[k] = uniffi.holm_ffi.FfiHolmValue.Int(v)
-            is Double -> if (v.isFinite()) {
-                out[k] = if (v % 1.0 == 0.0) uniffi.holm_ffi.FfiHolmValue.Int(v.toLong())
-                else uniffi.holm_ffi.FfiHolmValue.Float(v)
-            }
-            is String -> if (v.isNotBlank()) out[k] = uniffi.holm_ffi.FfiHolmValue.Text(v)
-            else -> Unit
-        }
-    }
-    return out.ifEmpty { null }
 }
