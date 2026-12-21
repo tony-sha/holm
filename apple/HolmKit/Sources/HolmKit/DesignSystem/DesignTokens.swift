@@ -1,6 +1,389 @@
 import SwiftUI
 
-/// Cross-platform Apple HIG / macOS Design Tokens shared across `HolmKit` primitives.
+// MARK: - Holm v0.3.0 Theme Specification (mirrors crates/holm-ir ThemeSpec)
+
+/// Six curated visual gene presets shared identically between Apple SwiftUI and `crates/holm-html`.
+public enum HolmThemeStyle: String, CaseIterable, Identifiable, Sendable, Equatable, Hashable, Codable {
+    case native
+    case editorialPaper = "editorial_paper"
+    case swissBrutal = "swiss_brutal"
+    case cyberTelemetry = "cyber_telemetry"
+    case bentoGlass = "bento_glass"
+    case einkMono = "eink_mono"
+
+    public var id: String { rawValue }
+
+    public var localizedName: String {
+        HolmKitL10n.isEnglish() ? englishName : chineseName
+    }
+
+    public var englishName: String {
+        switch self {
+        case .native: return "Native Minimal"
+        case .editorialPaper: return "Editorial Paper"
+        case .swissBrutal: return "Swiss Brutal"
+        case .cyberTelemetry: return "Cyber Telemetry"
+        case .bentoGlass: return "Bento Glass"
+        case .einkMono: return "E-Ink Mono"
+        }
+    }
+
+    public var chineseName: String {
+        switch self {
+        case .native: return "原声极简"
+        case .editorialPaper: return "纸墨志"
+        case .swissBrutal: return "波普野兽派"
+        case .cyberTelemetry: return "暗夜遥测"
+        case .bentoGlass: return "柔光玻璃"
+        case .einkMono: return "墨水屏"
+        }
+    }
+
+    public var localizedTagline: String {
+        switch self {
+        case .native:
+            return HolmKitL10n.isEnglish() ? "Calm system clarity" : "克制清晰的原生体验"
+        case .editorialPaper:
+            return HolmKitL10n.isEnglish() ? "Warm serif & dot paper" : "暖纸衬线与微点纹理"
+        case .swissBrutal:
+            return HolmKitL10n.isEnglish() ? "Bold stroke & hard offset" : "粗黑描边与硬投影"
+        case .cyberTelemetry:
+            return HolmKitL10n.isEnglish() ? "Mono grid & neon signal" : "全等宽网格与荧光信号"
+        case .bentoGlass:
+            return HolmKitL10n.isEnglish() ? "Frosted halo & soft pills" : "柔光渐变与磨砂胶囊"
+        case .einkMono:
+            return HolmKitL10n.isEnglish() ? "Zero color & hatch ink" : "零彩色与斜线排线"
+        }
+    }
+}
+
+/// Optional surface treatment knob paired with a `HolmThemeStyle`.
+public enum HolmThemeSurface: String, CaseIterable, Identifiable, Sendable, Equatable, Hashable, Codable {
+    case auto
+    case clean
+    case textured
+    case glass
+    case flat
+
+    public var id: String { rawValue }
+
+    public var localizedName: String {
+        if HolmKitL10n.isEnglish() {
+            switch self {
+            case .auto: return "Auto"
+            case .clean: return "Clean"
+            case .textured: return "Textured"
+            case .glass: return "Glass"
+            case .flat: return "Flat"
+            }
+        } else {
+            switch self {
+            case .auto: return "自动"
+            case .clean: return "纯净"
+            case .textured: return "微纹"
+            case .glass: return "磨砂"
+            case .flat: return "扁平"
+            }
+        }
+    }
+}
+
+/// Optional typography pairing knob paired with a `HolmThemeStyle`.
+public enum HolmThemeTypography: String, CaseIterable, Identifiable, Sendable, Equatable, Hashable, Codable {
+    case auto
+    case sans
+    case serif
+    case mono
+    case rounded
+
+    public var id: String { rawValue }
+
+    public var localizedName: String {
+        if HolmKitL10n.isEnglish() {
+            switch self {
+            case .auto: return "Auto"
+            case .sans: return "Sans"
+            case .serif: return "Serif"
+            case .mono: return "Mono"
+            case .rounded: return "Rounded"
+            }
+        } else {
+            switch self {
+            case .auto: return "自动"
+            case .sans: return "无衬线"
+            case .serif: return "衬线"
+            case .mono: return "等宽"
+            case .rounded: return "圆体"
+            }
+        }
+    }
+}
+
+/// Layout density knob for a `HolmThemeSpec`.
+public enum HolmThemeDensity: String, CaseIterable, Identifiable, Sendable, Equatable, Hashable, Codable {
+    case comfortable
+    case compact
+
+    public var id: String { rawValue }
+
+    public var localizedName: String {
+        if HolmKitL10n.isEnglish() {
+            switch self {
+            case .comfortable: return "Comfortable"
+            case .compact: return "Compact"
+            }
+        } else {
+            switch self {
+            case .comfortable: return "舒展"
+            case .compact: return "紧凑"
+            }
+        }
+    }
+}
+
+/// Optional ambient header banner style for a `HolmThemeSpec`.
+public enum HolmThemeBanner: String, CaseIterable, Identifiable, Sendable, Equatable, Hashable, Codable {
+    case none
+    case horizon
+    case grid
+    case dots
+    case wash
+
+    public var id: String { rawValue }
+
+    public var localizedName: String {
+        if HolmKitL10n.isEnglish() {
+            switch self {
+            case .none: return "None"
+            case .horizon: return "Horizon"
+            case .grid: return "Grid"
+            case .dots: return "Dots"
+            case .wash: return "Wash"
+            }
+        } else {
+            switch self {
+            case .none: return "无"
+            case .horizon: return "地平线"
+            case .grid: return "网格"
+            case .dots: return "点阵"
+            case .wash: return "柔晕"
+            }
+        }
+    }
+}
+
+/// Curated declarative theme spec matching `holm_ir::ThemeSpec` byte-for-byte in JSON.
+public struct HolmThemeSpec: Sendable, Equatable, Hashable, Codable {
+    public var style: HolmThemeStyle
+    public var accent: String?
+    public var surface: HolmThemeSurface
+    public var typography: HolmThemeTypography
+    public var density: HolmThemeDensity
+    public var banner: HolmThemeBanner
+
+    public static let `default` = HolmThemeSpec()
+
+    /// Safe allowlist of curated accent names (never arbitrary hex or CSS).
+    public static let curatedAccents: [String] = [
+        "amber", "emerald", "indigo", "blue", "teal", "cyan", "mint", "green",
+        "yellow", "orange", "red", "pink", "purple", "brown", "gray", "neutral",
+    ]
+
+    public init(
+        style: HolmThemeStyle = .native,
+        accent: String? = nil,
+        surface: HolmThemeSurface = .auto,
+        typography: HolmThemeTypography = .auto,
+        density: HolmThemeDensity = .comfortable,
+        banner: HolmThemeBanner = .none
+    ) {
+        self.style = style
+        self.accent = Self.sanitizeAccent(accent)
+        self.surface = surface
+        self.typography = typography
+        self.density = density
+        self.banner = banner
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.style = try container.decodeIfPresent(HolmThemeStyle.self, forKey: .style) ?? .native
+        let rawAccent = try container.decodeIfPresent(String.self, forKey: .accent)
+        self.accent = Self.sanitizeAccent(rawAccent)
+        self.surface = try container.decodeIfPresent(HolmThemeSurface.self, forKey: .surface) ?? .auto
+        self.typography = try container.decodeIfPresent(HolmThemeTypography.self, forKey: .typography) ?? .auto
+        self.density = try container.decodeIfPresent(HolmThemeDensity.self, forKey: .density) ?? .comfortable
+        self.banner = try container.decodeIfPresent(HolmThemeBanner.self, forKey: .banner) ?? .none
+    }
+
+    public static func sanitizeAccent(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !trimmed.isEmpty,
+              curatedAccents.contains(trimmed) else {
+            return nil
+        }
+        return trimmed
+    }
+
+    /// Returns a compact JSON object matching `holm_ir::ThemeSpec` (omitting default fields).
+    public func toSparseJSONDictionary() -> [String: String] {
+        var dict: [String: String] = [:]
+        if style != .native { dict["style"] = style.rawValue }
+        if let accent = Self.sanitizeAccent(accent) { dict["accent"] = accent }
+        if surface != .auto { dict["surface"] = surface.rawValue }
+        if typography != .auto { dict["typography"] = typography.rawValue }
+        if density != .comfortable { dict["density"] = density.rawValue }
+        if banner != .none { dict["banner"] = banner.rawValue }
+        return dict
+    }
+
+    /// Builds a `meta.update` Shaper/IR patch payload setting this theme deterministically.
+    public func toPatchJSONString() throws -> String {
+        let data = try JSONEncoder().encode(self)
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
+// MARK: - Pure sRGB & WCAG AA Contrast Guardrails
+
+/// Pure sRGB color value used as the single source of truth for SwiftUI rendering and WCAG tests.
+public struct HolmRGB: Sendable, Equatable, Hashable {
+    public let red: Double
+    public let green: Double
+    public let blue: Double
+    public let alpha: Double
+
+    public init(hex: String, alpha: Double = 1.0) {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var value: UInt64 = 0
+        Scanner(string: cleaned).scanHexInt64(&value)
+        if cleaned.count == 6 {
+            self.red = Double((value >> 16) & 0xFF) / 255.0
+            self.green = Double((value >> 8) & 0xFF) / 255.0
+            self.blue = Double(value & 0xFF) / 255.0
+        } else {
+            self.red = 0
+            self.green = 0
+            self.blue = 0
+        }
+        self.alpha = min(max(alpha, 0), 1)
+    }
+
+    public init(red: Double, green: Double, blue: Double, alpha: Double = 1.0) {
+        self.red = min(max(red, 0), 1)
+        self.green = min(max(green, 0), 1)
+        self.blue = min(max(blue, 0), 1)
+        self.alpha = min(max(alpha, 0), 1)
+    }
+
+    public var color: Color {
+        Color(.sRGB, red: red, green: green, blue: blue, opacity: alpha)
+    }
+
+    public func blended(over background: HolmRGB) -> HolmRGB {
+        let inv = 1.0 - alpha
+        return HolmRGB(
+            red: red * alpha + background.red * inv,
+            green: green * alpha + background.green * inv,
+            blue: blue * alpha + background.blue * inv,
+            alpha: 1.0
+        )
+    }
+
+    public var relativeLuminance: Double {
+        func linearize(_ channel: Double) -> Double {
+            channel <= 0.03928 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linearize(red) + 0.7152 * linearize(green) + 0.0722 * linearize(blue)
+    }
+
+    public static func contrastRatio(_ a: HolmRGB, _ b: HolmRGB) -> Double {
+        let la = a.relativeLuminance
+        let lb = b.relativeLuminance
+        let lighter = max(la, lb)
+        let darker = min(la, lb)
+        return (lighter + 0.05) / (darker + 0.05)
+    }
+}
+
+// MARK: - Resolved Cross-Platform Theme Tokens (mirrors crates/holm-html/src/assets.rs)
+
+public struct HolmChartVisualStyle: Sendable, Equatable {
+    public let barCornerRadius: CGFloat
+    public let barBorderWidth: CGFloat
+    public let lineStrokeWidth: CGFloat
+    public let usesSteppedLine: Bool
+    public let usesGlowingLine: Bool
+    public let usesSmoothCurve: Bool
+    public let areaOpacity: Double
+    public let pieInnerRadiusRatio: Double
+    public let pieAngularInset: Double
+    public let pieCornerRadius: CGFloat
+    public let horizontalBarHeight: CGFloat
+    public let usesMonochromeInk: Bool
+    public let piePaletteHex: [String]
+}
+
+public struct HolmResolvedTheme: Sendable, Equatable {
+    public let spec: HolmThemeSpec
+    public let isDark: Bool
+
+    public let surfaceHex: String
+    public let cardHex: String
+    public let cardAlpha: Double
+    public let subtleHex: String
+    public let textPrimaryHex: String
+    public let textSecondaryHex: String
+    public let textTertiaryHex: String
+    public let accentHex: String
+    public let accentForegroundHex: String
+    public let borderHex: String
+    public let borderAlpha: Double
+    public let borderWidth: CGFloat
+    public let gridLineHex: String
+    public let gridLineAlpha: Double
+
+    public let radiusSM: CGFloat
+    public let radiusMD: CGFloat
+    public let radiusLG: CGFloat
+    public let cardPadding: CGFloat
+    public let sectionSpacing: CGFloat
+    public let hardShadowOffset: CGFloat
+    public let glowShadowRadius: CGFloat
+    public let usesGlassBackdrop: Bool
+    public let usesPaperDots: Bool
+    public let usesTelemetryGrid: Bool
+    public let usesAmbientGradient: Bool
+    public let isMonochrome: Bool
+    public let headingFontDesign: Font.Design
+    public let bodyFontDesign: Font.Design
+    public let chart: HolmChartVisualStyle
+
+    public var surfaceRGB: HolmRGB { HolmRGB(hex: surfaceHex) }
+    public var cardRGB: HolmRGB { HolmRGB(hex: cardHex, alpha: cardAlpha) }
+    public var effectiveCardRGB: HolmRGB { cardRGB.blended(over: surfaceRGB) }
+    public var textPrimaryRGB: HolmRGB { HolmRGB(hex: textPrimaryHex) }
+    public var textSecondaryRGB: HolmRGB { HolmRGB(hex: textSecondaryHex) }
+    public var textTertiaryRGB: HolmRGB { HolmRGB(hex: textTertiaryHex) }
+    public var accentRGB: HolmRGB { HolmRGB(hex: accentHex) }
+    public var accentForegroundRGB: HolmRGB { HolmRGB(hex: accentForegroundHex) }
+
+    public var surfaceColor: Color { surfaceRGB.color }
+    public var cardColor: Color { cardRGB.color }
+    public var subtleColor: Color { HolmRGB(hex: subtleHex).color }
+    public var textPrimaryColor: Color { textPrimaryRGB.color }
+    public var textSecondaryColor: Color { textSecondaryRGB.color }
+    public var textTertiaryColor: Color { textTertiaryRGB.color }
+    public var accentColor: Color { accentRGB.color }
+    public var accentForegroundColor: Color { accentForegroundRGB.color }
+    public var borderColor: Color { HolmRGB(hex: borderHex, alpha: borderAlpha).color }
+    public var gridLineColor: Color { HolmRGB(hex: gridLineHex, alpha: gridLineAlpha).color }
+    public var pieColors: [Color] { chart.piePaletteHex.map { HolmRGB(hex: $0).color } }
+}
+
+// MARK: - Design Tokens
+
+/// Cross-platform Apple HIG & Theme Studio Design Tokens shared across `HolmKit` primitives.
 public enum DesignTokens {
     public enum Spacing {
         public static let xs: CGFloat = 4
@@ -37,6 +420,283 @@ public enum DesignTokens {
         Color.primary.opacity(0.08)
     }
 
+    /// Resolves any `HolmThemeSpec` + `isDark` pair into exact WCAG AA tokens matching `crates/holm-html`.
+    public static func resolveTheme(_ spec: HolmThemeSpec, isDark: Bool) -> HolmResolvedTheme {
+        let base: (
+            surface: String,
+            card: String,
+            cardAlpha: Double,
+            subtle: String,
+            textPrimary: String,
+            textSecondary: String,
+            textTertiary: String,
+            accent: String,
+            accentFg: String,
+            border: String,
+            borderAlpha: Double,
+            borderWidth: CGFloat,
+            grid: String,
+            gridAlpha: Double,
+            rSM: CGFloat,
+            rMD: CGFloat,
+            rLG: CGFloat,
+            hardShadow: CGFloat,
+            glowRadius: CGFloat,
+            glass: Bool,
+            paperDots: Bool,
+            telemetryGrid: Bool,
+            gradient: Bool,
+            mono: Bool,
+            headingDesign: Font.Design,
+            bodyDesign: Font.Design,
+            pieHex: [String]
+        ) = switch (spec.style, isDark) {
+        case (.native, false):
+            ("#F5F5F7", "#FFFFFF", 1.0, "#F0F0F3", "#1D1D1F", "#515154", "#59595E",
+             "#0066CC", "#FFFFFF", "#1D1D1F", 0.08, 1.0, "#1D1D1F", 0.07,
+             8, 12, 16, 0, 0, false, false, false, false, false, .default, .default,
+             ["#0066CC", "#0F766E", "#B45309", "#4F46E5", "#BE123C", "#6D28D9", "#4B5563"])
+        case (.native, true):
+            ("#111113", "#1C1C1F", 1.0, "#242428", "#F5F5F7", "#D1D1D6", "#A1A1AA",
+             "#409CFF", "#0B1929", "#FFFFFF", 0.09, 1.0, "#FFFFFF", 0.08,
+             8, 12, 16, 0, 0, false, false, false, false, false, .default, .default,
+             ["#409CFF", "#2DD4BF", "#FBBF24", "#818CF8", "#FB7185", "#A78BFA", "#A1A1AA"])
+        case (.editorialPaper, false):
+            ("#F6F1E7", "#FBF8F1", 1.0, "#EDE6D6", "#231F1A", "#5E564B", "#635B4F",
+             "#8C3B2B", "#FFFFFF", "#D8CFC0", 1.0, 1.0, "#5E564B", 0.18,
+             2, 4, 4, 0, 0, false, true, false, false, false, .serif, .default,
+             ["#8C3B2B", "#5B6D5B", "#B07D3C", "#4C5C78", "#7D4E57", "#6B5B4F", "#8A8174"])
+        case (.editorialPaper, true):
+            ("#1B1814", "#24201A", 1.0, "#2D2820", "#EFE8DA", "#BDB3A2", "#A89E8E",
+             "#E29578", "#1B1814", "#3C352B", 1.0, 1.0, "#EFE8DA", 0.12,
+             2, 4, 4, 0, 0, false, true, false, false, false, .serif, .default,
+             ["#E29578", "#9AB39A", "#D9B179", "#8FA3C4", "#C9929C", "#B8A596", "#9A9183"])
+        case (.swissBrutal, false):
+            ("#FFF8E7", "#FFFFFF", 1.0, "#F4ECD6", "#0F0F0F", "#333333", "#4A4A4A",
+             "#C83200", "#FFFFFF", "#0F0F0F", 1.0, 2.0, "#0F0F0F", 0.22,
+             2, 2, 2, 3, 0, false, false, false, false, false, .default, .default,
+             ["#C83200", "#0057B8", "#008248", "#A85500", "#6B21A8", "#0F0F0F", "#525252"])
+        case (.swissBrutal, true):
+            ("#141414", "#1E1E1E", 1.0, "#292929", "#FFFFFF", "#D4D4D4", "#BDBDBD",
+             "#FF7A45", "#141414", "#F5F5F5", 1.0, 2.0, "#F5F5F5", 0.22,
+             2, 2, 2, 3, 0, false, false, false, false, false, .default, .default,
+             ["#FF7A45", "#58A6FF", "#3FB950", "#F2CC60", "#D2A8FF", "#F5F5F5", "#A3A3A3"])
+        case (.cyberTelemetry, false):
+            ("#EBF1F5", "#F7FAFC", 1.0, "#DFE9F0", "#0F2130", "#3D5568", "#435B6E",
+             "#00796B", "#FFFFFF", "#9AB3C4", 1.0, 1.0, "#0F2130", 0.12,
+             4, 6, 6, 0, 0, false, false, true, false, false, .monospaced, .monospaced,
+             ["#00796B", "#0284C7", "#B45309", "#4F46E5", "#BE123C", "#0F766E", "#475569"])
+        case (.cyberTelemetry, true):
+            ("#0A0F14", "#111922", 1.0, "#182330", "#E6F4F1", "#8BA7B3", "#8BA7B3",
+             "#00D4AA", "#0A0F14", "#00E5B4", 0.28, 1.0, "#00D4AA", 0.13,
+             4, 6, 6, 0, 10, false, false, true, false, false, .monospaced, .monospaced,
+             ["#00D4AA", "#38BDF8", "#FBBF24", "#818CF8", "#FB7185", "#2DD4BF", "#8BA7B3"])
+        case (.bentoGlass, false):
+            ("#EEF2F9", "#FFFFFF", 0.72, "#E8ECF6", "#181C26", "#4A5268", "#515A70",
+             "#4338CA", "#FFFFFF", "#FFFFFF", 0.65, 1.0, "#181C26", 0.08,
+             12, 16, 20, 0, 0, true, false, false, true, false, .rounded, .rounded,
+             ["#4338CA", "#0891B2", "#C026D3", "#059669", "#E11D48", "#D97706", "#64748B"])
+        case (.bentoGlass, true):
+            ("#10131C", "#1E222E", 0.68, "#272C3C", "#F3F5FA", "#B6BECF", "#A4ADBF",
+             "#818CF8", "#10131C", "#FFFFFF", 0.12, 1.0, "#F3F5FA", 0.10,
+             12, 16, 20, 0, 0, true, false, false, true, false, .rounded, .rounded,
+             ["#818CF8", "#22D3EE", "#E879F9", "#34D399", "#FB7185", "#FBBF24", "#94A3B8"])
+        case (.einkMono, false):
+            ("#F4F4F0", "#FFFFFF", 1.0, "#E9E9E3", "#000000", "#404040", "#4A4A4A",
+             "#000000", "#FFFFFF", "#000000", 1.0, 1.5, "#000000", 0.25,
+             2, 2, 2, 0, 0, false, false, false, false, true, .default, .default,
+             ["#000000", "#3D3D3D", "#666666", "#8C8C8C", "#B0B0B0", "#D1D1CC", "#262626"])
+        case (.einkMono, true):
+            ("#121210", "#1A1A17", 1.0, "#262622", "#F5F5F0", "#C4C4BE", "#B3B3AC",
+             "#F5F5F0", "#121210", "#F5F5F0", 1.0, 1.5, "#F5F5F0", 0.25,
+             2, 2, 2, 0, 0, false, false, false, false, true, .default, .default,
+             ["#F5F5F0", "#C9C9C2", "#9E9E97", "#767670", "#52524D", "#33332F", "#E0E0D8"])
+        }
+
+        // Apply optional curated accent override (eink_mono remains strictly zero-color).
+        var accentHex = base.accent
+        var accentFgHex = base.accentFg
+        var pieHex = base.pieHex
+        if !base.mono, let overrideName = HolmThemeSpec.sanitizeAccent(spec.accent) {
+            let pair = curatedAccentHexPair(named: overrideName, isDark: isDark)
+            accentHex = pair.accent
+            accentFgHex = pair.fg
+            if !pieHex.isEmpty { pieHex[0] = accentHex }
+        }
+
+        // Apply surface knob overrides.
+        var usesGlass = base.glass
+        var usesPaperDots = base.paperDots
+        var usesTelemetryGrid = base.telemetryGrid
+        var hardShadow = base.hardShadow
+        var glowRadius = base.glowRadius
+        switch spec.surface {
+        case .auto: break
+        case .clean:
+            usesGlass = false
+            usesPaperDots = false
+            usesTelemetryGrid = false
+        case .textured:
+            usesPaperDots = true
+            usesGlass = false
+        case .glass:
+            usesGlass = true
+        case .flat:
+            usesGlass = false
+            usesPaperDots = false
+            usesTelemetryGrid = false
+            hardShadow = 0
+            glowRadius = 0
+        }
+
+        // Apply typography knob overrides.
+        let headingDesign: Font.Design
+        let bodyDesign: Font.Design
+        switch spec.typography {
+        case .auto:
+            headingDesign = base.headingDesign
+            bodyDesign = base.bodyDesign
+        case .sans:
+            headingDesign = .default
+            bodyDesign = .default
+        case .serif:
+            headingDesign = .serif
+            bodyDesign = .serif
+        case .mono:
+            headingDesign = .monospaced
+            bodyDesign = .monospaced
+        case .rounded:
+            headingDesign = .rounded
+            bodyDesign = .rounded
+        }
+
+        // Apply density knob.
+        let cardPadding: CGFloat = spec.density == .compact ? 10 : 14
+        let sectionSpacing: CGFloat = spec.density == .compact ? 8 : 16
+
+        let chartStyle = switch spec.style {
+        case .native:
+            HolmChartVisualStyle(
+                barCornerRadius: 4, barBorderWidth: 0, lineStrokeWidth: 2.2,
+                usesSteppedLine: false, usesGlowingLine: false, usesSmoothCurve: true,
+                areaOpacity: 0.14, pieInnerRadiusRatio: 0.55, pieAngularInset: 1.5,
+                pieCornerRadius: 4, horizontalBarHeight: 18, usesMonochromeInk: false,
+                piePaletteHex: pieHex
+            )
+        case .editorialPaper:
+            HolmChartVisualStyle(
+                barCornerRadius: 0, barBorderWidth: 0, lineStrokeWidth: 1.8,
+                usesSteppedLine: false, usesGlowingLine: false, usesSmoothCurve: false,
+                areaOpacity: 0.10, pieInnerRadiusRatio: 0.49, pieAngularInset: 1.0,
+                pieCornerRadius: 0, horizontalBarHeight: 16, usesMonochromeInk: false,
+                piePaletteHex: pieHex
+            )
+        case .swissBrutal:
+            HolmChartVisualStyle(
+                barCornerRadius: 0, barBorderWidth: 1.8, lineStrokeWidth: 2.6,
+                usesSteppedLine: true, usesGlowingLine: false, usesSmoothCurve: false,
+                areaOpacity: 0.18, pieInnerRadiusRatio: 0.0, pieAngularInset: 2.0,
+                pieCornerRadius: 0, horizontalBarHeight: 18, usesMonochromeInk: false,
+                piePaletteHex: pieHex
+            )
+        case .cyberTelemetry:
+            HolmChartVisualStyle(
+                barCornerRadius: 1, barBorderWidth: 0, lineStrokeWidth: 2.0,
+                usesSteppedLine: false, usesGlowingLine: true, usesSmoothCurve: false,
+                areaOpacity: 0.22, pieInnerRadiusRatio: 0.68, pieAngularInset: 1.5,
+                pieCornerRadius: 0, horizontalBarHeight: 12, usesMonochromeInk: false,
+                piePaletteHex: pieHex
+            )
+        case .bentoGlass:
+            HolmChartVisualStyle(
+                barCornerRadius: 10, barBorderWidth: 0, lineStrokeWidth: 2.4,
+                usesSteppedLine: false, usesGlowingLine: false, usesSmoothCurve: true,
+                areaOpacity: 0.30, pieInnerRadiusRatio: 0.61, pieAngularInset: 2.2,
+                pieCornerRadius: 6, horizontalBarHeight: 18, usesMonochromeInk: false,
+                piePaletteHex: pieHex
+            )
+        case .einkMono:
+            HolmChartVisualStyle(
+                barCornerRadius: 0, barBorderWidth: 1.5, lineStrokeWidth: 2.0,
+                usesSteppedLine: false, usesGlowingLine: false, usesSmoothCurve: false,
+                areaOpacity: 0.16, pieInnerRadiusRatio: 0.51, pieAngularInset: 1.5,
+                pieCornerRadius: 0, horizontalBarHeight: 16, usesMonochromeInk: true,
+                piePaletteHex: pieHex
+            )
+        }
+
+        return HolmResolvedTheme(
+            spec: spec,
+            isDark: isDark,
+            surfaceHex: base.surface,
+            cardHex: base.card,
+            cardAlpha: base.cardAlpha,
+            subtleHex: base.subtle,
+            textPrimaryHex: base.textPrimary,
+            textSecondaryHex: base.textSecondary,
+            textTertiaryHex: base.textTertiary,
+            accentHex: accentHex,
+            accentForegroundHex: accentFgHex,
+            borderHex: base.border,
+            borderAlpha: base.borderAlpha,
+            borderWidth: base.borderWidth,
+            gridLineHex: base.grid,
+            gridLineAlpha: base.gridAlpha,
+            radiusSM: base.rSM,
+            radiusMD: base.rMD,
+            radiusLG: base.rLG,
+            cardPadding: cardPadding,
+            sectionSpacing: sectionSpacing,
+            hardShadowOffset: hardShadow,
+            glowShadowRadius: glowRadius,
+            usesGlassBackdrop: usesGlass,
+            usesPaperDots: usesPaperDots,
+            usesTelemetryGrid: usesTelemetryGrid,
+            usesAmbientGradient: base.gradient,
+            isMonochrome: base.mono,
+            headingFontDesign: headingDesign,
+            bodyFontDesign: bodyDesign,
+            chart: chartStyle
+        )
+    }
+
+    public static func curatedAccentHexPair(named name: String, isDark: Bool) -> (accent: String, fg: String) {
+        if isDark {
+            switch name.lowercased() {
+            case "amber", "orange": return ("#FB923C", "#141414")
+            case "emerald", "green": return ("#34D399", "#0A1410")
+            case "indigo": return ("#818CF8", "#10131C")
+            case "blue": return ("#60A5FA", "#0B1929")
+            case "teal", "mint": return ("#2DD4BF", "#0A1414")
+            case "cyan": return ("#22D3EE", "#0A1418")
+            case "yellow": return ("#FACC15", "#14120A")
+            case "red", "rose": return ("#F87171", "#1C0C0C")
+            case "pink": return ("#F472B6", "#1C0D16")
+            case "purple": return ("#C084FC", "#160E21")
+            case "brown": return ("#D6A47C", "#1B140F")
+            case "gray", "neutral": return ("#D4D4D8", "#141416")
+            default: return ("#409CFF", "#0B1929")
+            }
+        } else {
+            switch name.lowercased() {
+            case "amber", "orange": return ("#B43C0B", "#FFFFFF")
+            case "emerald": return ("#047857", "#FFFFFF")
+            case "green": return ("#15803D", "#FFFFFF")
+            case "indigo": return ("#4338CA", "#FFFFFF")
+            case "blue", "sky": return ("#0066CC", "#FFFFFF")
+            case "teal", "mint": return ("#0F766E", "#FFFFFF")
+            case "cyan": return ("#0E7490", "#FFFFFF")
+            case "yellow": return ("#854D0E", "#FFFFFF")
+            case "red", "rose": return ("#B91C1C", "#FFFFFF")
+            case "pink": return ("#BE185D", "#FFFFFF")
+            case "purple": return ("#7E22CE", "#FFFFFF")
+            case "brown": return ("#78350F", "#FFFFFF")
+            case "gray", "neutral": return ("#3F3F46", "#FFFFFF")
+            default: return ("#0066CC", "#FFFFFF")
+            }
+        }
+    }
+
     public static func toneColor(_ tone: SemanticTone, accent: Color = .accentColor) -> Color {
         switch tone {
         case .neutral:
@@ -50,6 +710,13 @@ public enum DesignTokens {
         case .critical:
             return .red
         }
+    }
+
+    public static func toneColor(_ tone: SemanticTone, theme: HolmResolvedTheme) -> Color {
+        if theme.isMonochrome {
+            return tone == .neutral ? theme.textPrimaryColor : theme.accentColor
+        }
+        return toneColor(tone, accent: theme.accentColor)
     }
 
     public static func accentColor(named name: String) -> Color {
@@ -87,22 +754,207 @@ public enum DesignTokens {
         }
     }
 
-    public static func font(for style: TextStyleKind) -> Font {
+    public static func font(for style: TextStyleKind, design: Font.Design = .default) -> Font {
         switch style {
         case .title:
-            return .title2.weight(.semibold)
+            return .system(.title2, design: design, weight: .semibold)
         case .headline:
-            return .headline
+            return .system(.headline, design: design)
         case .subheadline:
-            return .subheadline
+            return .system(.subheadline, design: design)
         case .body:
-            return .body
+            return .system(.body, design: design)
         case .caption:
-            return .caption
+            return .system(.caption, design: design)
         case .footnote:
-            return .footnote
+            return .system(.footnote, design: design)
         case .mono:
             return .system(.body, design: .monospaced)
+        }
+    }
+}
+
+// MARK: - SwiftUI Environment & Declarative Surface/Banner Helpers
+
+private struct HolmThemeSpecKey: EnvironmentKey {
+    static let defaultValue: HolmThemeSpec = .default
+}
+
+public extension EnvironmentValues {
+    var holmThemeSpec: HolmThemeSpec {
+        get { self[HolmThemeSpecKey.self] }
+        set { self[HolmThemeSpecKey.self] = newValue }
+    }
+}
+
+public extension View {
+    func holmTheme(_ spec: HolmThemeSpec) -> some View {
+        environment(\.holmThemeSpec, spec)
+    }
+
+    /// Applies card fill, border, corner radius, glass blur, hard brutalist offset, or glow shadow
+    /// matching `crates/holm-html/src/assets.rs`.
+    func holmThemedCard(theme: HolmResolvedTheme, radius: CGFloat? = nil) -> some View {
+        let r = radius ?? theme.radiusMD
+        let shape = RoundedRectangle(cornerRadius: r)
+        return self
+            .background {
+                if theme.usesGlassBackdrop {
+                    shape.fill(.ultraThinMaterial)
+                        .overlay(shape.fill(theme.cardColor))
+                } else {
+                    shape.fill(theme.cardColor)
+                }
+            }
+            .overlay(shape.strokeBorder(theme.borderColor, lineWidth: theme.borderWidth))
+            .background {
+                if theme.hardShadowOffset > 0 {
+                    shape
+                        .fill(theme.borderColor)
+                        .offset(x: theme.hardShadowOffset, y: theme.hardShadowOffset)
+                }
+            }
+            .shadow(
+                color: theme.glowShadowRadius > 0 ? theme.accentColor.opacity(0.18) : .clear,
+                radius: theme.glowShadowRadius
+            )
+    }
+}
+
+/// Pure SwiftUI canvas background rendering theme surface color, ambient gradient, paper dots, or telemetry grid.
+public struct HolmThemeCanvasBackground: View {
+    public let theme: HolmResolvedTheme
+
+    public init(theme: HolmResolvedTheme) {
+        self.theme = theme
+    }
+
+    public var body: some View {
+        ZStack {
+            theme.surfaceColor
+
+            if theme.usesAmbientGradient {
+                LinearGradient(
+                    colors: theme.isDark
+                        ? [HolmRGB(hex: "#10131C").color, HolmRGB(hex: "#181421").color]
+                        : [HolmRGB(hex: "#EEF2F9").color, HolmRGB(hex: "#F5EFF7").color],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+
+            if theme.usesPaperDots {
+                Canvas { context, size in
+                    let step: CGFloat = 16
+                    let dotColor = theme.textSecondaryColor.opacity(theme.isDark ? 0.14 : 0.16)
+                    var y: CGFloat = 8
+                    while y < size.height {
+                        var x: CGFloat = 8
+                        while x < size.width {
+                            let rect = CGRect(x: x - 0.8, y: y - 0.8, width: 1.6, height: 1.6)
+                            context.fill(Path(ellipseIn: rect), with: .color(dotColor))
+                            x += step
+                        }
+                        y += step
+                    }
+                }
+            } else if theme.usesTelemetryGrid {
+                Canvas { context, size in
+                    let step: CGFloat = 24
+                    var path = Path()
+                    var x: CGFloat = 0
+                    while x <= size.width {
+                        path.move(to: CGPoint(x: x, y: 0))
+                        path.addLine(to: CGPoint(x: x, y: size.height))
+                        x += step
+                    }
+                    var y: CGFloat = 0
+                    while y <= size.height {
+                        path.move(to: CGPoint(x: 0, y: y))
+                        path.addLine(to: CGPoint(x: size.width, y: y))
+                        y += step
+                    }
+                    context.stroke(path, with: .color(theme.gridLineColor.opacity(0.65)), lineWidth: 0.7)
+                }
+            }
+        }
+        .ignoresSafeArea()
+    }
+}
+
+/// Decorative declarative ambient header banner matching `.holm-ambient-banner` in `crates/holm-html`.
+public struct HolmAmbientBannerView: View {
+    public let theme: HolmResolvedTheme
+
+    public init(theme: HolmResolvedTheme) {
+        self.theme = theme
+    }
+
+    public var body: some View {
+        if theme.spec.banner != .none {
+            let shape = RoundedRectangle(cornerRadius: theme.radiusLG)
+            ZStack {
+                theme.subtleColor
+                switch theme.spec.banner {
+                case .none:
+                    EmptyView()
+                case .horizon:
+                    LinearGradient(
+                        colors: [theme.accentColor.opacity(0.18), .clear, theme.subtleColor],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                case .grid:
+                    Canvas { context, size in
+                        var path = Path()
+                        let step: CGFloat = 18
+                        var x: CGFloat = 0
+                        while x <= size.width {
+                            path.move(to: CGPoint(x: x, y: 0))
+                            path.addLine(to: CGPoint(x: x, y: size.height))
+                            x += step
+                        }
+                        var y: CGFloat = 0
+                        while y <= size.height {
+                            path.move(to: CGPoint(x: 0, y: y))
+                            path.addLine(to: CGPoint(x: size.width, y: y))
+                            y += step
+                        }
+                        context.stroke(path, with: .color(theme.gridLineColor), lineWidth: 0.8)
+                    }
+                case .dots:
+                    Canvas { context, size in
+                        let step: CGFloat = 12
+                        let color = theme.accentColor.opacity(0.32)
+                        var y: CGFloat = 6
+                        while y < size.height {
+                            var x: CGFloat = 6
+                            while x < size.width {
+                                context.fill(Path(ellipseIn: CGRect(x: x - 1, y: y - 1, width: 2, height: 2)), with: .color(color))
+                                x += step
+                            }
+                            y += step
+                        }
+                    }
+                case .wash:
+                    RadialGradient(
+                        colors: [theme.accentColor.opacity(0.24), .clear],
+                        center: .topLeading,
+                        startRadius: 8,
+                        endRadius: 220
+                    )
+                    RadialGradient(
+                        colors: [theme.accentColor.opacity(0.18), .clear],
+                        center: .bottomTrailing,
+                        startRadius: 8,
+                        endRadius: 200
+                    )
+                }
+            }
+            .frame(height: 56)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(theme.borderColor, lineWidth: theme.borderWidth))
+            .accessibilityHidden(true)
         }
     }
 }

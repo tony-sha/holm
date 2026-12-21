@@ -1,4 +1,6 @@
-use holm_ir::Tone;
+use holm_ir::{
+    ThemeBanner, ThemeDensity, ThemeSpec, ThemeStyle, ThemeSurface, ThemeTypography, Tone,
+};
 
 /// Escapes text or attribute content for safe insertion into HTML and SVG contexts.
 #[must_use]
@@ -53,6 +55,19 @@ pub fn sanitize_finite(value: f64) -> f64 {
     }
 }
 
+/// Curated accent palette allowlist matching `holm-validator` Gate 1 and Apple `DesignTokens`.
+pub const CURATED_ACCENTS: &[&str] = &[
+    "amber", "emerald", "indigo", "blue", "teal", "cyan", "mint", "green", "yellow", "orange",
+    "red", "pink", "purple", "brown", "gray", "neutral",
+];
+
+/// Returns `true` when `accent` is in the curated safe accent allowlist (case-insensitive).
+#[must_use]
+pub fn is_curated_accent(accent: &str) -> bool {
+    let lower = accent.trim().to_ascii_lowercase();
+    CURATED_ACCENTS.contains(&lower.as_str())
+}
+
 /// Maps an IR `meta.accent` string strictly via allowlist to a static CSS class name.
 /// Never interpolates raw IR strings into CSS.
 #[must_use]
@@ -76,6 +91,93 @@ pub fn accent_class(accent: &str) -> &'static str {
         "neutral" => "accent-neutral",
         _ => "accent-blue",
     }
+}
+
+/// Maps a curated [`ThemeStyle`] strictly via match to a static CSS class name.
+#[must_use]
+pub const fn theme_style_class(style: ThemeStyle) -> &'static str {
+    match style {
+        ThemeStyle::Native => "theme-native",
+        ThemeStyle::EditorialPaper => "theme-editorial-paper",
+        ThemeStyle::SwissBrutal => "theme-swiss-brutal",
+        ThemeStyle::CyberTelemetry => "theme-cyber-telemetry",
+        ThemeStyle::BentoGlass => "theme-bento-glass",
+        ThemeStyle::EinkMono => "theme-eink-mono",
+    }
+}
+
+/// Maps a [`ThemeSurface`] knob strictly via match to a static CSS class name.
+#[must_use]
+pub const fn theme_surface_class(surface: ThemeSurface) -> &'static str {
+    match surface {
+        ThemeSurface::Auto => "surface-auto",
+        ThemeSurface::Clean => "surface-clean",
+        ThemeSurface::Textured => "surface-textured",
+        ThemeSurface::Glass => "surface-glass",
+        ThemeSurface::Flat => "surface-flat",
+    }
+}
+
+/// Maps a [`ThemeTypography`] knob strictly via match to a static CSS class name.
+#[must_use]
+pub const fn theme_typography_class(typography: ThemeTypography) -> &'static str {
+    match typography {
+        ThemeTypography::Auto => "typo-auto",
+        ThemeTypography::Sans => "typo-sans",
+        ThemeTypography::Serif => "typo-serif",
+        ThemeTypography::Mono => "typo-mono",
+        ThemeTypography::Rounded => "typo-rounded",
+    }
+}
+
+/// Maps a [`ThemeDensity`] knob strictly via match to a static CSS class name.
+#[must_use]
+pub const fn theme_density_class(density: ThemeDensity) -> &'static str {
+    match density {
+        ThemeDensity::Comfortable => "density-comfortable",
+        ThemeDensity::Compact => "density-compact",
+    }
+}
+
+/// Maps a [`ThemeBanner`] knob strictly via match to a static CSS class name.
+#[must_use]
+pub const fn theme_banner_class(banner: ThemeBanner) -> &'static str {
+    match banner {
+        ThemeBanner::None => "banner-none",
+        ThemeBanner::Horizon => "banner-horizon",
+        ThemeBanner::Grid => "banner-grid",
+        ThemeBanner::Dots => "banner-dots",
+        ThemeBanner::Wash => "banner-wash",
+    }
+}
+
+/// Builds the complete allowlisted CSS class list for the root `<html>` element from `meta.accent`
+/// and optional [`ThemeSpec`]. Zero raw IR strings are ever emitted.
+#[must_use]
+pub fn build_root_theme_classes(meta_accent: &str, theme: Option<&ThemeSpec>) -> String {
+    let resolved = theme.cloned().unwrap_or_default();
+    let mut classes = vec![
+        theme_style_class(resolved.style),
+        theme_surface_class(resolved.surface),
+        theme_typography_class(resolved.typography),
+        theme_density_class(resolved.density),
+        theme_banner_class(resolved.banner),
+    ];
+
+    if resolved.style != ThemeStyle::EinkMono {
+        if let Some(theme_accent) = resolved
+            .accent
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            classes.push(accent_class(theme_accent));
+        } else if resolved.style == ThemeStyle::Native {
+            classes.push(accent_class(meta_accent));
+        }
+    }
+
+    classes.join(" ")
 }
 
 /// Maps an IR `Tone` strictly via match to a static CSS class name.
