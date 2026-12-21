@@ -1,6 +1,6 @@
 use crate::ir::{
     ActionDef, ContainerSlot, EntitySpec, FieldSpec, IslandIr, IslandMeta, QuerySpec,
-    StateFieldSpec, ViewNode, ViewNodeKind,
+    StateFieldSpec, ThemeSpec, ViewNode, ViewNodeKind,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -82,6 +82,8 @@ pub enum PatchOp {
     ActionRemove { action_id: String },
     #[serde(rename = "meta.update")]
     MetaUpdate { patch: Map<String, Value> },
+    #[serde(rename = "theme.update")]
+    ThemeUpdate { patch: Map<String, Value> },
 }
 
 /// Atomic patch bundle produced by the Shaper Agent for L1/L2 modifications.
@@ -192,6 +194,7 @@ pub fn apply_patch_bundle(
     let mut diagnostics = Vec::new();
 
     let mut meta_ops = Vec::new();
+    let mut theme_ops = Vec::new();
     let mut schema_entity_ops = Vec::new();
     let mut schema_field_ops = Vec::new();
     let mut state_ops = Vec::new();
@@ -202,6 +205,7 @@ pub fn apply_patch_bundle(
     for (idx, op) in bundle.ops.iter().enumerate() {
         match op {
             PatchOp::MetaUpdate { .. } => meta_ops.push((idx, op)),
+            PatchOp::ThemeUpdate { .. } => theme_ops.push((idx, op)),
             PatchOp::SchemaAddEntity { .. } => schema_entity_ops.push((idx, op)),
             PatchOp::SchemaAddField { .. } | PatchOp::SchemaDeprecateField { .. } => {
                 schema_field_ops.push((idx, op))
@@ -221,6 +225,12 @@ pub fn apply_patch_bundle(
 
     for (idx, op) in meta_ops {
         if let Err(diag) = apply_meta_op(&mut candidate, idx, op) {
+            diagnostics.push(diag);
+        }
+    }
+
+    for (idx, op) in theme_ops {
+        if let Err(diag) = apply_theme_op(&mut candidate, idx, op) {
             diagnostics.push(diag);
         }
     }
@@ -343,6 +353,59 @@ fn apply_meta_op(ir: &mut IslandIr, op_index: usize, op: &PatchOp) -> Result<(),
         )
     })?;
     ir.meta = next_meta;
+    Ok(())
+}
+
+fn apply_theme_op(ir: &mut IslandIr, op_index: usize, op: &PatchOp) -> Result<(), PatchDiagnostic> {
+    let PatchOp::ThemeUpdate { patch } = op else {
+        return Ok(());
+    };
+
+    let allowed = [
+        "style",
+        "accent",
+        "surface",
+        "typography",
+        "density",
+        "banner",
+        "pack_palette",
+    ];
+    for key in patch.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(PatchDiagnostic::new(
+                Some(op_index),
+                PatchErrorCode::PatchDeserializationFailed,
+                format!("theme.{key}"),
+                format!("unknown ThemeSpec field '{key}'"),
+            ));
+        }
+    }
+
+    let base_theme = ir.theme.clone().unwrap_or_default();
+    let current = serde_json::to_value(&base_theme).map_err(|e| {
+        PatchDiagnostic::new(
+            Some(op_index),
+            PatchErrorCode::PatchDeserializationFailed,
+            "theme",
+            e.to_string(),
+        )
+    })?;
+    let patched = rfc7396_merge_patch(current, Value::Object(patch.clone()));
+    let mut next_theme: ThemeSpec = serde_json::from_value(patched).map_err(|e| {
+        PatchDiagnostic::new(
+            Some(op_index),
+            PatchErrorCode::PatchDeserializationFailed,
+            "theme",
+            format!("invalid theme patch: {e}"),
+        )
+    })?;
+
+    // Clear stale pack_palette when switching preset style without explicitly supplying a new palette.
+    if patch.contains_key("style") && !patch.contains_key("pack_palette") {
+        next_theme.pack_palette = None;
+    }
+
+    ir.theme = Some(next_theme);
     Ok(())
 }
 

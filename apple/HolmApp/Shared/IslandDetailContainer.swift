@@ -108,6 +108,26 @@ public struct IslandDetailContainer: View {
         return .accentColor
     }
 
+    private var effectiveDisplayTheme: HolmThemeSpec {
+        let previewTheme: HolmThemeSpec?
+        let isComparingOriginal: Bool
+        if appModel.isShaperPreviewVisible,
+           case let .preview(_, _, _, previewArena) = appModel.shaper.phase {
+            previewTheme = previewArena.theme
+            let canCompareOriginal = (appModel.shaper.targetIslandId != nil && appModel.store.arena != nil)
+            isComparingOriginal = canCompareOriginal && (isHoldComparingOriginal || isCompareLocked)
+        } else {
+            previewTheme = nil
+            isComparingOriginal = false
+        }
+        return HolmThemePreviewPolicy.resolveDisplayTheme(
+            activeTheme: appModel.activeThemeSpec,
+            previewTheme: previewTheme,
+            isPreviewVisible: appModel.isShaperPreviewVisible,
+            isComparingOriginal: isComparingOriginal
+        )
+    }
+
     private var isOverlayShortcutSuppressed: Bool {
         SyncShortcutSuppressionPolicy.shouldSuppressOverlayShortcuts(
             isShaperPreviewReady: appModel.shaper.isPreviewReady,
@@ -425,7 +445,7 @@ public struct IslandDetailContainer: View {
                 appModel.activeThemeSpec = .default
             }
         }
-        .holmTheme(appModel.activeThemeSpec)
+        .holmTheme(effectiveDisplayTheme)
         .onChange(of: appModel.isPointToEditModalBlocked, initial: true) { _, isBlocked in
             appModel.pointToEdit.setModalBlocked(isBlocked)
         }

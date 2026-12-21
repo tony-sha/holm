@@ -1888,7 +1888,8 @@ public actor LiveHolmEngineClient: HolmEngineClient {
             snapshotSeq: arena.snapshotSeq,
             refreshPolicy: mapRefreshPolicy(arena.refreshPolicy),
             rootIndex: arena.rootIndex,
-            nodes: mappedNodes
+            nodes: mappedNodes,
+            theme: arena.theme.map(Self.mapThemeSpec)
         )
     }
 
@@ -2543,6 +2544,7 @@ public actor LiveHolmEngineClient: HolmEngineClient {
 
         let scopeLabel: String = switch item.scope {
         case .meta: "元信息"
+        case .theme: "主题"
         case .schema: "Schema"
         case .state: "状态"
         case .query: "查询"

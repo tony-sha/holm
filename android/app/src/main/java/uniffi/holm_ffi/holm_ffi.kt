@@ -8845,7 +8845,8 @@ data class FfiResolvedArena (
     var `snapshotSeq`: kotlin.ULong, 
     var `refreshPolicy`: FfiRefreshPolicy, 
     var `rootIndex`: kotlin.UInt, 
-    var `nodes`: List<FfiFlatResolvedNode>
+    var `nodes`: List<FfiFlatResolvedNode>, 
+    var `theme`: FfiThemeSpec?
 ) {
     
     companion object
@@ -8861,6 +8862,7 @@ public object FfiConverterTypeFfiResolvedArena: FfiConverterRustBuffer<FfiResolv
             FfiConverterTypeFfiRefreshPolicy.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterSequenceTypeFfiFlatResolvedNode.read(buf),
+            FfiConverterOptionalTypeFfiThemeSpec.read(buf),
         )
     }
 
@@ -8868,7 +8870,8 @@ public object FfiConverterTypeFfiResolvedArena: FfiConverterRustBuffer<FfiResolv
             FfiConverterULong.allocationSize(value.`snapshotSeq`) +
             FfiConverterTypeFfiRefreshPolicy.allocationSize(value.`refreshPolicy`) +
             FfiConverterUInt.allocationSize(value.`rootIndex`) +
-            FfiConverterSequenceTypeFfiFlatResolvedNode.allocationSize(value.`nodes`)
+            FfiConverterSequenceTypeFfiFlatResolvedNode.allocationSize(value.`nodes`) +
+            FfiConverterOptionalTypeFfiThemeSpec.allocationSize(value.`theme`)
     )
 
     override fun write(value: FfiResolvedArena, buf: ByteBuffer) {
@@ -8876,6 +8879,7 @@ public object FfiConverterTypeFfiResolvedArena: FfiConverterRustBuffer<FfiResolv
             FfiConverterTypeFfiRefreshPolicy.write(value.`refreshPolicy`, buf)
             FfiConverterUInt.write(value.`rootIndex`, buf)
             FfiConverterSequenceTypeFfiFlatResolvedNode.write(value.`nodes`, buf)
+            FfiConverterOptionalTypeFfiThemeSpec.write(value.`theme`, buf)
     }
 }
 
@@ -10086,6 +10090,7 @@ public object FfiConverterTypeFfiCapabilityTier: FfiConverterRustBuffer<FfiCapab
 enum class FfiChangeScope {
     
     META,
+    THEME,
     SCHEMA,
     STATE,
     QUERY,
@@ -14440,6 +14445,38 @@ public object FfiConverterOptionalTypeFfiResolvedArena: FfiConverterRustBuffer<F
         } else {
             buf.put(1)
             FfiConverterTypeFfiResolvedArena.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeFfiThemeSpec: FfiConverterRustBuffer<FfiThemeSpec?> {
+    override fun read(buf: ByteBuffer): FfiThemeSpec? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiThemeSpec.read(buf)
+    }
+
+    override fun allocationSize(value: FfiThemeSpec?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiThemeSpec.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiThemeSpec?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiThemeSpec.write(value, buf)
         }
     }
 }

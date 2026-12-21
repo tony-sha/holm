@@ -194,18 +194,32 @@ pub fn run_gate1(ir: &IslandIr, errors: &mut Vec<DiagnosticError>) {
         ));
     }
 
-    // 2.5 Optional ThemeSpec.pack_palette validation (closed #RRGGBB + WCAG AA >= 4.5:1)
-    if let Some(palette) = ir.theme.as_ref().and_then(|t| t.pack_palette.as_ref()) {
-        if let Err(pack_errors) = holm_ir::validate_theme_pack_palette(palette) {
-            for err in pack_errors {
+    // 2.5 Optional ThemeSpec accent & pack_palette validation (closed #RRGGBB + WCAG AA >= 4.5:1)
+    if let Some(theme) = ir.theme.as_ref() {
+        if let Some(accent) = theme.accent.as_deref() {
+            if !is_whitelisted_accent(accent) && holm_ir::parse_hex_rgb(accent).is_none() {
                 errors.push(DiagnosticError::sanitized(
                     1,
-                    "theme.pack_palette",
-                    "invalid_theme_pack_palette",
-                    "12 valid #RRGGBB colors passing WCAG AA >= 4.5:1",
-                    err.to_string(),
-                    "Ensure every light/dark slot is #RRGGBB and meets WCAG AA >= 4.5:1 contrast",
+                    "theme.accent",
+                    "unknown_theme_accent",
+                    "whitelisted accent token or #RRGGBB hex",
+                    accent.to_string(),
+                    "Use a standard Holm accent token or #RRGGBB hex color",
                 ));
+            }
+        }
+        if let Some(palette) = theme.pack_palette.as_ref() {
+            if let Err(pack_errors) = holm_ir::validate_theme_pack_palette(palette) {
+                for err in pack_errors {
+                    errors.push(DiagnosticError::sanitized(
+                        1,
+                        "theme.pack_palette",
+                        "invalid_theme_pack_palette",
+                        "12 valid #RRGGBB colors passing WCAG AA >= 4.5:1",
+                        err.to_string(),
+                        "Ensure every light/dark slot is #RRGGBB and meets WCAG AA >= 4.5:1 contrast",
+                    ));
+                }
             }
         }
     }

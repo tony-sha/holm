@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,7 +50,10 @@ import androidx.compose.ui.unit.dp
 import app.holm.R
 import app.holm.primitives.ArenaCallbacks
 import app.holm.primitives.ArenaRenderer
+import app.holm.theme.HolmThemeTokens
 import app.holm.theme.LocalHolmTheme
+import app.holm.ui.localizedChangeScopeLabel
+import app.holm.ui.toKotlin
 import uniffi.holm_ffi.FfiShapeMode
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -242,27 +247,40 @@ fun ShaperSheet(
                                 color = theme.warning,
                             )
                         }
+                        val isEnglish = java.util.Locale.getDefault().language.startsWith("en")
                         s.changeItems.take(6).forEach { item ->
+                            val scopeLabel = localizedChangeScopeLabel(item.scope, isEnglish)
                             Text(
-                                "• ${item.description}",
+                                "• [$scopeLabel] ${item.description}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = theme.textSecondary,
                             )
+                        }
+                        val systemDark = isSystemInDarkTheme()
+                        val previewTokens = remember(s.previewArena.theme, systemDark, theme) {
+                            val candidateTheme = s.previewArena.theme?.toKotlin()
+                            if (candidateTheme != null) {
+                                HolmThemeTokens.resolve(candidateTheme, systemDark)
+                            } else {
+                                theme
+                            }
                         }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(theme.bgCard)
+                                .background(previewTokens.bgCard)
                                 .padding(8.dp),
                         ) {
-                            ArenaRenderer(
-                                arena = s.previewArena,
-                                callbacks = ArenaCallbacks(
-                                    onAction = { _, _ -> },
-                                    onStateChange = { _, _ -> },
-                                ),
-                            )
+                            CompositionLocalProvider(LocalHolmTheme provides previewTokens) {
+                                ArenaRenderer(
+                                    arena = s.previewArena,
+                                    callbacks = ArenaCallbacks(
+                                        onAction = { _, _ -> },
+                                        onStateChange = { _, _ -> },
+                                    ),
+                                )
+                            }
                         }
                         Spacer(Modifier.height(4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

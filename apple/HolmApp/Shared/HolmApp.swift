@@ -882,6 +882,7 @@ public final class HolmAppModel {
         case let .island(editedIslandId):
             if store.currentIslandId == editedIslandId {
                 await store.reloadCurrentIsland()
+                await refreshActiveTheme(for: editedIslandId)
             }
             let message = appLanguage.isEnglish()
                 ? "Applied v\(rev.schemaRev)"
@@ -895,6 +896,7 @@ public final class HolmAppModel {
                 ) { [weak self] in
                     guard let self else { return }
                     _ = try? await self.store.rollbackToRevision(previousRevId, for: editedIslandId)
+                    await self.refreshActiveTheme(for: editedIslandId)
                 }
             } else {
                 store.showToast(ToastMessage(message: message, tone: .positive), duration: .seconds(4))

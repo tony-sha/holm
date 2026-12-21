@@ -1,4 +1,7 @@
-use crate::ir::{ContainerSlot, IslandIr, ViewNode};
+use crate::ir::{
+    ContainerSlot, IslandIr, ThemeBanner, ThemeDensity, ThemeSpec, ThemeStyle, ThemeSurface,
+    ThemeTypography, ViewNode,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -30,6 +33,7 @@ pub struct NodeDiffEntry {
 #[serde(rename_all = "snake_case")]
 pub enum ChangeScope {
     Meta,
+    Theme,
     Schema,
     State,
     Query,
@@ -132,6 +136,11 @@ pub fn format_one_line_summary(items: &[ChangeSummaryItem]) -> String {
                     .entry((ScopeBucket::Meta, kind_key))
                     .or_insert(0) += 1;
             }
+            ChangeScope::Theme => {
+                *scope_counts
+                    .entry((ScopeBucket::Theme, kind_key))
+                    .or_insert(0) += 1;
+            }
         }
     }
 
@@ -186,6 +195,7 @@ enum ScopeBucket {
     Query,
     Action,
     State,
+    Theme,
     Meta,
 }
 
@@ -196,6 +206,7 @@ impl ScopeBucket {
             Self::Query => "个查询",
             Self::Action => "个动作",
             Self::State => "项状态",
+            Self::Theme => "项主题",
             Self::Meta => "项配置",
         }
     }
@@ -218,6 +229,7 @@ pub fn diff_ir(before: &IslandIr, after: &IslandIr) -> IrDiff {
     let mut summary_items = Vec::new();
 
     diff_meta(before, after, &mut summary_items);
+    diff_theme(before, after, &mut summary_items);
     diff_schema(before, after, &mut summary_items);
     diff_state(before, after, &mut summary_items);
     diff_queries(before, after, &mut summary_items);
@@ -239,6 +251,117 @@ fn diff_meta(before: &IslandIr, after: &IslandIr, summary: &mut Vec<ChangeSummar
             description: format!("更新岛屿「{}」基础配置", after.meta.name),
         });
     }
+}
+
+fn theme_style_label_zh(style: ThemeStyle) -> &'static str {
+    match style {
+        ThemeStyle::Native => "原声极简",
+        ThemeStyle::EditorialPaper => "纸墨志",
+        ThemeStyle::SwissBrutal => "波普野兽派",
+        ThemeStyle::CyberTelemetry => "暗夜遥测",
+        ThemeStyle::BentoGlass => "柔光玻璃",
+        ThemeStyle::EinkMono => "墨水屏",
+        ThemeStyle::WashiJournal => "和纸手账",
+        ThemeStyle::RetroArcade => "复古掌机",
+        ThemeStyle::FilmStudio => "胶片暗房",
+        ThemeStyle::BotanicalZen => "森系茶室",
+        ThemeStyle::BlueprintArch => "建筑蓝图",
+        ThemeStyle::WarmClay => "温润陶瓷",
+    }
+}
+
+fn theme_typography_label_zh(t: ThemeTypography) -> &'static str {
+    match t {
+        ThemeTypography::Auto => "默认字体",
+        ThemeTypography::Sans => "无衬线字体",
+        ThemeTypography::Serif => "衬线字体",
+        ThemeTypography::Mono => "等宽字体",
+        ThemeTypography::Rounded => "圆体字体",
+    }
+}
+
+fn theme_banner_label_zh(b: ThemeBanner) -> &'static str {
+    match b {
+        ThemeBanner::None => "无横幅",
+        ThemeBanner::Horizon => "地平线横幅",
+        ThemeBanner::Grid => "网格横幅",
+        ThemeBanner::Dots => "波点横幅",
+        ThemeBanner::Wash => "柔光晕染横幅",
+    }
+}
+
+fn theme_surface_label_zh(s: ThemeSurface) -> &'static str {
+    match s {
+        ThemeSurface::Auto => "默认材质",
+        ThemeSurface::Clean => "纯净材质",
+        ThemeSurface::Textured => "纹理材质",
+        ThemeSurface::Glass => "毛玻璃材质",
+        ThemeSurface::Flat => "扁平材质",
+    }
+}
+
+fn theme_density_label_zh(d: ThemeDensity) -> &'static str {
+    match d {
+        ThemeDensity::Comfortable => "舒适密度",
+        ThemeDensity::Compact => "紧凑密度",
+    }
+}
+
+fn diff_theme(before: &IslandIr, after: &IslandIr, summary: &mut Vec<ChangeSummaryItem>) {
+    let default_theme = ThemeSpec::default();
+    let old_t = before.theme.as_ref().unwrap_or(&default_theme);
+    let new_t = after.theme.as_ref().unwrap_or(&default_theme);
+    if old_t == new_t {
+        return;
+    }
+
+    let mut details = Vec::new();
+    if old_t.typography != new_t.typography {
+        details.push(theme_typography_label_zh(new_t.typography).to_string());
+    }
+    if old_t.banner != new_t.banner {
+        details.push(theme_banner_label_zh(new_t.banner).to_string());
+    }
+    if old_t.surface != new_t.surface {
+        details.push(theme_surface_label_zh(new_t.surface).to_string());
+    }
+    if old_t.density != new_t.density {
+        details.push(theme_density_label_zh(new_t.density).to_string());
+    }
+    if old_t.accent != new_t.accent {
+        if let Some(accent) = new_t.accent.as_deref() {
+            details.push(format!("强调色 {accent}"));
+        } else {
+            details.push("恢复默认强调色".to_string());
+        }
+    }
+    if old_t.pack_palette != new_t.pack_palette {
+        if new_t.pack_palette.is_some() {
+            details.push("更新主题包配色".to_string());
+        } else {
+            details.push("清除旧主题包配色".to_string());
+        }
+    }
+
+    let description = if old_t.style != new_t.style {
+        let style_name = theme_style_label_zh(new_t.style);
+        if details.is_empty() {
+            format!("切换视觉主题为「{style_name}」")
+        } else {
+            format!("切换视觉主题为「{style_name}」（{}）", details.join(" · "))
+        }
+    } else if details.is_empty() {
+        "调整视觉主题外观".to_string()
+    } else {
+        format!("调整视觉主题（{}）", details.join(" · "))
+    };
+
+    summary.push(ChangeSummaryItem {
+        scope: ChangeScope::Theme,
+        target_id: "theme".to_string(),
+        kind: NodeDiffKind::Modified,
+        description,
+    });
 }
 
 fn diff_schema(before: &IslandIr, after: &IslandIr, summary: &mut Vec<ChangeSummaryItem>) {

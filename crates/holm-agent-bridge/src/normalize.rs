@@ -1760,7 +1760,37 @@ fn normalize_json_inner(value: &mut Value, ctx: &NormalizeContext<'_>, log: &mut
 
     normalize_top_level_shape_output(root, log);
 
-    if let Some(theme_val) = root.get_mut("theme") {
+    let mut lifted_theme_ops: Vec<Value> = Vec::new();
+    let is_patch_kind = root.get("kind").and_then(Value::as_str) == Some("patch");
+    if is_patch_kind {
+        if let Some(mut theme_val) = root.remove("theme") {
+            if theme_val.is_object() {
+                for edit in crate::theme_normalize::normalize_theme_object(&mut theme_val) {
+                    log.apply(
+                        "normalize_theme_field",
+                        &join_key("theme", edit.field),
+                        "raw_theme_token",
+                        if edit.to == "<removed>" {
+                            "removed_unsafe_accent"
+                        } else {
+                            "canonical_theme_token"
+                        },
+                    );
+                }
+                if log.apply(
+                    "lift_top_level_theme_to_patch_op",
+                    "theme",
+                    "top_level_theme",
+                    "theme.update",
+                ) {
+                    let mut op_obj = Map::new();
+                    op_obj.insert("op".to_string(), Value::String("theme.update".to_string()));
+                    op_obj.insert("patch".to_string(), theme_val);
+                    lifted_theme_ops.push(Value::Object(op_obj));
+                }
+            }
+        }
+    } else if let Some(theme_val) = root.get_mut("theme") {
         for edit in crate::theme_normalize::normalize_theme_object(theme_val) {
             log.apply(
                 "normalize_theme_field",
@@ -1826,6 +1856,63 @@ fn normalize_json_inner(value: &mut Value, ctx: &NormalizeContext<'_>, log: &mut
                 log,
             );
         }
+        // Hoist any `meta.update.patch.theme` into a dedicated `theme.update` op so it is never dropped.
+        for (idx, op) in ops.iter_mut().enumerate() {
+            if let Some(op_obj) = op.as_object_mut() {
+                if op_obj.get("op").and_then(Value::as_str) == Some("meta.update") {
+                    if let Some(Value::Object(patch)) = op_obj.get_mut("patch") {
+                        if let Some(mut theme_val) = patch.remove("theme") {
+                            if theme_val.is_object() {
+                                for edit in
+                                    crate::theme_normalize::normalize_theme_object(&mut theme_val)
+                                {
+                                    log.apply(
+                                        "normalize_theme_field",
+                                        &join_key(&join_idx("ops", idx), edit.field),
+                                        "raw_theme_token",
+                                        if edit.to == "<removed>" {
+                                            "removed_unsafe_accent"
+                                        } else {
+                                            "canonical_theme_token"
+                                        },
+                                    );
+                                }
+                                if log.apply(
+                                    "lift_meta_theme_to_patch_op",
+                                    &join_key(&join_idx("ops", idx), "patch.theme"),
+                                    "meta.update.theme",
+                                    "theme.update",
+                                ) {
+                                    let mut theme_op = Map::new();
+                                    theme_op.insert(
+                                        "op".to_string(),
+                                        Value::String("theme.update".to_string()),
+                                    );
+                                    theme_op.insert("patch".to_string(), theme_val);
+                                    lifted_theme_ops.push(Value::Object(theme_op));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Drop any `meta.update` ops whose patch became empty after hoisting `theme`.
+        ops.retain(|op| {
+            let Some(op_obj) = op.as_object() else {
+                return true;
+            };
+            if op_obj.get("op").and_then(Value::as_str) == Some("meta.update") {
+                return !op_obj
+                    .get("patch")
+                    .and_then(Value::as_object)
+                    .is_some_and(Map::is_empty);
+            }
+            true
+        });
+        ops.extend(lifted_theme_ops);
+    } else if !lifted_theme_ops.is_empty() {
+        root.insert("ops".to_string(), Value::Array(lifted_theme_ops));
     }
 }
 
@@ -3153,6 +3240,22 @@ fn normalize_patch_op(
 
     let op_name = obj.get("op").and_then(Value::as_str).map(str::to_owned);
     match op_name.as_deref() {
+        Some("theme.update") => {
+            if let Some(theme_val) = obj.get_mut("patch") {
+                for edit in crate::theme_normalize::normalize_theme_object(theme_val) {
+                    log.apply(
+                        "normalize_theme_field",
+                        &join_key(&join_key(path, "patch"), edit.field),
+                        "raw_theme_token",
+                        if edit.to == "<removed>" {
+                            "removed_unsafe_accent"
+                        } else {
+                            "canonical_theme_token"
+                        },
+                    );
+                }
+            }
+        }
         Some("meta.update") => {
             if let Some(Value::Object(patch)) = obj.get_mut("patch") {
                 if let Some(theme_val) = patch.get_mut("theme") {
@@ -3869,9 +3972,22 @@ pub(crate) fn repair_candidate_ir(
         }
     }
 
+    // When patching an existing island, never disturb views/actions/queries that this round left untouched.
+    if let Some(base) = base_ir {
+        if ir.views == base.views && ir.actions == base.actions && ir.queries == base.queries {
+            return;
+        }
+    }
+
     let mut segmented_bindings: Vec<SegmentedBinding> = Vec::new();
     let view_ids: Vec<String> = ir.views.keys().cloned().collect();
     for view_id in view_ids {
+        let is_untouched_view = base_ir
+            .and_then(|b| b.views.get(&view_id))
+            .is_some_and(|bv| ir.views.get(&view_id) == Some(bv));
+        if is_untouched_view {
+            continue;
+        }
         if let Some(root) = ir.views.get_mut(&view_id) {
             let mut walker = IrRepairWalker {
                 segmented_bindings: &mut segmented_bindings,
@@ -3885,7 +4001,7 @@ pub(crate) fn repair_candidate_ir(
     normalize_query_compute_refs_in_ir(ir, log);
     repair_action_data_literals(ir, log);
     repair_validate_field_ids(ir, log);
-    repair_item_record_id_aliases(ir, log);
+    repair_item_record_id_aliases_scoped(base_ir, ir, log);
     repair_action_bare_identifiers(ir, log);
 }
 
@@ -6450,7 +6566,16 @@ fn repair_secondary_view_action_id_params(
 /// `on_delete` / `on_tap` / row action `params.record_id` / `params.id` / `params.*_id`) to `item._id`
 /// only when the target entity does NOT declare the corresponding persistent field.
 /// Also normalizes edit-view `form.record_id` and secondary-view button `params.*_id` aliases to `params.<key>`.
+#[cfg(test)]
 fn repair_item_record_id_aliases(ir: &mut IslandIr, log: &mut RepairLog) {
+    repair_item_record_id_aliases_scoped(None, ir, log);
+}
+
+fn repair_item_record_id_aliases_scoped(
+    base_ir: Option<&IslandIr>,
+    ir: &mut IslandIr,
+    log: &mut RepairLog,
+) {
     let entities_with_record_id: BTreeSet<String> = ir
         .schema
         .entities
@@ -6485,6 +6610,12 @@ fn repair_item_record_id_aliases(ir: &mut IslandIr, log: &mut RepairLog) {
 
     let action_ids: Vec<String> = ir.actions.keys().cloned().collect();
     for aid in action_ids {
+        let is_untouched_action = base_ir
+            .and_then(|b| b.actions.get(&aid))
+            .is_some_and(|ba| ir.actions.get(&aid) == Some(ba));
+        if is_untouched_action {
+            continue;
+        }
         if let Some(def) = ir.actions.get_mut(&aid) {
             repair_item_record_id_in_steps(
                 &mut def.steps,
@@ -6497,6 +6628,12 @@ fn repair_item_record_id_aliases(ir: &mut IslandIr, log: &mut RepairLog) {
 
     let view_ids: Vec<String> = ir.views.keys().cloned().collect();
     for view_id in view_ids {
+        let is_untouched_view = base_ir
+            .and_then(|b| b.views.get(&view_id))
+            .is_some_and(|bv| ir.views.get(&view_id) == Some(bv));
+        if is_untouched_view {
+            continue;
+        }
         let nav_params = nav_params_by_view.get(&view_id);
         if let Some(root) = ir.views.get_mut(&view_id) {
             repair_item_record_id_in_node(

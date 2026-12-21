@@ -316,6 +316,7 @@ impl From<NodeDiffKind> for FfiDiffStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum FfiChangeScope {
     Meta,
+    Theme,
     Schema,
     State,
     Query,
@@ -327,6 +328,7 @@ impl From<ChangeScope> for FfiChangeScope {
     fn from(v: ChangeScope) -> Self {
         match v {
             ChangeScope::Meta => Self::Meta,
+            ChangeScope::Theme => Self::Theme,
             ChangeScope::Schema => Self::Schema,
             ChangeScope::State => Self::State,
             ChangeScope::Query => Self::Query,
@@ -1377,6 +1379,7 @@ pub struct FfiResolvedArena {
     pub refresh_policy: FfiRefreshPolicy,
     pub root_index: u32,
     pub nodes: Vec<FfiFlatResolvedNode>,
+    pub theme: Option<crate::FfiThemeSpec>,
 }
 
 impl From<ResolvedArena> for FfiResolvedArena {
@@ -1386,6 +1389,7 @@ impl From<ResolvedArena> for FfiResolvedArena {
             refresh_policy: a.refresh_policy.into(),
             root_index: a.root_index,
             nodes: a.nodes.into_iter().map(Into::into).collect(),
+            theme: a.theme.map(Into::into),
         }
     }
 }

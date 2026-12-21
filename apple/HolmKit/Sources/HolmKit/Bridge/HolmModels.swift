@@ -904,17 +904,20 @@ public struct ResolvedArena: Sendable, Equatable, Codable {
     public let refreshPolicy: RefreshPolicy
     public let rootIndex: UInt32
     public let nodes: [FlatResolvedNode]
+    public let theme: HolmThemeSpec?
 
     public init(
         snapshotSeq: UInt64,
         refreshPolicy: RefreshPolicy,
         rootIndex: UInt32,
-        nodes: [FlatResolvedNode]
+        nodes: [FlatResolvedNode],
+        theme: HolmThemeSpec? = nil
     ) {
         self.snapshotSeq = snapshotSeq
         self.refreshPolicy = refreshPolicy
         self.rootIndex = rootIndex
         self.nodes = nodes
+        self.theme = theme
     }
 
     public var rootNode: FlatResolvedNode? {
@@ -936,8 +939,24 @@ public struct ResolvedArena: Sendable, Equatable, Codable {
             snapshotSeq: seq,
             refreshPolicy: refreshPolicy,
             rootIndex: rootIndex,
-            nodes: nodes
+            nodes: nodes,
+            theme: theme
         )
+    }
+}
+
+/// Deterministic policy selecting which theme renders in the island detail canvas during Shaper sandbox preview.
+public enum HolmThemePreviewPolicy {
+    public static func resolveDisplayTheme(
+        activeTheme: HolmThemeSpec,
+        previewTheme: HolmThemeSpec?,
+        isPreviewVisible: Bool,
+        isComparingOriginal: Bool
+    ) -> HolmThemeSpec {
+        guard isPreviewVisible, !isComparingOriginal else {
+            return activeTheme
+        }
+        return previewTheme ?? activeTheme
     }
 }
 

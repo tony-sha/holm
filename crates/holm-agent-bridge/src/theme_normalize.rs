@@ -17,7 +17,7 @@ pub const CURATED_THEME_ACCENTS: &[&str] = &[
 pub const THEME_SELECTION_GUIDE: &str = r#"主题审美选型（可选 `theme`，禁止输出任意 CSS 或 Hex 色值）：
 - `theme`: `{"style": "native|editorial_paper|swiss_brutal|cyber_telemetry|bento_glass|eink_mono|washi_journal|retro_arcade|film_studio|botanical_zen|blueprint_arch|warm_clay", "accent"?: "<策展色板名>", "surface"?: "auto|clean|textured|glass|flat", "typography"?: "auto|sans|serif|mono|rounded", "density"?: "comfortable|compact", "banner"?: "none|horizon|grid|dots|wash"}`
 - 场景映射：读书/笔记→`editorial_paper`；预算/账单/收支→`swiss_brutal`；健身/PR/指标→`cyber_telemetry`；咖啡因/饮品/情绪→`bento_glass`；习惯/专注/打卡→`eink_mono`；手账/日记→`washi_journal`；游戏/像素/打卡闯关→`retro_arcade`；摄影/电影/暗房→`film_studio`；茶饮/植物/冥想→`botanical_zen`；工程/建筑/计划→`blueprint_arch`；居家/器物/生活→`warm_clay`；通用/订阅→`native`。
-- 若用户提出换肤指令（如“改成波普野兽派”“换成建筑蓝图”），仅使用上述枚举值更新 `theme`。"#;
+- 若用户提出换肤指令（如“改成波普野兽派”“换成建筑蓝图”），仅使用上述枚举值更新 `theme`；增量 patch 模式使用 `{"op":"theme.update","patch":{...}}`。"#;
 
 /// Returns `true` when the user instruction asks for a theme/style/restyle change.
 #[must_use]
@@ -210,6 +210,35 @@ fn normalize_enum_field(
 
 fn normalize_theme_map(map: &mut Map<String, Value>) -> Vec<ThemeNormalizationEdit> {
     let mut edits = Vec::new();
+
+    // Map common LLM field aliases to canonical ThemeSpec keys.
+    if let Some(val) = map.remove("accent_color") {
+        if !map.contains_key("accent") {
+            map.insert("accent".to_string(), val);
+            edits.push(ThemeNormalizationEdit {
+                field: "accent",
+                from: "accent_color".to_string(),
+                to: "accent".to_string(),
+            });
+        }
+    }
+    if let Some(val) = map.remove("font") {
+        if !map.contains_key("typography") {
+            map.insert("typography".to_string(), val);
+            edits.push(ThemeNormalizationEdit {
+                field: "typography",
+                from: "font".to_string(),
+                to: "typography".to_string(),
+            });
+        }
+    }
+    if let Some(removed) = map.remove("appearance") {
+        edits.push(ThemeNormalizationEdit {
+            field: "appearance",
+            from: removed.to_string(),
+            to: "<removed>".to_string(),
+        });
+    }
 
     normalize_enum_field(map, "style", normalize_theme_style, &mut edits);
     normalize_enum_field(map, "surface", normalize_theme_surface, &mut edits);

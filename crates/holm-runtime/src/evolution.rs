@@ -1094,6 +1094,12 @@ fn build_human_diff_lines(before: &IslandIr, after: &IslandIr) -> Vec<String> {
             ChangeScope::Action => action_changed += 1,
             ChangeScope::State => state_changed += 1,
             ChangeScope::Meta => {}
+            ChangeScope::Theme => {
+                let line = item.description.clone();
+                if !lines.contains(&line) {
+                    lines.push(line);
+                }
+            }
             ChangeScope::View => {
                 let label = after_node_labels
                     .get(&item.target_id)

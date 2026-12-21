@@ -10729,14 +10729,16 @@ public struct FfiResolvedArena {
     public var refreshPolicy: FfiRefreshPolicy
     public var rootIndex: UInt32
     public var nodes: [FfiFlatResolvedNode]
+    public var theme: FfiThemeSpec?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(snapshotSeq: UInt64, refreshPolicy: FfiRefreshPolicy, rootIndex: UInt32, nodes: [FfiFlatResolvedNode]) {
+    public init(snapshotSeq: UInt64, refreshPolicy: FfiRefreshPolicy, rootIndex: UInt32, nodes: [FfiFlatResolvedNode], theme: FfiThemeSpec?) {
         self.snapshotSeq = snapshotSeq
         self.refreshPolicy = refreshPolicy
         self.rootIndex = rootIndex
         self.nodes = nodes
+        self.theme = theme
     }
 }
 
@@ -10759,6 +10761,9 @@ extension FfiResolvedArena: Equatable, Hashable {
         if lhs.nodes != rhs.nodes {
             return false
         }
+        if lhs.theme != rhs.theme {
+            return false
+        }
         return true
     }
 
@@ -10767,6 +10772,7 @@ extension FfiResolvedArena: Equatable, Hashable {
         hasher.combine(refreshPolicy)
         hasher.combine(rootIndex)
         hasher.combine(nodes)
+        hasher.combine(theme)
     }
 }
 
@@ -10782,7 +10788,8 @@ public struct FfiConverterTypeFfiResolvedArena: FfiConverterRustBuffer {
                 snapshotSeq: FfiConverterUInt64.read(from: &buf), 
                 refreshPolicy: FfiConverterTypeFfiRefreshPolicy.read(from: &buf), 
                 rootIndex: FfiConverterUInt32.read(from: &buf), 
-                nodes: FfiConverterSequenceTypeFfiFlatResolvedNode.read(from: &buf)
+                nodes: FfiConverterSequenceTypeFfiFlatResolvedNode.read(from: &buf), 
+                theme: FfiConverterOptionTypeFfiThemeSpec.read(from: &buf)
         )
     }
 
@@ -10791,6 +10798,7 @@ public struct FfiConverterTypeFfiResolvedArena: FfiConverterRustBuffer {
         FfiConverterTypeFfiRefreshPolicy.write(value.refreshPolicy, into: &buf)
         FfiConverterUInt32.write(value.rootIndex, into: &buf)
         FfiConverterSequenceTypeFfiFlatResolvedNode.write(value.nodes, into: &buf)
+        FfiConverterOptionTypeFfiThemeSpec.write(value.theme, into: &buf)
     }
 }
 
@@ -13409,6 +13417,7 @@ extension FfiCapabilityTier: Equatable, Hashable {}
 public enum FfiChangeScope {
     
     case meta
+    case theme
     case schema
     case state
     case query
@@ -13433,15 +13442,17 @@ public struct FfiConverterTypeFfiChangeScope: FfiConverterRustBuffer {
         
         case 1: return .meta
         
-        case 2: return .schema
+        case 2: return .theme
         
-        case 3: return .state
+        case 3: return .schema
         
-        case 4: return .query
+        case 4: return .state
         
-        case 5: return .action
+        case 5: return .query
         
-        case 6: return .view
+        case 6: return .action
+        
+        case 7: return .view
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -13455,24 +13466,28 @@ public struct FfiConverterTypeFfiChangeScope: FfiConverterRustBuffer {
             writeInt(&buf, Int32(1))
         
         
-        case .schema:
+        case .theme:
             writeInt(&buf, Int32(2))
         
         
-        case .state:
+        case .schema:
             writeInt(&buf, Int32(3))
         
         
-        case .query:
+        case .state:
             writeInt(&buf, Int32(4))
         
         
-        case .action:
+        case .query:
             writeInt(&buf, Int32(5))
         
         
-        case .view:
+        case .action:
             writeInt(&buf, Int32(6))
+        
+        
+        case .view:
+            writeInt(&buf, Int32(7))
         
         }
     }
@@ -19022,6 +19037,30 @@ fileprivate struct FfiConverterOptionTypeFfiResolvedArena: FfiConverterRustBuffe
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeFfiResolvedArena.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeFfiThemeSpec: FfiConverterRustBuffer {
+    typealias SwiftType = FfiThemeSpec?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFfiThemeSpec.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFfiThemeSpec.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }

@@ -433,6 +433,8 @@ pub struct ResolvedArena {
     pub refresh_policy: RefreshPolicy,
     pub root_index: u32,
     pub nodes: Vec<FlatResolvedNode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<holm_ir::ThemeSpec>,
 }
 
 impl ResolvedArena {
@@ -538,6 +540,7 @@ pub fn build_resolved_arena_with_queries(
         refresh_policy: builder.refresh_policy,
         root_index,
         nodes: builder.nodes,
+        theme: ir.theme.clone(),
     })
 }
 

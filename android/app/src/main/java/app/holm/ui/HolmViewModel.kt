@@ -85,7 +85,7 @@ data class PendingCrossIslandGrant(
     val note: String?,
 )
 
-private fun FfiThemeSpec.toKotlin(): HolmThemeSpec = HolmThemeSpec(
+internal fun FfiThemeSpec.toKotlin(): HolmThemeSpec = HolmThemeSpec(
     style = when (style) {
         FfiThemeStyle.NATIVE -> ThemeStyle.NATIVE
         FfiThemeStyle.EDITORIAL_PAPER -> ThemeStyle.EDITORIAL_PAPER
@@ -171,6 +171,24 @@ private fun HolmThemeSpec.toFfi(): FfiThemeSpec = FfiThemeSpec(
     },
 )
 
+/** Deterministic helper resolving the active theme during Shaper sandbox preview. */
+internal fun resolveShaperPreviewTheme(
+    activeTheme: HolmThemeSpec,
+    previewTheme: HolmThemeSpec?,
+): HolmThemeSpec = previewTheme ?: activeTheme
+
+/** Maps `FfiChangeScope` to a concise localized scope tag (including `[主题]` / `[Theme]`). */
+internal fun localizedChangeScopeLabel(scope: uniffi.holm_ffi.FfiChangeScope, isEnglish: Boolean): String =
+    when (scope) {
+        uniffi.holm_ffi.FfiChangeScope.META -> if (isEnglish) "Meta" else "元信息"
+        uniffi.holm_ffi.FfiChangeScope.THEME -> if (isEnglish) "Theme" else "主题"
+        uniffi.holm_ffi.FfiChangeScope.SCHEMA -> "Schema"
+        uniffi.holm_ffi.FfiChangeScope.STATE -> if (isEnglish) "State" else "状态"
+        uniffi.holm_ffi.FfiChangeScope.QUERY -> if (isEnglish) "Query" else "查询"
+        uniffi.holm_ffi.FfiChangeScope.ACTION -> if (isEnglish) "Action" else "动作"
+        uniffi.holm_ffi.FfiChangeScope.VIEW -> if (isEnglish) "View" else "视图"
+    }
+
 data class HolmUiState(
     val islands: List<FfiIslandSummary> = emptyList(),
     val activeIslandId: String? = null,
@@ -246,6 +264,7 @@ class HolmViewModel(
                 ?: list.firstOrNull()?.islandId
             val effectiveTheme = currentId?.let { id ->
                 runCatching { engine.getIslandTheme(id).toKotlin() }.getOrNull()
+                    ?.also { engine.keyStore.saveIslandThemeJson(id, it.toJson()) }
                     ?: HolmThemeSpec.fromJson(engine.keyStore.getIslandThemeJson(id))
             } ?: HolmThemeSpec.fromJson(engine.keyStore.getGlobalThemeJson())
 
@@ -254,6 +273,7 @@ class HolmViewModel(
                     islands = list,
                     activeIslandId = currentId,
                     themeSpec = effectiveTheme,
+                    previewThemeSpec = null,
                 )
             }
             if (currentId != null) {
@@ -357,6 +377,7 @@ class HolmViewModel(
                 runCatching { engine.getIslandTheme(islandId).toKotlin() }.getOrNull()
             }
             if (coreTheme != null && _state.value.activeIslandId == islandId) {
+                engine.keyStore.saveIslandThemeJson(islandId, coreTheme.toJson())
                 _state.update { it.copy(themeSpec = coreTheme) }
             }
         }

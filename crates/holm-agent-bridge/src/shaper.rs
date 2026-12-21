@@ -95,6 +95,7 @@ pub struct ShapeRequest {
 
 /// Inversion-of-control state machine step returned across FFI to the native Swift/Kotlin driver.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[allow(clippy::large_enum_variant)]
 pub enum ShapeStep {
     NeedLlm {
         session_id: String,
@@ -770,6 +771,7 @@ fn context_bytes_in_prompt(prompt: &str) -> usize {
         .map_or(0, |context| context.to_string().len())
 }
 
+#[allow(clippy::large_enum_variant)]
 enum AttemptEvaluation {
     Valid {
         candidate_ir: Box<IslandIr>,
@@ -1275,7 +1277,7 @@ fn build_shape_schema_hint(err_msg: &str) -> String {
                 .to_string();
         }
         if err_msg.contains("ui.insert_node") || err_msg.contains("schema.add_field") {
-            return "PatchOp.op: ui.insert_node, ui.update_node, ui.move_node, ui.replace_node, ui.remove_node, schema.add_entity, schema.add_field, schema.deprecate_field, state.upsert, state.remove, query.upsert, query.remove, action.upsert, action.remove, meta.update."
+            return "PatchOp.op: ui.insert_node, ui.update_node, ui.move_node, ui.replace_node, ui.remove_node, schema.add_entity, schema.add_field, schema.deprecate_field, state.upsert, state.remove, query.upsert, query.remove, action.upsert, action.remove, meta.update, theme.update."
                 .to_string();
         }
     }
