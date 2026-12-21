@@ -41,7 +41,11 @@ echo "==> Building HolmMacApp ($CONFIGURATION, Swift 6 + warnings-as-errors)..."
 swift build --package-path "$ROOT_DIR/apple" \
   -c "$CONFIGURATION" \
   --product HolmMacApp \
-  -Xswiftc -warnings-as-errors
+  -Xswiftc -warnings-as-errors \
+  -Xswiftc -debug-prefix-map -Xswiftc "${ROOT_DIR}=/holm-src" \
+  -Xswiftc -debug-prefix-map -Xswiftc "${HOME}=/holm-home" \
+  -Xswiftc -file-prefix-map -Xswiftc "${ROOT_DIR}=/holm-src" \
+  -Xswiftc -file-prefix-map -Xswiftc "${HOME}=/holm-home"
 
 BIN_DIR="$(swift build --package-path "$ROOT_DIR/apple" -c "$CONFIGURATION" --product HolmMacApp --show-bin-path)"
 EXECUTABLE_SRC="$BIN_DIR/HolmMacApp"
@@ -121,6 +125,11 @@ cat > "$CONTENTS_DIR/Info.plist" <<'EOF'
 EOF
 
 printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
+
+if [ "$CONFIGURATION" = "release" ]; then
+  echo "==> Stripping local debug symbols from $MACOS_DIR/Holm..."
+  strip -x "$MACOS_DIR/Holm"
+fi
 
 echo "==> Ad-hoc signing $APP_DIR..."
 codesign --force --deep --sign - "$APP_DIR"

@@ -4,6 +4,33 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+# Remap local absolute build paths out of Rust crates, Cargo registry, rustup sysroot, and bundled C sources
+# (e.g. libsqlite3-sys) so distributed binaries never embed `/Users/<user>/...` paths.
+CARGO_HOME_DIR="${CARGO_HOME:-$HOME/.cargo}"
+RUSTUP_HOME_DIR="${RUSTUP_HOME:-$HOME/.rustup}"
+SEP=$'\x1f'
+REMAP_FLAGS=""
+append_rustflag() {
+  if [ -z "$REMAP_FLAGS" ]; then
+    REMAP_FLAGS="$1"
+  else
+    REMAP_FLAGS="${REMAP_FLAGS}${SEP}$1"
+  fi
+}
+if [ -n "${CARGO_ENCODED_RUSTFLAGS:-}" ]; then
+  REMAP_FLAGS="$CARGO_ENCODED_RUSTFLAGS"
+fi
+append_rustflag "--remap-path-prefix=/Users=/users"
+append_rustflag "--remap-path-prefix=${HOME}=/holm-home"
+append_rustflag "--remap-path-prefix=${RUSTUP_HOME_DIR}=/holm-rustup"
+append_rustflag "--remap-path-prefix=${CARGO_HOME_DIR}=/holm-cargo"
+append_rustflag "--remap-path-prefix=${ROOT_DIR}=/holm-src"
+export CARGO_ENCODED_RUSTFLAGS="$REMAP_FLAGS"
+C_REMAP_FLAGS="-ffile-prefix-map=${ROOT_DIR}=/holm-src -ffile-prefix-map=${CARGO_HOME_DIR}=/holm-cargo -ffile-prefix-map=${RUSTUP_HOME_DIR}=/holm-rustup -ffile-prefix-map=${HOME}=/holm-home"
+export CFLAGS="${CFLAGS:+$CFLAGS }${C_REMAP_FLAGS}"
+export CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }${C_REMAP_FLAGS}"
+export RUST_BACKTRACE=0
+
 SWIFT_OUT_DIR="${HOLM_SWIFT_OUT_DIR:-$ROOT_DIR/apple/HolmKit/Sources/HolmCoreFFI}"
 XCFRAMEWORK_OUT="${HOLM_XCFRAMEWORK_OUT:-$ROOT_DIR/apple/Frameworks/HolmCore.xcframework}"
 BUILD_TMP_DIR="$ROOT_DIR/target/uniffi-xcframework"
