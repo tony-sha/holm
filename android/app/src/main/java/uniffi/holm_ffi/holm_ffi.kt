@@ -6526,6 +6526,7 @@ data class FfiQuickCaptureDraft (
     var `rawInput`: kotlin.String, 
     var `fields`: Map<kotlin.String, FfiHolmValue>, 
     var `fieldLabels`: Map<kotlin.String, kotlin.String>, 
+    var `fieldLabelsEn`: Map<kotlin.String, kotlin.String>, 
     var `matchedTokens`: List<FfiQuickCaptureTokenMatch>, 
     var `confidence`: kotlin.Double, 
     var `missingRequired`: List<kotlin.String>, 
@@ -6547,6 +6548,7 @@ public object FfiConverterTypeFfiQuickCaptureDraft: FfiConverterRustBuffer<FfiQu
             FfiConverterString.read(buf),
             FfiConverterMapStringTypeFfiHolmValue.read(buf),
             FfiConverterMapStringString.read(buf),
+            FfiConverterMapStringString.read(buf),
             FfiConverterSequenceTypeFfiQuickCaptureTokenMatch.read(buf),
             FfiConverterDouble.read(buf),
             FfiConverterSequenceString.read(buf),
@@ -6561,6 +6563,7 @@ public object FfiConverterTypeFfiQuickCaptureDraft: FfiConverterRustBuffer<FfiQu
             FfiConverterString.allocationSize(value.`rawInput`) +
             FfiConverterMapStringTypeFfiHolmValue.allocationSize(value.`fields`) +
             FfiConverterMapStringString.allocationSize(value.`fieldLabels`) +
+            FfiConverterMapStringString.allocationSize(value.`fieldLabelsEn`) +
             FfiConverterSequenceTypeFfiQuickCaptureTokenMatch.allocationSize(value.`matchedTokens`) +
             FfiConverterDouble.allocationSize(value.`confidence`) +
             FfiConverterSequenceString.allocationSize(value.`missingRequired`) +
@@ -6574,6 +6577,7 @@ public object FfiConverterTypeFfiQuickCaptureDraft: FfiConverterRustBuffer<FfiQu
             FfiConverterString.write(value.`rawInput`, buf)
             FfiConverterMapStringTypeFfiHolmValue.write(value.`fields`, buf)
             FfiConverterMapStringString.write(value.`fieldLabels`, buf)
+            FfiConverterMapStringString.write(value.`fieldLabelsEn`, buf)
             FfiConverterSequenceTypeFfiQuickCaptureTokenMatch.write(value.`matchedTokens`, buf)
             FfiConverterDouble.write(value.`confidence`, buf)
             FfiConverterSequenceString.write(value.`missingRequired`, buf)

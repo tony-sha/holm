@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use holm_ir::{EntitySpec, FormMode, IslandIr, ViewNode, ViewNodeKind};
 use holm_runtime::json_to_holm;
 use holm_runtime::quick_capture::{
-    auto_memory_key_slug as rt_auto_memory_key_slug, build_default_field_labels,
+    auto_memory_key_slug as rt_auto_memory_key_slug, build_default_field_labels_bilingual,
     extract_memory_candidates_from_prompt as rt_extract_memory_candidates_from_prompt,
     extract_offline_memory_candidates as rt_extract_offline_memory_candidates,
     parse_quick_capture as rt_parse_quick_capture,
@@ -63,6 +63,7 @@ pub struct FfiQuickCaptureDraft {
     pub raw_input: String,
     pub fields: HashMap<String, FfiHolmValue>,
     pub field_labels: HashMap<String, String>,
+    pub field_labels_en: HashMap<String, String>,
     pub matched_tokens: Vec<FfiQuickCaptureTokenMatch>,
     pub confidence: f64,
     pub missing_required: Vec<String>,
@@ -78,6 +79,7 @@ impl From<QuickCaptureDraft> for FfiQuickCaptureDraft {
             raw_input: v.raw_input,
             fields: holm_btree_to_ffi_map(v.fields),
             field_labels: v.field_labels.into_iter().collect(),
+            field_labels_en: v.field_labels_en.into_iter().collect(),
             matched_tokens: v.matched_tokens.into_iter().map(Into::into).collect(),
             confidence: v.confidence,
             missing_required: v.missing_required,
@@ -270,7 +272,9 @@ impl HolmEngine {
         let (ir, spec) = load_island_ir_and_entity(self, &island_id, &entity)?;
         let mut draft = rt_parse_quick_capture(&entity, &spec, &input_text, now_ms, tz_offset_secs);
         let form_labels = collect_form_field_labels(&ir, &entity);
-        draft.field_labels = build_default_field_labels(&spec, &form_labels);
+        let (zh_labels, en_labels) = build_default_field_labels_bilingual(&spec, &form_labels);
+        draft.field_labels = zh_labels;
+        draft.field_labels_en = en_labels;
         Ok(draft.into())
     }
 
@@ -375,7 +379,7 @@ impl HolmEngine {
                 continue;
             };
             if let Some(theme) = &ir.theme {
-                let style_key = format!("{:?}", theme.style).to_lowercase();
+                let style_key = theme.style.as_str().to_string();
                 *theme_counts.entry(style_key).or_insert(0) += 1;
                 if theme.density == holm_ir::ThemeDensity::Compact {
                     compact_count += 1;
@@ -429,23 +433,24 @@ impl HolmEngine {
             }
         }
 
-        // Cross-island repeated visual theme choice (>= 2 islands).
+        // Cross-island repeated visual theme choice (>= 2 islands), using canonical snake_case slugs.
         if let Some((top_style, count)) = theme_counts.into_iter().max_by_key(|(_, c)| *c) {
             if count >= 2 {
                 let slug = format!("pref_theme_{top_style}");
                 let (zh_name, en_name) = match top_style.as_str() {
-                    "blueprintarch" => ("建筑蓝图", "Blueprint Arch"),
-                    "retroarcade" => ("复古掌机", "Retro Arcade"),
-                    "washijournal" => ("和纸手账", "Washi Journal"),
-                    "filmstudio" => ("胶片暗房", "Film Studio"),
-                    "botanicalzen" => ("森系茶室", "Botanical Zen"),
-                    "warmclay" => ("暖陶手作", "Warm Clay"),
-                    "einkmono" => ("墨水屏", "E-Ink Mono"),
-                    "editorialpaper" => ("纸本杂志", "Editorial Paper"),
-                    "swissbrutal" => ("瑞士粗野", "Swiss Brutal"),
-                    "neonglass" => ("霓虹玻璃", "Neon Glass"),
-                    "softpastel" => ("柔雾马卡龙", "Soft Pastel"),
-                    _ => ("默认现代", "System Modern"),
+                    "native" => ("默认现代", "Native"),
+                    "editorial_paper" => ("纸本杂志", "Editorial Paper"),
+                    "swiss_brutal" => ("瑞士粗野", "Swiss Brutal"),
+                    "cyber_telemetry" => ("赛博遥测", "Cyber Telemetry"),
+                    "bento_glass" => ("便当玻璃", "Bento Glass"),
+                    "eink_mono" => ("墨水屏", "E-Ink Mono"),
+                    "washi_journal" => ("和纸手账", "Washi Journal"),
+                    "retro_arcade" => ("复古掌机", "Retro Arcade"),
+                    "film_studio" => ("胶片暗房", "Film Studio"),
+                    "botanical_zen" => ("森系茶室", "Botanical Zen"),
+                    "blueprint_arch" => ("建筑蓝图", "Blueprint Arch"),
+                    "warm_clay" => ("暖陶手作", "Warm Clay"),
+                    _ => ("默认现代", "Native"),
                 };
                 if !existing_slugs.contains(&slug) && !results.iter().any(|r| r.key_slug == slug) {
                     results.push(OfflineMemoryCandidate {

@@ -78,6 +78,7 @@ data class ArenaCallbacks(
     val onStateChange: (stateKey: String, value: FfiHolmValue) -> Unit,
     val onFixInShaper: (suggestedPrompt: String) -> Unit = {},
     val thumbnailLoader: (String) -> androidx.compose.ui.graphics.ImageBitmap? = { null },
+    val fullImageLoader: (String) -> androidx.compose.ui.graphics.ImageBitmap? = thumbnailLoader,
 )
 
 /**
@@ -921,6 +922,7 @@ private fun RenderNode(
                     }
                 },
                 thumbnailLoader = callbacks.thumbnailLoader,
+                fullImageLoader = callbacks.fullImageLoader,
                 onAddPhoto = kind.onAdd?.let { binding ->
                     { callbacks.onAction(binding, emptyMap()) }
                 },

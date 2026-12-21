@@ -1106,18 +1106,37 @@ impl<'a> ArenaBuilder<'a> {
                 };
 
                 let res_progress = match progress.as_deref() {
-                    Some(raw) => match self.eval_opt_progress(raw, ctx) {
-                        Ok(p) => Some(p),
-                        Err(_) => {
-                            return self.push_placeholder(
-                                ir_node_id,
-                                row_key,
-                                "record_row_progress_error",
-                                format!("记录行「{ir_node_id}」进度值无效"),
-                                format!("请检查记录行 {ir_node_id} 的 progress 表达式"),
-                            );
+                    Some(raw) => {
+                        let trimmed = raw.trim();
+                        let fallback_val = if !trimmed.is_empty()
+                            && !trimmed.contains("{{")
+                            && !trimmed.starts_with("expr(")
+                        {
+                            ctx.fields
+                                .get(trimmed)
+                                .and_then(holm_expr::ExprValue::as_f64)
+                                .filter(|v| v.is_finite())
+                                .map(|v| v.clamp(0.0, 1.0))
+                        } else {
+                            None
+                        };
+                        if let Some(p) = fallback_val {
+                            Some(p)
+                        } else {
+                            match self.eval_opt_progress(raw, ctx) {
+                                Ok(p) => Some(p),
+                                Err(_) => {
+                                    return self.push_placeholder(
+                                        ir_node_id,
+                                        row_key,
+                                        "record_row_progress_error",
+                                        format!("记录行「{ir_node_id}」进度值无效"),
+                                        format!("请检查记录行 {ir_node_id} 的 progress 表达式"),
+                                    );
+                                }
+                            }
                         }
-                    },
+                    }
                     None => None,
                 };
 

@@ -4,6 +4,44 @@ import Foundation
 import FoundationModels
 #endif
 
+/// Configurable fallback generator chaining Apple FoundationModels -> active ModelHub LLM.
+public struct HybridQuickCaptureAiGenerator: OnDeviceTextGenerating, Sendable {
+    private let primary: any OnDeviceTextGenerating
+    private let fallbackLlm: (any LlmCompleting)?
+    private let fallbackAvailable: Bool
+
+    public init(
+        primary: any OnDeviceTextGenerating = SystemFoundationModelsGenerator(),
+        fallbackLlm: (any LlmCompleting)? = nil,
+        fallbackAvailable: Bool = false
+    ) {
+        self.primary = primary
+        self.fallbackLlm = fallbackLlm
+        self.fallbackAvailable = fallbackAvailable
+    }
+
+    public func currentStatus() -> OnDeviceLightAiStatus {
+        let primaryStatus = primary.currentStatus()
+        if primaryStatus.isAvailable {
+            return primaryStatus
+        }
+        if fallbackAvailable && fallbackLlm != nil {
+            return .available
+        }
+        return primaryStatus
+    }
+
+    public func generateJsonDraft(instructions: String, prompt: String) async throws -> String {
+        if primary.currentStatus().isAvailable {
+            return try await primary.generateJsonDraft(instructions: instructions, prompt: prompt)
+        }
+        if fallbackAvailable, let fallbackLlm {
+            return try await fallbackLlm.complete(system: instructions, user: prompt)
+        }
+        throw OnDeviceLightAiError.modelUnavailable
+    }
+}
+
 /// Availability state reported by `OnDeviceLightAiProvider`.
 public enum OnDeviceLightAiStatus: Sendable, Equatable {
     case available
@@ -258,6 +296,8 @@ public struct OnDeviceLightAiProvider: Sendable {
             entity: entity,
             rawInput: trimmed,
             fields: aiValidation.sanitizedFields,
+            fieldLabels: baseDraft.fieldLabels,
+            fieldLabelsEn: baseDraft.fieldLabelsEn,
             matchedTokens: tokens,
             confidence: 0.88,
             missingRequired: [],

@@ -147,5 +147,17 @@ class QuickCaptureModelsTest {
             islands = listOf("habit_pulse" to "习惯与健身打卡", "ledger" to "极简日常记账"),
         )
         assertEquals("ledger", alt?.first)
+
+        // English field label map never falls back to Chinese strings.
+        val bilingualDraft = QuickCaptureDraft(
+            entity = "habit",
+            rawInput = "Run 30 min",
+            fields = mapOf("duration_min" to FfiHolmValue.Int(30L)),
+            fieldLabels = mapOf("duration_min" to "时长(分钟)"),
+            fieldLabelsEn = mapOf("duration_min" to "Duration (min)"),
+            confidence = 0.9,
+        )
+        assertEquals("Duration (min)", bilingualDraft.fieldLabelsEn["duration_min"])
+        assertEquals("时长(分钟)", bilingualDraft.fieldLabels["duration_min"])
     }
 }

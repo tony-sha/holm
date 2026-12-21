@@ -58,6 +58,7 @@ public struct QuickCaptureDraft: Sendable, Equatable {
     public let rawInput: String
     public let fields: [String: HolmValue]
     public let fieldLabels: [String: String]
+    public let fieldLabelsEn: [String: String]
     public let matchedTokens: [QuickCaptureTokenMatch]
     public let confidence: Double
     public let missingRequired: [String]
@@ -70,6 +71,7 @@ public struct QuickCaptureDraft: Sendable, Equatable {
         rawInput: String,
         fields: [String: HolmValue],
         fieldLabels: [String: String] = [:],
+        fieldLabelsEn: [String: String] = [:],
         matchedTokens: [QuickCaptureTokenMatch] = [],
         confidence: Double,
         missingRequired: [String] = [],
@@ -81,6 +83,7 @@ public struct QuickCaptureDraft: Sendable, Equatable {
         self.rawInput = rawInput
         self.fields = fields
         self.fieldLabels = fieldLabels
+        self.fieldLabelsEn = fieldLabelsEn
         self.matchedTokens = matchedTokens
         self.confidence = confidence
         self.missingRequired = missingRequired

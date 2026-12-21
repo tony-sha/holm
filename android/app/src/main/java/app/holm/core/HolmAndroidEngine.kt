@@ -63,7 +63,14 @@ class HolmAndroidEngine private constructor(
     val dbFilePath: String,
     val deviceId: String,
 ) : QuickCaptureEngine {
-    private val thumbCache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(120)
+    private val thumbCache = object : android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: androidx.compose.ui.graphics.ImageBitmap): Int =
+            (value.width * value.height * 4).coerceAtLeast(1)
+    }
+    private val fullCache = object : android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(32 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: androidx.compose.ui.graphics.ImageBitmap): Int =
+            (value.width * value.height * 4).coerceAtLeast(1)
+    }
 
     private fun currentTzOffsetSecs(): Int = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000
 
@@ -85,6 +92,25 @@ class HolmAndroidEngine private constructor(
         }.getOrNull()?.asImageBitmap()
             ?: return null
         thumbCache.put(attachmentId, bmp)
+        return bmp
+    }
+
+    fun loadFullBitmap(attachmentId: String): androidx.compose.ui.graphics.ImageBitmap? {
+        if (attachmentId.length != 64 || !attachmentId.all { it in '0'..'9' || it in 'a'..'f' }) {
+            return null
+        }
+        fullCache.get(attachmentId)?.let { return it }
+        val baseDir = storageBaseDir()
+        if (baseDir.isBlank()) return null
+        val bytes = runCatching {
+            engine.readMediaAttachment(baseDir, attachmentId, false)?.bytes
+                ?: engine.readMediaAttachment(baseDir, attachmentId, true)?.bytes
+        }.getOrNull() ?: return null
+        val bmp = runCatching {
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()?.asImageBitmap()
+            ?: return null
+        fullCache.put(attachmentId, bmp)
         return bmp
     }
 
@@ -120,6 +146,7 @@ class HolmAndroidEngine private constructor(
             rawInput = res.rawInput,
             fields = res.fields,
             fieldLabels = res.fieldLabels,
+            fieldLabelsEn = res.fieldLabelsEn,
             matchedTokens = res.matchedTokens.map {
                 QuickCaptureTokenMatch(
                     field = it.field,

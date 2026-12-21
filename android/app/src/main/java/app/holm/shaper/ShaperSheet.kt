@@ -300,19 +300,35 @@ private fun ShaperNaturalMemorySection(
     var draftText by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(uniffi.holm_ffi.FfiMemoryCategory.STYLE_LAYOUT) }
     var showEditor by remember { mutableStateOf(false) }
+    var memories by remember { mutableStateOf<List<uniffi.holm_ffi.FfiShaperMemory>>(emptyList()) }
+    var historyCandidates by remember { mutableStateOf<List<uniffi.holm_ffi.FfiOfflineMemoryCandidate>>(emptyList()) }
+    var promptCandidates by remember { mutableStateOf<List<uniffi.holm_ffi.FfiOfflineMemoryCandidate>>(emptyList()) }
 
-    val memories = remember(refreshTick) {
-        runCatching { engine.listShaperMemories(true) }.getOrDefault(emptyList())
-    }
-    val candidates = remember(refreshTick, latestPrompt, dismissedSlugs) {
-        val savedSlugs = memories.map { it.keySlug }.toSet()
-        val fromPrompt = if (latestPrompt.isNotBlank()) {
-            runCatching { engine.extractMemoryCandidatesFromPrompt(latestPrompt) }.getOrDefault(emptyList())
-        } else {
-            emptyList()
+    androidx.compose.runtime.LaunchedEffect(engine, refreshTick) {
+        val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val mems = runCatching { engine.listShaperMemories(true) }.getOrDefault(emptyList())
+            val cands = runCatching { engine.extractAllOfflineMemoryCandidates(6u) }.getOrDefault(emptyList())
+            mems to cands
         }
-        val fromHistory = runCatching { engine.extractAllOfflineMemoryCandidates(6u) }.getOrDefault(emptyList())
-        (fromPrompt + fromHistory)
+        memories = loaded.first
+        historyCandidates = loaded.second
+    }
+
+    // Extract prompt preferences only when the prompt changes after a pause (off main thread, zero SQLite).
+    androidx.compose.runtime.LaunchedEffect(latestPrompt, refreshTick) {
+        if (latestPrompt.isBlank()) {
+            promptCandidates = emptyList()
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(250L)
+        promptCandidates = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching { engine.extractMemoryCandidatesFromPrompt(latestPrompt) }.getOrDefault(emptyList())
+        }
+    }
+
+    val candidates = remember(memories, historyCandidates, promptCandidates, dismissedSlugs) {
+        val savedSlugs = memories.map { it.keySlug }.toSet()
+        (promptCandidates + historyCandidates)
             .distinctBy { it.keySlug }
             .filter { it.keySlug !in savedSlugs && it.keySlug !in dismissedSlugs }
     }

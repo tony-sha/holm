@@ -7310,6 +7310,7 @@ public struct FfiQuickCaptureDraft {
     public var rawInput: String
     public var fields: [String: FfiHolmValue]
     public var fieldLabels: [String: String]
+    public var fieldLabelsEn: [String: String]
     public var matchedTokens: [FfiQuickCaptureTokenMatch]
     public var confidence: Double
     public var missingRequired: [String]
@@ -7319,11 +7320,12 @@ public struct FfiQuickCaptureDraft {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(entity: String, rawInput: String, fields: [String: FfiHolmValue], fieldLabels: [String: String], matchedTokens: [FfiQuickCaptureTokenMatch], confidence: Double, missingRequired: [String], warnings: [String], source: FfiQuickCaptureSource, latencyUs: UInt64) {
+    public init(entity: String, rawInput: String, fields: [String: FfiHolmValue], fieldLabels: [String: String], fieldLabelsEn: [String: String], matchedTokens: [FfiQuickCaptureTokenMatch], confidence: Double, missingRequired: [String], warnings: [String], source: FfiQuickCaptureSource, latencyUs: UInt64) {
         self.entity = entity
         self.rawInput = rawInput
         self.fields = fields
         self.fieldLabels = fieldLabels
+        self.fieldLabelsEn = fieldLabelsEn
         self.matchedTokens = matchedTokens
         self.confidence = confidence
         self.missingRequired = missingRequired
@@ -7352,6 +7354,9 @@ extension FfiQuickCaptureDraft: Equatable, Hashable {
         if lhs.fieldLabels != rhs.fieldLabels {
             return false
         }
+        if lhs.fieldLabelsEn != rhs.fieldLabelsEn {
+            return false
+        }
         if lhs.matchedTokens != rhs.matchedTokens {
             return false
         }
@@ -7378,6 +7383,7 @@ extension FfiQuickCaptureDraft: Equatable, Hashable {
         hasher.combine(rawInput)
         hasher.combine(fields)
         hasher.combine(fieldLabels)
+        hasher.combine(fieldLabelsEn)
         hasher.combine(matchedTokens)
         hasher.combine(confidence)
         hasher.combine(missingRequired)
@@ -7400,6 +7406,7 @@ public struct FfiConverterTypeFfiQuickCaptureDraft: FfiConverterRustBuffer {
                 rawInput: FfiConverterString.read(from: &buf), 
                 fields: FfiConverterDictionaryStringTypeFfiHolmValue.read(from: &buf), 
                 fieldLabels: FfiConverterDictionaryStringString.read(from: &buf), 
+                fieldLabelsEn: FfiConverterDictionaryStringString.read(from: &buf), 
                 matchedTokens: FfiConverterSequenceTypeFfiQuickCaptureTokenMatch.read(from: &buf), 
                 confidence: FfiConverterDouble.read(from: &buf), 
                 missingRequired: FfiConverterSequenceString.read(from: &buf), 
@@ -7414,6 +7421,7 @@ public struct FfiConverterTypeFfiQuickCaptureDraft: FfiConverterRustBuffer {
         FfiConverterString.write(value.rawInput, into: &buf)
         FfiConverterDictionaryStringTypeFfiHolmValue.write(value.fields, into: &buf)
         FfiConverterDictionaryStringString.write(value.fieldLabels, into: &buf)
+        FfiConverterDictionaryStringString.write(value.fieldLabelsEn, into: &buf)
         FfiConverterSequenceTypeFfiQuickCaptureTokenMatch.write(value.matchedTokens, into: &buf)
         FfiConverterDouble.write(value.confidence, into: &buf)
         FfiConverterSequenceString.write(value.missingRequired, into: &buf)

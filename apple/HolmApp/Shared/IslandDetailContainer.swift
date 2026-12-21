@@ -282,6 +282,7 @@ public struct IslandDetailContainer: View {
                         islandSummaries: appModel.store.islands,
                         fieldHints: qc.hints,
                         engine: appModel.engineService,
+                        aiProvider: makeQuickCaptureAiProvider(),
                         isEnglish: appModel.appLanguage.isEnglish(),
                         compact: true,
                         onSave: { fields, toastReq in
@@ -637,7 +638,8 @@ public struct IslandDetailContainer: View {
                         if !preview.diagnostics.isEmpty {
                             Section(appModel.appLanguage.isEnglish() ? "Validation Errors" : "校验未通过") {
                                 ForEach(preview.diagnostics) { diag in
-                                    Text("[\(diag.gate) · \(diag.errorCode)] \(diag.path): \(diag.message)")
+                                    let diagText = "[\(diag.gate) · \(diag.errorCode)] \(diag.path): \(diag.message)"
+                                    Text(diagText)
                                         .font(.caption)
                                         .foregroundStyle(.red)
                                 }
@@ -685,6 +687,17 @@ public struct IslandDetailContainer: View {
             guard let content = try? String(contentsOf: url, encoding: .utf8) else { return }
             Task { await appModel.previewImportIslandFileContent(content) }
         }
+    }
+
+    private func makeQuickCaptureAiProvider() -> OnDeviceLightAiProvider {
+        OnDeviceLightAiProvider(
+            isEnabled: true,
+            timeout: .seconds(12),
+            generator: HybridQuickCaptureAiGenerator(
+                fallbackLlm: appModel.modelHub.httpClient,
+                fallbackAvailable: appModel.modelHub.activeProfile != nil
+            )
+        )
     }
 
     @ViewBuilder

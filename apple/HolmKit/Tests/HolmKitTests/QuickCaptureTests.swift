@@ -365,6 +365,52 @@ struct QuickCaptureTests {
         let autoSlug2 = await coord.autoMemoryKeySlug(category: .styleLayout, content: "偏好建筑蓝图风格")
         #expect(autoSlug == autoSlug2)
     }
+
+    @Test("P1-1: HybridQuickCaptureAiGenerator falls back to configured LLM when FoundationModels unavailable")
+    func hybridAiGeneratorFallsBackToConfiguredLlm() async throws {
+        struct StubLlm: LlmCompleting {
+            func complete(system: String, user: String) async throws -> String {
+                #"{"drink":"Matcha","mg":65}"#
+            }
+        }
+        let hybrid = HybridQuickCaptureAiGenerator(
+            primary: MockTextGenerator(status: .unavailableOSVersion),
+            fallbackLlm: StubLlm(),
+            fallbackAvailable: true
+        )
+        #expect(hybrid.currentStatus().isAvailable)
+        let provider = OnDeviceLightAiProvider(isEnabled: true, generator: hybrid)
+        let lowBase = QuickCaptureDraft(
+            entity: "entry",
+            rawInput: "Matcha",
+            fields: ["drink": .text("Matcha")],
+            confidence: 0.3,
+            missingRequired: ["mg"]
+        )
+        let resolved = try await provider.resolve(
+            engine: MockQuickCaptureEngine(baseDraft: lowBase),
+            islandId: "caffeine",
+            entity: "entry",
+            inputText: "Matcha",
+            fieldHints: hints,
+            nowMs: 1_000,
+            tzOffsetSecs: 0,
+            forceAiEnhancement: true
+        )
+        #expect(resolved.usedOnDeviceAi)
+        #expect(resolved.draft.fields["mg"] == .int(65))
+    }
+
+    @Test("P1-4: capturePromptMemoryCandidates surfaces prompt-extracted preferences via real Rust FFI")
+    @MainActor
+    func capturePromptMemoryCandidatesPopulatesInbox() async throws {
+        let engine = try LiveHolmEngineClient.inMemory()
+        let service = HolmEngineService(client: engine)
+        let coord = ShaperCoordinator(engine: service, llmClient: DemoScriptedLlmClient())
+        await coord.capturePromptMemoryCandidates(from: "偏好赛博遥测风格，我习惯每周五晚整理复盘笔记。")
+        #expect(coord.memoryCandidates.contains { $0.keySlug == "pref_theme_cyber_telemetry" })
+        #expect(coord.memoryCandidates.contains { $0.contentZh.contains("每周五晚整理复盘笔记") })
+    }
 }
 
 private actor CapturingQuickCaptureEngine: HolmEngineClient {

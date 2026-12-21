@@ -689,6 +689,7 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 rawInput: draft.rawInput,
                 fields: draft.fields.mapValues(Self.fromFfiValue),
                 fieldLabels: draft.fieldLabels,
+                fieldLabelsEn: draft.fieldLabelsEn,
                 matchedTokens: draft.matchedTokens.map {
                     QuickCaptureTokenMatch(
                         field: $0.field,

@@ -485,6 +485,28 @@ fun HolmRootApp(
                                         onSwitchIsland = { targetId ->
                                             viewModel.selectIsland(targetId)
                                         },
+                                        onAiParse = run {
+                                            val cfg = viewModel.engine.keyStore.getLlmConfig()
+                                            if (cfg.baseUrl.isBlank() || cfg.modelId.isBlank()) {
+                                                null
+                                            } else {
+                                                val callback: suspend (String) -> Map<String, uniffi.holm_ffi.FfiHolmValue>? = ai@{ noteText ->
+                                                    val fieldDesc = fieldKeys.joinToString(", ")
+                                                    val sys = "Extract one record for entity \"$entityId\". Return ONLY a flat JSON object with keys from [$fieldDesc] and scalar values (string, number, or boolean). No markdown fences."
+                                                    val res = viewModel.llmClient.chatCompletion(
+                                                        config = cfg,
+                                                        systemPrompt = sys,
+                                                        userPrompt = noteText,
+                                                        temperature = 0.0,
+                                                        timeoutSecs = 15u,
+                                                    )
+                                                    val raw = (res as? app.holm.network.LlmCallResult.Success)?.content
+                                                        ?: return@ai null
+                                                    parseQuickCaptureJson(raw)
+                                                }
+                                                callback
+                                            }
+                                        },
                                     )
                                 }
                                 ArenaRenderer(
@@ -501,6 +523,9 @@ fun HolmRootApp(
                                         },
                                         thumbnailLoader = { attachmentId ->
                                             viewModel.engine.loadThumbnailBitmap(attachmentId)
+                                        },
+                                        fullImageLoader = { attachmentId ->
+                                            viewModel.engine.loadFullBitmap(attachmentId)
                                         },
                                     ),
                                     serverFieldErrors = state.fieldErrors,
@@ -780,4 +805,34 @@ private fun EmptyIslandsView(
             Text(stringResource(R.string.hub_new_island))
         }
     }
+}
+
+private fun parseQuickCaptureJson(raw: String): Map<String, uniffi.holm_ffi.FfiHolmValue>? {
+    var cleaned = raw.trim()
+    if (cleaned.startsWith("```")) {
+        cleaned = cleaned.lines()
+            .drop(1)
+            .dropLastWhile { it.trim() == "```" }
+            .joinToString("\n")
+            .trim()
+    }
+    val obj = runCatching { org.json.JSONObject(cleaned) }.getOrNull() ?: return null
+    val out = mutableMapOf<String, uniffi.holm_ffi.FfiHolmValue>()
+    val keys = obj.keys()
+    while (keys.hasNext()) {
+        val k = keys.next()
+        when (val v = obj.opt(k)) {
+            null, org.json.JSONObject.NULL -> Unit
+            is Boolean -> out[k] = uniffi.holm_ffi.FfiHolmValue.Bool(v)
+            is Int -> out[k] = uniffi.holm_ffi.FfiHolmValue.Int(v.toLong())
+            is Long -> out[k] = uniffi.holm_ffi.FfiHolmValue.Int(v)
+            is Double -> if (v.isFinite()) {
+                out[k] = if (v % 1.0 == 0.0) uniffi.holm_ffi.FfiHolmValue.Int(v.toLong())
+                else uniffi.holm_ffi.FfiHolmValue.Float(v)
+            }
+            is String -> if (v.isNotBlank()) out[k] = uniffi.holm_ffi.FfiHolmValue.Text(v)
+            else -> Unit
+        }
+    }
+    return out.ifEmpty { null }
 }

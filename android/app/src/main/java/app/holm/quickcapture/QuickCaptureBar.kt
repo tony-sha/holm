@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import uniffi.holm_ffi.FfiHolmValue
 import java.util.Locale
 import java.util.TimeZone
@@ -64,6 +66,8 @@ fun QuickCaptureBar(
     var draft by remember(islandId, entity) { mutableStateOf<QuickCaptureDraft?>(null) }
     var validation by remember(islandId, entity) { mutableStateOf<QuickCaptureValidationResult?>(null) }
     var errorText by remember(islandId, entity) { mutableStateOf<String?>(null) }
+    var isAiParsing by remember(islandId, entity) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(inputText, islandId, entity) {
         val trimmed = inputText.trim()
@@ -202,12 +206,59 @@ fun QuickCaptureBar(
                     .filter { QuickCaptureCopy.isDisplayableFieldValue(it.value) }
                     .sortedBy { it.key }
                     .forEach { (key, value) ->
-                        val label = activeDraft.fieldLabels[key]?.takeIf { it.isNotBlank() }
+                        val labelMap = if (isChinese) activeDraft.fieldLabels else activeDraft.fieldLabelsEn
+                        val label = labelMap[key]?.takeIf { it.isNotBlank() }
                             ?: QuickCaptureCopy.friendlyFieldLabel(key, isChinese)
                         QuickCaptureChip(
                             text = "$label: ${QuickCaptureCopy.formatValue(value, isChinese)}",
                         )
                     }
+                if ((activeDraft.isLowConfidence || activeDraft.missingRequired.isNotEmpty()) && onAiParse != null) {
+                    TextButton(
+                        enabled = !isAiParsing,
+                        onClick = {
+                            val trimmed = inputText.trim()
+                            if (trimmed.isEmpty()) return@TextButton
+                            isAiParsing = true
+                            errorText = null
+                            scope.launch {
+                                val parsed = runCatching { onAiParse(trimmed) }.getOrNull()
+                                if (parsed != null && parsed.isNotEmpty()) {
+                                    val nowMs = System.currentTimeMillis()
+                                    val tzOffsetSecs = TimeZone.getDefault().getOffset(nowMs) / 1000
+                                    val checked = runCatching {
+                                        engine.validateQuickCaptureDraft(
+                                            islandId = islandId,
+                                            entity = entity,
+                                            draftFields = parsed,
+                                            nowMs = nowMs,
+                                            tzOffsetSecs = tzOffsetSecs,
+                                        )
+                                    }.getOrNull()
+                                    if (checked != null && checked.valid) {
+                                        draft = activeDraft.copy(
+                                            fields = checked.sanitizedFields,
+                                            confidence = 0.88,
+                                            missingRequired = emptyList(),
+                                            warnings = emptyList(),
+                                            source = QuickCaptureSource.ON_DEVICE_AI,
+                                        )
+                                        validation = checked
+                                    } else {
+                                        errorText = if (isChinese) "模型结果未通过字段校验，已保留离线解析结果"
+                                        else "AI draft did not match this island's fields — kept offline result"
+                                    }
+                                } else {
+                                    errorText = if (isChinese) "AI 解析未成功，已保留离线解析结果"
+                                    else "AI parsing failed — kept offline result"
+                                }
+                                isAiParsing = false
+                            }
+                        },
+                    ) {
+                        Text(if (isAiParsing) (if (isChinese) "解析中…" else "Parsing…") else (if (isChinese) "✨ AI 语义解析" else "✨ AI Parse"))
+                    }
+                }
                 val altIsland = QuickCaptureCopy.suggestAlternativeIslandId(
                     input = inputText,
                     currentIslandId = islandId,
@@ -223,8 +274,12 @@ fun QuickCaptureBar(
                     }
                 }
                 if (activeDraft.missingRequired.isNotEmpty()) {
+                    val labelMap = if (isChinese) activeDraft.fieldLabels else activeDraft.fieldLabelsEn
+                    val friendlyMissing = activeDraft.missingRequired.map { k ->
+                        labelMap[k]?.takeIf { it.isNotBlank() } ?: QuickCaptureCopy.friendlyFieldLabel(k, isChinese)
+                    }
                     QuickCaptureChip(
-                        text = QuickCaptureCopy.missingHint(activeDraft.missingRequired, isChinese),
+                        text = QuickCaptureCopy.missingHint(friendlyMissing, isChinese),
                         warning = true,
                     )
                 } else if (activeDraft.isLowConfidence && onOpenForm != null) {
@@ -234,8 +289,15 @@ fun QuickCaptureBar(
                 }
             }
             val hint = activeDraft.warnings.firstOrNull()
+                ?: errorText
                 ?: if (activeDraft.missingRequired.isEmpty() && activeDraft.isLowConfidence) {
-                    QuickCaptureCopy.lowConfidenceHint(isChinese)
+                    if (onAiParse != null) {
+                        QuickCaptureCopy.lowConfidenceHint(isChinese)
+                    } else if (isChinese) {
+                        "未配置模型，当前使用纯离线解析"
+                    } else {
+                        "No AI model configured — using offline parsing"
+                    }
                 } else {
                     null
                 }

@@ -42,6 +42,7 @@ data class QuickCaptureDraft(
     val rawInput: String,
     val fields: Map<String, FfiHolmValue>,
     val fieldLabels: Map<String, String> = emptyMap(),
+    val fieldLabelsEn: Map<String, String> = emptyMap(),
     val matchedTokens: List<QuickCaptureTokenMatch> = emptyList(),
     val confidence: Double,
     val missingRequired: List<String> = emptyList(),

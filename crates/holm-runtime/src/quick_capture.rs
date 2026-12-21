@@ -57,9 +57,12 @@ pub struct QuickCaptureDraft {
     pub entity: String,
     pub raw_input: String,
     pub fields: BTreeMap<String, HolmValue>,
-    /// Human-readable display labels keyed by field name (never bare `snake_case` when known).
+    /// Human-readable Chinese display labels keyed by field name.
     #[serde(default)]
     pub field_labels: BTreeMap<String, String>,
+    /// Human-readable English display labels keyed by field name.
+    #[serde(default)]
+    pub field_labels_en: BTreeMap<String, String>,
     pub matched_tokens: Vec<QuickCaptureTokenMatch>,
     /// Overall extraction confidence in `[0.0, 1.0]`.
     pub confidence: f64,
@@ -200,11 +203,14 @@ pub fn parse_quick_capture(
 
     if clipped.is_empty() {
         let missing_required = collect_missing_required(entity_spec, &fields);
+        let (field_labels, field_labels_en) =
+            build_default_field_labels_bilingual(entity_spec, &BTreeMap::new());
         return QuickCaptureDraft {
             entity: entity_name.to_string(),
             raw_input: clipped,
             fields,
-            field_labels: build_default_field_labels(entity_spec, &BTreeMap::new()),
+            field_labels,
+            field_labels_en,
             matched_tokens,
             confidence: 0.0,
             missing_required,
@@ -381,13 +387,15 @@ pub fn parse_quick_capture(
         confidence = confidence.min(0.38);
     }
 
-    let field_labels = build_default_field_labels(entity_spec, &BTreeMap::new());
+    let (field_labels, field_labels_en) =
+        build_default_field_labels_bilingual(entity_spec, &BTreeMap::new());
 
     QuickCaptureDraft {
         entity: entity_name.to_string(),
         raw_input: clipped,
         fields,
         field_labels,
+        field_labels_en,
         matched_tokens,
         confidence,
         missing_required,
@@ -916,22 +924,52 @@ pub fn extract_memory_candidates_from_prompt(prompt: &str) -> Vec<OfflineMemoryC
 
     const THEME_HINTS: &[(&[&str], &str, &str, &str)] = &[
         (
-            &["建筑蓝图", "蓝图风格", "blueprint"],
-            "pref_theme_blueprint_arch",
-            "偏好「建筑蓝图」视觉风格",
-            "Prefer Blueprint Arch visual style",
+            &["默认现代", "系统现代", "native theme"],
+            "pref_theme_native",
+            "偏好「默认现代」视觉风格",
+            "Prefer Native visual style",
         ),
         (
-            &["复古掌机", "像素风", "retro arcade", "gameboy"],
-            "pref_theme_retro_arcade",
-            "偏好「复古掌机」视觉风格",
-            "Prefer Retro Arcade visual style",
+            &["纸本杂志", "杂志风", "editorial"],
+            "pref_theme_editorial_paper",
+            "偏好「纸本杂志」视觉风格",
+            "Prefer Editorial Paper visual style",
+        ),
+        (
+            &["瑞士粗野", "粗野主义", "swiss brutal"],
+            "pref_theme_swiss_brutal",
+            "偏好「瑞士粗野」视觉风格",
+            "Prefer Swiss Brutal visual style",
+        ),
+        (
+            &["赛博遥测", "遥测风", "cyber telemetry"],
+            "pref_theme_cyber_telemetry",
+            "偏好「赛博遥测」视觉风格",
+            "Prefer Cyber Telemetry visual style",
+        ),
+        (
+            &["便当玻璃", "玻璃拟态", "bento glass"],
+            "pref_theme_bento_glass",
+            "偏好「便当玻璃」视觉风格",
+            "Prefer Bento Glass visual style",
+        ),
+        (
+            &["墨水屏", "水墨", "e-ink", "eink"],
+            "pref_theme_eink_mono",
+            "偏好「墨水屏极简」视觉风格",
+            "Prefer E-Ink Mono visual style",
         ),
         (
             &["和纸手账", "和纸", "washi"],
             "pref_theme_washi_journal",
             "偏好「和纸手账」视觉风格",
             "Prefer Washi Journal visual style",
+        ),
+        (
+            &["复古掌机", "像素风", "retro arcade", "gameboy"],
+            "pref_theme_retro_arcade",
+            "偏好「复古掌机」视觉风格",
+            "Prefer Retro Arcade visual style",
         ),
         (
             &["胶片暗房", "黑胶", "胶片风", "film studio"],
@@ -946,22 +984,16 @@ pub fn extract_memory_candidates_from_prompt(prompt: &str) -> Vec<OfflineMemoryC
             "Prefer Botanical Zen visual style",
         ),
         (
+            &["建筑蓝图", "蓝图风格", "blueprint"],
+            "pref_theme_blueprint_arch",
+            "偏好「建筑蓝图」视觉风格",
+            "Prefer Blueprint Arch visual style",
+        ),
+        (
             &["暖陶手作", "暖陶", "warm clay"],
             "pref_theme_warm_clay",
             "偏好「暖陶手作」视觉风格",
             "Prefer Warm Clay visual style",
-        ),
-        (
-            &["墨水屏", "水墨", "e-ink", "eink"],
-            "pref_theme_eink_mono",
-            "偏好「墨水屏极简」视觉风格",
-            "Prefer E-Ink Mono visual style",
-        ),
-        (
-            &["纸本杂志", "杂志风", "editorial"],
-            "pref_theme_editorial_paper",
-            "偏好「纸本杂志」视觉风格",
-            "Prefer Editorial Paper visual style",
         ),
     ];
     for (kws, slug, zh, en) in THEME_HINTS {
@@ -1060,20 +1092,35 @@ pub fn extract_memory_candidates_from_prompt(prompt: &str) -> Vec<OfflineMemoryC
     ];
     drop(push_unique);
 
-    if candidates.is_empty() {
-        for prefix in INTENT_PREFIXES {
-            if let Some(pos) = find_keyword_ci(trimmed, &lower, prefix) {
-                let raw_clause: String = trimmed[pos..]
-                    .split(['\n', '。', '；', ';', '!'])
-                    .next()
-                    .unwrap_or("")
-                    .trim()
-                    .chars()
-                    .take(MAX_MEMORY_CANDIDATE_CONTENT_CHARS)
-                    .collect();
-                if raw_clause.chars().count() >= 5 && !looks_sensitive(&raw_clause) {
-                    let cat = infer_memory_category(&raw_clause);
-                    let slug = auto_memory_key_slug(cat, &raw_clause);
+    // Always scan explicit long-term intent clauses even if a theme/trait keyword matched,
+    // so compound prompts like "偏好建筑蓝图，以后默认每周一复盘" keep both candidates.
+    let matched_theme_or_trait = !candidates.is_empty();
+    for prefix in INTENT_PREFIXES {
+        if let Some(pos) = find_keyword_ci(trimmed, &lower, prefix) {
+            let raw_clause: String = trimmed[pos..]
+                .split(['\n', '。', '；', ';', '!', '，', ','])
+                .next()
+                .unwrap_or("")
+                .trim()
+                .chars()
+                .take(MAX_MEMORY_CANDIDATE_CONTENT_CHARS)
+                .collect();
+            if raw_clause.chars().count() >= 5 && !looks_sensitive(&raw_clause) {
+                let clause_lower = raw_clause.to_lowercase();
+                let already_covered = matched_theme_or_trait
+                    && THEME_HINTS
+                        .iter()
+                        .any(|(kws, _, _, _)| contains_any(&clause_lower, kws))
+                    && raw_clause.chars().count() <= 14;
+                if already_covered {
+                    continue;
+                }
+                let cat = infer_memory_category(&raw_clause);
+                let slug = auto_memory_key_slug(cat, &raw_clause);
+                if !candidates
+                    .iter()
+                    .any(|c| c.key_slug == slug || c.content_zh == raw_clause)
+                {
                     push_safe_candidate(
                         &mut candidates,
                         OfflineMemoryCandidate {
@@ -1087,7 +1134,6 @@ pub fn extract_memory_candidates_from_prompt(prompt: &str) -> Vec<OfflineMemoryC
                             confidence: 0.76,
                         },
                     );
-                    break;
                 }
             }
         }
@@ -2582,29 +2628,51 @@ fn human_field_label(field: &str) -> (&'static str, &'static str) {
     }
 }
 
-/// Builds a map of human-readable field labels for every active field in `entity_spec`.
+/// Builds bilingual `(zh, en)` human-readable field label maps for every active field in
+/// `entity_spec`. Explicit `form_labels` override the built-in Chinese dictionary when present
+/// (and override English only when the form label contains ASCII letters).
+#[must_use]
+pub fn build_default_field_labels_bilingual(
+    entity_spec: &EntitySpec,
+    form_labels: &BTreeMap<String, String>,
+) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
+    let mut zh_labels = BTreeMap::new();
+    let mut en_labels = BTreeMap::new();
+    for (field_name, spec) in &entity_spec.fields {
+        if spec.deprecated_at.is_some() {
+            continue;
+        }
+        let (zh_fallback, en_fallback) = human_field_label(field_name);
+        if let Some(form_label) = form_labels.get(field_name) {
+            let trimmed = form_label.trim();
+            if !trimmed.is_empty() {
+                let has_cjk = trimmed
+                    .chars()
+                    .any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c));
+                if has_cjk {
+                    zh_labels.insert(field_name.clone(), trimmed.to_string());
+                    en_labels.insert(field_name.clone(), en_fallback.to_string());
+                } else {
+                    zh_labels.insert(field_name.clone(), zh_fallback.to_string());
+                    en_labels.insert(field_name.clone(), trimmed.to_string());
+                }
+                continue;
+            }
+        }
+        zh_labels.insert(field_name.clone(), zh_fallback.to_string());
+        en_labels.insert(field_name.clone(), en_fallback.to_string());
+    }
+    (zh_labels, en_labels)
+}
+
+/// Builds a map of human-readable Chinese field labels for every active field in `entity_spec`.
 /// Priority: explicit `form_labels` (from the island's create form) > built-in friendly dictionary.
 #[must_use]
 pub fn build_default_field_labels(
     entity_spec: &EntitySpec,
     form_labels: &BTreeMap<String, String>,
 ) -> BTreeMap<String, String> {
-    let mut labels = BTreeMap::new();
-    for (field_name, spec) in &entity_spec.fields {
-        if spec.deprecated_at.is_some() {
-            continue;
-        }
-        if let Some(form_label) = form_labels.get(field_name) {
-            let trimmed = form_label.trim();
-            if !trimmed.is_empty() {
-                labels.insert(field_name.clone(), trimmed.to_string());
-                continue;
-            }
-        }
-        let (zh, _) = human_field_label(field_name);
-        labels.insert(field_name.clone(), zh.to_string());
-    }
-    labels
+    build_default_field_labels_bilingual(entity_spec, form_labels).0
 }
 
 fn extract_explicit_note(
@@ -3288,6 +3356,70 @@ mod tests {
         assert_eq!(
             infer_memory_category("金额用人民币元"),
             OfflineMemoryCategory::UnitThreshold
+        );
+
+        // Compound prompt keeps BOTH theme preference AND custom habit clause!
+        let compound =
+            extract_memory_candidates_from_prompt("偏好赛博遥测风格，我习惯每周五晚整理复盘笔记。");
+        assert!(compound
+            .iter()
+            .any(|c| c.key_slug == "pref_theme_cyber_telemetry"));
+        assert!(compound
+            .iter()
+            .any(|c| c.content_zh.contains("每周五晚整理复盘笔记")));
+
+        // Verify all 12 canonical ThemeStyle slugs resolve via prompt extractor.
+        let theme_probes = [
+            ("native theme", "pref_theme_native"),
+            ("纸本杂志", "pref_theme_editorial_paper"),
+            ("瑞士粗野", "pref_theme_swiss_brutal"),
+            ("赛博遥测", "pref_theme_cyber_telemetry"),
+            ("便当玻璃", "pref_theme_bento_glass"),
+            ("墨水屏", "pref_theme_eink_mono"),
+            ("和纸手账", "pref_theme_washi_journal"),
+            ("复古掌机", "pref_theme_retro_arcade"),
+            ("胶片暗房", "pref_theme_film_studio"),
+            ("森系茶室", "pref_theme_botanical_zen"),
+            ("建筑蓝图", "pref_theme_blueprint_arch"),
+            ("暖陶手作", "pref_theme_warm_clay"),
+        ];
+        for (phrase, expected_slug) in theme_probes {
+            let got = extract_memory_candidates_from_prompt(phrase);
+            assert!(
+                got.iter().any(|c| c.key_slug == expected_slug),
+                "missing {expected_slug} for phrase {phrase}: {got:?}"
+            );
+        }
+
+        // Bilingual field labels never leak Chinese into English map.
+        let mut fields = BTreeMap::new();
+        fields.insert(
+            "duration_min".to_string(),
+            FieldSpec {
+                field_type: FieldType::Number,
+                required: true,
+                default: None,
+                min: None,
+                max: None,
+                enum_values: None,
+                index_slot: None,
+                deprecated_at: None,
+            },
+        );
+        let spec = EntitySpec {
+            label: None,
+            fields,
+        };
+        let mut form_labels = BTreeMap::new();
+        form_labels.insert("duration_min".to_string(), "训练时长".to_string());
+        let (zh_map, en_map) = build_default_field_labels_bilingual(&spec, &form_labels);
+        assert_eq!(
+            zh_map.get("duration_min").map(String::as_str),
+            Some("训练时长")
+        );
+        assert_eq!(
+            en_map.get("duration_min").map(String::as_str),
+            Some("Duration (min)")
         );
     }
 }

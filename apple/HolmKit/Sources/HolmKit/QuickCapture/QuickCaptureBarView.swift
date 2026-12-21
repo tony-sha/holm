@@ -169,21 +169,23 @@ public struct QuickCaptureBarView: View {
                     }
 
                     if draft.isLowConfidence || !draft.missingRequired.isEmpty {
-                        Button {
-                            Task { await runAiEnhance() }
-                        } label: {
-                            Label(
-                                isEnglish ? "AI Parse" : "AI 语义解析",
-                                systemImage: "sparkles"
-                            )
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Color.accentColor.opacity(0.14), in: Capsule())
-                            .foregroundStyle(Color.accentColor)
+                        if aiProvider.status.isAvailable {
+                            Button {
+                                Task { await runAiEnhance() }
+                            } label: {
+                                Label(
+                                    isEnglish ? "AI Parse" : "AI 语义解析",
+                                    systemImage: "sparkles"
+                                )
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Color.accentColor.opacity(0.14), in: Capsule())
+                                .foregroundStyle(Color.accentColor)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isAiParsing)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(isAiParsing || !aiProvider.status.isAvailable)
                     }
 
                     if let alt = QuickCaptureCopy.suggestAlternativeIsland(
@@ -210,7 +212,8 @@ public struct QuickCaptureBarView: View {
                     }
 
                     if !draft.missingRequired.isEmpty {
-                        Text(QuickCaptureCopy.missingHint(fields: draft.missingRequired, isEnglish: isEnglish))
+                        let friendlyMissing = draft.missingRequired.map { displayFieldLabel($0, draft: draft) }
+                        Text(QuickCaptureCopy.missingHint(fields: friendlyMissing, isEnglish: isEnglish))
                             .font(.caption2.weight(.medium))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
@@ -232,10 +235,21 @@ public struct QuickCaptureBarView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-            } else if draft.missingRequired.isEmpty && draft.isLowConfidence {
-                Text(QuickCaptureCopy.lowConfidenceHint(isEnglish: isEnglish))
+            } else if let errorText {
+                Text(errorText)
                     .font(.caption2)
                     .foregroundStyle(DesignTokens.toneColor(.warning))
+                    .lineLimit(1)
+            } else if draft.missingRequired.isEmpty && draft.isLowConfidence {
+                Text(
+                    aiProvider.status.isAvailable
+                        ? QuickCaptureCopy.lowConfidenceHint(isEnglish: isEnglish)
+                        : (isEnglish
+                            ? "No AI model configured — using offline parsing"
+                            : "未配置模型，当前使用纯离线解析")
+                )
+                .font(.caption2)
+                .foregroundStyle(DesignTokens.toneColor(.warning))
             }
         }
     }
@@ -302,6 +316,26 @@ public struct QuickCaptureBarView: View {
             )
             if inputText.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed {
                 resolution = enhanced
+                if !enhanced.usedOnDeviceAi, let reason = enhanced.fallbackReason {
+                    switch reason {
+                    case "unavailable", "disabled":
+                        errorText = isEnglish
+                            ? "No AI model configured — using offline parsing"
+                            : "未配置模型，当前使用纯离线解析"
+                    case "validation_rejected":
+                        errorText = isEnglish
+                            ? "AI draft did not match this island's fields — kept offline result"
+                            : "模型结果未通过字段校验，已保留离线解析结果"
+                    case "ai_timeout_or_unavailable", "ai_error", "invalid_ai_json":
+                        errorText = isEnglish
+                            ? "AI parsing failed — kept offline result"
+                            : "AI 解析未成功，已保留离线解析结果"
+                    default:
+                        break
+                    }
+                } else {
+                    errorText = nil
+                }
             }
         } catch {
             errorText = error.localizedDescription
@@ -367,7 +401,8 @@ public struct QuickCaptureBarView: View {
     }
 
     private func displayFieldLabel(_ key: String, draft: QuickCaptureDraft) -> String {
-        if let rustLabel = draft.fieldLabels[key], !rustLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let localizedMap = isEnglish ? draft.fieldLabelsEn : draft.fieldLabels
+        if let rustLabel = localizedMap[key], !rustLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return rustLabel
         }
         if let hintLabel = fieldHints.first(where: { $0.name == key })?.displayLabel,

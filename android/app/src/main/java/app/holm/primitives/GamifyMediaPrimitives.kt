@@ -392,6 +392,7 @@ fun HolmMediaGallery(
     model: MediaGalleryModel,
     isPreviewMode: Boolean = false,
     thumbnailLoader: (String) -> ImageBitmap? = { null },
+    fullImageLoader: (String) -> ImageBitmap? = thumbnailLoader,
     onTapItem: (MediaGalleryItemModel) -> Unit = {},
     onAddPhoto: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -402,7 +403,7 @@ fun HolmMediaGallery(
 
     lightboxItem?.let { selected ->
         val fullBmp = remember(selected.attachmentId) {
-            selected.attachmentId?.let(thumbnailLoader)
+            selected.attachmentId?.let(fullImageLoader)
         }
         androidx.compose.ui.window.Dialog(onDismissRequest = { lightboxItem = null }) {
             Column(

@@ -836,11 +836,15 @@ public final class HolmAppModel {
 
         pointToEdit.exitSelectionMode(clearSelection: true)
         pointToEdit.releaseCommitted()
+        let appliedInstruction = targetShaper.lastInstruction
         let rev = try await targetShaper.applyPreview()
         targetShaper.clearDraftText(for: draftScopeKey)
         targetShaper.clearDraftText(for: "\(scope.draftPrefix)#__root__")
         targetShaper.resetToIdle()
         lastHiddenShaperScope = nil
+        if !appliedInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            await targetShaper.capturePromptMemoryCandidates(from: appliedInstruction)
+        }
 
         await store.loadIslands(selectFirstIfNeeded: false)
         // P2: Only switch focus / close panel if the user hasn't moved to another scope while applying.
@@ -853,6 +857,9 @@ public final class HolmAppModel {
                 activeNewIslandDraftId = newIslandDrafts.last?.id
             }
             if let newIslandId = rev.islandId ?? store.islands.max(by: { $0.updatedAtMs < $1.updatedAtMs })?.islandId {
+                if !appliedInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    await coordinator(for: .island(newIslandId)).capturePromptMemoryCandidates(from: appliedInstruction)
+                }
                 if isStillFocused {
                     await selectIsland(newIslandId)
                 }

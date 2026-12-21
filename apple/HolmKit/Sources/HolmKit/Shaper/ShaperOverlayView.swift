@@ -25,7 +25,6 @@ public struct ShaperOverlayView: View {
     @State private var applyError: String?
     @State private var isMemoryEditorPresented: Bool = false
     @State private var editingMemory: ShaperMemoryItem?
-    @State private var memorySlugDraft: String = ""
     @State private var memoryContentDraft: String = ""
     @State private var memoryCategoryDraft: ShaperMemoryCategory = .styleLayout
     @State private var memoryErrorText: String?
@@ -194,7 +193,6 @@ public struct ShaperOverlayView: View {
                     onEditMemory: { item in
                         editingMemory = item
                         memoryCategoryDraft = item.category
-                        memorySlugDraft = item.keySlug
                         memoryContentDraft = item.content
                         memoryErrorText = nil
                         isMemoryEditorPresented = true
@@ -202,7 +200,6 @@ public struct ShaperOverlayView: View {
                     onAddMemory: {
                         editingMemory = nil
                         memoryCategoryDraft = .styleLayout
-                        memorySlugDraft = ""
                         memoryContentDraft = ""
                         memoryErrorText = nil
                         isMemoryEditorPresented = true
