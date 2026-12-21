@@ -122,9 +122,17 @@ object LocalMediaProcessor {
 
         val rawDecoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
             ?: error("无法解码所选图片。")
-        val decoded = applyExifOrientation(rawDecoded, orientation)
-        if (decoded !== rawDecoded) {
-            rawDecoded.recycle()
+        val decoded = try {
+            val rotated = applyExifOrientation(rawDecoded, orientation)
+            if (rotated !== rawDecoded) {
+                rawDecoded.recycle()
+            }
+            rotated
+        } catch (t: Throwable) {
+            if (!rawDecoded.isRecycled) {
+                rawDecoded.recycle()
+            }
+            throw t
         }
 
         try {

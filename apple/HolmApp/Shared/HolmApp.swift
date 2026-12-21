@@ -592,12 +592,19 @@ public final class HolmAppModel {
         }
     }
 
-    public func refreshCreateFormViewId(for islandId: String) async {
+    public func resolveCreateFormViewId(for islandId: String) async -> String? {
         guard let pkgJson = try? await engineService.exportIslandPackageJson(islandId: islandId) else {
+            return nil
+        }
+        return CommandPaletteMatcher.resolveCreateFormViewId(fromPackageJson: pkgJson)
+    }
+
+    public func refreshCreateFormViewId(for islandId: String) async {
+        guard let resolved = await resolveCreateFormViewId(for: islandId) else {
             return
         }
         guard store.currentIslandId == islandId else { return }
-        currentIslandCreateFormViewId = CommandPaletteMatcher.resolveCreateFormViewId(fromPackageJson: pkgJson)
+        currentIslandCreateFormViewId = resolved
     }
 
     public func togglePinCurrentIslandToMenuBar() {
@@ -1147,8 +1154,8 @@ public final class HolmAppModel {
         WidgetSnapshotWriter.writeSnapshot(snapshot)
     }
 
-    public func replayPendingWidgetActions() async {
-        let pending = WidgetSnapshotWriter.drainPendingActions()
+    public func replayPendingWidgetActions(from directory: URL? = nil) async {
+        let pending = WidgetSnapshotWriter.drainPendingActions(from: directory)
         guard !pending.isEmpty else { return }
         var didMutate = false
         for action in pending {
@@ -1298,7 +1305,13 @@ public final class HolmAppModel {
             )
         }
 
-        if let createFormViewId = currentIslandCreateFormViewId {
+        let resolvedCreateFormViewId: String?
+        if let current = currentIslandCreateFormViewId, store.currentIslandId == islandId {
+            resolvedCreateFormViewId = current
+        } else {
+            resolvedCreateFormViewId = await resolveCreateFormViewId(for: islandId)
+        }
+        if let createFormViewId = resolvedCreateFormViewId {
             await store.loadSheetView(RouteDestination(viewId: createFormViewId, params: [:]))
             if let draft = parsedDraft, let sheetArena = store.sheetArena {
                 for node in sheetArena.nodes {
@@ -1349,8 +1362,11 @@ public final class HolmAppModel {
         entity: String,
         toastRequest: QuickCaptureUndoToastRequest
     ) async -> Bool {
-        await refreshCreateFormViewId(for: islandId)
-        guard let createFormViewId = currentIslandCreateFormViewId else {
+        let resolvedFormViewId = await resolveCreateFormViewId(for: islandId)
+        if store.currentIslandId == islandId {
+            currentIslandCreateFormViewId = resolvedFormViewId
+        }
+        guard let createFormViewId = resolvedFormViewId else {
             store.showToast(
                 ToastMessage(
                     message: appLanguage.isEnglish()
@@ -1425,7 +1441,8 @@ public final class HolmAppModel {
                 )
                 return false
             }
-            if store.presentedSheet?.viewId == createFormViewId {
+            if store.currentIslandId == islandId,
+               store.presentedSheet?.viewId == createFormViewId {
                 store.dismissSheet()
             }
             if store.currentIslandId == islandId {
@@ -1452,7 +1469,11 @@ public final class HolmAppModel {
                             nowMs: nowMs
                         )
                     }
-                    await self.store.reloadCurrentIsland()
+                    if self.store.currentIslandId == islandId {
+                        await self.store.reloadCurrentIsland()
+                    } else {
+                        await self.store.refreshIslandsSummaryOnly()
+                    }
                 }
             }
             return true
@@ -1770,7 +1791,13 @@ public final class HolmAppModel {
                 let targetId = pathParts[0]
                 if store.islands.contains(where: { $0.islandId == targetId }) {
                     await selectIsland(targetId)
-                    if let createFormViewId = currentIslandCreateFormViewId {
+                    let resolvedCreateFormViewId: String?
+                    if let current = currentIslandCreateFormViewId, store.currentIslandId == targetId {
+                        resolvedCreateFormViewId = current
+                    } else {
+                        resolvedCreateFormViewId = await resolveCreateFormViewId(for: targetId)
+                    }
+                    if let createFormViewId = resolvedCreateFormViewId {
                         await store.loadSheetView(RouteDestination(viewId: createFormViewId, params: [:]))
                     }
                     let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems

@@ -313,17 +313,18 @@ mod tests {
             .unwrap()
             .as_nanos();
         let base_dir = std::env::temp_dir().join(format!("holm_ffi_del_island_{nanos}"));
-        let attach_dir = base_dir.join("attachments");
-        std::fs::create_dir_all(&attach_dir).unwrap();
+        std::fs::create_dir_all(&base_dir).unwrap();
         let db_path = base_dir.join("holm.sqlite");
 
         let engine = HolmEngine::open(db_path.to_string_lossy().into_owned()).unwrap();
         let seed_json = include_str!("../../../seeds/habit_pulse.json");
         let island_id = engine.install_seed_if_empty(seed_json.to_string()).unwrap();
 
+        // Production layout: `attachments_root` is the DB parent directory `base_dir`, and
+        // `rel_path` starts with `"attachments/"`, storing files at `<base_dir>/attachments/<shard>/<sha>.<ext>`.
         let saved = engine
             .save_media_attachment(
-                attach_dir.to_string_lossy().into_owned(),
+                base_dir.to_string_lossy().into_owned(),
                 MIN_JPEG.to_vec(),
                 MIN_JPEG.to_vec(),
                 320,
@@ -331,10 +332,15 @@ mod tests {
                 1_000,
             )
             .unwrap();
-        let main_file = attach_dir.join(&saved.rel_path);
-        let thumb_file = attach_dir.join(&saved.thumb_path);
-        assert!(main_file.exists());
-        assert!(thumb_file.exists());
+        assert!(saved.rel_path.starts_with("attachments/"));
+        let main_file = base_dir.join(&saved.rel_path);
+        let thumb_file = base_dir.join(&saved.thumb_path);
+        assert!(main_file.exists(), "expected file at {main_file:?}");
+        assert!(thumb_file.exists(), "expected thumb at {thumb_file:?}");
+        assert!(
+            !base_dir.join("attachments").join("attachments").exists(),
+            "must not create double-prefixed attachments/attachments directory"
+        );
 
         engine
             .bind_media_attachment(
@@ -347,7 +353,7 @@ mod tests {
             )
             .unwrap();
 
-        // Deleting via default `delete_island` must also unlink sibling `attachments/` orphans post-commit.
+        // Deleting via default `delete_island` must unlink `<db_parent>/attachments/...` post-commit.
         engine.delete_island(island_id, 2_000).unwrap();
         assert!(!main_file.exists(), "main image leaked after delete_island");
         assert!(
@@ -356,8 +362,8 @@ mod tests {
         );
         assert_eq!(engine.get_media_usage(None).unwrap().attachment_count, 0);
 
-        // Also test explicit `delete_island_with_attachments` with a custom root.
-        let custom_dir = base_dir.join("custom_attachments");
+        // Also test explicit `delete_island_with_attachments` with a custom base directory.
+        let custom_dir = base_dir.join("custom_store");
         std::fs::create_dir_all(&custom_dir).unwrap();
         let island_id2 = engine.install_seed_if_empty(seed_json.to_string()).unwrap();
         let saved2 = engine
@@ -390,6 +396,25 @@ mod tests {
         assert!(skipped.is_empty(), "unexpected skipped paths: {skipped:?}");
         assert!(!custom_dir.join(&saved2.rel_path).exists());
         assert!(!custom_dir.join(&saved2.thumb_path).exists());
+
+        // Symlink escape safety: unlink_safe_paths must skip symlinks pointing outside root.
+        #[cfg(unix)]
+        {
+            let outside_file = base_dir.join("keep_outside.jpg");
+            std::fs::write(&outside_file, MIN_JPEG).unwrap();
+            let sym_root = base_dir.join("sym_store");
+            let shard_dir = sym_root.join("attachments").join("aa");
+            std::fs::create_dir_all(&shard_dir).unwrap();
+            let sym_rel = "attachments/aa/escaped.jpg".to_string();
+            std::os::unix::fs::symlink(&outside_file, sym_root.join(&sym_rel)).unwrap();
+            let skipped_sym =
+                holm_storage::unlink_safe_paths(&sym_root, std::slice::from_ref(&sym_rel));
+            assert_eq!(skipped_sym, vec![sym_rel]);
+            assert!(
+                outside_file.exists(),
+                "outside symlink target must not be deleted"
+            );
+        }
 
         let _ = std::fs::remove_dir_all(&base_dir);
     }

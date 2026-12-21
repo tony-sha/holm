@@ -700,7 +700,7 @@ pub fn ingest_remote_blobs(
     // Unlink orphaned local media attachments strictly after SQLite sync commit.
     if !orphan_attachment_paths.is_empty() {
         if let Some(root) = storage.attachments_root() {
-            if root.exists() {
+            if root.exists() && root.join("attachments").exists() {
                 let _ = holm_storage::unlink_safe_paths(root, &orphan_attachment_paths);
             }
         }

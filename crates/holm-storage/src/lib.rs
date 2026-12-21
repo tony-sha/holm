@@ -73,19 +73,24 @@ impl HolmStorage {
     pub fn open_with_node_id<P: AsRef<Path>>(path: P, node_id: Option<&str>) -> Result<Self> {
         let p = path.as_ref();
         let conn = Connection::open(p)?;
-        let default_attachments = p.parent().and_then(|parent| {
+        // `rel_path` values in `media_attachments` already begin with `"attachments/"`,
+        // so store the database parent directory (base dir) rather than `parent/attachments`
+        // to avoid double-prefixing `attachments/attachments/...`.
+        let default_base_dir = p.parent().and_then(|parent| {
             if parent.as_os_str().is_empty() {
                 None
             } else {
-                Some(parent.join("attachments"))
+                Some(parent.to_path_buf())
             }
         });
         let mut storage = Self::from_connection(conn, node_id)?;
-        storage.attachments_root = default_attachments;
+        storage.attachments_root = default_base_dir;
         Ok(storage)
     }
 
-    /// Returns the default sibling `attachments/` directory for file-backed databases, if any.
+    /// Returns the base directory containing the SQLite database and sibling `attachments/`
+    /// folder for file-backed databases, if any. Relative attachment paths already start with
+    /// `"attachments/"`.
     pub fn attachments_root(&self) -> Option<&Path> {
         self.attachments_root.as_deref()
     }

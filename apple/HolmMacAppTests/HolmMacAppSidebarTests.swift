@@ -1,5 +1,6 @@
 import Foundation
 import HolmKit
+import HolmWidgetShared
 import Testing
 @testable import HolmMacApp
 
@@ -548,5 +549,47 @@ struct HolmMacAppSidebarTests {
         #expect(!source.contains("ToolbarItem(placement: .primaryAction) {\n                    PointToEditToggleButton"))
         #expect(source.contains("storeErrorBanner"))
         #expect(source.contains(".frame(minWidth: 420, idealWidth: 480, minHeight: 540, idealHeight: 580)"))
+    }
+
+    @Test("P1-2: Replaying quickNote queued for island B while viewing island A writes to island B")
+    func testReplayQuickNoteForNonCurrentIsland() async throws {
+        let engine = try LiveHolmEngineClient.inMemory()
+        _ = try await engine.installBundledSeedsIfEmpty()
+        let appModel = HolmAppModel(engineClient: engine)
+        await appModel.store.loadIslands()
+
+        // Ensure we have at least 2 distinct seeded islands (caffeine_tracker has drink + mg quick note).
+        #expect(appModel.store.islands.count >= 2)
+        let islandB = try #require(appModel.store.islands.first { $0.islandId == "caffeine_tracker" })
+        let islandA = try #require(appModel.store.islands.first { $0.islandId != islandB.islandId })
+
+        await appModel.selectIsland(islandA.islandId)
+        #expect(appModel.store.currentIslandId == islandA.islandId)
+
+        let beforeIslands = try await engine.listIslands()
+        let beforeACount = try #require(beforeIslands.first { $0.islandId == islandA.islandId }).recordCount
+        let beforeBCount = try #require(beforeIslands.first { $0.islandId == islandB.islandId }).recordCount
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("holm_replay_test_\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let queued = PendingWidgetAction(
+            islandId: islandB.islandId,
+            actionId: nil,
+            quickNote: "冰美式 120mg"
+        )
+        #expect(WidgetSnapshotWriter.enqueuePendingAction(queued, in: tempDir))
+
+        await appModel.replayPendingWidgetActions(from: tempDir)
+
+        // Selection stays on island A while island B receives the replayed record.
+        #expect(appModel.store.currentIslandId == islandA.islandId)
+        let afterIslands = try await engine.listIslands()
+        let afterACount = try #require(afterIslands.first { $0.islandId == islandA.islandId }).recordCount
+        let afterBCount = try #require(afterIslands.first { $0.islandId == islandB.islandId }).recordCount
+        #expect(afterACount == beforeACount)
+        #expect(afterBCount == beforeBCount + 1)
     }
 }

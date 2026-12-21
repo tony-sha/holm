@@ -615,7 +615,7 @@ public enum DesignTokens {
             ("#EFECE8", "#FAF8F5", 1.0, "#E4DFD9", "#1E1A18", "#544944", "#5D524C",
              "#9E2A2B", "#FFFFFF", "#C9BFB6", 1.0, 1.0, "#1E1A18", 0.12,
              3, 4, 6, 0, 0, false, false, false, false, false, .serif, .default,
-             ["#9E2A2B", "#525B66", "#B07D3C", "#3D5A66", "#6D4C52", "#5E5650", "#847B74"])
+             ["#9E2A2B", "#525B66", "#7F5318", "#3D5A66", "#6D4C52", "#5E5650", "#847B74"])
         case (.filmStudio, true):
             ("#120F0F", "#1C1717", 1.0, "#272020", "#F2E9E4", "#C2B2AC", "#B09F99",
              "#F07167", "#120F0F", "#3B3131", 1.0, 1.0, "#F2E9E4", 0.10,

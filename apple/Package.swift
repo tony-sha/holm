@@ -87,7 +87,7 @@ let package = Package(
         ),
         .testTarget(
             name: "HolmMacAppTests",
-            dependencies: ["HolmMacApp"],
+            dependencies: ["HolmMacApp", "HolmWidgetShared"],
             path: "HolmMacAppTests",
             swiftSettings: [
                 .swiftLanguageMode(.v6),

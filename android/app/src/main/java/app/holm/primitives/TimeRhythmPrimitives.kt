@@ -523,7 +523,7 @@ fun HolmTimeline(
                             fontFamily = FontFamily.Monospace,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (theme.spec.style == ThemeStyle.FILM_STUDIO) {
-                                androidx.compose.ui.graphics.Color(0xFF7F5318)
+                                androidx.compose.ui.graphics.Color(if (theme.isDark) 0xFFE6B472 else 0xFF7F5318)
                             } else {
                                 theme.textTertiary
                             },

@@ -539,7 +539,7 @@ public struct HolmTimelineView: View {
                                         .font(.system(.caption, design: .monospaced).monospacedDigit())
                                         .foregroundStyle(
                                             themeSpec.style == .filmStudio
-                                                ? HolmRGB(hex: "#7F5318").color
+                                                ? HolmRGB(hex: colorScheme == .dark ? "#E6B472" : "#7F5318").color
                                                 : theme.textTertiaryColor
                                         )
                                     if let badge = entry.badge, !badge.isEmpty {

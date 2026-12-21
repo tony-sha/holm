@@ -898,6 +898,7 @@ pub const STATIC_CSS: &str = r#":root {
     --hm-l0: #2b2323;
     --hm-l4: #f07167;
   }
+  :root:not([data-theme="light"]).theme-film-studio .holm-timeline-date { color: #e6b472; }
 }
 :root[data-theme="dark"].theme-film-studio {
   --bg-surface: #120f0f;
@@ -924,6 +925,7 @@ pub const STATIC_CSS: &str = r#":root {
   --hm-l0: #2b2323;
   --hm-l4: #f07167;
 }
+:root[data-theme="dark"].theme-film-studio .holm-timeline-date { color: #e6b472; }
 
 /* 9. botanical_zen (moss green & rice paper texture + fine serif + calm whitespace) */
 :root.theme-botanical-zen {

@@ -3436,16 +3436,17 @@ fn rename_alias_key(
     path: &str,
     log: &mut RepairLog,
 ) {
-    if !obj.contains_key(to) && obj.contains_key(from) {
+    if !obj.contains_key(to)
+        && obj.contains_key(from)
+        && log.apply(
+            "alias_creative_primitive_field",
+            &join_key(path, to),
+            from,
+            to,
+        )
+    {
         if let Some(val) = obj.remove(from) {
-            if log.apply(
-                "alias_creative_primitive_field",
-                &join_key(path, to),
-                from,
-                to,
-            ) {
-                obj.insert(to.to_string(), val);
-            }
+            obj.insert(to.to_string(), val);
         }
     }
 }
