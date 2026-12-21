@@ -6,6 +6,7 @@ pub mod error;
 pub mod import;
 pub mod menubar;
 pub mod query;
+pub mod reminders;
 pub mod value;
 
 pub use action::{
