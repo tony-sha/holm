@@ -107,6 +107,19 @@ cat > "$CONTENTS_DIR/Info.plist" <<'EOF'
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
   <string>0.2.0</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>CFBundleURLName</key>
+      <string>dev.holm.app.deeplink</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>holm</string>
+      </array>
+    </dict>
+  </array>
   <key>CFBundleVersion</key>
   <string>2</string>
   <key>LSMinimumSystemVersion</key>

@@ -211,6 +211,88 @@ public protocol HolmEngineClient: Sendable {
     func deleteRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws
 
     func restoreBuiltInSeeds() async throws -> [String]
+
+    // MARK: - v0.3.0 Archipelago (WS-B) — declared in protocol body for dynamic dispatch
+
+    func listCrossIslandGrants(sourceIslandId: String?) async throws -> [CrossIslandGrantRecord]
+
+    func setCrossIslandGrant(
+        sourceIslandId: String,
+        targetIslandId: String,
+        capability: CrossIslandCapability,
+        enabled: Bool,
+        note: String?
+    ) async throws
+
+    func listIslandSchemaSummary(islandId: String) async throws -> IslandSchemaBrief
+
+    // MARK: - v0.3.0 Reminders (WS-C) — declared in protocol body for dynamic dispatch
+
+    func computeReminderSchedule(
+        nowMs: Int64,
+        tzOffsetSecs: Int32,
+        horizonDays: UInt32
+    ) async throws -> [ScheduledReminder]
+
+    func evaluateThresholdReminders(
+        islandId: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> [TriggeredReminder]
+
+    func getReminderPrefs(scopeId: String) async throws -> IslandReminderPrefs
+
+    func setReminderPrefs(
+        scopeId: String,
+        enabled: Bool,
+        quietStartMin: Int32?,
+        quietEndMin: Int32?,
+        nowMs: Int64
+    ) async throws
+
+    func listIslandReminders(islandId: String) async throws -> [ReminderSpecSummary]
+
+    func listReminderFireLog(islandId: String, limit: UInt32) async throws -> [ReminderFireLogRecord]
+
+    func recordReminderFired(
+        dedupKey: String,
+        islandId: String,
+        reminderId: String,
+        firedAtMs: Int64,
+        windowBucket: String
+    ) async throws -> Bool
+
+    // MARK: - v0.3.0 Blueprints (WS-E) — declared in protocol body for dynamic dispatch
+
+    func listGalleryTemplates() async throws -> [GalleryTemplateInfo]
+
+    func encodeIslandBlueprint(
+        islandId: String,
+        gallerySlug: String?,
+        stripCrossIslandWrites: Bool
+    ) async throws -> EncodedBlueprintBundle
+
+    func previewImportBlueprint(
+        payload: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> BlueprintImportPreviewResult
+
+    func commitImportBlueprint(
+        payload: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> IslandSummary
+
+    // MARK: - v0.3.0 Theme Engine (WS-D) — declared in protocol body for dynamic dispatch
+
+    func getIslandTheme(islandId: String) async throws -> HolmThemeSpec
+
+    func setIslandTheme(
+        islandId: String,
+        theme: HolmThemeSpec,
+        nowMs: Int64
+    ) async throws -> RevisionInfo
 }
 
 public extension HolmEngineClient {
@@ -427,11 +509,103 @@ public extension HolmEngineClient {
     ) async throws -> UInt64 {
         throw HolmEngineError.coreFailure("当前引擎暂不支持批量导入写入")
     }
+
+    // MARK: - v0.3.0 Defaults (stubs only; protocol body guarantees dynamic dispatch)
+
+    func listCrossIslandGrants(sourceIslandId: String?) async throws -> [CrossIslandGrantRecord] { [] }
+
+    func setCrossIslandGrant(
+        sourceIslandId: String,
+        targetIslandId: String,
+        capability: CrossIslandCapability,
+        enabled: Bool,
+        note: String?
+    ) async throws {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持跨岛写授权管理")
+    }
+
+    func listIslandSchemaSummary(islandId: String) async throws -> IslandSchemaBrief {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持读取小岛结构摘要")
+    }
+
+    func computeReminderSchedule(
+        nowMs: Int64,
+        tzOffsetSecs: Int32,
+        horizonDays: UInt32
+    ) async throws -> [ScheduledReminder] { [] }
+
+    func evaluateThresholdReminders(
+        islandId: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> [TriggeredReminder] { [] }
+
+    func getReminderPrefs(scopeId: String) async throws -> IslandReminderPrefs {
+        IslandReminderPrefs(scopeId: scopeId, enabled: true)
+    }
+
+    func setReminderPrefs(
+        scopeId: String,
+        enabled: Bool,
+        quietStartMin: Int32?,
+        quietEndMin: Int32?,
+        nowMs: Int64
+    ) async throws {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持保存提醒偏好")
+    }
+
+    func listIslandReminders(islandId: String) async throws -> [ReminderSpecSummary] { [] }
+
+    func listReminderFireLog(islandId: String, limit: UInt32) async throws -> [ReminderFireLogRecord] { [] }
+
+    func recordReminderFired(
+        dedupKey: String,
+        islandId: String,
+        reminderId: String,
+        firedAtMs: Int64,
+        windowBucket: String
+    ) async throws -> Bool { false }
+
+    func listGalleryTemplates() async throws -> [GalleryTemplateInfo] { [] }
+
+    func encodeIslandBlueprint(
+        islandId: String,
+        gallerySlug: String?,
+        stripCrossIslandWrites: Bool
+    ) async throws -> EncodedBlueprintBundle {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持蓝图编码")
+    }
+
+    func previewImportBlueprint(
+        payload: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> BlueprintImportPreviewResult {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持蓝图解析")
+    }
+
+    func commitImportBlueprint(
+        payload: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> IslandSummary {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持蓝图克隆")
+    }
+
+    func getIslandTheme(islandId: String) async throws -> HolmThemeSpec { .default }
+
+    func setIslandTheme(
+        islandId: String,
+        theme: HolmThemeSpec,
+        nowMs: Int64
+    ) async throws -> RevisionInfo {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持主题持久化")
+    }
 }
 
 /// Actor wrapper around `HolmEngineClient` guaranteeing serialized request sequence allocation
 /// prior to `await` so late responses never overtake newer requests across the bridge boundary.
-public actor HolmEngineService {
+public actor HolmEngineService: ReminderEngineProtocol, CrossIslandGrantManaging {
     private let client: any HolmEngineClient
     private var nextRequestSeq: UInt64 = 1
 
@@ -792,6 +966,158 @@ public actor HolmEngineService {
     @discardableResult
     public func restoreBuiltInSeeds() async throws -> [String] {
         try await client.restoreBuiltInSeeds()
+    }
+
+    // MARK: - v0.3.0 Archipelago (WS-B)
+
+    public func listCrossIslandGrants(sourceIslandId: String? = nil) async throws -> [CrossIslandGrantRecord] {
+        try await client.listCrossIslandGrants(sourceIslandId: sourceIslandId)
+    }
+
+    public func setCrossIslandGrant(
+        sourceIslandId: String,
+        targetIslandId: String,
+        capability: CrossIslandCapability,
+        enabled: Bool,
+        note: String? = nil
+    ) async throws {
+        try await client.setCrossIslandGrant(
+            sourceIslandId: sourceIslandId,
+            targetIslandId: targetIslandId,
+            capability: capability,
+            enabled: enabled,
+            note: note
+        )
+    }
+
+    public func listIslandSchemaSummary(islandId: String) async throws -> IslandSchemaBrief {
+        try await client.listIslandSchemaSummary(islandId: islandId)
+    }
+
+    // MARK: - v0.3.0 Reminders (WS-C)
+
+    public func computeReminderSchedule(
+        nowMs: Int64,
+        tzOffsetSecs: Int32,
+        horizonDays: UInt32
+    ) async throws -> [ScheduledReminder] {
+        try await client.computeReminderSchedule(
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs,
+            horizonDays: horizonDays
+        )
+    }
+
+    public func evaluateThresholdReminders(
+        islandId: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> [TriggeredReminder] {
+        try await client.evaluateThresholdReminders(
+            islandId: islandId,
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs
+        )
+    }
+
+    public func getReminderPrefs(scopeId: String) async throws -> IslandReminderPrefs {
+        try await client.getReminderPrefs(scopeId: scopeId)
+    }
+
+    public func setReminderPrefs(
+        scopeId: String,
+        enabled: Bool,
+        quietStartMin: Int32?,
+        quietEndMin: Int32?,
+        nowMs: Int64
+    ) async throws {
+        try await client.setReminderPrefs(
+            scopeId: scopeId,
+            enabled: enabled,
+            quietStartMin: quietStartMin,
+            quietEndMin: quietEndMin,
+            nowMs: nowMs
+        )
+    }
+
+    public func listIslandReminders(islandId: String) async throws -> [ReminderSpecSummary] {
+        try await client.listIslandReminders(islandId: islandId)
+    }
+
+    public func listReminderFireLog(islandId: String, limit: UInt32) async throws -> [ReminderFireLogRecord] {
+        try await client.listReminderFireLog(islandId: islandId, limit: limit)
+    }
+
+    public func recordReminderFired(
+        dedupKey: String,
+        islandId: String,
+        reminderId: String,
+        firedAtMs: Int64,
+        windowBucket: String
+    ) async throws -> Bool {
+        try await client.recordReminderFired(
+            dedupKey: dedupKey,
+            islandId: islandId,
+            reminderId: reminderId,
+            firedAtMs: firedAtMs,
+            windowBucket: windowBucket
+        )
+    }
+
+    // MARK: - v0.3.0 Blueprints (WS-E)
+
+    public func listGalleryTemplates() async throws -> [GalleryTemplateInfo] {
+        try await client.listGalleryTemplates()
+    }
+
+    public func encodeIslandBlueprint(
+        islandId: String,
+        gallerySlug: String? = nil,
+        stripCrossIslandWrites: Bool = true
+    ) async throws -> EncodedBlueprintBundle {
+        try await client.encodeIslandBlueprint(
+            islandId: islandId,
+            gallerySlug: gallerySlug,
+            stripCrossIslandWrites: stripCrossIslandWrites
+        )
+    }
+
+    public func previewImportBlueprint(
+        payload: String,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())
+    ) async throws -> BlueprintImportPreviewResult {
+        try await client.previewImportBlueprint(
+            payload: payload,
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs
+        )
+    }
+
+    public func commitImportBlueprint(
+        payload: String,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())
+    ) async throws -> IslandSummary {
+        try await client.commitImportBlueprint(
+            payload: payload,
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs
+        )
+    }
+
+    // MARK: - v0.3.0 Theme Engine (WS-D)
+
+    public func getIslandTheme(islandId: String) async throws -> HolmThemeSpec {
+        try await client.getIslandTheme(islandId: islandId)
+    }
+
+    public func setIslandTheme(
+        islandId: String,
+        theme: HolmThemeSpec,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) async throws -> RevisionInfo {
+        try await client.setIslandTheme(islandId: islandId, theme: theme, nowMs: nowMs)
     }
 
     private func allocateRequestSeq() -> UInt64 {

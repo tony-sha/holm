@@ -96,18 +96,6 @@ fun ModelSettingsSheet(
                         label = { Text(preset.displayName) },
                     )
                 }
-                // Quick-fill MLX local server preset (even before Integrator adds it to Rust presets)
-                FilterChip(
-                    selected = providerId == "mlx",
-                    onClick = {
-                        providerId = "mlx"
-                        baseUrl = "http://127.0.0.1:8080/v1"
-                        modelId = "mlx-community/Qwen2.5-7B-Instruct-4bit"
-                        protocolFamily = "OpenAiCompatible"
-                        requiresKey = false
-                    },
-                    label = { Text("MLX (Local)") },
-                )
             }
 
             OutlinedTextField(

@@ -23,18 +23,29 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.holm.R
+import app.holm.core.HolmAndroidEngine
 import app.holm.core.SecureKeyStore
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RemindersSheet(
+    engine: HolmAndroidEngine,
     keyStore: SecureKeyStore,
     onRequestNotificationPermission: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    var enabled by remember { mutableStateOf(keyStore.getRemindersEnabled()) }
-    var quietHours by remember { mutableStateOf(keyStore.getQuietHours()) }
+    val initialPrefs = remember { runCatching { engine.getReminderPrefs() }.getOrNull() }
+    var enabled by remember { mutableStateOf(initialPrefs?.enabled ?: keyStore.getRemindersEnabled()) }
+    var quietHours by remember {
+        mutableStateOf(
+            if (initialPrefs?.quietStartMin != null && initialPrefs.quietEndMin != null) {
+                initialPrefs.quietStartMin!! to initialPrefs.quietEndMin!!
+            } else {
+                keyStore.getQuietHours()
+            },
+        )
+    }
     var status by remember { mutableStateOf<String?>(null) }
     val hasPerm = ReminderScheduler.hasNotificationPermission(context)
     val reconciledLabel = stringResource(R.string.reminders_scheduled_count)
@@ -65,6 +76,13 @@ fun RemindersSheet(
                     onCheckedChange = { checked ->
                         enabled = checked
                         keyStore.setRemindersEnabled(checked)
+                        runCatching {
+                            engine.setReminderPrefs(
+                                enabled = checked,
+                                quietStartMin = quietHours.first,
+                                quietEndMin = quietHours.second,
+                            )
+                        }
                         if (checked && !hasPerm) {
                             onRequestNotificationPermission()
                         } else if (!checked) {
@@ -98,6 +116,13 @@ fun RemindersSheet(
                     onClick = {
                         quietHours = (22 * 60) to (8 * 60)
                         keyStore.setQuietHours(quietHours.first, quietHours.second)
+                        runCatching {
+                            engine.setReminderPrefs(
+                                enabled = enabled,
+                                quietStartMin = quietHours.first,
+                                quietEndMin = quietHours.second,
+                            )
+                        }
                     },
                     modifier = Modifier.weight(1f),
                 ) {
@@ -107,6 +132,13 @@ fun RemindersSheet(
                     onClick = {
                         quietHours = (23 * 60) to (7 * 60)
                         keyStore.setQuietHours(quietHours.first, quietHours.second)
+                        runCatching {
+                            engine.setReminderPrefs(
+                                enabled = enabled,
+                                quietStartMin = quietHours.first,
+                                quietEndMin = quietHours.second,
+                            )
+                        }
                     },
                     modifier = Modifier.weight(1f),
                 ) {
@@ -125,10 +157,23 @@ fun RemindersSheet(
                     ReminderScheduler.ensureNotificationChannel(context)
                     if (!enabled) {
                         ReminderScheduler.cancelAll(context)
+                        status = reconciledLabel
                     } else {
-                        ReminderScheduler.reconcilePlan(context, emptyList())
+                        val items = runCatching {
+                            engine.computeReminderSchedule().map { item ->
+                                ReminderPlanItem(
+                                    dedupKey = item.dedupKey,
+                                    islandId = item.islandId,
+                                    viewId = item.targetViewId,
+                                    title = item.title,
+                                    body = item.body,
+                                    triggerAtMs = item.fireAtMs,
+                                )
+                            }
+                        }.getOrDefault(emptyList())
+                        ReminderScheduler.reconcilePlan(context, items)
+                        status = "$reconciledLabel (${items.size})"
                     }
-                    status = reconciledLabel
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {

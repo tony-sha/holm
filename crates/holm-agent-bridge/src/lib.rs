@@ -5,6 +5,7 @@ pub mod context;
 pub mod error;
 pub mod normalize;
 pub mod shaper;
+pub mod theme_normalize;
 
 pub use context::{
     build_create_user_prompt, build_patch_user_prompt, estimate_tokens, generate_synthetic_samples,

@@ -659,6 +659,361 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         }
     }
 
+    // MARK: - v0.3.0 Archipelago (WS-B)
+
+    public func listCrossIslandGrants(sourceIslandId: String?) async throws -> [CrossIslandGrantRecord] {
+        do {
+            return try engine.listCrossIslandGrants(sourceIslandId: sourceIslandId).map(Self.mapGrantRecord)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func setCrossIslandGrant(
+        sourceIslandId: String,
+        targetIslandId: String,
+        capability: CrossIslandCapability,
+        enabled: Bool,
+        note: String?
+    ) async throws {
+        let ffiCap: FfiCrossIslandCapability = capability == .writeRecord ? .writeRecord : .dispatchAction
+        do {
+            try engine.setCrossIslandGrant(
+                sourceIslandId: sourceIslandId,
+                targetIslandId: targetIslandId,
+                capability: ffiCap,
+                enabled: enabled,
+                note: note
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func listIslandSchemaSummary(islandId: String) async throws -> IslandSchemaBrief {
+        do {
+            let brief = try engine.listIslandSchemaSummary(islandId: islandId)
+            return IslandSchemaBrief(
+                islandId: brief.islandId,
+                name: brief.name,
+                entities: brief.entities.map { entity in
+                    EntitySchemaBrief(
+                        entityId: entity.entityId,
+                        fields: entity.fields.map { field in
+                            CrossIslandFieldSummary(
+                                name: field.name,
+                                fieldType: Self.fieldTypeLabel(field.fieldType),
+                                required: field.required,
+                                hasDefault: field.hasDefault,
+                                enumValues: field.enumValues
+                            )
+                        }
+                    )
+                },
+                actionIds: brief.actionIds,
+                viewIds: brief.viewIds
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    // MARK: - v0.3.0 Reminders (WS-C)
+
+    public func computeReminderSchedule(
+        nowMs: Int64,
+        tzOffsetSecs: Int32,
+        horizonDays: UInt32
+    ) async throws -> [ScheduledReminder] {
+        do {
+            return try engine.computeReminderSchedule(
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs,
+                horizonDays: horizonDays
+            ).map { item in
+                ScheduledReminder(
+                    identifier: item.identifier,
+                    dedupKey: item.dedupKey,
+                    islandId: item.islandId,
+                    reminderId: item.reminderId,
+                    title: item.title,
+                    body: item.body,
+                    targetViewId: item.targetViewId,
+                    deepLinkURL: item.deepLinkUrl,
+                    fireAtMs: item.fireAtMs,
+                    windowBucket: item.windowBucket,
+                    deferredByQuietHours: item.deferredByQuietHours,
+                    recordId: item.recordId
+                )
+            }
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func evaluateThresholdReminders(
+        islandId: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> [TriggeredReminder] {
+        do {
+            return try engine.evaluateThresholdReminders(
+                islandId: islandId,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs
+            ).map { item in
+                let op: ThresholdReminderOperator
+                switch item.operator {
+                case .gt: op = .gt
+                case .gte: op = .gte
+                case .lt: op = .lt
+                case .lte: op = .lte
+                }
+                return TriggeredReminder(
+                    identifier: item.identifier,
+                    dedupKey: item.dedupKey,
+                    islandId: item.islandId,
+                    reminderId: item.reminderId,
+                    title: item.title,
+                    body: item.body,
+                    targetViewId: item.targetViewId,
+                    deepLinkURL: item.deepLinkUrl,
+                    firedAtMs: item.firedAtMs,
+                    deliverAtMs: item.deliverAtMs,
+                    windowBucket: item.windowBucket,
+                    metricValue: item.metricValue,
+                    threshold: item.threshold,
+                    operatorKind: op,
+                    deferredByQuietHours: item.deferredByQuietHours
+                )
+            }
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func getReminderPrefs(scopeId: String) async throws -> IslandReminderPrefs {
+        do {
+            let p = try engine.getReminderPrefs(scopeId: scopeId)
+            return IslandReminderPrefs(
+                scopeId: p.scopeId,
+                enabled: p.enabled,
+                quietStartMin: p.quietStartMin,
+                quietEndMin: p.quietEndMin,
+                updatedAtMs: p.updatedAtMs
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func setReminderPrefs(
+        scopeId: String,
+        enabled: Bool,
+        quietStartMin: Int32?,
+        quietEndMin: Int32?,
+        nowMs: Int64
+    ) async throws {
+        do {
+            try engine.setReminderPrefs(
+                scopeId: scopeId,
+                enabled: enabled,
+                quietStartMin: quietStartMin,
+                quietEndMin: quietEndMin,
+                nowMs: nowMs
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func listIslandReminders(islandId: String) async throws -> [ReminderSpecSummary] {
+        do {
+            return try engine.listIslandReminders(islandId: islandId).map { item in
+                ReminderSpecSummary(
+                    islandId: item.islandId,
+                    reminderId: item.reminderId,
+                    title: item.title,
+                    body: item.body,
+                    targetViewId: item.targetViewId,
+                    enabled: item.enabled,
+                    ruleKind: item.ruleKind,
+                    ruleDetail: item.ruleDetail
+                )
+            }
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func listReminderFireLog(islandId: String, limit: UInt32) async throws -> [ReminderFireLogRecord] {
+        do {
+            return try engine.listReminderFireLog(islandId: islandId, limit: limit).map { item in
+                ReminderFireLogRecord(
+                    dedupKey: item.dedupKey,
+                    islandId: item.islandId,
+                    reminderId: item.reminderId,
+                    firedAtMs: item.firedAtMs,
+                    windowBucket: item.windowBucket
+                )
+            }
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func recordReminderFired(
+        dedupKey: String,
+        islandId: String,
+        reminderId: String,
+        firedAtMs: Int64,
+        windowBucket: String
+    ) async throws -> Bool {
+        do {
+            return try engine.recordReminderFired(
+                dedupKey: dedupKey,
+                islandId: islandId,
+                reminderId: reminderId,
+                firedAtMs: firedAtMs,
+                windowBucket: windowBucket
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    // MARK: - v0.3.0 Blueprints (WS-E)
+
+    public func listGalleryTemplates() async throws -> [GalleryTemplateInfo] {
+        engine.listGalleryTemplates().map { t in
+            GalleryTemplateInfo(
+                slug: t.slug,
+                style: t.style,
+                accent: t.accent,
+                zhName: t.zhName,
+                enName: t.enName
+            )
+        }
+    }
+
+    public func encodeIslandBlueprint(
+        islandId: String,
+        gallerySlug: String?,
+        stripCrossIslandWrites: Bool
+    ) async throws -> EncodedBlueprintBundle {
+        do {
+            let encoded = try engine.encodeIslandBlueprint(
+                islandId: islandId,
+                gallerySlug: gallerySlug,
+                stripCrossIslandWrites: stripCrossIslandWrites
+            )
+            let tier: BlueprintTier
+            switch encoded.tier {
+            case .tier1Gallery: tier = .tier1Gallery
+            case .tier2CompactQr: tier = .tier2CompactQr
+            case .tier3Fallback: tier = .tier3Fallback
+            }
+            return EncodedBlueprintBundle(
+                tier: tier,
+                islandId: encoded.islandId,
+                islandName: encoded.islandName,
+                themeStyle: BlueprintThemeStyle(rawValue: encoded.themeStyle) ?? .native,
+                accent: encoded.accent,
+                qrPayload: encoded.qrPayload,
+                clipboardPayload: encoded.clipboardPayload,
+                uriByteLen: encoded.uriByteLen,
+                compressedByteLen: encoded.compressedByteLen,
+                uncompressedByteLen: encoded.uncompressedByteLen,
+                redactedStrings: encoded.redactedStrings,
+                strippedCrossIslandWrites: encoded.strippedCrossIslandWrites
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func previewImportBlueprint(
+        payload: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> BlueprintImportPreviewResult {
+        do {
+            let locale = HolmKitL10n.isEnglish() ? "en" : "zh-Hans"
+            let p = try engine.previewImportBlueprint(
+                payload: payload,
+                locale: locale,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs
+            )
+            return BlueprintImportPreviewResult(
+                info: BlueprintClonePreviewInfo(
+                    originalIslandId: p.originalIslandId,
+                    resolvedIslandId: p.resolvedIslandId,
+                    renamedDueToConflict: p.renamedDueToConflict,
+                    islandName: p.islandName,
+                    themeStyle: BlueprintThemeStyle(rawValue: p.themeStyle) ?? .native,
+                    entityCount: Int(p.entityCount),
+                    viewCount: Int(p.viewCount),
+                    reminderCount: Int(p.reminderCount),
+                    crossIslandWriteCount: Int(p.crossIslandWriteCount),
+                    collidingLocalIslandIds: p.collidingLocalIslandIds,
+                    strippedExternalKeys: p.strippedExternalKeys
+                ),
+                hasCrossIslandRefs: p.hasCrossIslandRefs,
+                referencedIslandIds: p.referencedIslandIds,
+                diagnostics: p.diagnostics.map(Self.mapDiagnosticError)
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func commitImportBlueprint(
+        payload: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> IslandSummary {
+        do {
+            let locale = HolmKitL10n.isEnglish() ? "en" : "zh-Hans"
+            let summary = try engine.commitImportBlueprint(
+                payload: payload,
+                locale: locale,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs
+            )
+            return Self.mapIslandSummary(summary)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    // MARK: - v0.3.0 Theme Engine (WS-D)
+
+    public func getIslandTheme(islandId: String) async throws -> HolmThemeSpec {
+        do {
+            return Self.mapThemeSpec(try engine.getIslandTheme(islandId: islandId))
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func setIslandTheme(
+        islandId: String,
+        theme: HolmThemeSpec,
+        nowMs: Int64
+    ) async throws -> RevisionInfo {
+        do {
+            let rev = try engine.setIslandTheme(
+                islandId: islandId,
+                theme: Self.toFfiThemeSpec(theme),
+                nowMs: nowMs
+            )
+            return Self.mapRevisionInfo(rev, isHead: true)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
     // MARK: - Private Helpers
 
     private func allocateSnapshotSeq() -> UInt64 {
@@ -1152,6 +1507,49 @@ public actor LiveHolmEngineClient: HolmEngineClient {
 
         let haptic = outcome.haptics.first.map(mapHapticStyle)
 
+        let crossNav: CrossIslandNavigationTarget? = outcome.crossIslandNav.map { nav in
+            CrossIslandNavigationTarget(
+                targetIslandId: nav.targetIslandId,
+                viewId: nav.viewId,
+                params: fromFfiMap(nav.params)
+            )
+        }
+
+        let crossOutcomes: [CrossIslandStepOutcome] = outcome.crossIslandOutcomes.map { step in
+            let status: CrossIslandStepStatus
+            switch step.status {
+            case let .succeeded(insertedRecordId):
+                status = .succeeded(insertedRecordId: insertedRecordId)
+            case .dryRunValidated:
+                status = .dryRunValidated
+            case let .grantRequired(cap, fieldNames, actionId, message):
+                status = .grantRequired(
+                    capability: cap == .writeRecord ? .writeRecord : .dispatchAction,
+                    fieldNames: fieldNames,
+                    actionId: actionId,
+                    message: message
+                )
+            case let .depthLimitExceeded(depth, maxDepth, message):
+                status = .depthLimitExceeded(depth: depth, maxDepth: maxDepth, message: message)
+            case let .targetIslandMissing(message):
+                status = .targetIslandMissing(message: message)
+            case let .targetMissing(message):
+                status = .targetMissing(message: message)
+            case let .targetSchemaIncompatible(message):
+                status = .targetSchemaIncompatible(message: message)
+            case let .invalidTarget(message):
+                status = .invalidTarget(message: message)
+            case let .targetExecutionFailed(message):
+                status = .targetExecutionFailed(message: message)
+            }
+            return CrossIslandStepOutcome(
+                op: step.op,
+                targetIslandId: step.targetIslandId,
+                targetEntityOrAction: step.targetEntityOrAction,
+                status: status
+            )
+        }
+
         return ActionOutcome(
             succeeded: outcome.succeeded,
             arena: outcome.resolvedArena.map(mapResolvedArena),
@@ -1164,7 +1562,120 @@ public actor LiveHolmEngineClient: HolmEngineClient {
             insertedRecords: outcome.insertedRecords.map {
                 InsertedRecordRef(entityId: $0.entityId, recordId: $0.recordId)
             },
-            hadDelete: outcome.hadDelete
+            hadDelete: outcome.hadDelete,
+            crossIslandNav: crossNav,
+            crossIslandOutcomes: crossOutcomes
+        )
+    }
+
+    static func mapGrantRecord(_ row: FfiCrossIslandGrant) -> CrossIslandGrantRecord {
+        CrossIslandGrantRecord(
+            sourceIslandId: row.sourceIslandId,
+            targetIslandId: row.targetIslandId,
+            capability: row.capability == .writeRecord ? .writeRecord : .dispatchAction,
+            grantedAtMs: row.grantedAtMs,
+            revokedAtMs: row.revokedAtMs,
+            note: row.note
+        )
+    }
+
+    static func fieldTypeLabel(_ fieldType: FfiFieldType) -> String {
+        switch fieldType {
+        case .text: return "text"
+        case .number: return "number"
+        case .timestamp: return "timestamp"
+        case .enum: return "enum"
+        case .bool: return "bool"
+        }
+    }
+
+    static func mapThemeSpec(_ ffi: FfiThemeSpec) -> HolmThemeSpec {
+        let style: HolmThemeStyle
+        switch ffi.style {
+        case .native: style = .native
+        case .editorialPaper: style = .editorialPaper
+        case .swissBrutal: style = .swissBrutal
+        case .cyberTelemetry: style = .cyberTelemetry
+        case .bentoGlass: style = .bentoGlass
+        case .einkMono: style = .einkMono
+        }
+        let surface: HolmThemeSurface
+        switch ffi.surface {
+        case .auto: surface = .auto
+        case .clean: surface = .clean
+        case .textured: surface = .textured
+        case .glass: surface = .glass
+        case .flat: surface = .flat
+        }
+        let typography: HolmThemeTypography
+        switch ffi.typography {
+        case .auto: typography = .auto
+        case .sans: typography = .sans
+        case .serif: typography = .serif
+        case .mono: typography = .mono
+        case .rounded: typography = .rounded
+        }
+        let density: HolmThemeDensity = ffi.density == .compact ? .compact : .comfortable
+        let banner: HolmThemeBanner
+        switch ffi.banner {
+        case .none: banner = .none
+        case .horizon: banner = .horizon
+        case .grid: banner = .grid
+        case .dots: banner = .dots
+        case .wash: banner = .wash
+        }
+        return HolmThemeSpec(
+            style: style,
+            accent: ffi.accent,
+            surface: surface,
+            typography: typography,
+            density: density,
+            banner: banner
+        )
+    }
+
+    static func toFfiThemeSpec(_ spec: HolmThemeSpec) -> FfiThemeSpec {
+        let style: FfiThemeStyle
+        switch spec.style {
+        case .native: style = .native
+        case .editorialPaper: style = .editorialPaper
+        case .swissBrutal: style = .swissBrutal
+        case .cyberTelemetry: style = .cyberTelemetry
+        case .bentoGlass: style = .bentoGlass
+        case .einkMono: style = .einkMono
+        }
+        let surface: FfiThemeSurface
+        switch spec.surface {
+        case .auto: surface = .auto
+        case .clean: surface = .clean
+        case .textured: surface = .textured
+        case .glass: surface = .glass
+        case .flat: surface = .flat
+        }
+        let typography: FfiThemeTypography
+        switch spec.typography {
+        case .auto: typography = .auto
+        case .sans: typography = .sans
+        case .serif: typography = .serif
+        case .mono: typography = .mono
+        case .rounded: typography = .rounded
+        }
+        let density: FfiThemeDensity = spec.density == .compact ? .compact : .comfortable
+        let banner: FfiThemeBanner
+        switch spec.banner {
+        case .none: banner = .none
+        case .horizon: banner = .horizon
+        case .grid: banner = .grid
+        case .dots: banner = .dots
+        case .wash: banner = .wash
+        }
+        return FfiThemeSpec(
+            style: style,
+            accent: spec.accent,
+            surface: surface,
+            typography: typography,
+            density: density,
+            banner: banner
         )
     }
 

@@ -956,6 +956,8 @@ pub struct FfiActionOutcome {
     pub mutated: bool,
     pub inserted_records: Vec<FfiInsertedRecordRef>,
     pub had_delete: bool,
+    pub cross_island_nav: Option<crate::archipelago::FfiCrossIslandNavigation>,
+    pub cross_island_outcomes: Vec<crate::archipelago::FfiCrossIslandStepOutcome>,
     pub resolved_arena: Option<FfiResolvedArena>,
 }
 
@@ -971,6 +973,12 @@ impl From<ActionOutcome> for FfiActionOutcome {
             mutated: v.mutated,
             inserted_records: v.inserted_records.into_iter().map(Into::into).collect(),
             had_delete: v.had_delete,
+            cross_island_nav: v.cross_island_nav.map(Into::into),
+            cross_island_outcomes: v
+                .cross_island_outcomes
+                .into_iter()
+                .map(Into::into)
+                .collect(),
             resolved_arena: v.resolved_arena.map(Into::into),
         }
     }

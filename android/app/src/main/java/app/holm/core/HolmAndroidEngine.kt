@@ -3,23 +3,35 @@ package app.holm.core
 import android.content.Context
 import uniffi.holm_ffi.FfiActionOutcome
 import uniffi.holm_ffi.FfiActionRequest
+import uniffi.holm_ffi.FfiBlueprintImportPreview
 import uniffi.holm_ffi.FfiConfirmSpec
+import uniffi.holm_ffi.FfiCrossIslandCapability
+import uniffi.holm_ffi.FfiCrossIslandGrant
 import uniffi.holm_ffi.FfiDownloadedBlobRecord
+import uniffi.holm_ffi.FfiEncodedBlueprint
 import uniffi.holm_ffi.FfiEncryptedDeltaBlob
+import uniffi.holm_ffi.FfiGalleryTemplateInfo
 import uniffi.holm_ffi.FfiHolmValue
 import uniffi.holm_ffi.FfiHtmlExportMode
 import uniffi.holm_ffi.FfiHtmlExportResult
 import uniffi.holm_ffi.FfiImportPreview
+import uniffi.holm_ffi.FfiIslandReminderPrefs
+import uniffi.holm_ffi.FfiIslandSchemaBrief
 import uniffi.holm_ffi.FfiIslandSnapshot
 import uniffi.holm_ffi.FfiIslandSummary
 import uniffi.holm_ffi.FfiRemoteSyncBlob
+import uniffi.holm_ffi.FfiReminderFireLogEntry
+import uniffi.holm_ffi.FfiReminderSpecSummary
 import uniffi.holm_ffi.FfiRevisionBranchInfo
 import uniffi.holm_ffi.FfiRevisionInfo
+import uniffi.holm_ffi.FfiScheduledReminder
 import uniffi.holm_ffi.FfiShapeMode
 import uniffi.holm_ffi.FfiShapeRequest
 import uniffi.holm_ffi.FfiShapeStep
 import uniffi.holm_ffi.FfiSyncApplyReport
 import uniffi.holm_ffi.FfiSyncKeyBundle
+import uniffi.holm_ffi.FfiThemeSpec
+import uniffi.holm_ffi.FfiTriggeredReminder
 import uniffi.holm_ffi.HolmEngine
 import uniffi.holm_ffi.syncDescribeMasterKey
 import uniffi.holm_ffi.syncGenerateIdentity
@@ -235,6 +247,99 @@ class HolmAndroidEngine private constructor(
     fun syncResolveRevisionBranch(branchRevId: String) {
         engine.syncResolveRevisionBranch(branchRevId)
     }
+
+    // --- v0.3.0 Theme Engine (WS-D) ---
+
+    fun getIslandTheme(islandId: String): FfiThemeSpec = engine.getIslandTheme(islandId)
+
+    fun setIslandTheme(
+        islandId: String,
+        theme: FfiThemeSpec,
+        nowMs: Long = System.currentTimeMillis(),
+    ): FfiRevisionInfo = engine.setIslandTheme(islandId, theme, nowMs)
+
+    // --- v0.3.0 Archipelago (WS-B) ---
+
+    fun listCrossIslandGrants(sourceIslandId: String? = null): List<FfiCrossIslandGrant> =
+        engine.listCrossIslandGrants(sourceIslandId)
+
+    fun setCrossIslandGrant(
+        sourceIslandId: String,
+        targetIslandId: String,
+        capability: FfiCrossIslandCapability,
+        enabled: Boolean,
+        note: String? = null,
+    ) {
+        engine.setCrossIslandGrant(sourceIslandId, targetIslandId, capability, enabled, note)
+    }
+
+    fun listIslandSchemaSummary(islandId: String): FfiIslandSchemaBrief =
+        engine.listIslandSchemaSummary(islandId)
+
+    // --- v0.3.0 Reminders (WS-C) ---
+
+    fun computeReminderSchedule(
+        nowMs: Long = System.currentTimeMillis(),
+        tzOffsetSecs: Int = currentTzOffsetSecs(),
+        horizonDays: UInt = 7u,
+    ): List<FfiScheduledReminder> = engine.computeReminderSchedule(nowMs, tzOffsetSecs, horizonDays)
+
+    fun evaluateThresholdReminders(
+        islandId: String,
+        nowMs: Long = System.currentTimeMillis(),
+        tzOffsetSecs: Int = currentTzOffsetSecs(),
+    ): List<FfiTriggeredReminder> = engine.evaluateThresholdReminders(islandId, nowMs, tzOffsetSecs)
+
+    fun getReminderPrefs(scopeId: String = "__global__"): FfiIslandReminderPrefs =
+        engine.getReminderPrefs(scopeId)
+
+    fun setReminderPrefs(
+        scopeId: String = "__global__",
+        enabled: Boolean,
+        quietStartMin: Int?,
+        quietEndMin: Int?,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        engine.setReminderPrefs(scopeId, enabled, quietStartMin, quietEndMin, nowMs)
+    }
+
+    fun listIslandReminders(islandId: String): List<FfiReminderSpecSummary> =
+        engine.listIslandReminders(islandId)
+
+    fun listReminderFireLog(islandId: String, limit: UInt = 20u): List<FfiReminderFireLogEntry> =
+        engine.listReminderFireLog(islandId, limit)
+
+    fun recordReminderFired(
+        dedupKey: String,
+        islandId: String,
+        reminderId: String,
+        firedAtMs: Long = System.currentTimeMillis(),
+        windowBucket: String,
+    ): Boolean = engine.recordReminderFired(dedupKey, islandId, reminderId, firedAtMs, windowBucket)
+
+    // --- v0.3.0 Blueprints (WS-E) ---
+
+    fun listGalleryTemplates(): List<FfiGalleryTemplateInfo> = engine.listGalleryTemplates()
+
+    fun encodeIslandBlueprint(
+        islandId: String,
+        gallerySlug: String? = null,
+        stripCrossIslandWrites: Boolean = true,
+    ): FfiEncodedBlueprint = engine.encodeIslandBlueprint(islandId, gallerySlug, stripCrossIslandWrites)
+
+    fun previewImportBlueprint(
+        payload: String,
+        locale: String = "zh-CN",
+        nowMs: Long = System.currentTimeMillis(),
+        tzOffsetSecs: Int = currentTzOffsetSecs(),
+    ): FfiBlueprintImportPreview = engine.previewImportBlueprint(payload, locale, nowMs, tzOffsetSecs)
+
+    fun commitImportBlueprint(
+        payload: String,
+        locale: String = "zh-CN",
+        nowMs: Long = System.currentTimeMillis(),
+        tzOffsetSecs: Int = currentTzOffsetSecs(),
+    ): FfiIslandSummary = engine.commitImportBlueprint(payload, locale, nowMs, tzOffsetSecs)
 
     fun close() {
         engine.close()

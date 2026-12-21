@@ -504,9 +504,60 @@ fun HolmRootApp(
 
             if (state.showRemindersSheet) {
                 RemindersSheet(
+                    engine = viewModel.engine,
                     keyStore = viewModel.engine.keyStore,
                     onRequestNotificationPermission = onRequestNotificationPermission,
                     onDismiss = { viewModel.setShowRemindersSheet(false) },
+                )
+            }
+
+            state.pendingBlueprintClone?.let { pending ->
+                AlertDialog(
+                    onDismissRequest = { viewModel.dismissBlueprintClone() },
+                    title = { Text(pending.preview.islandName) },
+                    text = {
+                        Text(
+                            buildString {
+                                append("ID: ${pending.preview.resolvedIslandId}")
+                                if (pending.preview.renamedDueToConflict) {
+                                    append(" (renamed)")
+                                }
+                                append("\nEntities: ${pending.preview.entityCount} · Views: ${pending.preview.viewCount} · Reminders: ${pending.preview.reminderCount}")
+                                append("\nSanitized blueprint: 0 personal records, all write grants stripped.")
+                            },
+                        )
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { viewModel.dismissBlueprintClone() }) {
+                            Text(stringResource(R.string.action_cancel))
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = { viewModel.commitBlueprintClone() },
+                            enabled = pending.preview.diagnostics.isEmpty(),
+                        ) {
+                            Text(stringResource(R.string.action_confirm))
+                        }
+                    },
+                )
+            }
+
+            state.pendingCrossIslandGrant?.let { grant ->
+                AlertDialog(
+                    onDismissRequest = { viewModel.dismissPendingCrossIslandGrant() },
+                    title = { Text("${grant.sourceIslandId} → ${grant.targetIslandId}") },
+                    text = { Text(grant.message) },
+                    dismissButton = {
+                        TextButton(onClick = { viewModel.dismissPendingCrossIslandGrant() }) {
+                            Text(stringResource(R.string.action_cancel))
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = { viewModel.allowPendingCrossIslandGrant() }) {
+                            Text(stringResource(R.string.action_confirm))
+                        }
+                    },
                 )
             }
 

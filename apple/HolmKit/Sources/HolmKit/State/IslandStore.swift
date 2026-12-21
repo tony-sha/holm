@@ -133,6 +133,10 @@ public final class IslandStore {
     public var onLocalMutated: (@MainActor () -> Void)?
     /// Invoked after a gesture or text-field interaction ends, so deferred sync hot-reloads can flush.
     public var onInteractionEnded: (@MainActor () -> Void)?
+    /// Invoked when an action emits `ActionStep::NavigateIsland` (read-only cross-island jump).
+    public var onCrossIslandNavigate: (@MainActor (_ target: CrossIslandNavigationTarget) -> Void)?
+    /// Invoked when a cross-island write/dispatch step requires explicit user authorization.
+    public var onCrossIslandGrantRequired: (@MainActor (_ request: CrossIslandGrantRequest) -> Void)?
 
     public init(
         engine: HolmEngineService,
@@ -619,6 +623,28 @@ public final class IslandStore {
             }
             guard self.currentIslandId == islandId else { return }
 
+            for step in outcome.crossIslandOutcomes {
+                if case let .grantRequired(capability, fieldNames, actionId, message) = step.status {
+                    let sourceName = islands.first(where: { $0.islandId == islandId })?.name ?? islandId
+                    let targetName = islands.first(where: { $0.islandId == step.targetIslandId })?.name ?? step.targetIslandId
+                    onCrossIslandGrantRequired?(
+                        CrossIslandGrantRequest(
+                            sourceIslandId: islandId,
+                            sourceIslandName: sourceName,
+                            targetIslandId: step.targetIslandId,
+                            targetIslandName: targetName,
+                            capability: capability,
+                            targetEntityOrAction: actionId ?? step.targetEntityOrAction,
+                            fieldNames: fieldNames,
+                            message: message
+                        )
+                    )
+                }
+            }
+            if let crossNav = outcome.crossIslandNav {
+                onCrossIslandNavigate?(crossNav)
+            }
+
             if let updatedState = outcome.viewState {
                 viewState = updatedState
             }
@@ -716,6 +742,12 @@ public final class IslandStore {
                 }
             }
         }
+    }
+
+    /// Loads and pushes a route destination onto the current island's navigation stack.
+    public func pushDestination(_ destination: RouteDestination) async {
+        guard let islandId = currentIslandId else { return }
+        await handleNavigation(.push(viewId: destination.viewId, params: destination.params), for: islandId)
     }
 
     private func handleNavigation(_ nav: NavigationEffect, for islandId: String) async {

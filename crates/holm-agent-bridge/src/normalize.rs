@@ -1730,6 +1730,21 @@ fn normalize_json_inner(value: &mut Value, ctx: &NormalizeContext<'_>, log: &mut
 
     normalize_top_level_shape_output(root, log);
 
+    if let Some(theme_val) = root.get_mut("theme") {
+        for edit in crate::theme_normalize::normalize_theme_object(theme_val) {
+            log.apply(
+                "normalize_theme_field",
+                &join_key("theme", edit.field),
+                "raw_theme_token",
+                if edit.to == "<removed>" {
+                    "removed_unsafe_accent"
+                } else {
+                    "canonical_theme_token"
+                },
+            );
+        }
+    }
+
     normalize_schema_and_state_in_ir(root, log);
     // Run schema-critical action-step wrapper unwrapping before query/action expression punctuation
     // normalization so hitting MAX_REPAIRS_PER_ROUND on cosmetic expr edits never leaves a
@@ -3090,6 +3105,24 @@ fn normalize_patch_op(
 
     let op_name = obj.get("op").and_then(Value::as_str).map(str::to_owned);
     match op_name.as_deref() {
+        Some("meta.update") => {
+            if let Some(Value::Object(patch)) = obj.get_mut("patch") {
+                if let Some(theme_val) = patch.get_mut("theme") {
+                    for edit in crate::theme_normalize::normalize_theme_object(theme_val) {
+                        log.apply(
+                            "normalize_theme_field",
+                            &join_key(&join_key(path, "patch.theme"), edit.field),
+                            "raw_theme_token",
+                            if edit.to == "<removed>" {
+                                "removed_unsafe_accent"
+                            } else {
+                                "canonical_theme_token"
+                            },
+                        );
+                    }
+                }
+            }
+        }
         Some("ui.update_node") => {
             if !obj.contains_key("props_patch") {
                 for alias in PROPS_PATCH_ALIASES {

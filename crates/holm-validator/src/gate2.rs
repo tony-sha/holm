@@ -8,7 +8,9 @@ use holm_ir::{
     ActionBinding, ActionDef, ActionStep, BucketFillSpec, FieldType, IslandIr, QuerySpec, ViewNode,
     ViewNodeKind,
 };
-use holm_runtime::{query_output_columns, topological_query_order, RuntimeError};
+use holm_runtime::{
+    query_output_columns, topological_query_order, validate_reminders, RuntimeError,
+};
 
 use crate::diagnostic::DiagnosticError;
 
@@ -130,6 +132,18 @@ pub fn run_gate2(
             }
         }
     }
+
+    // 7. Declarative local reminders validation (WS-C).
+    for err in validate_reminders(candidate_ir) {
+        errors.push(DiagnosticError::sanitized(
+            2,
+            err.path,
+            err.code,
+            err.expected,
+            err.actual,
+            err.hint,
+        ));
+    }
 }
 
 fn validate_query_gate2(
@@ -140,6 +154,54 @@ fn validate_query_gate2(
     errors: &mut Vec<DiagnosticError>,
 ) {
     let base_path = format!("queries.{qid}");
+    if let Some(ref source_id) = spec.source_island_id {
+        if source_id.trim().is_empty() {
+            errors.push(DiagnosticError::sanitized(
+                2,
+                format!("{base_path}.source_island_id"),
+                "cross_island_invalid_target",
+                "non-empty target island id",
+                "empty",
+                "Provide a valid target `source_island_id` for cross-island queries",
+            ));
+            return;
+        }
+        if source_id == &ir.meta.island_id {
+            errors.push(DiagnosticError::sanitized(
+                2,
+                format!("{base_path}.source_island_id"),
+                "cross_island_self_reference",
+                "different island id",
+                source_id.clone(),
+                "Cross-island queries cannot reference the current island itself",
+            ));
+            return;
+        }
+        // Check chaining: disallow depending on another cross-island query (max hop = 1).
+        for (col, agg_raw) in &spec.aggregate {
+            let path = format!("{base_path}.aggregate.{col}");
+            if let Some(analysis) = check_expr_str(&path, agg_raw, EvalLevel::Group, errors) {
+                for (dep, _col) in &analysis.queries {
+                    if ir
+                        .queries
+                        .get(dep)
+                        .is_some_and(|q| q.source_island_id.is_some())
+                    {
+                        errors.push(DiagnosticError::sanitized(
+                            2,
+                            path.clone(),
+                            "cross_island_depth_exceeded",
+                            "local query or direct cross-island query",
+                            dep.clone(),
+                            "Cross-island queries cannot chain on another cross-island query",
+                        ));
+                    }
+                }
+            }
+        }
+        // Cross-island entity schema is resolved lazily at runtime with graceful degradation.
+        return;
+    }
     let Some(entity_spec) = ir.schema.entities.get(&spec.entity) else {
         errors.push(DiagnosticError::sanitized(
             2,
@@ -691,10 +753,164 @@ fn validate_action_steps_gate2(
                 }
             }
             ActionStep::Dismiss | ActionStep::Haptic { .. } => {}
-            // Cross-island static checks (self-reference / depth) land in WS-B.
-            ActionStep::NavigateIsland { .. }
-            | ActionStep::DispatchIslandAction { .. }
-            | ActionStep::InsertCrossIslandRecord { .. } => {}
+            ActionStep::NavigateIsland {
+                target_island_id,
+                params,
+                ..
+            } => {
+                if target_island_id.trim().is_empty() {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{step_path}.target_island_id"),
+                        "cross_island_invalid_target",
+                        "non-empty target island id",
+                        "empty",
+                        "Set `target_island_id` to another island's id",
+                    ));
+                } else if target_island_id == &ir.meta.island_id {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{step_path}.target_island_id"),
+                        "cross_island_self_reference",
+                        "different island id",
+                        target_island_id.clone(),
+                        "Use `navigate` instead of `navigate_island` for the current island",
+                    ));
+                }
+                for (k, expr_str) in params {
+                    if let Some(analysis) = check_expr_str(
+                        &format!("{step_path}.params.{k}"),
+                        expr_str,
+                        EvalLevel::Row,
+                        errors,
+                    ) {
+                        req_args.extend(analysis.arg_keys.iter().cloned());
+                        form_keys.extend(analysis.form_keys.iter().cloned());
+                        check_analysis_refs(
+                            &format!("{step_path}.params.{k}"),
+                            &analysis,
+                            ir,
+                            query_cols,
+                            None,
+                            true,
+                            true,
+                            errors,
+                        );
+                    }
+                }
+            }
+            ActionStep::DispatchIslandAction {
+                target_island_id,
+                action_id,
+                args,
+            } => {
+                if target_island_id.trim().is_empty() {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{step_path}.target_island_id"),
+                        "cross_island_invalid_target",
+                        "non-empty target island id",
+                        "empty",
+                        "Set `target_island_id` to another island's id",
+                    ));
+                } else if target_island_id == &ir.meta.island_id {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{step_path}.target_island_id"),
+                        "cross_island_self_reference",
+                        "different island id",
+                        target_island_id.clone(),
+                        "Cross-island action dispatch cannot target the current island",
+                    ));
+                }
+                if action_id.trim().is_empty() {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{step_path}.action_id"),
+                        "cross_island_missing_action",
+                        "non-empty target action id",
+                        "empty",
+                        "Specify the target action id on the target island",
+                    ));
+                }
+                for (k, expr_str) in args {
+                    if let Some(analysis) = check_expr_str(
+                        &format!("{step_path}.args.{k}"),
+                        expr_str,
+                        EvalLevel::Row,
+                        errors,
+                    ) {
+                        req_args.extend(analysis.arg_keys.iter().cloned());
+                        form_keys.extend(analysis.form_keys.iter().cloned());
+                        check_analysis_refs(
+                            &format!("{step_path}.args.{k}"),
+                            &analysis,
+                            ir,
+                            query_cols,
+                            None,
+                            true,
+                            true,
+                            errors,
+                        );
+                    }
+                }
+            }
+            ActionStep::InsertCrossIslandRecord {
+                target_island_id,
+                entity,
+                data,
+            } => {
+                if target_island_id.trim().is_empty() {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{step_path}.target_island_id"),
+                        "cross_island_invalid_target",
+                        "non-empty target island id",
+                        "empty",
+                        "Set `target_island_id` to another island's id",
+                    ));
+                } else if target_island_id == &ir.meta.island_id {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{step_path}.target_island_id"),
+                        "cross_island_self_reference",
+                        "different island id",
+                        target_island_id.clone(),
+                        "Use `insert_record` instead of `insert_cross_island_record` for the current island",
+                    ));
+                }
+                if entity.trim().is_empty() {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{step_path}.entity"),
+                        "cross_island_missing_entity",
+                        "non-empty target entity id",
+                        "empty",
+                        "Specify the target entity id on the target island",
+                    ));
+                }
+                for (field_name, expr_str) in data {
+                    if let Some(analysis) = check_expr_str(
+                        &format!("{step_path}.data.{field_name}"),
+                        expr_str,
+                        EvalLevel::Row,
+                        errors,
+                    ) {
+                        req_args.extend(analysis.arg_keys.iter().cloned());
+                        form_keys.extend(analysis.form_keys.iter().cloned());
+                        check_analysis_refs(
+                            &format!("{step_path}.data.{field_name}"),
+                            &analysis,
+                            ir,
+                            query_cols,
+                            None,
+                            true,
+                            true,
+                            errors,
+                        );
+                    }
+                }
+            }
         }
     }
 }

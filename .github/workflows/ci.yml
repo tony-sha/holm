@@ -51,6 +51,9 @@ jobs:
       - name: Run Rust workspace tests
         run: cargo test --workspace
 
+      - name: Verify gallery template HTML drift check
+        run: cargo test -p holm-html --test blueprint_tests
+
   apple-macos-ci:
     name: Apple Swift Tests & macOS Build
     runs-on: macos-latest

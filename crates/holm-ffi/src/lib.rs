@@ -4,12 +4,16 @@
 
 uniffi::setup_scaffolding!();
 
+pub mod archipelago;
+pub mod blueprint;
 pub mod error;
 pub mod html;
 pub mod import;
 pub mod memory;
 pub mod model_hub;
+pub mod reminders;
 pub mod sync;
+pub mod theme;
 pub mod types;
 
 use std::collections::HashMap;
@@ -26,12 +30,16 @@ use holm_runtime::{
 use holm_storage::HolmStorage;
 use holm_validator::{validate_candidate, validate_rollback, DiagnosticError};
 
+pub use archipelago::*;
+pub use blueprint::*;
 pub use error::HolmFfiError;
 pub use html::*;
 pub use import::*;
 pub use memory::*;
 pub use model_hub::*;
+pub use reminders::*;
 pub use sync::*;
+pub use theme::*;
 pub use types::*;
 
 /// Thread-safe, purely synchronous Holm engine exposed across UniFFI to Swift and Kotlin.

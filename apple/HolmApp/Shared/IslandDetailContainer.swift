@@ -342,10 +342,16 @@ public struct IslandDetailContainer: View {
         .onChange(of: shouldBlockPreviewPointToEdit, initial: true) { _, isBlocked in
             appModel.pointToEdit.setPreviewBlocked(isBlocked)
         }
-        .onChange(of: appModel.store.currentIslandId) { _, _ in
+        .onChange(of: appModel.store.currentIslandId) { _, newId in
             appModel.pointToEdit.exitSelectionMode(clearSelection: true)
             appModel.pointToEdit.releaseCommitted()
+            if let newId {
+                Task { await appModel.refreshActiveTheme(for: newId) }
+            } else {
+                appModel.activeThemeSpec = .default
+            }
         }
+        .holmTheme(appModel.activeThemeSpec)
         .onChange(of: appModel.isPointToEditModalBlocked, initial: true) { _, isBlocked in
             appModel.pointToEdit.setModalBlocked(isBlocked)
         }
@@ -429,6 +435,7 @@ public struct IslandDetailContainer: View {
                     islandName: displayName,
                     islandId: islandId,
                     preferredLocaleTag: appModel.appLanguage.resolvedCode(),
+                    blueprintData: appModel.currentIslandBlueprintData,
                     handlers: appModel.makeShareExportHandlers(for: islandId)
                 ) {
                     appModel.isShareExportPresented = false
@@ -436,6 +443,76 @@ public struct IslandDetailContainer: View {
                 #if os(macOS)
                 .frame(minWidth: 540, minHeight: 460)
                 #endif
+            }
+        }
+        .sheet(isPresented: $appModel.isThemeStudioPresented) {
+            let displayName = appModel.store.currentIslandSummary
+                .map { SeedLocalizationOverlay.localizedSummary($0, language: appModel.appLanguage).name }
+                ?? (appModel.store.currentIslandId ?? "Holm")
+            ThemeStudioView(
+                islandName: displayName,
+                initialTheme: appModel.activeThemeSpec,
+                onSave: { spec in
+                    try await appModel.saveActiveTheme(spec)
+                }
+            )
+        }
+        .sheet(isPresented: $appModel.isRemindersPresented) {
+            let currentId = appModel.store.currentIslandId
+            let displayName = appModel.store.currentIslandSummary
+                .map { SeedLocalizationOverlay.localizedSummary($0, language: appModel.appLanguage).name }
+            ReminderSettingsView(
+                engine: appModel.engineService,
+                scheduler: appModel.reminderScheduler,
+                islandId: currentId,
+                islandName: displayName,
+                language: appModel.appLanguage
+            ) {
+                appModel.isRemindersPresented = false
+            }
+        }
+        .sheet(isPresented: $appModel.isCrossIslandGrantsPresented) {
+            let names = Dictionary(
+                uniqueKeysWithValues: appModel.store.islands.map {
+                    ($0.islandId, SeedLocalizationOverlay.localizedSummary($0, language: appModel.appLanguage).name)
+                }
+            )
+            CrossIslandGrantsView(
+                grants: appModel.crossIslandGrants,
+                islandNames: names,
+                onToggleGrant: { grant, enabled in
+                    Task { await appModel.toggleCrossIslandGrant(grant, enabled: enabled) }
+                },
+                onClose: {
+                    appModel.isCrossIslandGrantsPresented = false
+                }
+            )
+        }
+        .sheet(item: $appModel.pendingCrossIslandGrantRequest) { request in
+            CrossIslandGrantPromptSheet(
+                request: request,
+                onAllow: {
+                    Task { await appModel.allowPendingCrossIslandGrant() }
+                },
+                onDeny: {
+                    appModel.pendingCrossIslandGrantRequest = nil
+                }
+            )
+        }
+        .sheet(isPresented: $appModel.isBlueprintClonePreviewPresented) {
+            if let preview = appModel.pendingBlueprintPreview {
+                BlueprintClonePreviewView(
+                    preview: preview.info,
+                    isEnglish: appModel.appLanguage.isEnglish(),
+                    onConfirm: {
+                        Task { await appModel.commitPendingBlueprintClone() }
+                    },
+                    onCancel: {
+                        appModel.isBlueprintClonePreviewPresented = false
+                        appModel.pendingBlueprintPayload = nil
+                        appModel.pendingBlueprintPreview = nil
+                    }
+                )
             }
         }
         .sheet(isPresented: $appModel.isBatchImportPresented) {

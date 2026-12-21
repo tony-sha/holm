@@ -1225,6 +1225,191 @@ public actor PreviewMockEngineClient: HolmEngineClient {
         return restored
     }
 
+    // MARK: - v0.3.0 Stateful Mocks (Archipelago / Reminders / Theme / Blueprints)
+
+    private var themesByIsland: [String: HolmThemeSpec] = [:]
+    private var grantsByKey: [String: CrossIslandGrantRecord] = [:]
+    private var reminderPrefsByScope: [String: IslandReminderPrefs] = [:]
+    private var reminderFireLog: [ReminderFireLogRecord] = []
+
+    public func listCrossIslandGrants(sourceIslandId: String?) async throws -> [CrossIslandGrantRecord] {
+        let all = Array(grantsByKey.values).sorted { $0.id < $1.id }
+        guard let sourceIslandId else { return all }
+        return all.filter { $0.sourceIslandId == sourceIslandId }
+    }
+
+    public func setCrossIslandGrant(
+        sourceIslandId: String,
+        targetIslandId: String,
+        capability: CrossIslandCapability,
+        enabled: Bool,
+        note: String?
+    ) async throws {
+        guard sourceIslandId != targetIslandId else {
+            throw HolmEngineError.invalidInput("不能向小岛自身授予跨岛写权限")
+        }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let key = "\(sourceIslandId)->\(targetIslandId):\(capability.rawValue)"
+        let existing = grantsByKey[key]
+        grantsByKey[key] = CrossIslandGrantRecord(
+            sourceIslandId: sourceIslandId,
+            targetIslandId: targetIslandId,
+            capability: capability,
+            grantedAtMs: existing?.grantedAtMs ?? nowMs,
+            revokedAtMs: enabled ? nil : nowMs,
+            note: note ?? existing?.note
+        )
+    }
+
+    public func listIslandSchemaSummary(islandId: String) async throws -> IslandSchemaBrief {
+        guard let island = islands.first(where: { $0.islandId == islandId }) else {
+            throw HolmEngineError.islandNotFound(islandId)
+        }
+        return IslandSchemaBrief(islandId: island.islandId, name: island.name)
+    }
+
+    public func computeReminderSchedule(
+        nowMs: Int64,
+        tzOffsetSecs: Int32,
+        horizonDays: UInt32
+    ) async throws -> [ScheduledReminder] { [] }
+
+    public func evaluateThresholdReminders(
+        islandId: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> [TriggeredReminder] { [] }
+
+    public func getReminderPrefs(scopeId: String) async throws -> IslandReminderPrefs {
+        reminderPrefsByScope[scopeId] ?? IslandReminderPrefs(scopeId: scopeId, enabled: true)
+    }
+
+    public func setReminderPrefs(
+        scopeId: String,
+        enabled: Bool,
+        quietStartMin: Int32?,
+        quietEndMin: Int32?,
+        nowMs: Int64
+    ) async throws {
+        reminderPrefsByScope[scopeId] = IslandReminderPrefs(
+            scopeId: scopeId,
+            enabled: enabled,
+            quietStartMin: quietStartMin,
+            quietEndMin: quietEndMin,
+            updatedAtMs: nowMs
+        )
+    }
+
+    public func listIslandReminders(islandId: String) async throws -> [ReminderSpecSummary] { [] }
+
+    public func listReminderFireLog(islandId: String, limit: UInt32) async throws -> [ReminderFireLogRecord] {
+        Array(reminderFireLog.filter { $0.islandId == islandId }.prefix(Int(limit)))
+    }
+
+    public func recordReminderFired(
+        dedupKey: String,
+        islandId: String,
+        reminderId: String,
+        firedAtMs: Int64,
+        windowBucket: String
+    ) async throws -> Bool {
+        if reminderFireLog.contains(where: { $0.dedupKey == dedupKey }) {
+            return false
+        }
+        reminderFireLog.insert(
+            ReminderFireLogRecord(
+                dedupKey: dedupKey,
+                islandId: islandId,
+                reminderId: reminderId,
+                firedAtMs: firedAtMs,
+                windowBucket: windowBucket
+            ),
+            at: 0
+        )
+        return true
+    }
+
+    public func listGalleryTemplates() async throws -> [GalleryTemplateInfo] {
+        [
+            GalleryTemplateInfo(slug: "caffeine_rhythm", style: "bento_glass", accent: "amber", zhName: "咖啡因节律", enName: "Caffeine Rhythm"),
+            GalleryTemplateInfo(slug: "reading_notes", style: "editorial_paper", accent: "brown", zhName: "纸墨读书志", enName: "Reading Notes"),
+            GalleryTemplateInfo(slug: "monthly_budget", style: "swiss_brutal", accent: "orange", zhName: "波普月度预算", enName: "Monthly Budget"),
+            GalleryTemplateInfo(slug: "fitness_pr", style: "cyber_telemetry", accent: "cyan", zhName: "暗夜健身 PR", enName: "Fitness PR"),
+            GalleryTemplateInfo(slug: "minimal_habits", style: "eink_mono", accent: "gray", zhName: "墨水极简习惯", enName: "Minimal Habits"),
+            GalleryTemplateInfo(slug: "sub_manager", style: "native", accent: "blue", zhName: "订阅管家", enName: "Subscription Manager"),
+        ]
+    }
+
+    public func encodeIslandBlueprint(
+        islandId: String,
+        gallerySlug: String?,
+        stripCrossIslandWrites: Bool
+    ) async throws -> EncodedBlueprintBundle {
+        guard let island = islands.first(where: { $0.islandId == islandId }) else {
+            throw HolmEngineError.islandNotFound(islandId)
+        }
+        let slug = gallerySlug ?? islandId
+        let link = "holm://gallery?slug=\(slug)"
+        let theme = themesByIsland[islandId] ?? .default
+        let style = BlueprintThemeStyle(rawValue: theme.style.rawValue) ?? .native
+        return EncodedBlueprintBundle(
+            tier: gallerySlug != nil ? .tier1Gallery : .tier2CompactQr,
+            islandId: island.islandId,
+            islandName: island.name,
+            themeStyle: style,
+            accent: theme.accent ?? island.accent,
+            qrPayload: link,
+            clipboardPayload: link,
+            uriByteLen: UInt64(link.utf8.count),
+            compressedByteLen: UInt64(link.utf8.count),
+            uncompressedByteLen: UInt64(link.utf8.count)
+        )
+    }
+
+    public func previewImportBlueprint(
+        payload: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> BlueprintImportPreviewResult {
+        throw HolmEngineError.coreFailure("预览模式暂不支持解析外部蓝图")
+    }
+
+    public func commitImportBlueprint(
+        payload: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> IslandSummary {
+        throw HolmEngineError.coreFailure("预览模式暂不支持克隆外部蓝图")
+    }
+
+    public func getIslandTheme(islandId: String) async throws -> HolmThemeSpec {
+        themesByIsland[islandId] ?? .default
+    }
+
+    public func setIslandTheme(
+        islandId: String,
+        theme: HolmThemeSpec,
+        nowMs: Int64
+    ) async throws -> RevisionInfo {
+        guard let island = islands.first(where: { $0.islandId == islandId }) else {
+            throw HolmEngineError.islandNotFound(islandId)
+        }
+        themesByIsland[islandId] = theme
+        let rev = RevisionInfo(
+            revId: "rev_theme_\(nowMs)",
+            islandId: islandId,
+            parentRevId: island.headRevId,
+            schemaRev: island.schemaRev,
+            summary: "更新主题为 \(theme.style.rawValue)",
+            createdAtMs: nowMs,
+            isHead: true
+        )
+        var revs = revisionsByIsland[islandId] ?? []
+        revs.insert(rev, at: 0)
+        revisionsByIsland[islandId] = revs
+        return rev
+    }
+
     // MARK: - Arena Builders
 
     private func nextSeq() -> UInt64 {

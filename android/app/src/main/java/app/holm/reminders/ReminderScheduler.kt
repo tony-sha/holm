@@ -151,8 +151,22 @@ class ReminderBootReceiver : BroadcastReceiver() {
             action == Intent.ACTION_TIMEZONE_CHANGED ||
             action == Intent.ACTION_TIME_CHANGED
         ) {
-            // Re-ensures channel and triggers reconcile once v0.3.0 core reminder FFI is wired.
             ReminderScheduler.ensureNotificationChannel(context)
+            val app = context.applicationContext as? app.holm.HolmApplication ?: return
+            runCatching {
+                val items = app.engine.computeReminderSchedule()
+                    .map { item ->
+                        ReminderPlanItem(
+                            dedupKey = item.dedupKey,
+                            islandId = item.islandId,
+                            viewId = item.targetViewId,
+                            title = item.title,
+                            body = item.body,
+                            triggerAtMs = item.fireAtMs,
+                        )
+                    }
+                ReminderScheduler.reconcilePlan(context, items)
+            }
         }
     }
 }

@@ -2,10 +2,9 @@
 //! and Gate 1–3 validated blueprint import orchestration.
 
 use holm_html::blueprint::{
-    commit_import_blueprint as core_commit_import_blueprint,
-    encode_stored_island_blueprint,
-    preview_import_blueprint as core_preview_import_blueprint,
-    BlueprintTier, EncodedBlueprint, GALLERY_TEMPLATES,
+    commit_import_blueprint as core_commit_import_blueprint, encode_stored_island_blueprint,
+    preview_import_blueprint as core_preview_import_blueprint, BlueprintTier, EncodedBlueprint,
+    GALLERY_TEMPLATES,
 };
 use holm_html::HtmlLocale;
 

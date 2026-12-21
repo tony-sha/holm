@@ -22,6 +22,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.holm_ffi.FfiActionBinding
+import uniffi.holm_ffi.FfiBlueprintImportPreview
+import uniffi.holm_ffi.FfiCrossIslandCapability
+import uniffi.holm_ffi.FfiCrossIslandStepStatus
 import uniffi.holm_ffi.FfiHolmValue
 import uniffi.holm_ffi.FfiHtmlExportMode
 import uniffi.holm_ffi.FfiImportPreview
@@ -30,6 +33,17 @@ import uniffi.holm_ffi.FfiIslandSnapshot
 import uniffi.holm_ffi.FfiIslandSummary
 import uniffi.holm_ffi.FfiNavigationInstruction
 import uniffi.holm_ffi.FfiRevisionInfo
+import uniffi.holm_ffi.FfiThemeBanner
+import uniffi.holm_ffi.FfiThemeDensity
+import uniffi.holm_ffi.FfiThemeSpec
+import uniffi.holm_ffi.FfiThemeStyle
+import uniffi.holm_ffi.FfiThemeSurface
+import uniffi.holm_ffi.FfiThemeTypography
+import app.holm.theme.BannerStyle
+import app.holm.theme.DensityKnob
+import app.holm.theme.SurfaceKnob
+import app.holm.theme.ThemeStyle
+import app.holm.theme.TypographyKnob
 
 data class UndoTicket(
     val islandId: String,
@@ -47,6 +61,93 @@ data class PendingImportFile(
     val preview: FfiImportPreview,
 )
 
+data class PendingBlueprintClone(
+    val payload: String,
+    val preview: FfiBlueprintImportPreview,
+)
+
+data class PendingCrossIslandGrant(
+    val sourceIslandId: String,
+    val targetIslandId: String,
+    val capability: FfiCrossIslandCapability,
+    val message: String,
+    val note: String?,
+)
+
+private fun FfiThemeSpec.toKotlin(): HolmThemeSpec = HolmThemeSpec(
+    style = when (style) {
+        FfiThemeStyle.NATIVE -> ThemeStyle.NATIVE
+        FfiThemeStyle.EDITORIAL_PAPER -> ThemeStyle.EDITORIAL_PAPER
+        FfiThemeStyle.SWISS_BRUTAL -> ThemeStyle.SWISS_BRUTAL
+        FfiThemeStyle.CYBER_TELEMETRY -> ThemeStyle.CYBER_TELEMETRY
+        FfiThemeStyle.BENTO_GLASS -> ThemeStyle.BENTO_GLASS
+        FfiThemeStyle.EINK_MONO -> ThemeStyle.EINK_MONO
+    },
+    accent = accent,
+    surface = when (surface) {
+        FfiThemeSurface.AUTO -> SurfaceKnob.AUTO
+        FfiThemeSurface.CLEAN -> SurfaceKnob.CLEAN
+        FfiThemeSurface.TEXTURED -> SurfaceKnob.TEXTURED
+        FfiThemeSurface.GLASS -> SurfaceKnob.GLASS
+        FfiThemeSurface.FLAT -> SurfaceKnob.FLAT
+    },
+    typography = when (typography) {
+        FfiThemeTypography.AUTO -> TypographyKnob.AUTO
+        FfiThemeTypography.SANS -> TypographyKnob.SANS
+        FfiThemeTypography.SERIF -> TypographyKnob.SERIF
+        FfiThemeTypography.MONO -> TypographyKnob.MONO
+        FfiThemeTypography.ROUNDED -> TypographyKnob.ROUNDED
+    },
+    density = when (density) {
+        FfiThemeDensity.COMFORTABLE -> DensityKnob.COMFORTABLE
+        FfiThemeDensity.COMPACT -> DensityKnob.COMPACT
+    },
+    banner = when (banner) {
+        FfiThemeBanner.NONE -> BannerStyle.NONE
+        FfiThemeBanner.HORIZON -> BannerStyle.HORIZON
+        FfiThemeBanner.GRID -> BannerStyle.GRID
+        FfiThemeBanner.DOTS -> BannerStyle.DOTS
+        FfiThemeBanner.WASH -> BannerStyle.WASH
+    },
+)
+
+private fun HolmThemeSpec.toFfi(): FfiThemeSpec = FfiThemeSpec(
+    style = when (style) {
+        ThemeStyle.NATIVE -> FfiThemeStyle.NATIVE
+        ThemeStyle.EDITORIAL_PAPER -> FfiThemeStyle.EDITORIAL_PAPER
+        ThemeStyle.SWISS_BRUTAL -> FfiThemeStyle.SWISS_BRUTAL
+        ThemeStyle.CYBER_TELEMETRY -> FfiThemeStyle.CYBER_TELEMETRY
+        ThemeStyle.BENTO_GLASS -> FfiThemeStyle.BENTO_GLASS
+        ThemeStyle.EINK_MONO -> FfiThemeStyle.EINK_MONO
+    },
+    accent = if (style == ThemeStyle.EINK_MONO) null else accent,
+    surface = when (surface) {
+        SurfaceKnob.AUTO -> FfiThemeSurface.AUTO
+        SurfaceKnob.CLEAN -> FfiThemeSurface.CLEAN
+        SurfaceKnob.TEXTURED -> FfiThemeSurface.TEXTURED
+        SurfaceKnob.GLASS -> FfiThemeSurface.GLASS
+        SurfaceKnob.FLAT -> FfiThemeSurface.FLAT
+    },
+    typography = when (typography) {
+        TypographyKnob.AUTO -> FfiThemeTypography.AUTO
+        TypographyKnob.SANS -> FfiThemeTypography.SANS
+        TypographyKnob.SERIF -> FfiThemeTypography.SERIF
+        TypographyKnob.MONO -> FfiThemeTypography.MONO
+        TypographyKnob.ROUNDED -> FfiThemeTypography.ROUNDED
+    },
+    density = when (density) {
+        DensityKnob.COMFORTABLE -> FfiThemeDensity.COMFORTABLE
+        DensityKnob.COMPACT -> FfiThemeDensity.COMPACT
+    },
+    banner = when (banner) {
+        BannerStyle.NONE -> FfiThemeBanner.NONE
+        BannerStyle.HORIZON -> FfiThemeBanner.HORIZON
+        BannerStyle.GRID -> FfiThemeBanner.GRID
+        BannerStyle.DOTS -> FfiThemeBanner.DOTS
+        BannerStyle.WASH -> FfiThemeBanner.WASH
+    },
+)
+
 data class HolmUiState(
     val islands: List<FfiIslandSummary> = emptyList(),
     val activeIslandId: String? = null,
@@ -58,6 +159,8 @@ data class HolmUiState(
     val previewThemeSpec: HolmThemeSpec? = null,
     val revisions: List<FfiRevisionInfo> = emptyList(),
     val pendingImport: PendingImportFile? = null,
+    val pendingBlueprintClone: PendingBlueprintClone? = null,
+    val pendingCrossIslandGrant: PendingCrossIslandGrant? = null,
     val undoTicket: UndoTicket? = null,
     val bannerMessage: String? = null,
     val errorMessage: String? = null,
@@ -105,14 +208,16 @@ class HolmViewModel(
             val currentId = selectIslandId
                 ?: _state.value.activeIslandId?.takeIf { id -> list.any { it.islandId == id } }
                 ?: list.firstOrNull()?.islandId
-            val effectiveThemeJson = currentId?.let { engine.keyStore.getIslandThemeJson(it) }
-                ?: engine.keyStore.getGlobalThemeJson()
+            val effectiveTheme = currentId?.let { id ->
+                runCatching { engine.getIslandTheme(id).toKotlin() }.getOrNull()
+                    ?: HolmThemeSpec.fromJson(engine.keyStore.getIslandThemeJson(id))
+            } ?: HolmThemeSpec.fromJson(engine.keyStore.getGlobalThemeJson())
 
             _state.update {
                 it.copy(
                     islands = list,
                     activeIslandId = currentId,
-                    themeSpec = HolmThemeSpec.fromJson(effectiveThemeJson),
+                    themeSpec = effectiveTheme,
                 )
             }
             if (currentId != null) {
@@ -142,15 +247,25 @@ class HolmViewModel(
     }
 
     fun selectIsland(islandId: String, viewId: String = "home") {
-        val themeJson = engine.keyStore.getIslandThemeJson(islandId) ?: engine.keyStore.getGlobalThemeJson()
+        val localTheme = HolmThemeSpec.fromJson(
+            engine.keyStore.getIslandThemeJson(islandId) ?: engine.keyStore.getGlobalThemeJson(),
+        )
         _state.update {
             it.copy(
                 activeIslandId = islandId,
                 viewState = emptyMap(),
                 fieldErrors = emptyMap(),
-                themeSpec = HolmThemeSpec.fromJson(themeJson),
+                themeSpec = localTheme,
                 previewThemeSpec = null,
             )
+        }
+        viewModelScope.launch {
+            val coreTheme = withContext(Dispatchers.IO) {
+                runCatching { engine.getIslandTheme(islandId).toKotlin() }.getOrNull()
+            }
+            if (coreTheme != null && _state.value.activeIslandId == islandId) {
+                _state.update { it.copy(themeSpec = coreTheme) }
+            }
         }
         loadSnapshot(islandId, RouteEntry(viewId), resetStack = true)
     }
@@ -275,6 +390,32 @@ class HolmViewModel(
                         loadSnapshot(islandId, newStack.last(), resetStack = false)
                     }
                 }
+
+                // Archipelago cross-island grant prompt & read-only deep-link navigation.
+                for (step in outcome.crossIslandOutcomes) {
+                    val st = step.status
+                    if (st is FfiCrossIslandStepStatus.GrantRequired) {
+                        _state.update {
+                            it.copy(
+                                pendingCrossIslandGrant = PendingCrossIslandGrant(
+                                    sourceIslandId = islandId,
+                                    targetIslandId = step.targetIslandId,
+                                    capability = st.capability,
+                                    message = st.message,
+                                    note = st.actionId ?: step.targetEntityOrAction,
+                                ),
+                            )
+                        }
+                        break
+                    }
+                }
+                outcome.crossIslandNav?.let { nav ->
+                    if (_state.value.islands.any { it.islandId == nav.targetIslandId }) {
+                        selectIsland(nav.targetIslandId, nav.viewId ?: "home")
+                    } else {
+                        _state.update { it.copy(bannerMessage = "Target island '${nav.targetIslandId}' not found") }
+                    }
+                }
             }
         }
     }
@@ -338,11 +479,6 @@ class HolmViewModel(
     fun applyTheme(spec: HolmThemeSpec) {
         val json = spec.toJson()
         val activeId = _state.value.activeIslandId
-        if (activeId != null) {
-            engine.keyStore.saveIslandThemeJson(activeId, json)
-        } else {
-            engine.keyStore.saveGlobalThemeJson(json)
-        }
         _state.update {
             it.copy(
                 themeSpec = spec,
@@ -350,6 +486,47 @@ class HolmViewModel(
                 showThemeSheet = false,
             )
         }
+        viewModelScope.launch {
+            if (activeId != null) {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching { engine.setIslandTheme(activeId, spec.toFfi()) }
+                }
+                res.onFailure { err ->
+                    _state.update { it.copy(errorMessage = err.message) }
+                }
+                engine.keyStore.saveIslandThemeJson(activeId, json)
+            } else {
+                engine.keyStore.saveGlobalThemeJson(json)
+            }
+        }
+    }
+
+    // --- Archipelago Grant Prompt ---
+    fun allowPendingCrossIslandGrant() {
+        val req = _state.value.pendingCrossIslandGrant ?: return
+        _state.update { it.copy(pendingCrossIslandGrant = null) }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    engine.setCrossIslandGrant(
+                        sourceIslandId = req.sourceIslandId,
+                        targetIslandId = req.targetIslandId,
+                        capability = req.capability,
+                        enabled = true,
+                        note = req.note,
+                    )
+                }
+            }
+            res.onSuccess {
+                _state.update { it.copy(bannerMessage = "Cross-island permission granted") }
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun dismissPendingCrossIslandGrant() {
+        _state.update { it.copy(pendingCrossIslandGrant = null) }
     }
 
     // --- Shaper ---
@@ -481,17 +658,8 @@ class HolmViewModel(
                     _state.update { it.copy(bannerMessage = "Island '${link.islandId}' not found locally") }
                 }
             }
-            is HolmDeepLink.GalleryTemplate -> {
-                val themeLabel = link.themeStyle ?: "native"
-                _state.update {
-                    it.copy(pendingDeepLinkNotice = "Gallery template '${link.slug}' (theme: $themeLabel)")
-                }
-            }
-            is HolmDeepLink.BlueprintPayload -> {
-                val tierLabel = if (link.exceedsQrLimit) "Tier 3 (>1,400 B)" else "Tier 2 (${link.rawByteLength} B)"
-                _state.update {
-                    it.copy(pendingDeepLinkNotice = "Blueprint received — $tierLabel. Preview wires into v0.3.0 blueprint FFI.")
-                }
+            is HolmDeepLink.GalleryTemplate, is HolmDeepLink.BlueprintPayload -> {
+                previewBlueprintLink(raw)
             }
             is HolmDeepLink.SyncPairing -> {
                 viewModelScope.launch {
@@ -508,6 +676,35 @@ class HolmViewModel(
             }
             is HolmDeepLink.Unknown -> {
                 _state.update { it.copy(errorMessage = "Unsupported link or QR payload") }
+            }
+        }
+    }
+
+    fun previewBlueprintLink(payload: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { engine.previewImportBlueprint(payload) }
+            }.onSuccess { preview ->
+                _state.update { it.copy(pendingBlueprintClone = PendingBlueprintClone(payload, preview)) }
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun dismissBlueprintClone() = _state.update { it.copy(pendingBlueprintClone = null) }
+
+    fun commitBlueprintClone() {
+        val pending = _state.value.pendingBlueprintClone ?: return
+        _state.update { it.copy(pendingBlueprintClone = null) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { engine.commitImportBlueprint(pending.payload) }
+            }.onSuccess { summary ->
+                _state.update { it.copy(bannerMessage = "Cloned '${summary.name}'") }
+                refreshIslands(selectIslandId = summary.islandId)
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
             }
         }
     }

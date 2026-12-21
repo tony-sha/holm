@@ -63,6 +63,17 @@ public final class HolmAppModel {
     public var isCommandPalettePresented: Bool = false
     public var exportedJsonContent: String?
     public var isShareExportPresented: Bool = false
+    public var currentIslandBlueprintData: BlueprintCardData?
+    public var isThemeStudioPresented: Bool = false
+    public var activeThemeSpec: HolmThemeSpec = .default
+    public var isRemindersPresented: Bool = false
+    public var isCrossIslandGrantsPresented: Bool = false
+    public var crossIslandGrants: [CrossIslandGrantRecord] = []
+    public var pendingCrossIslandGrantRequest: CrossIslandGrantRequest?
+    public var pendingBlueprintPayload: String?
+    public var pendingBlueprintPreview: BlueprintImportPreviewResult?
+    public var isBlueprintClonePreviewPresented: Bool = false
+    public let reminderScheduler: ReminderScheduler
     public var isBatchImportPresented: Bool = false
     public var batchImportEntities: [BatchEntitySpecSummary] = []
     public var savedBatchImportSession: BatchImportSessionState?
@@ -272,6 +283,8 @@ public final class HolmAppModel {
 
         let service = HolmEngineService(client: resolvedClient)
         self.engineService = service
+        let scheduler = ReminderScheduler(engine: service)
+        self.reminderScheduler = scheduler
         let islandStore = IslandStore(engine: service)
         self.store = islandStore
         self.shaperLlmClientOverride = shaperLlmClient
@@ -309,11 +322,33 @@ public final class HolmAppModel {
         }
 
         self.store.onDidChangeIslandState = { [weak self] changedIslandId in
-            guard let self, self.isMenuBarEnabled else { return }
+            guard let self else { return }
+            Task { @MainActor [weak self] in
+                await self?.reminderScheduler.handleMutation(islandId: changedIslandId)
+            }
+            guard self.isMenuBarEnabled else { return }
             let effectiveId = self.effectivePinnedIslandId
             if effectiveId == changedIslandId || self.menuBarSnapshot?.islandId != effectiveId {
                 Task { @MainActor [weak self] in
                     await self?.refreshMenuBarSnapshot()
+                }
+            }
+        }
+        self.store.onCrossIslandNavigate = { [weak self] target in
+            guard let self else { return }
+            Task { @MainActor [weak self] in
+                await self?.handleCrossIslandNavigate(target)
+            }
+        }
+        self.store.onCrossIslandGrantRequired = { [weak self] request in
+            self?.pendingCrossIslandGrantRequest = request
+        }
+        self.reminderScheduler.onNavigate = { [weak self] deepLink in
+            guard let self else { return }
+            Task { @MainActor [weak self] in
+                await self?.selectIsland(deepLink.islandId)
+                if deepLink.viewId != "home" {
+                    await self?.store.pushDestination(RouteDestination(viewId: deepLink.viewId, params: [:]))
                 }
             }
         }
@@ -344,6 +379,12 @@ public final class HolmAppModel {
                 }
             }
             await self.store.loadIslands()
+            if let currentId = self.store.currentIslandId {
+                await self.refreshActiveTheme(for: currentId)
+            }
+            self.reminderScheduler.startTimeZoneObserver()
+            await self.reminderScheduler.refreshPermissionStatus()
+            await self.reminderScheduler.reconcile(reason: .appLaunch)
             if let syncCoordinator = self.syncCoordinator {
                 await syncCoordinator.refreshForkState(islandIds: self.store.islands.map(\.islandId))
                 await syncCoordinator.start()
@@ -499,6 +540,7 @@ public final class HolmAppModel {
             await store.selectIsland(islandId)
         }
         await refreshCreateFormViewId(for: islandId)
+        await refreshActiveTheme(for: islandId)
     }
 
     /// Commits the staged Shaper preview for `activeShaperScope`, refreshes island metadata and active Arena,
@@ -625,10 +667,11 @@ public final class HolmAppModel {
             isShaperPresented = false
         }
 
-        // 2. Delete from storage + notify sync.
+        // 2. Delete from storage + notify sync + clear stale reminders.
         do {
             try await engineService.deleteIsland(islandId: target.islandId)
             syncCoordinator?.notifyLocalChange()
+            await reminderScheduler.handleIslandDeleted(islandId: target.islandId)
         } catch {
             store.showToast(
                 ToastMessage(
@@ -879,9 +922,166 @@ public final class HolmAppModel {
     }
 
     public func exportCurrentIsland() async {
-        guard store.currentIslandId != nil else { return }
+        guard let islandId = store.currentIslandId else { return }
         pointToEdit.exitSelectionMode()
+        await refreshBlueprintData(for: islandId)
         isShareExportPresented = true
+    }
+
+    // MARK: - v0.3.0 Integration (Theme Studio / Reminders / Archipelago / Blueprints)
+
+    public func refreshActiveTheme(for islandId: String) async {
+        if let theme = try? await engineService.getIslandTheme(islandId: islandId) {
+            if store.currentIslandId == islandId {
+                activeThemeSpec = theme
+            }
+        } else if store.currentIslandId == islandId {
+            activeThemeSpec = .default
+        }
+    }
+
+    public func saveActiveTheme(_ spec: HolmThemeSpec) async throws {
+        guard let islandId = store.currentIslandId else { return }
+        _ = try await engineService.setIslandTheme(islandId: islandId, theme: spec)
+        activeThemeSpec = spec
+        await store.refreshIslandsSummaryOnly()
+        syncCoordinator?.notifyLocalChange()
+        store.activeToast = ToastMessage(
+            message: appLanguage.isEnglish() ? "Theme saved as new revision" : "外观主题已保存为新版本",
+            tone: .positive
+        )
+    }
+
+    public func openCrossIslandGrants() async {
+        await refreshCrossIslandGrants()
+        isCrossIslandGrantsPresented = true
+    }
+
+    public func refreshCrossIslandGrants() async {
+        if let list = try? await engineService.listCrossIslandGrants(sourceIslandId: nil) {
+            crossIslandGrants = list
+        }
+    }
+
+    public func toggleCrossIslandGrant(_ grant: CrossIslandGrantRecord, enabled: Bool) async {
+        do {
+            try await engineService.setCrossIslandGrant(
+                sourceIslandId: grant.sourceIslandId,
+                targetIslandId: grant.targetIslandId,
+                capability: grant.capability,
+                enabled: enabled,
+                note: grant.note
+            )
+            await refreshCrossIslandGrants()
+        } catch {
+            store.activeToast = ToastMessage(message: error.localizedDescription, tone: .critical)
+        }
+    }
+
+    public func allowPendingCrossIslandGrant() async {
+        guard let req = pendingCrossIslandGrantRequest else { return }
+        pendingCrossIslandGrantRequest = nil
+        do {
+            try await engineService.setCrossIslandGrant(
+                sourceIslandId: req.sourceIslandId,
+                targetIslandId: req.targetIslandId,
+                capability: req.capability,
+                enabled: true,
+                note: req.targetEntityOrAction
+            )
+            await refreshCrossIslandGrants()
+            store.activeToast = ToastMessage(
+                message: appLanguage.isEnglish() ? "Cross-island permission granted" : "已授权跨岛联动",
+                tone: .positive
+            )
+        } catch {
+            store.activeToast = ToastMessage(message: error.localizedDescription, tone: .critical)
+        }
+    }
+
+    public func handleCrossIslandNavigate(_ target: CrossIslandNavigationTarget) async {
+        guard store.islands.contains(where: { $0.islandId == target.targetIslandId }) else {
+            store.activeToast = ToastMessage(
+                message: appLanguage.isEnglish()
+                    ? "Target island '\(target.targetIslandId)' not found"
+                    : "未找到目标小岛「\(target.targetIslandId)」",
+                tone: .warning
+            )
+            return
+        }
+        await selectIsland(target.targetIslandId)
+        if let viewId = target.viewId, viewId != "home" {
+            await store.pushDestination(RouteDestination(viewId: viewId, params: target.params))
+        }
+    }
+
+    public func refreshBlueprintData(for islandId: String) async {
+        do {
+            let encoded = try await engineService.encodeIslandBlueprint(
+                islandId: islandId,
+                gallerySlug: nil,
+                stripCrossIslandWrites: true
+            )
+            let summary = store.islands.first { $0.islandId == islandId }
+            currentIslandBlueprintData = encoded.makeCardData(
+                subtitle: summary?.description ?? "",
+                entityCount: 0,
+                viewCount: 0,
+                reminderCount: 0
+            )
+        } catch {
+            currentIslandBlueprintData = nil
+        }
+    }
+
+    public func handleIncomingURL(_ url: URL) async {
+        guard url.scheme?.lowercased() == "holm" else { return }
+        let host = url.host?.lowercased() ?? ""
+        if host == "island" {
+            if let deepLink = reminderScheduler.handleDeepLinkURL(url) {
+                await selectIsland(deepLink.islandId)
+                if deepLink.viewId != "home" {
+                    await store.pushDestination(RouteDestination(viewId: deepLink.viewId, params: [:]))
+                }
+            }
+            return
+        }
+        if host == "blueprint" || host == "gallery" {
+            await previewBlueprintPayload(url.absoluteString)
+        }
+    }
+
+    public func previewBlueprintPayload(_ payload: String) async {
+        do {
+            let preview = try await engineService.previewImportBlueprint(payload: payload)
+            pendingBlueprintPayload = payload
+            pendingBlueprintPreview = preview
+            isBlueprintClonePreviewPresented = true
+        } catch {
+            store.activeToast = ToastMessage(message: error.localizedDescription, tone: .critical)
+        }
+    }
+
+    public func commitPendingBlueprintClone() async {
+        guard let payload = pendingBlueprintPayload else { return }
+        do {
+            let created = try await engineService.commitImportBlueprint(payload: payload)
+            isBlueprintClonePreviewPresented = false
+            pendingBlueprintPayload = nil
+            pendingBlueprintPreview = nil
+            await store.loadIslands(selectFirstIfNeeded: false)
+            await selectIsland(created.islandId)
+            await reminderScheduler.reconcile(reason: .rulesChanged(created.islandId))
+            syncCoordinator?.notifyLocalChange()
+            store.activeToast = ToastMessage(
+                message: appLanguage.isEnglish()
+                    ? "Cloned \"\(created.name)\""
+                    : "已克隆小岛「\(created.name)」",
+                tone: .positive
+            )
+        } catch {
+            store.activeToast = ToastMessage(message: error.localizedDescription, tone: .critical)
+        }
     }
 
     public func makeShareExportHandlers(for islandId: String) -> IslandShareExportHandlers {
@@ -1241,6 +1441,9 @@ public struct HolmApp: App {
                 .task {
                     await appModel.bootstrapAndLoad()
                 }
+                .onOpenURL { url in
+                    Task { await appModel.handleIncomingURL(url) }
+                }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
                         appModel.syncCoordinator?.handleAppBecameActive()
@@ -1315,6 +1518,9 @@ public struct HolmApp: App {
                 .environment(\.locale, appModel.appLanguage.effectiveLocale)
                 .task {
                     await appModel.bootstrapAndLoad()
+                }
+                .onOpenURL { url in
+                    Task { await appModel.handleIncomingURL(url) }
                 }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {

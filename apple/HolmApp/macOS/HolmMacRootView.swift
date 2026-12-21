@@ -134,7 +134,7 @@ public struct HolmMacRootView: View {
                                 .disabled(!hasIsland)
 
                                 Button {
-                                    // Blueprint poster entry reserved for Integrator wiring (WS-E).
+                                    Task { await appModel.exportCurrentIsland() }
                                 } label: {
                                     Label(
                                         isEnglish
@@ -143,7 +143,7 @@ public struct HolmMacRootView: View {
                                         systemImage: "qrcode.viewfinder"
                                     )
                                 }
-                                .disabled(true)
+                                .disabled(!hasIsland)
                             } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: "square.and.arrow.up")
@@ -156,34 +156,32 @@ public struct HolmMacRootView: View {
 
                             Menu {
                                 Button {
-                                    // Theme Studio entry reserved for Integrator wiring (WS-D).
+                                    appModel.isThemeStudioPresented = true
                                 } label: {
                                     Label(
                                         isEnglish ? "Theme Studio…" : "外观主题 (Theme Studio)…",
                                         systemImage: "paintpalette"
                                     )
                                 }
-                                .disabled(true)
+                                .disabled(!hasIsland)
 
                                 Button {
-                                    // Reminders entry reserved for Integrator wiring (WS-C).
+                                    appModel.isRemindersPresented = true
                                 } label: {
                                     Label(
                                         isEnglish ? "Reminders & Rhythm…" : "提醒与节律…",
                                         systemImage: "bell.badge"
                                     )
                                 }
-                                .disabled(true)
 
                                 Button {
-                                    // Archipelago permissions entry reserved for Integrator wiring (WS-B).
+                                    Task { await appModel.openCrossIslandGrants() }
                                 } label: {
                                     Label(
                                         isEnglish ? "Cross-Island Links & Permissions…" : "跨岛联动与权限…",
                                         systemImage: "point.3.connected.trianglepath.dotted"
                                     )
                                 }
-                                .disabled(true)
 
                                 Divider()
 

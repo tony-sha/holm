@@ -9,12 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::BridgeError;
 
-/// Deterministic theme-synonym normalizer and on-demand aesthetic guide (WS-D).
-///
-/// Hosted under `context.rs` so `crates/holm-agent-bridge/src/lib.rs` (owned by Integrator) and
-/// `crates/holm-agent-bridge/src/normalize.rs` (owned by WS-F) remain untouched.
-#[path = "theme_normalize.rs"]
-pub mod theme_normalize;
+pub use crate::theme_normalize;
 
 /// Maximum total synthetic records included in a Shaper prompt.
 pub const MAX_SYNTHETIC_SAMPLES: usize = 3;

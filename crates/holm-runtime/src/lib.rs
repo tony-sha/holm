@@ -10,12 +10,15 @@ pub mod reminders;
 pub mod value;
 
 pub use action::{
-    execute_action, ActionOutcome, ActionRequest, InsertedRecordRef, NavigationInstruction,
-    ToastEffect, MAX_CROSS_ISLAND_DEPTH,
+    execute_action, ActionOutcome, ActionRequest, CrossIslandActionCapability,
+    CrossIslandNavigation, CrossIslandStepOutcome, CrossIslandStepStatus, InsertedRecordRef,
+    NavigationInstruction, ToastEffect, MAX_CROSS_ISLAND_DEPTH,
 };
 pub use arena::{
     build_resolved_arena, build_resolved_arena_with_queries, ChartPoint, DiffStatus, FlatNodeKind,
-    FlatResolvedNode, ResolvedActionBinding, ResolvedArena,
+    FlatResolvedNode, ResolvedActionBinding, ResolvedArena, CROSS_ISLAND_ENTITY_MISSING_CODE,
+    CROSS_ISLAND_FIELD_MISSING_CODE, CROSS_ISLAND_SCHEMA_INCOMPATIBLE_CODE,
+    CROSS_ISLAND_TARGET_MISSING_CODE,
 };
 pub use error::{RuntimeError, StorageErrorKind};
 pub use holm_expr::{EvalClock, RefreshPolicy};
@@ -32,7 +35,14 @@ pub use import::{
 pub use menubar::{extract_menubar_snapshot, MenuBarSnapshot, MAX_MENUBAR_PILL_CHARS};
 pub use query::{
     build_index_pushdown_filter, evaluate_queries, query_output_columns, topological_query_order,
-    EvaluatedQueries, DEFAULT_QUERY_LIMIT,
+    EvaluatedQueries, QueryDegradation, QueryDegradationStatus, DEFAULT_QUERY_LIMIT,
+};
+pub use reminders::{
+    build_reminder_deep_link, compute_reminder_dedup_key, compute_reminder_schedule,
+    defer_for_quiet_hours, evaluate_threshold_reminders, reminder_identifier, validate_reminders,
+    ReminderValidationError, ScheduledReminder, TriggeredReminder, DEFAULT_LEAD_TIME_HOUR,
+    DEFAULT_LEAD_TIME_MINUTE, DEFAULT_SCHEDULE_HORIZON_DAYS, IOS_PENDING_NOTIFICATION_QUOTA,
+    MAX_LEAD_DAYS, MAX_SCHEDULE_HORIZON_DAYS, REMINDER_IDENTIFIER_PREFIX,
 };
 pub use value::{
     coerce_and_validate_field, entity_field_defaults, entity_index_binding, expr_map_to_holm,

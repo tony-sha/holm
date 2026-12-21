@@ -249,6 +249,8 @@ public struct ActionOutcome: Sendable, Equatable, Codable {
     public let mutated: Bool
     public let insertedRecords: [InsertedRecordRef]
     public let hadDelete: Bool
+    public let crossIslandNav: CrossIslandNavigationTarget?
+    public let crossIslandOutcomes: [CrossIslandStepOutcome]
 
     public init(
         succeeded: Bool = true,
@@ -260,7 +262,9 @@ public struct ActionOutcome: Sendable, Equatable, Codable {
         viewState: [String: HolmValue]? = nil,
         mutated: Bool = false,
         insertedRecords: [InsertedRecordRef] = [],
-        hadDelete: Bool = false
+        hadDelete: Bool = false,
+        crossIslandNav: CrossIslandNavigationTarget? = nil,
+        crossIslandOutcomes: [CrossIslandStepOutcome] = []
     ) {
         self.succeeded = succeeded
         self.arena = arena
@@ -272,6 +276,8 @@ public struct ActionOutcome: Sendable, Equatable, Codable {
         self.mutated = mutated
         self.insertedRecords = insertedRecords
         self.hadDelete = hadDelete
+        self.crossIslandNav = crossIslandNav
+        self.crossIslandOutcomes = crossIslandOutcomes
     }
 }
 
