@@ -805,7 +805,7 @@ pub fn build_refine_user_prompt(
 
 /// Compact on-demand schema guide for the 9 v0.4.0 creative primitives (strictly <= 180 tokens).
 /// Only appended to user prompts when matching keywords appear; never touches `SHAPER_SYSTEM_PROMPT`.
-pub const CREATIVE_PRIMITIVES_GUIDE: &str = "可选原语:\n\
+pub const CREATIVE_PRIMITIVES_GUIDE: &str = "原语(title/label传{{f}}):\n\
 - heatmap_grid: data,date_field,value_field?,days?,on_day_tap?\n\
 - live_timer: mode(countdown|stopwatch),default_seconds,preset_seconds?,on_complete?\n\
 - timeline: data,date_field,title,subtitle?,media_field?,on_tap?\n\

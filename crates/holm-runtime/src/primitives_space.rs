@@ -12,7 +12,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use holm_expr::{eval_template, RowEvalContext};
 use holm_ir::{HolmValue, IslandIr, QuerySpec, Tone};
 
-use crate::arena::{CoverItem, KanbanColumnMeta, KanbanItem, QuadrantPoint, ResolvedActionBinding};
+use crate::arena::{
+    eval_row_display_tmpl, CoverItem, KanbanColumnMeta, KanbanItem, QuadrantPoint,
+    ResolvedActionBinding,
+};
 
 /// Minimum and maximum allowed columns for `CoverShelf`.
 pub const COVER_SHELF_MIN_COLUMNS: u8 = 2;
@@ -211,18 +214,18 @@ where
             item_ctx.fields = fields;
         }
         let record_id = derive_space_row_key(row, idx);
-        let res_title = eval_template(input.title, &item_ctx)
+        let res_title = eval_row_display_tmpl(input.title, &item_ctx)
             .ok()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| input.title.to_string());
         let res_sub = input
             .subtitle
-            .and_then(|t| eval_template(t, &item_ctx).ok())
+            .and_then(|t| eval_row_display_tmpl(t, &item_ctx).ok())
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
         let res_badge = input
             .badge
-            .and_then(|t| eval_template(t, &item_ctx).ok())
+            .and_then(|t| eval_row_display_tmpl(t, &item_ctx).ok())
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
         let res_progress = input
@@ -294,18 +297,26 @@ where
         }
 
         let record_id = derive_space_row_key(row, idx);
-        let res_title = eval_template(input.title, &item_ctx)
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| input.title.to_string());
-        let res_sub = input
-            .subtitle
-            .and_then(|t| eval_template(t, &item_ctx).ok())
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
+        let title_is_template_or_field =
+            input.title.contains("{{") || row.contains_key(input.title.trim());
+        let res_title = if title_is_template_or_field {
+            eval_row_display_tmpl(input.title, &item_ctx)
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| resolve_primary_row_title(row, input.title))
+        } else {
+            resolve_primary_row_title(row, input.title)
+        };
+        let res_sub = match input.subtitle {
+            Some(t) => eval_row_display_tmpl(t, &item_ctx)
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            None => resolve_default_row_subtitle(row),
+        };
         let res_trailing = input
             .trailing
-            .and_then(|t| eval_template(t, &item_ctx).ok())
+            .and_then(|t| eval_row_display_tmpl(t, &item_ctx).ok())
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
         let on_tap = resolve_tap(&item_ctx, row);
@@ -365,10 +376,17 @@ where
             item_ctx.fields = fields;
         }
         let record_id = derive_space_row_key(row, idx);
-        let pt_label = eval_template(input.label, &item_ctx)
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| format!("#{}", idx + 1));
+        let fallback_pt = format!("#{}", idx + 1);
+        let label_is_template_or_field =
+            input.label.contains("{{") || row.contains_key(input.label.trim());
+        let pt_label = if label_is_template_or_field {
+            eval_row_display_tmpl(input.label, &item_ctx)
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| resolve_primary_row_title(row, &fallback_pt))
+        } else {
+            resolve_primary_row_title(row, &fallback_pt)
+        };
         let on_tap = resolve_tap(&item_ctx, row);
         raw_points.push((record_id, pt_label, rx, ry, on_tap));
     }
@@ -433,16 +451,76 @@ pub fn build_kanban_move_params(
     record_id: &str,
     target_group: &str,
 ) -> BTreeMap<String, HolmValue> {
+    build_kanban_move_params_for_field(base_params, record_id, None, target_group)
+}
+
+/// Builds a resolved action binding payload for moving a Kanban card to a target column,
+/// always overwriting `group_field` (e.g. `"status"`), `target_group`, and `to_group`.
+#[must_use]
+pub fn build_kanban_move_params_for_field(
+    base_params: &BTreeMap<String, HolmValue>,
+    record_id: &str,
+    group_field: Option<&str>,
+    target_group: &str,
+) -> BTreeMap<String, HolmValue> {
     let mut params = base_params.clone();
     params.insert(
         "record_id".to_string(),
         HolmValue::Text(record_id.to_string()),
     );
+    if let Some(field) = group_field.map(str::trim).filter(|s| !s.is_empty()) {
+        params.insert(field.to_string(), HolmValue::Text(target_group.to_string()));
+    }
     params.insert(
         "target_group".to_string(),
         HolmValue::Text(target_group.to_string()),
     );
+    params.insert(
+        "to_group".to_string(),
+        HolmValue::Text(target_group.to_string()),
+    );
     params
+}
+
+/// Resolves a row's primary human-readable title when a primitive's template field holds a
+/// static chart/section heading (e.g. `"项目泳道"` or `"影响力 × 投入成本"`) rather than a
+/// `{{field}}` template or exact field key.
+fn resolve_primary_row_title(row: &BTreeMap<String, HolmValue>, fallback: &str) -> String {
+    for key in ["title", "name", "topic", "label"] {
+        if let Some(HolmValue::Text(s)) = row.get(key) {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() && !is_valid_attachment_id(trimmed) {
+                return trimmed.to_string();
+            }
+        }
+    }
+    for (key, val) in row {
+        if matches!(
+            key.as_str(),
+            "id" | "record_id" | "_id" | "created_at" | "updated_at"
+        ) {
+            continue;
+        }
+        if let HolmValue::Text(s) = val {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() && !is_valid_attachment_id(trimmed) {
+                return trimmed.to_string();
+            }
+        }
+    }
+    fallback.to_string()
+}
+
+fn resolve_default_row_subtitle(row: &BTreeMap<String, HolmValue>) -> Option<String> {
+    for key in ["notes", "note", "kind", "category"] {
+        if let Some(HolmValue::Text(s)) = row.get(key) {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() && !is_valid_attachment_id(trimmed) {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
 }
 
 fn derive_space_row_key(row: &BTreeMap<String, HolmValue>, idx: usize) -> String {

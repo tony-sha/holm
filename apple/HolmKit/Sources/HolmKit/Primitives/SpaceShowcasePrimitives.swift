@@ -276,14 +276,21 @@ public enum SpaceShowcaseMath {
     }
 
     /// Builds an `ActionInvocation` moving `recordId` to `targetGroup`.
+    /// When `groupField` is provided (e.g. `"status"`), it explicitly overwrites any empty or
+    /// placeholder `args[groupField]` so update actions never fail enum validation.
     public static func makeKanbanMoveInvocation(
         base: ActionInvocation,
         recordId: String,
-        targetGroup: String
+        targetGroup: String,
+        groupField: String? = nil
     ) -> ActionInvocation {
         var merged = base.args
         merged["record_id"] = .text(recordId)
         merged["target_group"] = .text(targetGroup)
+        merged["to_group"] = .text(targetGroup)
+        if let field = groupField?.trimmingCharacters(in: .whitespacesAndNewlines), !field.isEmpty {
+            merged[field] = .text(targetGroup)
+        }
         return ActionInvocation(actionId: base.actionId, args: merged, confirm: base.confirm)
     }
 
@@ -509,23 +516,25 @@ public struct HolmCoverShelfView: View {
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 ZStack(alignment: .topTrailing) {
-                    Group {
-                        if let resolvedImage {
-                            resolvedImage
-                                .resizable()
-                                .scaledToFill()
-                        } else {
-                            HolmGeneratedCoverView(
-                                title: item.title,
-                                subtitle: item.subtitle,
-                                seed: item.coverSeed,
-                                theme: theme
-                            )
+                    Color.clear
+                        .frame(maxWidth: .infinity)
+                        .aspectRatio(3.0 / 4.0, contentMode: .fit)
+                        .overlay {
+                            if let resolvedImage {
+                                resolvedImage
+                                    .resizable()
+                                    .scaledToFill()
+                            } else {
+                                HolmGeneratedCoverView(
+                                    title: item.title,
+                                    subtitle: item.subtitle,
+                                    seed: item.coverSeed,
+                                    theme: theme
+                                )
+                            }
                         }
-                    }
-                    .aspectRatio(3.0 / 4.0, contentMode: .fit)
-                    .frame(maxWidth: .infinity)
-                    .clipShape(shape)
+                        .clipped()
+                        .clipShape(shape)
 
                     if let badge = item.badge, !badge.isEmpty {
                         Text(badge)
@@ -584,9 +593,13 @@ public struct HolmCoverShelfView: View {
                         .lineLimit(1)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .clipped()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .clipped()
         .accessibilityElement(children: .combine)
         .accessibilityHint(HolmKitL10n.isEnglish() ? "Open details" : "点击查看或编辑详情")
     }
@@ -601,6 +614,7 @@ public struct HolmKanbanBoardView: View {
     public let items: [KanbanItemModel]
     public let tone: SemanticTone
     public let onMove: ActionInvocation
+    public let groupField: String?
     public let context: RenderContext?
     public let onMoveItem: (@MainActor (_ recordId: String, _ targetGroup: String) -> Void)?
     public let onSelectItem: (@MainActor (KanbanItemModel) -> Void)?
@@ -614,6 +628,7 @@ public struct HolmKanbanBoardView: View {
         items: [KanbanItemModel],
         tone: SemanticTone = .accent,
         onMove: ActionInvocation,
+        groupField: String? = nil,
         context: RenderContext? = nil,
         onMoveItem: (@MainActor (_ recordId: String, _ targetGroup: String) -> Void)? = nil,
         onSelectItem: (@MainActor (KanbanItemModel) -> Void)? = nil
@@ -622,6 +637,7 @@ public struct HolmKanbanBoardView: View {
         self.items = items
         self.tone = tone
         self.onMove = onMove
+        self.groupField = groupField
         self.context = context
         self.onMoveItem = onMoveItem
         self.onSelectItem = onSelectItem
@@ -840,7 +856,8 @@ public struct HolmKanbanBoardView: View {
             let invocation = SpaceShowcaseMath.makeKanbanMoveInvocation(
                 base: onMove,
                 recordId: recordId,
-                targetGroup: targetGroup
+                targetGroup: targetGroup,
+                groupField: groupField
             )
             Task { await context.triggerAction(invocation) }
         }
@@ -861,6 +878,7 @@ public struct HolmQuadrantBoardView: View {
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
+    @State private var inspectedPoint: QuadrantPointModel?
 
     public init(
         label: String,
@@ -984,20 +1002,28 @@ public struct HolmQuadrantBoardView: View {
                             .position(x: midX, y: midY)
                     } else {
                         ForEach(points) { pt in
-                            let pos = SpaceShowcaseMath.projectQuadrantPoint(
-                                xNorm: pt.xNorm,
-                                yNorm: pt.yNorm,
-                                in: size
+                            let xn = SpaceShowcaseMath.clampUnit(pt.xNorm)
+                            let yn = SpaceShowcaseMath.clampUnit(pt.yNorm)
+                            let pos = CGPoint(
+                                x: size.width * CGFloat(0.10 + xn * 0.80),
+                                y: size.height * CGFloat(0.14 + (1.0 - yn) * 0.72)
                             )
+                            let shortLabel = pt.label.count > 9
+                                ? String(pt.label.prefix(9)) + "…"
+                                : pt.label
+                            let alignRight = xn > 0.65
+                            let alignLeft = xn < 0.35
+                            let placeAbove = yn < 0.22
                             Button {
                                 guard !(context?.blocksBusinessInteraction ?? false) else { return }
+                                inspectedPoint = (inspectedPoint?.id == pt.id) ? nil : pt
                                 if let onSelectPoint {
                                     onSelectPoint(pt)
                                 } else if let tap = pt.onTap, let context {
                                     Task { await context.triggerAction(tap) }
                                 }
                             } label: {
-                                VStack(spacing: 2) {
+                                ZStack {
                                     Circle()
                                         .fill(theme.isMonochrome ? theme.cardColor : accent)
                                         .frame(width: 14, height: 14)
@@ -1007,18 +1033,49 @@ public struct HolmQuadrantBoardView: View {
                                                 lineWidth: 2
                                             )
                                         )
-                                    Text(pt.label)
+                                    Text(shortLabel)
                                         .font(.system(size: 10, weight: .medium, design: theme.bodyFontDesign))
                                         .foregroundStyle(theme.textPrimaryColor)
                                         .lineLimit(1)
-                                        .padding(.horizontal, 4)
+                                        .fixedSize()
+                                        .padding(.horizontal, 5)
                                         .padding(.vertical, 1)
-                                        .background(theme.cardColor.opacity(0.84), in: Capsule())
+                                        .background(theme.cardColor.opacity(0.90), in: Capsule())
+                                        .offset(
+                                            x: alignRight ? -46 : (alignLeft ? 46 : 0),
+                                            y: placeAbove ? -18 : 16
+                                        )
                                 }
+                                .frame(width: 18, height: 18)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .position(pos)
                             .accessibilityLabel("\(pt.label), \(String(format: "%.1f, %.1f", pt.rawX, pt.rawY))")
+                        }
+                        if let inspected = inspectedPoint {
+                            HStack(spacing: 6) {
+                                Text(inspected.label)
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(theme.textPrimaryColor)
+                                    .lineLimit(1)
+                                Text(String(format: "(%.1f, %.1f)", inspected.rawX, inspected.rawY))
+                                    .font(.system(.caption2, design: .monospaced))
+                                    .foregroundStyle(theme.textSecondaryColor)
+                                Button {
+                                    inspectedPoint = nil
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.caption2)
+                                        .foregroundStyle(theme.textTertiaryColor)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(theme.cardColor.opacity(0.96), in: Capsule())
+                            .overlay(Capsule().strokeBorder(theme.borderColor, lineWidth: 1))
+                            .position(x: midX, y: 24)
                         }
                     }
                 }

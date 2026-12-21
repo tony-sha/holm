@@ -304,6 +304,7 @@ public struct ArenaNodeView: View {
                 items: props.items,
                 tone: props.tone,
                 onMove: props.onMove,
+                groupField: props.groupField,
                 context: context
             )
         case let .quadrantBoard(props):

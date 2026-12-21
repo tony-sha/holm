@@ -146,6 +146,11 @@ pub fn resolve_heatmap_grid(
     let window_days = days
         .unwrap_or(DEFAULT_HEATMAP_DAYS)
         .clamp(MIN_HEATMAP_DAYS, MAX_HEATMAP_DAYS);
+    // Always populate a full 365-day cell history so client 28d/90d/year switchers work live
+    // regardless of the IR's default `days` window (which remains the initial selected range).
+    let fetch_days = window_days
+        .max(365)
+        .clamp(MIN_HEATMAP_DAYS, MAX_HEATMAP_DAYS);
     let mut buckets: BTreeMap<String, (u32, f64)> = BTreeMap::new();
 
     for row in rows {
@@ -169,7 +174,7 @@ pub fn resolve_heatmap_grid(
         entry.1 += val;
     }
 
-    let window_dates = heatmap_date_window(clock, window_days);
+    let window_dates = heatmap_date_window(clock, fetch_days);
     let max_val = scale_max
         .filter(|v| v.is_finite() && *v > 0.0)
         .unwrap_or_else(|| {
@@ -311,14 +316,14 @@ mod tests {
         };
 
         assert_eq!(days, 28);
-        assert_eq!(cells.len(), 28);
+        assert_eq!(cells.len(), 365);
         assert!((scale_max - 4.0).abs() < 1e-9);
         let today = cells.last().expect("today cell");
         assert_eq!(today.date_iso, "2025-12-20");
         assert_eq!(today.count, 2);
         assert!((today.value - 4.0).abs() < 1e-9);
         assert_eq!(today.level, 4);
-        assert_eq!(cells[0].level, 0);
+        assert_eq!(cells[cells.len() - 28].level, 0);
     }
 
     #[test]

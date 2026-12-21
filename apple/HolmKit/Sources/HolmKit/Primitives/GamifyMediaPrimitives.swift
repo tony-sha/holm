@@ -577,10 +577,14 @@ public struct HolmMediaGalleryView: View {
                     .padding(7)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .holmThemedCard(theme: theme)
+            .clipped()
             .clipShape(RoundedRectangle(cornerRadius: theme.radiusMD, style: .continuous))
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .clipped()
     }
 
     private func platformImage(from data: Data) -> Image? {

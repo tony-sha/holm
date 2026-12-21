@@ -805,10 +805,15 @@ private fun RenderNode(
                 modifier = modifier,
                 isEnglish = isEn,
                 onMoveItem = { recordId, targetGroup ->
-                    val params = kind.onMove.params + mapOf(
-                        "record_id" to FfiHolmValue.Text(recordId),
-                        "target_group" to FfiHolmValue.Text(targetGroup),
-                    )
+                    val params = kind.onMove.params.toMutableMap().apply {
+                        put("record_id", FfiHolmValue.Text(recordId))
+                        put("target_group", FfiHolmValue.Text(targetGroup))
+                        put("to_group", FfiHolmValue.Text(targetGroup))
+                        val field = kind.groupField.trim()
+                        if (field.isNotEmpty()) {
+                            put(field, FfiHolmValue.Text(targetGroup))
+                        }
+                    }
                     callbacks.onAction(
                         FfiActionBinding(kind.onMove.action, params, kind.onMove.confirm),
                         emptyMap(),

@@ -139,6 +139,18 @@ class QuickCaptureModelsTest {
             QuickCaptureCopy.placeholder("极简日常记账", setOf("amount"), true)
                 .contains("午餐"),
         )
+        val creativePh = QuickCaptureCopy.placeholder("全能创意工作室", setOf("title", "status"), true)
+        assertTrue(creativePh.contains("标题"))
+        assertFalse(creativePh.contains("冰美式"))
+        assertFalse(creativePh.contains("跑步"))
+
+        // Heatmap 365-day switching regression.
+        val hmCells = (0 until 365).map { idx ->
+            app.holm.primitives.HeatmapCellModel("2026-$idx", 1, 1.0, 2)
+        }
+        assertEquals(28, app.holm.primitives.TimeRhythmLogic.filterHeatmapCells(hmCells, app.holm.primitives.HeatmapRange.DAYS_28).size)
+        assertEquals(90, app.holm.primitives.TimeRhythmLogic.filterHeatmapCells(hmCells, app.holm.primitives.HeatmapRange.DAYS_90).size)
+        assertEquals(365, app.holm.primitives.TimeRhythmLogic.filterHeatmapCells(hmCells, app.holm.primitives.HeatmapRange.YEAR).size)
 
         val alt = QuickCaptureCopy.suggestAlternativeIslandId(
             input = "火锅 100",

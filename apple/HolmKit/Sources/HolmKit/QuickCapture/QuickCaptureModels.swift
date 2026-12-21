@@ -285,6 +285,24 @@ public enum QuickCaptureCopy {
                 ? "Quick log, e.g. Dune 40 pages 5 stars"
                 : "快速记一笔，如：三体 40 页 5 分"
         }
+        if !fieldHints.isEmpty {
+            let sampleLabels = fieldHints
+                .filter { hint in
+                    let k = hint.name.lowercased()
+                    return !k.hasSuffix("_at") && k != "date" && k != "photo" && k != "cover" && k != "image"
+                }
+                .prefix(3)
+                .map { hint in
+                    let lbl = hint.displayLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    return lbl.isEmpty ? friendlyFieldLabel(hint.name, isEnglish: isEnglish) : lbl
+                }
+            if !sampleLabels.isEmpty {
+                let joined = sampleLabels.joined(separator: isEnglish ? ", " : "、")
+                return isEnglish
+                    ? "Quick log, e.g. \(joined)"
+                    : "快速记一笔，如：\(joined)"
+            }
+        }
         return placeholder(isEnglish: isEnglish)
     }
 

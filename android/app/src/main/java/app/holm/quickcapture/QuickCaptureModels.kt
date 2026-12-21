@@ -130,6 +130,18 @@ object QuickCaptureCopy {
         if ("pages" in lowerKeys || "book" in lowerKeys || "读书" in title || "reading" in title) {
             return if (isChinese) "快速记一笔，如：三体 40 页 5 分" else "Quick log, e.g. Dune 40 pages 5 stars"
         }
+        val dynamicLabels = fieldKeys
+            .filter { k ->
+                val l = k.lowercase()
+                !l.endsWith("_at") && l != "date" && l != "photo" && l != "cover" && l != "image"
+            }
+            .sorted()
+            .take(3)
+            .map { friendlyFieldLabel(it, isChinese) }
+        if (dynamicLabels.isNotEmpty()) {
+            val joined = dynamicLabels.joinToString(if (isChinese) "、" else ", ")
+            return if (isChinese) "快速记一笔，如：$joined" else "Quick log, e.g. $joined"
+        }
         return placeholder(isChinese)
     }
 

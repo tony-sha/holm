@@ -338,6 +338,14 @@ struct QuickCaptureTests {
         #expect(QuickCaptureCopy.placeholder(for: [habitHint], islandName: "习惯与健身打卡", isEnglish: false).contains("力量训练"))
         let ledgerHint = QuickCaptureFieldHint(name: "amount", typeName: "number", required: true)
         #expect(QuickCaptureCopy.placeholder(for: [ledgerHint], islandName: "极简日常记账", isEnglish: false).contains("午餐"))
+        let creativeHints = [
+            QuickCaptureFieldHint(name: "title", typeName: "text", required: true),
+            QuickCaptureFieldHint(name: "status", typeName: "enum", required: true),
+        ]
+        let creativePlaceholder = QuickCaptureCopy.placeholder(for: creativeHints, islandName: "全能创意工作室", isEnglish: false)
+        #expect(creativePlaceholder.contains("标题"))
+        #expect(!creativePlaceholder.contains("冰美式"))
+        #expect(!creativePlaceholder.contains("跑步"))
 
         let islands = [
             IslandSummary(islandId: "habit_pulse", name: "习惯与健身打卡", icon: "bolt", accent: "green", headRevId: "r1", schemaRev: 1, recordCount: 0, updatedAtMs: 0),

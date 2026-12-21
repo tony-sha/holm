@@ -580,6 +580,7 @@ public struct HolmTimelineView: View {
                                                     .resizable()
                                                     .scaledToFill()
                                             }
+                                            .clipped()
                                             .clipShape(RoundedRectangle(cornerRadius: theme.radiusSM))
                                             .onTapGesture {
                                                 previewEntry = entry

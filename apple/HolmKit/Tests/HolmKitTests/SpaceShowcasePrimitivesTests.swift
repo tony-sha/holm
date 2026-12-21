@@ -45,16 +45,31 @@ final class SpaceShowcasePrimitivesTests: XCTestCase {
     }
 
     func testMakeKanbanMoveInvocationInjectsRecordAndTargetGroup() {
-        let base = ActionInvocation(actionId: "move_status", args: ["extra": .bool(true)])
+        let base = ActionInvocation(
+            actionId: "advance_project",
+            args: ["extra": .bool(true), "status": .text("")]
+        )
         let moved = SpaceShowcaseMath.makeKanbanMoveInvocation(
             base: base,
             recordId: "rec_42",
-            targetGroup: "已完成"
+            targetGroup: "已完成",
+            groupField: "status"
         )
-        XCTAssertEqual(moved.actionId, "move_status")
+        XCTAssertEqual(moved.actionId, "advance_project")
         XCTAssertEqual(moved.args["record_id"], .text("rec_42"))
+        XCTAssertEqual(moved.args["status"], .text("已完成"))
         XCTAssertEqual(moved.args["target_group"], .text("已完成"))
+        XCTAssertEqual(moved.args["to_group"], .text("已完成"))
         XCTAssertEqual(moved.args["extra"], .bool(true))
+
+        // Heatmap 365-day switching regression: days=90 with 365 cells shows 28/90/365.
+        let cells = (0..<365).map { idx in
+            HeatmapCellModel(dateIso: "2026-\(String(format: "%03d", idx))", count: 1, value: 1.0, level: 2)
+        }
+        let props = HeatmapGridProps(title: "Focus", days: 90, scaleMax: 4.0, cells: cells)
+        XCTAssertEqual(props.visibleCells(for: .days28).count, 28)
+        XCTAssertEqual(props.visibleCells(for: .days90).count, 90)
+        XCTAssertEqual(props.visibleCells(for: .year).count, 365)
     }
 
     func testQuadrantProjectionClampsNonFiniteAndInvertsY() {

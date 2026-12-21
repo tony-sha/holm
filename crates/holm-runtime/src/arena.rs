@@ -487,6 +487,46 @@ struct ArenaBuilder<'a> {
     refresh_policy: RefreshPolicy,
 }
 
+/// Evaluates a display template string against `ctx` with read-only backward compatibility
+/// for legacy islands where an AI model wrote a bare exact field name (e.g. `"title"`,
+/// `"notes"`, `"status"`) without `{{...}}`.
+///
+/// Also safely trims dangling middle-dot separators (e.g. `"餐饮 · "` -> `"餐饮"`) left
+/// behind when an interpolated placeholder resolves to empty.
+pub fn eval_row_display_tmpl(tmpl: &str, ctx: &RowEvalContext) -> Result<String, ExprError> {
+    let trimmed = tmpl.trim();
+    if !trimmed.is_empty() && !trimmed.contains("{{") && !trimmed.starts_with("expr(") {
+        if let Some(val) = ctx.fields.get(trimmed) {
+            return Ok(val.to_display_string());
+        }
+    }
+    let rendered = eval_template(tmpl, ctx)?;
+    if tmpl.contains("{{") {
+        Ok(trim_dangling_separators(&rendered))
+    } else {
+        Ok(rendered)
+    }
+}
+
+/// Removes dangling ` · ` separators left when an interpolated placeholder evaluates to empty.
+pub(crate) fn trim_dangling_separators(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    while s.contains("· ·") || s.contains("·  ·") {
+        s = s.replace("·  ·", "·").replace("· ·", "·");
+    }
+    let mut slice = s.as_str().trim();
+    loop {
+        if let Some(stripped) = slice.strip_prefix('·') {
+            slice = stripped.trim();
+        } else if let Some(stripped) = slice.strip_suffix('·') {
+            slice = stripped.trim();
+        } else {
+            break;
+        }
+    }
+    slice.to_string()
+}
+
 impl<'a> ArenaBuilder<'a> {
     fn diff_for(&self, ir_node_id: &str) -> Option<DiffStatus> {
         self.ir_diff
@@ -574,9 +614,9 @@ impl<'a> ArenaBuilder<'a> {
         eval_template(tmpl, ctx)
     }
 
-    /// Evaluates a `RecordRow` display slot with read-only backward compatibility for legacy
-    /// islands where the model wrote a bare exact field name (e.g. `"title"`, `"status"`)
-    /// without `{{...}}`.
+    /// Evaluates a display slot with read-only backward compatibility for legacy islands where
+    /// an AI model wrote a bare exact field name (e.g. `"title"`, `"notes"`, `"status"`) without
+    /// `{{...}}`, and cleanly trims dangling ` · ` separators left by empty placeholders.
     fn eval_record_row_tmpl(
         &mut self,
         tmpl: &str,
@@ -588,7 +628,14 @@ impl<'a> ArenaBuilder<'a> {
                 return Ok(val.to_display_string());
             }
         }
-        self.eval_tmpl(tmpl, ctx)
+        let analysis = analyze_template(tmpl, EvalLevel::Row)?;
+        self.refresh_policy = self.refresh_policy.merge(analysis.refresh_policy);
+        let rendered = eval_template(tmpl, ctx)?;
+        if tmpl.contains("{{") {
+            Ok(trim_dangling_separators(&rendered))
+        } else {
+            Ok(rendered)
+        }
     }
 
     fn eval_opt_record_row_tmpl(
@@ -1834,16 +1881,18 @@ impl<'a> ArenaBuilder<'a> {
                         })
                         .unwrap_or_default();
                     let res_title = self
-                        .eval_tmpl(title, &item_ctx)
+                        .eval_record_row_tmpl(title, &item_ctx)
                         .unwrap_or_else(|_| title.clone());
                     let res_sub = self
-                        .eval_opt_tmpl(subtitle.as_deref(), &item_ctx)
+                        .eval_opt_record_row_tmpl(subtitle.as_deref(), &item_ctx)
                         .ok()
-                        .flatten();
+                        .flatten()
+                        .filter(|s| !s.trim().is_empty());
                     let res_badge = self
-                        .eval_opt_tmpl(badge.as_deref(), &item_ctx)
+                        .eval_opt_record_row_tmpl(badge.as_deref(), &item_ctx)
                         .ok()
-                        .flatten();
+                        .flatten()
+                        .filter(|s| !s.trim().is_empty());
                     let attachment_id = media_field
                         .as_deref()
                         .and_then(|f| row.get(f))
@@ -2169,16 +2218,25 @@ impl<'a> ArenaBuilder<'a> {
                             .and_then(|b| self.resolve_binding(b, &item_ctx).ok())
                     },
                 );
-                // If `caption` is a `{{...}}` template, resolve it against the row context.
+                // Resolve template or whitespace-padded bare-field `caption` against row context.
                 if let Some(cap_tmpl) = caption.as_deref() {
-                    if cap_tmpl.contains("{{") || cap_tmpl.contains("expr(") {
-                        for (row, item) in rows.iter().zip(items.iter_mut()) {
-                            let mut item_ctx = ctx.clone();
-                            if let Ok(fields) = holm_map_to_expr(row) {
-                                item_ctx.fields = fields;
-                            }
-                            item.caption =
-                                self.eval_opt_tmpl(Some(cap_tmpl), &item_ctx).ok().flatten();
+                    for (row, item) in rows.iter().zip(items.iter_mut()) {
+                        let mut item_ctx = ctx.clone();
+                        if let Ok(fields) = holm_map_to_expr(row) {
+                            item_ctx.fields = fields;
+                        }
+                        if cap_tmpl.contains("{{") || cap_tmpl.contains("expr(") {
+                            item.caption = self
+                                .eval_opt_record_row_tmpl(Some(cap_tmpl), &item_ctx)
+                                .ok()
+                                .flatten()
+                                .filter(|s| !s.trim().is_empty());
+                        } else if item.caption.is_none() {
+                            item.caption = self
+                                .eval_opt_record_row_tmpl(Some(cap_tmpl), &item_ctx)
+                                .ok()
+                                .flatten()
+                                .filter(|s| !s.trim().is_empty());
                         }
                     }
                 }
@@ -2550,5 +2608,479 @@ mod cross_island_tests {
                     && trailing.as_deref() == Some("非字段字面量")
             )
         }));
+    }
+
+    #[test]
+    fn creative_primitives_resolve_bare_fields_and_trim_dangling_separators() {
+        let storage = holm_storage::HolmStorage::open_in_memory().unwrap();
+        let ir: IslandIr = serde_json::from_value(serde_json::json!({
+            "ir_version": "0.5",
+            "meta": {
+                "island_id": "creative_studio_all",
+                "name": "全能创意工作室",
+                "icon": "sparkles",
+                "accent": "amber"
+            },
+            "schema": {
+                "entities": {
+                    "projects": {
+                        "fields": {
+                            "title": { "field_type": "text", "required": true },
+                            "notes": { "field_type": "text" },
+                            "status": { "field_type": "enum", "enum_values": ["构思中", "进行中", "已完成"], "required": true },
+                            "priority": { "field_type": "number" },
+                            "effort": { "field_type": "number" },
+                            "logged_at": { "field_type": "text" },
+                            "photo": { "field_type": "text" }
+                        }
+                    }
+                }
+            },
+            "queries": {
+                "all_projects": {
+                    "entity": "projects"
+                }
+            },
+            "views": {
+                "home": {
+                    "id": "home_page",
+                    "type": "page",
+                    "title": "创意工作室",
+                    "children": [
+                        {
+                            "id": "cs1",
+                            "type": "cover_shelf",
+                            "data": "queries.all_projects",
+                            "title": "title",
+                            "subtitle": "notes",
+                            "badge": "status",
+                            "cover_field": "photo"
+                        },
+                        {
+                            "id": "tl1",
+                            "type": "timeline",
+                            "data": "queries.all_projects",
+                            "date_field": "logged_at",
+                            "title": "title",
+                            "subtitle": "notes",
+                            "badge": "status",
+                            "media_field": "photo"
+                        },
+                        {
+                            "id": "kb1",
+                            "type": "kanban_board",
+                            "data": "queries.all_projects",
+                            "group_field": "status",
+                            "title": "title",
+                            "subtitle": "notes",
+                            "trailing": "status",
+                            "on_move": { "action": "noop" }
+                        },
+                        {
+                            "id": "qb1",
+                            "type": "quadrant_board",
+                            "data": "queries.all_projects",
+                            "x_field": "effort",
+                            "y_field": "priority",
+                            "label": "title"
+                        },
+                        {
+                            "id": "mg1",
+                            "type": "media_gallery",
+                            "data": "queries.all_projects",
+                            "media_field": "photo",
+                            "caption": "title"
+                        },
+                        {
+                            "id": "list1",
+                            "type": "list",
+                            "data": "queries.all_projects",
+                            "item_template": {
+                                "id": "row1",
+                                "type": "record_row",
+                                "title": "title",
+                                "subtitle": "{{status}} · {{notes}}",
+                                "badge": "status"
+                            },
+                            "empty_state": {
+                                "id": "empty1",
+                                "type": "empty_state",
+                                "title": "暂无项目"
+                            }
+                        }
+                    ]
+                }
+            },
+            "actions": {
+                "noop": { "steps": [] }
+            }
+        }))
+        .unwrap();
+
+        storage
+            .create_island(
+                "creative_studio_all",
+                "全能创意工作室",
+                &serde_json::to_string(&ir).unwrap(),
+                "init",
+                NOW_MS,
+            )
+            .unwrap();
+        let mut p1 = BTreeMap::new();
+        p1.insert("title".to_string(), serde_json::json!("胶片海报设计"));
+        p1.insert("notes".to_string(), serde_json::json!("周末排版完成"));
+        p1.insert("status".to_string(), serde_json::json!("进行中"));
+        p1.insert("priority".to_string(), serde_json::json!(8));
+        p1.insert("effort".to_string(), serde_json::json!(3));
+        p1.insert("logged_at".to_string(), serde_json::json!("2026-12-20"));
+        p1.insert("photo".to_string(), serde_json::json!("a".repeat(64)));
+        storage
+            .insert_record(
+                "creative_studio_all",
+                "projects",
+                1,
+                p1,
+                &holm_storage::IndexSlotBinding::default(),
+                NOW_MS,
+            )
+            .unwrap();
+
+        let mut p2 = BTreeMap::new();
+        p2.insert("title".to_string(), serde_json::json!("复古黑胶封面"));
+        p2.insert("notes".to_string(), serde_json::json!(""));
+        p2.insert("status".to_string(), serde_json::json!("构思中"));
+        p2.insert("priority".to_string(), serde_json::json!(6));
+        p2.insert("effort".to_string(), serde_json::json!(2));
+        p2.insert("logged_at".to_string(), serde_json::json!("2026-12-21"));
+        p2.insert("photo".to_string(), serde_json::json!("b".repeat(64)));
+        storage
+            .insert_record(
+                "creative_studio_all",
+                "projects",
+                2,
+                p2,
+                &holm_storage::IndexSlotBinding::default(),
+                NOW_MS + 10,
+            )
+            .unwrap();
+
+        let arena = build_resolved_arena(
+            &ir,
+            &storage,
+            "creative_studio_all",
+            "home",
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            EvalClock::new(NOW_MS, TZ_OFFSET),
+            1,
+            None,
+        )
+        .unwrap();
+
+        let forbidden = |s: &str| matches!(s, "title" | "notes" | "status");
+
+        let cover = arena
+            .nodes
+            .iter()
+            .find_map(|n| match &n.kind {
+                FlatNodeKind::CoverShelf { items, .. } => Some(items),
+                _ => None,
+            })
+            .expect("CoverShelf");
+        assert_eq!(cover.len(), 2);
+        assert!(cover.iter().any(|i| i.title == "胶片海报设计"
+            && i.subtitle.as_deref() == Some("周末排版完成")
+            && i.badge.as_deref() == Some("进行中")));
+        assert!(cover.iter().all(|i| !forbidden(&i.title)
+            && i.subtitle.as_deref().is_none_or(|s| !forbidden(s))
+            && i.badge.as_deref().is_none_or(|s| !forbidden(s))));
+
+        let timeline = arena
+            .nodes
+            .iter()
+            .find_map(|n| match &n.kind {
+                FlatNodeKind::Timeline { entries, .. } => Some(entries),
+                _ => None,
+            })
+            .expect("Timeline");
+        assert_eq!(timeline.len(), 2);
+        assert!(timeline.iter().any(|e| e.title == "胶片海报设计"
+            && e.subtitle.as_deref() == Some("周末排版完成")
+            && e.badge.as_deref() == Some("进行中")));
+        assert!(timeline.iter().all(|e| !forbidden(&e.title)));
+
+        let kanban = arena
+            .nodes
+            .iter()
+            .find_map(|n| match &n.kind {
+                FlatNodeKind::KanbanBoard { items, .. } => Some(items),
+                _ => None,
+            })
+            .expect("KanbanBoard");
+        assert_eq!(kanban.len(), 2);
+        assert!(kanban.iter().any(|i| i.title == "胶片海报设计"
+            && i.subtitle.as_deref() == Some("周末排版完成")
+            && i.trailing.as_deref() == Some("进行中")));
+        assert!(kanban.iter().all(|i| !forbidden(&i.title)));
+
+        let quad = arena
+            .nodes
+            .iter()
+            .find_map(|n| match &n.kind {
+                FlatNodeKind::QuadrantBoard { points, .. } => Some(points),
+                _ => None,
+            })
+            .expect("QuadrantBoard");
+        assert_eq!(quad.len(), 2);
+        assert!(quad.iter().any(|p| p.label == "胶片海报设计"));
+        assert!(quad.iter().all(|p| !forbidden(&p.label)));
+
+        let gallery = arena
+            .nodes
+            .iter()
+            .find_map(|n| match &n.kind {
+                FlatNodeKind::MediaGallery { items, .. } => Some(items),
+                _ => None,
+            })
+            .expect("MediaGallery");
+        assert_eq!(gallery.len(), 2);
+        assert!(gallery
+            .iter()
+            .any(|g| g.caption.as_deref() == Some("胶片海报设计")));
+        assert!(gallery
+            .iter()
+            .all(|g| g.caption.as_deref().is_none_or(|c| !forbidden(c))));
+
+        let rows: Vec<_> = arena
+            .nodes
+            .iter()
+            .filter_map(|n| match &n.kind {
+                FlatNodeKind::RecordRow {
+                    title,
+                    subtitle,
+                    badge,
+                    ..
+                } => Some((title.as_str(), subtitle.as_deref(), badge.as_deref())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.contains(&(
+            "胶片海报设计",
+            Some("进行中 · 周末排版完成"),
+            Some("进行中")
+        )));
+        assert!(rows.contains(&("复古黑胶封面", Some("构思中"), Some("构思中"))));
+
+        // Direct separator trimming checks.
+        assert_eq!(trim_dangling_separators("餐饮 · "), "餐饮");
+        assert_eq!(trim_dangling_separators(" · 备注"), "备注");
+        assert_eq!(trim_dangling_separators("A ·  · C"), "A · C");
+        assert_eq!(trim_dangling_separators(" · "), "");
+    }
+
+    #[test]
+    fn creative_studio_heading_fallbacks_kanban_move_and_heatmap_365() {
+        let storage = holm_storage::HolmStorage::open_in_memory().unwrap();
+        let ir: IslandIr = serde_json::from_value(serde_json::json!({
+            "ir_version": "0.5",
+            "meta": {
+                "island_id": "creative_e2e",
+                "name": "全能创意工作室",
+                "icon": "sparkles",
+                "accent": "amber"
+            },
+            "schema": {
+                "entities": {
+                    "project": {
+                        "fields": {
+                            "title": { "field_type": "text", "required": true },
+                            "notes": { "field_type": "text" },
+                            "status": { "field_type": "enum", "enum_values": ["构思中", "进行中", "已完成"], "required": true },
+                            "impact": { "field_type": "number" },
+                            "effort": { "field_type": "number" },
+                            "logged_at": { "field_type": "text" }
+                        }
+                    }
+                }
+            },
+            "queries": {
+                "all_projects": {
+                    "entity": "project"
+                }
+            },
+            "views": {
+                "home": {
+                    "id": "home_page",
+                    "type": "page",
+                    "title": "创意工作室",
+                    "children": [
+                        {
+                            "id": "kb1",
+                            "type": "kanban_board",
+                            "data": "queries.all_projects",
+                            "group_field": "status",
+                            "title": "项目泳道",
+                            "on_move": {
+                                "action": "advance_project",
+                                "params": {
+                                    "record_id": "{{_id}}",
+                                    "status": "{{status}}"
+                                }
+                            }
+                        },
+                        {
+                            "id": "qb1",
+                            "type": "quadrant_board",
+                            "data": "queries.all_projects",
+                            "x_field": "effort",
+                            "y_field": "impact",
+                            "label": "影响力 × 投入成本"
+                        },
+                        {
+                            "id": "hm1",
+                            "type": "heatmap_grid",
+                            "data": "queries.all_projects",
+                            "date_field": "logged_at",
+                            "days": 90
+                        }
+                    ]
+                }
+            },
+            "actions": {
+                "advance_project": {
+                    "steps": [
+                        {
+                            "op": "update_record",
+                            "entity": "project",
+                            "record_id": "expr(args.record_id)",
+                            "data": {
+                                "status": "expr(args.status)"
+                            }
+                        }
+                    ]
+                }
+            }
+        }))
+        .unwrap();
+
+        storage
+            .create_island(
+                "creative_e2e",
+                "全能创意工作室",
+                &serde_json::to_string(&ir).unwrap(),
+                "init",
+                NOW_MS,
+            )
+            .unwrap();
+        let mut p1 = BTreeMap::new();
+        p1.insert("title".to_string(), serde_json::json!("摄影集画册"));
+        p1.insert("notes".to_string(), serde_json::json!("精选 24 张胶片"));
+        p1.insert("status".to_string(), serde_json::json!("进行中"));
+        p1.insert("impact".to_string(), serde_json::json!(9));
+        p1.insert("effort".to_string(), serde_json::json!(4));
+        p1.insert("logged_at".to_string(), serde_json::json!("2026-12-20"));
+        let rec = storage
+            .insert_record(
+                "creative_e2e",
+                "project",
+                1,
+                p1,
+                &holm_storage::IndexSlotBinding::default(),
+                NOW_MS,
+            )
+            .unwrap();
+
+        let arena = build_resolved_arena(
+            &ir,
+            &storage,
+            "creative_e2e",
+            "home",
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            EvalClock::new(NOW_MS, TZ_OFFSET),
+            1,
+            None,
+        )
+        .unwrap();
+
+        // 1. Kanban card resolves real title & subtitle instead of static heading "项目泳道".
+        let (kanban_group, kanban_items, kanban_move) = arena
+            .nodes
+            .iter()
+            .find_map(|n| match &n.kind {
+                FlatNodeKind::KanbanBoard {
+                    group_field,
+                    items,
+                    on_move,
+                    ..
+                } => Some((group_field.clone(), items.clone(), on_move.clone())),
+                _ => None,
+            })
+            .expect("KanbanBoard");
+        assert_eq!(kanban_group, "status");
+        assert_eq!(kanban_items[0].title, "摄影集画册");
+        assert_eq!(kanban_items[0].subtitle.as_deref(), Some("精选 24 张胶片"));
+
+        // 2. Quadrant board keeps chart title and resolves point label to real project name.
+        let (quad_label, quad_points) = arena
+            .nodes
+            .iter()
+            .find_map(|n| match &n.kind {
+                FlatNodeKind::QuadrantBoard { label, points, .. } => {
+                    Some((label.clone(), points.clone()))
+                }
+                _ => None,
+            })
+            .expect("QuadrantBoard");
+        assert_eq!(quad_label, "影响力 × 投入成本");
+        assert_eq!(quad_points[0].label, "摄影集画册");
+
+        // 3. Heatmap with IR days=90 always yields 365 cells for working Year switcher.
+        let (hm_days, hm_len) = arena
+            .nodes
+            .iter()
+            .find_map(|n| match &n.kind {
+                FlatNodeKind::HeatmapGrid { days, cells, .. } => Some((*days, cells.len())),
+                _ => None,
+            })
+            .expect("HeatmapGrid");
+        assert_eq!(hm_days, 90);
+        assert_eq!(hm_len, 365);
+
+        // 4. End-to-end Kanban move updates SQLite status cleanly with zero enum_mismatch.
+        let move_args = crate::primitives_space::build_kanban_move_params_for_field(
+            &kanban_move.params,
+            &rec.record_id,
+            Some(&kanban_group),
+            "已完成",
+        );
+        let outcome = crate::action::execute_action(
+            &ir,
+            &storage,
+            crate::action::ActionRequest {
+                island_id: "creative_e2e",
+                action_id: &kanban_move.action,
+                active_view_id: "home",
+                args: move_args,
+                form_draft: BTreeMap::new(),
+                view_state: BTreeMap::new(),
+                route_params: BTreeMap::new(),
+                clock: EvalClock::new(NOW_MS + 100, TZ_OFFSET),
+                snapshot_seq: 2,
+                dry_run: false,
+                cross_island_depth: 0,
+            },
+        )
+        .expect("advance_project succeeded");
+        assert!(outcome.succeeded);
+        let updated = storage
+            .get_record("creative_e2e", "project", &rec.record_id)
+            .unwrap()
+            .expect("updated record");
+        assert_eq!(
+            updated.payload.get("status").and_then(|v| v.as_str()),
+            Some("已完成")
+        );
     }
 }

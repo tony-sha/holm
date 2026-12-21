@@ -718,9 +718,10 @@ pub fn render_quadrant_board_html(
         for (idx, pt) in points.iter().enumerate() {
             let xn = sanitize_finite(pt.x_norm).clamp(0.0, 1.0);
             let yn = sanitize_finite(pt.y_norm).clamp(0.0, 1.0);
-            let cx = pad + 16.0 + xn * (inner_w - 32.0);
-            // Invert Y so higher values render near the top edge.
-            let cy = pad + 16.0 + (1.0 - yn) * (inner_h - 32.0);
+            // Keep dots inside a safe margin (X: 10%..90%, Y: 14%..86%) to avoid edge clipping
+            // and quadrant corner label collisions.
+            let cx = pad + inner_w * (0.10 + xn * 0.80);
+            let cy = pad + inner_h * (0.14 + (1.0 - yn) * 0.72);
             let raw_x = sanitize_finite(pt.raw_x);
             let raw_y = sanitize_finite(pt.raw_y);
             let tooltip = format!("{} ({raw_x:.1}, {raw_y:.1})", pt.label);
@@ -734,10 +735,28 @@ pub fn render_quadrant_board_html(
             } else {
                 "var(--bg-card)"
             };
-            let text_anchor = if xn > 0.72 { "end" } else { "start" };
-            let lx = if xn > 0.72 { cx - 10.0 } else { cx + 10.0 };
-            let ly = cy + if idx % 2 == 0 { -8.0 } else { 14.0 };
-            let short_label = truncate_chars(&pt.label, 14);
+            let text_anchor = if xn > 0.65 {
+                "end"
+            } else if xn < 0.35 {
+                "start"
+            } else {
+                "middle"
+            };
+            let lx = if xn > 0.65 {
+                cx - 10.0
+            } else if xn < 0.35 {
+                cx + 10.0
+            } else {
+                cx
+            };
+            let ly = if yn < 0.22 {
+                cy - 12.0
+            } else if idx % 2 == 0 {
+                cy - 11.0
+            } else {
+                cy + 16.0
+            };
+            let short_label = truncate_chars(&pt.label, 10);
 
             out.push_str(&format!(
                 "<g><title>{}</title><circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"7\" fill=\"{fill}\" stroke=\"{stroke}\" stroke-width=\"2\"/><text x=\"{lx:.1}\" y=\"{ly:.1}\" text-anchor=\"{text_anchor}\" font-size=\"11\" font-weight=\"500\" fill=\"var(--text-primary)\">{}</text></g>",

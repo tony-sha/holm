@@ -353,7 +353,9 @@ private fun CoverShelfCard(
     }
 
     Column(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
@@ -966,19 +968,26 @@ fun HolmQuadrantBoard(
                     modifier = Modifier.align(Alignment.Center),
                 )
             } else {
+                var inspectedPoint by remember { mutableStateOf<QuadrantPointModel?>(null) }
                 points.forEach { pt ->
-                    val (px, py) = SpaceShowcaseLogic.projectPoint(
-                        xNorm = pt.xNorm,
-                        yNorm = pt.yNorm,
-                        widthPx = widthPx,
-                        heightPx = heightPx,
-                        paddingPx = padPx,
-                    )
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    val xn = SpaceShowcaseLogic.clampUnit(pt.xNorm).toFloat()
+                    val yn = SpaceShowcaseLogic.clampUnit(pt.yNorm).toFloat()
+                    val px = widthPx * (0.10f + xn * 0.80f)
+                    val py = heightPx * (0.14f + (1f - yn) * 0.72f)
+                    val shortLabel = if (pt.label.length > 9) pt.label.take(9) + "…" else pt.label
+                    val labelOffsetX = when {
+                        xn > 0.65f -> -46
+                        xn < 0.35f -> 46
+                        else -> 0
+                    }
+                    val labelOffsetY = if (yn < 0.22f) -18 else 16
+                    Box(
                         modifier = Modifier
-                            .offset { IntOffset((px - 28f).roundToInt(), (py - 12f).roundToInt()) }
-                            .clickable { onPointClick(pt) },
+                            .offset { IntOffset((px - 7f).roundToInt(), (py - 7f).roundToInt()) }
+                            .clickable {
+                                inspectedPoint = if (inspectedPoint?.recordId == pt.recordId) null else pt
+                                onPointClick(pt)
+                            },
                     ) {
                         Box(
                             modifier = Modifier
@@ -992,11 +1001,43 @@ fun HolmQuadrantBoard(
                                 ),
                         )
                         Text(
-                            text = pt.label,
+                            text = shortLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = theme.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .offset { IntOffset(labelOffsetX, labelOffsetY) }
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(theme.bgCard.copy(alpha = 0.90f))
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+                inspectedPoint?.let { sel ->
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(theme.bgCard.copy(alpha = 0.96f))
+                            .border(1.dp, theme.border, RoundedCornerShape(999.dp))
+                            .clickable { inspectedPoint = null }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = sel.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = theme.textPrimary,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = String.format(java.util.Locale.US, "(%.1f, %.1f)", sel.rawX, sel.rawY),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textSecondary,
                         )
                     }
                 }

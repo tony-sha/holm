@@ -5132,6 +5132,11 @@ fn template_expr_fields_for_node(node_type: &str) -> &'static [&'static str] {
         "metric_card" => &["label", "value", "subtitle"],
         "chart" => &["title", "y_label"],
         "record_row" => &["title", "subtitle", "trailing", "badge", "progress"],
+        "cover_shelf" => &["title", "subtitle", "badge", "progress"],
+        "kanban_board" => &["title", "subtitle", "trailing"],
+        "quadrant_board" => &["label"],
+        "timeline" => &["title", "subtitle", "badge"],
+        "media_gallery" => &["caption"],
         "empty_state" => &["title", "subtitle", "action_label"],
         "text" => &["content"],
         "chip_item" => &["label"],
@@ -6631,6 +6636,144 @@ fn repair_item_record_id_in_node(
             );
             return;
         }
+        ViewNodeKind::CoverShelf {
+            data,
+            title,
+            subtitle,
+            badge,
+            progress,
+            empty_state,
+            ..
+        } => {
+            if let Some(fields) = data
+                .strip_prefix("queries.")
+                .and_then(|qid| query_entities.get(qid))
+                .and_then(|eid| entity_fields.get(eid))
+            {
+                wrap_bare_row_field(title, fields, &join_key(path, "title"), log);
+                if let Some(s) = subtitle {
+                    wrap_bare_row_field(s, fields, &join_key(path, "subtitle"), log);
+                }
+                if let Some(b) = badge {
+                    wrap_bare_row_field(b, fields, &join_key(path, "badge"), log);
+                }
+                if let Some(p) = progress {
+                    wrap_bare_row_field(p, fields, &join_key(path, "progress"), log);
+                }
+            }
+            if let Some(empty) = empty_state {
+                repair_item_record_id_in_node(
+                    empty,
+                    &join_key(path, "empty_state"),
+                    row_entity,
+                    nav_params,
+                    entities_with_record_id,
+                    entities_with_id,
+                    query_entities,
+                    entity_fields,
+                    log,
+                );
+            }
+            return;
+        }
+        ViewNodeKind::KanbanBoard {
+            data,
+            title,
+            subtitle,
+            trailing,
+            ..
+        } => {
+            if let Some(fields) = data
+                .strip_prefix("queries.")
+                .and_then(|qid| query_entities.get(qid))
+                .and_then(|eid| entity_fields.get(eid))
+            {
+                wrap_bare_row_field(title, fields, &join_key(path, "title"), log);
+                if let Some(s) = subtitle {
+                    wrap_bare_row_field(s, fields, &join_key(path, "subtitle"), log);
+                }
+                if let Some(t) = trailing {
+                    wrap_bare_row_field(t, fields, &join_key(path, "trailing"), log);
+                }
+            }
+            return;
+        }
+        ViewNodeKind::QuadrantBoard { data, label, .. } => {
+            if let Some(fields) = data
+                .strip_prefix("queries.")
+                .and_then(|qid| query_entities.get(qid))
+                .and_then(|eid| entity_fields.get(eid))
+            {
+                wrap_bare_row_field(label, fields, &join_key(path, "label"), log);
+            }
+            return;
+        }
+        ViewNodeKind::Timeline {
+            data,
+            title,
+            subtitle,
+            badge,
+            empty_state,
+            ..
+        } => {
+            if let Some(fields) = data
+                .strip_prefix("queries.")
+                .and_then(|qid| query_entities.get(qid))
+                .and_then(|eid| entity_fields.get(eid))
+            {
+                wrap_bare_row_field(title, fields, &join_key(path, "title"), log);
+                if let Some(s) = subtitle {
+                    wrap_bare_row_field(s, fields, &join_key(path, "subtitle"), log);
+                }
+                if let Some(b) = badge {
+                    wrap_bare_row_field(b, fields, &join_key(path, "badge"), log);
+                }
+            }
+            if let Some(empty) = empty_state {
+                repair_item_record_id_in_node(
+                    empty,
+                    &join_key(path, "empty_state"),
+                    row_entity,
+                    nav_params,
+                    entities_with_record_id,
+                    entities_with_id,
+                    query_entities,
+                    entity_fields,
+                    log,
+                );
+            }
+            return;
+        }
+        ViewNodeKind::MediaGallery {
+            data,
+            caption,
+            empty_state,
+            ..
+        } => {
+            if let Some(fields) = data
+                .strip_prefix("queries.")
+                .and_then(|qid| query_entities.get(qid))
+                .and_then(|eid| entity_fields.get(eid))
+            {
+                if let Some(cap) = caption {
+                    wrap_bare_row_field(cap, fields, &join_key(path, "caption"), log);
+                }
+            }
+            if let Some(empty) = empty_state {
+                repair_item_record_id_in_node(
+                    empty,
+                    &join_key(path, "empty_state"),
+                    row_entity,
+                    nav_params,
+                    entities_with_record_id,
+                    entities_with_id,
+                    query_entities,
+                    entity_fields,
+                    log,
+                );
+            }
+            return;
+        }
         ViewNodeKind::RecordRow {
             title,
             subtitle,
@@ -7087,5 +7230,73 @@ mod tests {
         assert_eq!(subtitle.as_deref(), Some("{{note}}"));
         assert_eq!(trailing.as_deref(), Some("固定后缀"));
         assert!(log.repairs.iter().any(|r| r.code == "wrap_bare_row_field"));
+    }
+
+    #[test]
+    fn wraps_bare_field_names_across_all_creative_primitives() {
+        let mut ir: IslandIr = serde_json::from_value(json!({
+            "ir_version": "0.5",
+            "meta": {
+                "island_id": "creative_norm",
+                "name": "Creative Norm",
+                "icon": "sparkles",
+                "accent": "amber"
+            },
+            "schema": {
+                "entities": {
+                    "items": {
+                        "fields": {
+                            "title": { "field_type": "text", "required": true },
+                            "notes": { "field_type": "text" },
+                            "status": { "field_type": "enum", "enum_values": ["todo", "done"] },
+                            "effort": { "field_type": "number" },
+                            "impact": { "field_type": "number" },
+                            "logged_at": { "field_type": "text" },
+                            "photo": { "field_type": "text" }
+                        }
+                    }
+                }
+            },
+            "queries": {
+                "all_items": { "entity": "items" }
+            },
+            "views": {
+                "home": {
+                    "id": "home_page",
+                    "type": "page",
+                    "title": "Home",
+                    "children": [
+                        { "id": "cs1", "type": "cover_shelf", "data": "queries.all_items", "title": "title", "subtitle": "notes", "badge": "status", "cover_field": "photo" },
+                        { "id": "kb1", "type": "kanban_board", "data": "queries.all_items", "group_field": "status", "title": "title", "subtitle": "notes", "trailing": "status", "on_move": { "action": "noop" } },
+                        { "id": "qb1", "type": "quadrant_board", "data": "queries.all_items", "x_field": "effort", "y_field": "impact", "label": "title" },
+                        { "id": "tl1", "type": "timeline", "data": "queries.all_items", "date_field": "logged_at", "title": "title", "subtitle": "notes", "badge": "status" },
+                        { "id": "mg1", "type": "media_gallery", "data": "queries.all_items", "media_field": "photo", "caption": "title" }
+                    ]
+                }
+            },
+            "actions": { "noop": { "steps": [] } }
+        }))
+        .expect("parse ir");
+
+        let mut log = RepairLog::default();
+        repair_item_record_id_aliases(&mut ir, &mut log);
+        let ViewNodeKind::Page { children, .. } = &ir.views["home"].kind else {
+            panic!("expected page");
+        };
+        assert!(
+            matches!(&children[0].kind, ViewNodeKind::CoverShelf { title, subtitle, badge, .. } if title == "{{title}}" && subtitle.as_deref() == Some("{{notes}}") && badge.as_deref() == Some("{{status}}"))
+        );
+        assert!(
+            matches!(&children[1].kind, ViewNodeKind::KanbanBoard { title, subtitle, trailing, .. } if title == "{{title}}" && subtitle.as_deref() == Some("{{notes}}") && trailing.as_deref() == Some("{{status}}"))
+        );
+        assert!(
+            matches!(&children[2].kind, ViewNodeKind::QuadrantBoard { label, .. } if label == "{{title}}")
+        );
+        assert!(
+            matches!(&children[3].kind, ViewNodeKind::Timeline { title, subtitle, badge, .. } if title == "{{title}}" && subtitle.as_deref() == Some("{{notes}}") && badge.as_deref() == Some("{{status}}"))
+        );
+        assert!(
+            matches!(&children[4].kind, ViewNodeKind::MediaGallery { caption, .. } if caption.as_deref() == Some("{{title}}"))
+        );
     }
 }

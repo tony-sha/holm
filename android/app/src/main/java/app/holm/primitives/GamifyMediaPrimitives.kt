@@ -506,6 +506,7 @@ fun HolmMediaGallery(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(4f / 3f)
+                                .clip(RoundedCornerShape(topStart = theme.cornerRadius, topEnd = theme.cornerRadius))
                                 .background(theme.bgSurface),
                             contentAlignment = Alignment.Center,
                         ) {
