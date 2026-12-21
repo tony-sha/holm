@@ -82,4 +82,37 @@ final class GamifyMediaPrimitivesTests: XCTestCase {
         let galleryProps = MediaGalleryProps(columns: 9, items: [])
         XCTAssertEqual(galleryProps.columns, 4)
     }
+
+    func testLocalMediaCacheLoadsThumbnailAndFullImageAndRejectsSymlinks() throws {
+        let baseDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("holm_media_cache_test_\(UUID().uuidString)")
+        let shardDir = baseDir.appendingPathComponent("attachments/ab", isDirectory: true)
+        try FileManager.default.createDirectory(at: shardDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseDir) }
+
+        let id = "ab" + String(repeating: "c", count: 62)
+        let pngData = try makeTestPngData(width: 64, height: 48)
+        let thumbURL = shardDir.appendingPathComponent("\(id).thumb.jpg")
+        let fullURL = shardDir.appendingPathComponent("\(id).png")
+        try pngData.write(to: thumbURL)
+        try pngData.write(to: fullURL)
+
+        let cache = LocalMediaCache(baseDirectoryURL: baseDir)
+        XCTAssertEqual(cache.loadThumbnailData(attachmentId: id), pngData)
+        XCTAssertEqual(cache.loadFullImageData(attachmentId: id), pngData)
+        XCTAssertNotNil(cache.loadThumbnailImage(attachmentId: id))
+        XCTAssertNil(cache.loadThumbnailData(attachmentId: "../escape"))
+
+        // Symlink pointing outside root must be rejected.
+        let outsideFile = FileManager.default.temporaryDirectory
+            .appendingPathComponent("holm_outside_\(UUID().uuidString).jpg")
+        try pngData.write(to: outsideFile)
+        defer { try? FileManager.default.removeItem(at: outsideFile) }
+        let symId = "ab" + String(repeating: "d", count: 62)
+        try FileManager.default.createSymbolicLink(
+            at: shardDir.appendingPathComponent("\(symId).thumb.jpg"),
+            withDestinationURL: outsideFile
+        )
+        XCTAssertNil(cache.loadThumbnailData(attachmentId: symId))
+    }
 }

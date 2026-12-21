@@ -98,7 +98,7 @@
               "id": "card_mood_avg",
               "type": "metric_card",
               "label": "Average Mood",
-              "value": "{{queries.mood_summary.avg_score}}",
+              "value": "{{round(queries.mood_summary.avg_score, 1)}}",
               "tone": "neutral"
             }
           ]

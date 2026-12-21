@@ -121,4 +121,31 @@ class QuickCaptureModelsTest {
         assertFalse(validation.valid)
         assertTrue(validation.fieldErrors.containsKey("mg"))
     }
+
+    @Test
+    fun friendlyLabelsHideEmptyValuesDynamicPlaceholdersAndCrossIslandHint() {
+        assertEquals("打卡时间", QuickCaptureCopy.friendlyFieldLabel("checked_at", true))
+        assertEquals("时长(分钟)", QuickCaptureCopy.friendlyFieldLabel("duration_min", true))
+        assertEquals("备注", QuickCaptureCopy.friendlyFieldLabel("note", true))
+        assertFalse(QuickCaptureCopy.isDisplayableFieldValue(FfiHolmValue.Null))
+        assertFalse(QuickCaptureCopy.isDisplayableFieldValue(FfiHolmValue.Text("   ")))
+        assertTrue(QuickCaptureCopy.isDisplayableFieldValue(FfiHolmValue.Text("晨跑")))
+
+        assertTrue(
+            QuickCaptureCopy.placeholder("习惯与健身打卡", setOf("habit", "duration_min"), true)
+                .contains("力量训练"),
+        )
+        assertTrue(
+            QuickCaptureCopy.placeholder("极简日常记账", setOf("amount"), true)
+                .contains("午餐"),
+        )
+
+        val alt = QuickCaptureCopy.suggestAlternativeIslandId(
+            input = "火锅 100",
+            currentIslandId = "habit_pulse",
+            warnings = listOf("这段内容更像餐饮或消费记录"),
+            islands = listOf("habit_pulse" to "习惯与健身打卡", "ledger" to "极简日常记账"),
+        )
+        assertEquals("ledger", alt?.first)
+    }
 }

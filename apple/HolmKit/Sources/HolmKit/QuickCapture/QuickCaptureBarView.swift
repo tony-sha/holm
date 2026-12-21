@@ -8,6 +8,8 @@ import SwiftUI
 public struct QuickCaptureBarView: View {
     public let islandId: String
     public let entity: String
+    public let islandName: String?
+    public let islandSummaries: [IslandSummary]
     public let fieldHints: [QuickCaptureFieldHint]
     public let engine: any QuickCaptureEngineProtocol
     public let aiProvider: OnDeviceLightAiProvider
@@ -15,10 +17,12 @@ public struct QuickCaptureBarView: View {
     public let compact: Bool
     public let onSave: @MainActor ([String: HolmValue], QuickCaptureUndoToastRequest) async -> Bool
     public let onOpenForm: (([String: HolmValue]) -> Void)?
+    public let onSwitchIsland: (@MainActor (String) -> Void)?
 
     @State private var inputText: String = ""
     @State private var resolution: QuickCaptureResolution?
     @State private var isParsing: Bool = false
+    @State private var isAiParsing: Bool = false
     @State private var isSaving: Bool = false
     @State private var errorText: String?
     @State private var debounceTask: Task<Void, Never>?
@@ -27,16 +31,21 @@ public struct QuickCaptureBarView: View {
     public init(
         islandId: String,
         entity: String,
+        islandName: String? = nil,
+        islandSummaries: [IslandSummary] = [],
         fieldHints: [QuickCaptureFieldHint] = [],
         engine: any QuickCaptureEngineProtocol,
         aiProvider: OnDeviceLightAiProvider = OnDeviceLightAiProvider(),
         isEnglish: Bool = HolmKitL10n.isEnglish(),
         compact: Bool = false,
         onSave: @escaping @MainActor ([String: HolmValue], QuickCaptureUndoToastRequest) async -> Bool,
-        onOpenForm: (([String: HolmValue]) -> Void)? = nil
+        onOpenForm: (([String: HolmValue]) -> Void)? = nil,
+        onSwitchIsland: (@MainActor (String) -> Void)? = nil
     ) {
         self.islandId = islandId
         self.entity = entity
+        self.islandName = islandName
+        self.islandSummaries = islandSummaries
         self.fieldHints = fieldHints
         self.engine = engine
         self.aiProvider = aiProvider
@@ -44,6 +53,7 @@ public struct QuickCaptureBarView: View {
         self.compact = compact
         self.onSave = onSave
         self.onOpenForm = onOpenForm
+        self.onSwitchIsland = onSwitchIsland
     }
 
     public var body: some View {
@@ -58,7 +68,7 @@ public struct QuickCaptureBarView: View {
                     )
 
                 TextField(
-                    QuickCaptureCopy.placeholder(isEnglish: isEnglish),
+                    QuickCaptureCopy.placeholder(for: fieldHints, islandName: islandName, isEnglish: isEnglish),
                     text: $inputText
                 )
                 .textFieldStyle(.plain)
@@ -150,12 +160,53 @@ public struct QuickCaptureBarView: View {
                         )
 
                     ForEach(sortedFieldPairs(draft.fields), id: \.key) { pair in
-                        Text("\(displayFieldLabel(pair.key)): \(formatValue(pair.value))")
+                        Text("\(displayFieldLabel(pair.key, draft: draft)): \(formatValue(pair.value))")
                             .font(.caption2)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(DesignTokens.subtleBorder, in: Capsule())
                             .foregroundStyle(.primary)
+                    }
+
+                    if draft.isLowConfidence || !draft.missingRequired.isEmpty {
+                        Button {
+                            Task { await runAiEnhance() }
+                        } label: {
+                            Label(
+                                isEnglish ? "AI Parse" : "AI 语义解析",
+                                systemImage: "sparkles"
+                            )
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+                            .foregroundStyle(Color.accentColor)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isAiParsing || !aiProvider.status.isAvailable)
+                    }
+
+                    if let alt = QuickCaptureCopy.suggestAlternativeIsland(
+                        input: inputText,
+                        currentIslandId: islandId,
+                        warnings: draft.warnings,
+                        islands: islandSummaries
+                    ), let onSwitchIsland, draft.isLowConfidence || !draft.warnings.isEmpty {
+                        Button {
+                            onSwitchIsland(alt.islandId)
+                        } label: {
+                            Text(
+                                isEnglish
+                                    ? "Log to \"\(alt.name)\" →"
+                                    : "改记到『\(alt.name)』→"
+                            )
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(DesignTokens.toneColor(.warning).opacity(0.16), in: Capsule())
+                            .foregroundStyle(DesignTokens.toneColor(.warning))
+                        }
+                        .buttonStyle(.plain)
                     }
 
                     if !draft.missingRequired.isEmpty {
@@ -231,6 +282,33 @@ public struct QuickCaptureBarView: View {
     }
 
     @MainActor
+    private func runAiEnhance() async {
+        let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isAiParsing else { return }
+        isAiParsing = true
+        defer { isAiParsing = false }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let tzOffset = Int32(TimeZone.current.secondsFromGMT())
+        do {
+            let enhanced = try await aiProvider.resolve(
+                engine: engine,
+                islandId: islandId,
+                entity: entity,
+                inputText: trimmed,
+                fieldHints: fieldHints,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffset,
+                forceAiEnhancement: true
+            )
+            if inputText.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed {
+                resolution = enhanced
+            }
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    @MainActor
     private func commitCurrentDraft() async {
         let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -274,13 +352,29 @@ public struct QuickCaptureBarView: View {
 
     private func sortedFieldPairs(_ fields: [String: HolmValue]) -> [(key: String, value: HolmValue)] {
         fields
-            .filter { !$0.value.isNull }
+            .filter { pair in
+                switch pair.value {
+                case .null:
+                    return false
+                case let .text(s):
+                    return !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                default:
+                    return true
+                }
+            }
             .sorted { $0.key < $1.key }
             .map { (key: $0.key, value: $0.value) }
     }
 
-    private func displayFieldLabel(_ key: String) -> String {
-        fieldHints.first(where: { $0.name == key })?.displayLabel ?? key
+    private func displayFieldLabel(_ key: String, draft: QuickCaptureDraft) -> String {
+        if let rustLabel = draft.fieldLabels[key], !rustLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return rustLabel
+        }
+        if let hintLabel = fieldHints.first(where: { $0.name == key })?.displayLabel,
+           !hintLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return hintLabel
+        }
+        return QuickCaptureCopy.friendlyFieldLabel(key, isEnglish: isEnglish)
     }
 
     private func formatValue(_ value: HolmValue) -> String {

@@ -398,6 +398,43 @@ fun HolmMediaGallery(
 ) {
     val theme = LocalHolmTheme.current
     val cols = model.clampedColumns
+    var lightboxItem by remember { mutableStateOf<MediaGalleryItemModel?>(null) }
+
+    lightboxItem?.let { selected ->
+        val fullBmp = remember(selected.attachmentId) {
+            selected.attachmentId?.let(thumbnailLoader)
+        }
+        androidx.compose.ui.window.Dialog(onDismissRequest = { lightboxItem = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(theme.bgCard)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (fullBmp != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = fullBmp,
+                        contentDescription = selected.caption ?: "本地照片",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(4f / 3f)
+                            .clip(RoundedCornerShape(10.dp)),
+                    )
+                }
+                if (!selected.caption.isNullOrBlank()) {
+                    Text(selected.caption, style = MaterialTheme.typography.titleMedium, color = theme.textPrimary)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    androidx.compose.material3.TextButton(onClick = { lightboxItem = null }) {
+                        Text("关闭")
+                    }
+                }
+            }
+        }
+    }
 
     if (model.items.isEmpty()) {
         Column(
@@ -456,7 +493,13 @@ fun HolmMediaGallery(
                             .clip(RoundedCornerShape(theme.cornerRadius))
                             .background(theme.bgCard)
                             .border(theme.borderWidth, theme.border, RoundedCornerShape(theme.cornerRadius))
-                            .clickable(enabled = !isPreviewMode) { onTapItem(item) },
+                            .clickable(enabled = !isPreviewMode) {
+                                if (bitmap != null) {
+                                    lightboxItem = item
+                                } else {
+                                    onTapItem(item)
+                                }
+                            },
                     ) {
                         Box(
                             modifier = Modifier
@@ -470,7 +513,7 @@ fun HolmMediaGallery(
                                     bitmap = bitmap,
                                     contentDescription = item.caption ?: "本地照片",
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.matchParentSize(),
                                 )
                             } else {
                                 Column(

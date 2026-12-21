@@ -283,13 +283,20 @@ public struct ArenaNodeView: View {
                 }
             )
         case let .timeline(props):
-            HolmTimelineView(props: props)
+            let cache = context.store.localMediaCache
+            HolmTimelineView(
+                props: props,
+                thumbnailLoader: cache.map { c in { id in c.loadThumbnailData(attachmentId: id) } },
+                fullImageLoader: cache.map { c in { id in c.loadFullImageData(attachmentId: id) } }
+            )
         case let .coverShelf(props):
+            let cache = context.store.localMediaCache
             HolmCoverShelfView(
                 columns: props.columns,
                 tone: props.tone,
                 items: props.items,
-                context: context
+                context: context,
+                coverImageProvider: cache.map { c in { @Sendable id in c.loadThumbnailImage(attachmentId: id) } }
             )
         case let .kanbanBoard(props):
             HolmKanbanBoardView(
@@ -345,10 +352,13 @@ public struct ArenaNodeView: View {
                 }
             )
         case let .mediaGallery(props, onAdd):
+            let cache = context.store.localMediaCache
             HolmMediaGalleryView(
                 props: props,
                 accentColor: context.accentColor,
                 isPreviewMode: context.isPreviewMode,
+                thumbnailLoader: cache.map { c in { id in c.loadThumbnailData(attachmentId: id) } },
+                fullImageLoader: cache.map { c in { id in c.loadFullImageData(attachmentId: id) } },
                 onAddPhoto: onAdd.map { binding in
                     {
                         Task {

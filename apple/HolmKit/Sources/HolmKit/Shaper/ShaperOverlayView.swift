@@ -168,6 +168,7 @@ public struct ShaperOverlayView: View {
                 // Design v2 §8.2: compact secondary row so scopeBadge + ModelQuickSwitcher never crowd 300-340pt inspector.
                 MemoryStatusCapsule(
                     memories: coordinator.memories,
+                    candidates: coordinator.memoryCandidates,
                     injectMemoriesForRequest: coordinator.injectMemoriesForNextRequest,
                     language: suggestionLanguage,
                     onToggleInjectForRequest: { enabled in
@@ -178,6 +179,17 @@ public struct ShaperOverlayView: View {
                     },
                     onDeleteMemory: { id in
                         Task { await coordinator.deleteMemory(memoryId: id) }
+                    },
+                    onAcceptCandidate: { cand in
+                        Task {
+                            try? await coordinator.acceptMemoryCandidate(
+                                cand,
+                                isEnglish: suggestionLanguage == .en
+                            )
+                        }
+                    },
+                    onDismissCandidate: { slug in
+                        coordinator.dismissMemoryCandidate(keySlug: slug)
                     },
                     onEditMemory: { item in
                         editingMemory = item
@@ -298,17 +310,74 @@ public struct ShaperOverlayView: View {
         }
     }
 
+    private var memoryQuickPresets: [(label: String, content: String, category: ShaperMemoryCategory)] {
+        if suggestionLanguage == .en {
+            return [
+                ("Compact 2-col", "Default to compact two-column layout", .styleLayout),
+                ("CNY (¥)", "Default currency to CNY (¥)", .unitThreshold),
+                ("24h clock", "Use 24-hour time format", .unitThreshold),
+                ("Chart-first", "Prefer charts with concise copy", .styleLayout),
+                ("Prefer dark", "Prefer dark appearance", .styleLayout),
+                ("Blueprint style", "Prefer Blueprint Arch visual style", .styleLayout),
+            ]
+        }
+        return [
+            ("紧凑双列", "默认采用紧凑双列布局", .styleLayout),
+            ("人民币元", "金额单位默认使用人民币元（¥）", .unitThreshold),
+            ("24 小时制", "时间显示使用 24 小时制", .unitThreshold),
+            ("少文字多图表", "界面少文字、优先展示图表", .styleLayout),
+            ("优先暗色", "优先使用暗色外观", .styleLayout),
+            ("建筑蓝图风格", "偏好「建筑蓝图」视觉风格", .styleLayout),
+        ]
+    }
+
+    private func inferCategoryLocally(from text: String) -> ShaperMemoryCategory {
+        let lower = text.lowercased()
+        let unitKeys = ["元", "人民币", "美元", "货币", "金额", "rmb", "cny", "usd", "24", "小时", "分钟", "单位", "阈值", "上限", "currency", "unit"]
+        if unitKeys.contains(where: { lower.contains($0) }) { return .unitThreshold }
+        let styleKeys = ["风格", "主题", "蓝图", "复古", "手账", "胶片", "茶室", "紧凑", "双列", "图表", "暗色", "深色", "layout", "theme", "dark", "compact"]
+        if styleKeys.contains(where: { lower.contains($0) }) { return .styleLayout }
+        return .favoriteInstruction
+    }
+
     private var memoryEditorSheet: some View {
         NavigationStack {
             Form {
-                Picker(suggestionLanguage == .en ? "Category" : "偏好分类", selection: $memoryCategoryDraft) {
-                    Text(suggestionLanguage == .en ? "Style & Layout" : "风格与布局").tag(ShaperMemoryCategory.styleLayout)
-                    Text(suggestionLanguage == .en ? "Units & Thresholds" : "单位与阈值").tag(ShaperMemoryCategory.unitThreshold)
-                    Text(suggestionLanguage == .en ? "Favorite Instruction" : "常用指令").tag(ShaperMemoryCategory.favoriteInstruction)
-                }
-                TextField(suggestionLanguage == .en ? "Key slug (e.g. compact_grid)" : "标识（如 compact_grid）", text: $memorySlugDraft)
-                TextField(suggestionLanguage == .en ? "Preference content" : "偏好内容（如默认使用紧凑双列网格）", text: $memoryContentDraft, axis: .vertical)
+                Section(suggestionLanguage == .en ? "Tell Holm in plain language" : "用一句话告诉 Holm 你的偏好") {
+                    TextField(
+                        suggestionLanguage == .en
+                            ? "e.g. Prefer Blueprint Arch style, CNY currency, compact layout"
+                            : "例如：默认用建筑蓝图风格、金额用人民币元、界面尽量紧凑",
+                        text: $memoryContentDraft,
+                        axis: .vertical
+                    )
                     .lineLimit(2 ... 5)
+                    .onChange(of: memoryContentDraft) { _, newValue in
+                        if editingMemory == nil {
+                            memoryCategoryDraft = inferCategoryLocally(from: newValue)
+                        }
+                    }
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(memoryQuickPresets, id: \.label) { preset in
+                                Button(preset.label) {
+                                    memoryContentDraft = preset.content
+                                    memoryCategoryDraft = preset.category
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                            }
+                        }
+                    }
+                }
+
+                Picker(suggestionLanguage == .en ? "Category" : "偏好分类", selection: $memoryCategoryDraft) {
+                    Text(suggestionLanguage == .en ? "Style & Layout" : "审美与布局").tag(ShaperMemoryCategory.styleLayout)
+                    Text(suggestionLanguage == .en ? "Units & Thresholds" : "单位与阈值").tag(ShaperMemoryCategory.unitThreshold)
+                    Text(suggestionLanguage == .en ? "Favorite Instruction" : "常用指令收藏").tag(ShaperMemoryCategory.favoriteInstruction)
+                }
+
                 if let memoryErrorText {
                     Text(memoryErrorText)
                         .font(.caption)
@@ -318,8 +387,8 @@ public struct ShaperOverlayView: View {
             .formStyle(.grouped)
             .navigationTitle(
                 editingMemory == nil
-                    ? (suggestionLanguage == .en ? "New Preference" : "新增偏好记忆")
-                    : (suggestionLanguage == .en ? "Edit Preference" : "编辑偏好记忆")
+                    ? (suggestionLanguage == .en ? "New Preference" : "记住新偏好")
+                    : (suggestionLanguage == .en ? "Edit Preference" : "编辑偏好")
             )
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -331,11 +400,21 @@ public struct ShaperOverlayView: View {
                     Button(suggestionLanguage == .en ? "Save" : "保存") {
                         Task {
                             do {
+                                let cleanContent = memoryContentDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                                let resolvedSlug: String
+                                if let existing = editingMemory?.keySlug, !existing.isEmpty {
+                                    resolvedSlug = existing
+                                } else {
+                                    resolvedSlug = await coordinator.autoMemoryKeySlug(
+                                        category: memoryCategoryDraft,
+                                        content: cleanContent
+                                    )
+                                }
                                 try await coordinator.upsertMemory(
                                     memoryId: editingMemory?.memoryId,
                                     category: memoryCategoryDraft,
-                                    keySlug: memorySlugDraft,
-                                    content: memoryContentDraft,
+                                    keySlug: resolvedSlug,
+                                    content: cleanContent,
                                     enabled: editingMemory?.enabled ?? true
                                 )
                                 isMemoryEditorPresented = false
@@ -344,15 +423,12 @@ public struct ShaperOverlayView: View {
                             }
                         }
                     }
-                    .disabled(
-                        memorySlugDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            || memoryContentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    )
+                    .disabled(memoryContentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }
         #if os(macOS)
-        .frame(minWidth: 380, minHeight: 280)
+        .frame(minWidth: 400, minHeight: 300)
         #endif
     }
 

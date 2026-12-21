@@ -445,6 +445,7 @@ fun HolmTimeline(
     modifier: Modifier = Modifier,
     isEnglish: Boolean = false,
     emptyTitle: String? = null,
+    thumbnailLoader: (String) -> androidx.compose.ui.graphics.ImageBitmap? = { null },
     onTap: ((TimelineEntryModel) -> Unit)? = null,
 ) {
     val theme = LocalHolmTheme.current
@@ -554,16 +555,31 @@ fun HolmTimeline(
                         )
                     }
                     if (!entry.attachmentId.isNullOrBlank()) {
-                        Text(
-                            text = if (isEnglish) "Photo stored on original device" else "此照片仅保存在原设备",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = theme.textTertiary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(theme.bgCard)
-                                .border(0.8.dp, theme.border, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
+                        val thumbBmp = remember(entry.attachmentId) {
+                            thumbnailLoader(entry.attachmentId)
+                        }
+                        if (thumbBmp != null) {
+                            androidx.compose.foundation.Image(
+                                bitmap = thumbBmp,
+                                contentDescription = entry.title,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier
+                                    .width(180.dp)
+                                    .height(112.dp)
+                                    .clip(RoundedCornerShape(8.dp)),
+                            )
+                        } else {
+                            Text(
+                                text = if (isEnglish) "Photo stored on original device" else "此照片仅保存在原设备",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = theme.textTertiary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(theme.bgCard)
+                                    .border(0.8.dp, theme.border, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
                     }
                 }
             }

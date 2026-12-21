@@ -64,12 +64,15 @@ public struct ShaperMemoryItem: Identifiable, Sendable, Equatable {
 /// (Design v2 §3.2 B.4 & §8.1–§8.2).
 public struct MemoryStatusCapsule: View {
     public let memories: [ShaperMemoryItem]
+    public let candidates: [OfflineMemoryCandidate]
     public let injectMemoriesForRequest: Bool
     public let lastInjectedCount: Int
     public let language: SuggestionLanguage
     public let onToggleInjectForRequest: (Bool) -> Void
     public let onToggleMemoryEnabled: (String, Bool) -> Void
     public let onDeleteMemory: (String) -> Void
+    public let onAcceptCandidate: ((OfflineMemoryCandidate) -> Void)?
+    public let onDismissCandidate: ((String) -> Void)?
     public let onEditMemory: ((ShaperMemoryItem) -> Void)?
     public let onAddMemory: (() -> Void)?
 
@@ -77,22 +80,28 @@ public struct MemoryStatusCapsule: View {
 
     public init(
         memories: [ShaperMemoryItem],
+        candidates: [OfflineMemoryCandidate] = [],
         injectMemoriesForRequest: Bool = true,
         lastInjectedCount: Int = 0,
         language: SuggestionLanguage = .zhHans,
         onToggleInjectForRequest: @escaping (Bool) -> Void = { _ in },
         onToggleMemoryEnabled: @escaping (String, Bool) -> Void = { _, _ in },
         onDeleteMemory: @escaping (String) -> Void = { _ in },
+        onAcceptCandidate: ((OfflineMemoryCandidate) -> Void)? = nil,
+        onDismissCandidate: ((String) -> Void)? = nil,
         onEditMemory: ((ShaperMemoryItem) -> Void)? = nil,
         onAddMemory: (() -> Void)? = nil
     ) {
         self.memories = memories
+        self.candidates = candidates
         self.injectMemoriesForRequest = injectMemoriesForRequest
         self.lastInjectedCount = lastInjectedCount
         self.language = language
         self.onToggleInjectForRequest = onToggleInjectForRequest
         self.onToggleMemoryEnabled = onToggleMemoryEnabled
         self.onDeleteMemory = onDeleteMemory
+        self.onAcceptCandidate = onAcceptCandidate
+        self.onDismissCandidate = onDismissCandidate
         self.onEditMemory = onEditMemory
         self.onAddMemory = onAddMemory
     }
@@ -187,26 +196,32 @@ public struct MemoryStatusCapsule: View {
         .popover(isPresented: $isDrawerPresented, arrowEdge: .bottom) {
             MemoryManagementDrawer(
                 memories: memories,
+                candidates: candidates,
                 injectMemoriesForRequest: injectMemoriesForRequest,
                 language: language,
                 onToggleInjectForRequest: onToggleInjectForRequest,
                 onToggleMemoryEnabled: onToggleMemoryEnabled,
                 onDeleteMemory: onDeleteMemory,
+                onAcceptCandidate: onAcceptCandidate,
+                onDismissCandidate: onDismissCandidate,
                 onEditMemory: onEditMemory,
                 onAddMemory: onAddMemory,
                 onClose: { isDrawerPresented = false }
             )
-            .frame(width: 320, height: 360)
+            .frame(width: 340, height: 420)
         }
         #else
         .sheet(isPresented: $isDrawerPresented) {
             MemoryManagementDrawer(
                 memories: memories,
+                candidates: candidates,
                 injectMemoriesForRequest: injectMemoriesForRequest,
                 language: language,
                 onToggleInjectForRequest: onToggleInjectForRequest,
                 onToggleMemoryEnabled: onToggleMemoryEnabled,
                 onDeleteMemory: onDeleteMemory,
+                onAcceptCandidate: onAcceptCandidate,
+                onDismissCandidate: onDismissCandidate,
                 onEditMemory: onEditMemory,
                 onAddMemory: onAddMemory,
                 onClose: { isDrawerPresented = false }
@@ -227,32 +242,41 @@ public struct MemoryStatusCapsule: View {
 /// Inline management drawer grouped by the 3 explicit Shaper Memory categories.
 public struct MemoryManagementDrawer: View {
     public let memories: [ShaperMemoryItem]
+    public let candidates: [OfflineMemoryCandidate]
     public let injectMemoriesForRequest: Bool
     public let language: SuggestionLanguage
     public let onToggleInjectForRequest: (Bool) -> Void
     public let onToggleMemoryEnabled: (String, Bool) -> Void
     public let onDeleteMemory: (String) -> Void
+    public let onAcceptCandidate: ((OfflineMemoryCandidate) -> Void)?
+    public let onDismissCandidate: ((String) -> Void)?
     public let onEditMemory: ((ShaperMemoryItem) -> Void)?
     public let onAddMemory: (() -> Void)?
     public let onClose: () -> Void
 
     public init(
         memories: [ShaperMemoryItem],
+        candidates: [OfflineMemoryCandidate] = [],
         injectMemoriesForRequest: Bool,
         language: SuggestionLanguage = .zhHans,
         onToggleInjectForRequest: @escaping (Bool) -> Void,
         onToggleMemoryEnabled: @escaping (String, Bool) -> Void,
         onDeleteMemory: @escaping (String) -> Void,
+        onAcceptCandidate: ((OfflineMemoryCandidate) -> Void)? = nil,
+        onDismissCandidate: ((String) -> Void)? = nil,
         onEditMemory: ((ShaperMemoryItem) -> Void)? = nil,
         onAddMemory: (() -> Void)? = nil,
         onClose: @escaping () -> Void = {}
     ) {
         self.memories = memories
+        self.candidates = candidates
         self.injectMemoriesForRequest = injectMemoriesForRequest
         self.language = language
         self.onToggleInjectForRequest = onToggleInjectForRequest
         self.onToggleMemoryEnabled = onToggleMemoryEnabled
         self.onDeleteMemory = onDeleteMemory
+        self.onAcceptCandidate = onAcceptCandidate
+        self.onDismissCandidate = onDismissCandidate
         self.onEditMemory = onEditMemory
         self.onAddMemory = onAddMemory
         self.onClose = onClose
@@ -313,7 +337,7 @@ public struct MemoryManagementDrawer: View {
 
             Divider()
 
-            if memories.isEmpty {
+            if memories.isEmpty && candidates.isEmpty {
                 VStack(spacing: DesignTokens.Spacing.xs) {
                     Spacer()
                     Image(systemName: "sparkles")
@@ -324,8 +348,8 @@ public struct MemoryManagementDrawer: View {
                         .foregroundStyle(.secondary)
                     Text(
                         language == .en
-                            ? "Only explicit style, unit, and prompt favorites are stored locally."
-                            : "仅保存你显式确认的风格、单位与常用指令偏好"
+                            ? "Tell Holm your habits in plain language or confirm discovered suggestions."
+                            : "用一句话记下你的习惯，或点击下方自然沉淀的偏好建议一键记住"
                     )
                     .font(.caption)
                     .foregroundStyle(.tertiary)
@@ -336,6 +360,9 @@ public struct MemoryManagementDrawer: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
+                        if !candidates.isEmpty {
+                            discoveredSection
+                        }
                         ForEach(ShaperMemoryCategory.allCases) { category in
                             let group = memories.filter { $0.category == category }
                             if !group.isEmpty {
@@ -348,6 +375,60 @@ public struct MemoryManagementDrawer: View {
             }
         }
         .padding(DesignTokens.Spacing.md)
+    }
+
+    private var discoveredSection: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
+            Label(
+                language == .en ? "Discovered for you" : "为你发现的偏好",
+                systemImage: "sparkles"
+            )
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Color.accentColor)
+
+            ForEach(candidates) { cand in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(cand.localizedContent(isEnglish: language == .en))
+                        .font(.caption)
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                    HStack(spacing: 6) {
+                        Text(cand.localizedReason(isEnglish: language == .en))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.primary.opacity(0.06), in: Capsule())
+                        Spacer()
+                        if let onDismissCandidate {
+                            Button(language == .en ? "Ignore" : "忽略") {
+                                onDismissCandidate(cand.keySlug)
+                            }
+                            .font(.caption2)
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                        }
+                        if let onAcceptCandidate {
+                            Button(language == .en ? "Remember" : "记住") {
+                                onAcceptCandidate(cand)
+                            }
+                            .font(.caption2.weight(.semibold))
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                        }
+                    }
+                }
+                .padding(DesignTokens.Spacing.sm)
+                .background(
+                    Color.accentColor.opacity(0.06),
+                    in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                        .strokeBorder(Color.accentColor.opacity(0.22), lineWidth: 1)
+                )
+            }
+        }
     }
 
     private func categorySection(category: ShaperMemoryCategory, items: [ShaperMemoryItem]) -> some View {
@@ -370,14 +451,17 @@ public struct MemoryManagementDrawer: View {
                     .toggleStyle(.switch)
                     .controlSize(.mini)
 
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 3) {
                         Text(item.content)
                             .font(.caption)
                             .foregroundStyle(item.enabled ? .primary : .secondary)
-                            .lineLimit(2)
-                        Text(item.keySlug)
+                            .lineLimit(3)
+                        Text(item.category.title(language: language))
                             .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Color.primary.opacity(0.06), in: Capsule())
                     }
 
                     Spacer(minLength: DesignTokens.Spacing.xs)

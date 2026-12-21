@@ -93,6 +93,8 @@ public final class IslandStore {
     public private(set) var arena: ResolvedArena?
     public private(set) var viewState: [String: HolmValue] = [:]
     public private(set) var latestSnapshotSeq: UInt64?
+    /// Optional local media cache backed by `<db_parent>/attachments/` for thumbnails and Lightbox.
+    public var localMediaCache: LocalMediaCache?
 
     public var pendingConfirmation: PendingConfirmation?
     public var activeToast: ToastMessage? {

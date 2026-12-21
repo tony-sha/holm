@@ -6466,6 +6466,12 @@ fn repair_item_record_id_aliases(ir: &mut IslandIr, log: &mut RepairLog) {
         .iter()
         .map(|(qid, spec)| (qid.clone(), spec.entity.clone()))
         .collect();
+    let entity_fields: BTreeMap<String, BTreeSet<String>> = ir
+        .schema
+        .entities
+        .iter()
+        .map(|(eid, spec)| (eid.clone(), spec.fields.keys().cloned().collect()))
+        .collect();
 
     let mut nav_params_by_view: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for def in ir.actions.values() {
@@ -6496,6 +6502,7 @@ fn repair_item_record_id_aliases(ir: &mut IslandIr, log: &mut RepairLog) {
                 &entities_with_record_id,
                 &entities_with_id,
                 &query_entities,
+                &entity_fields,
                 log,
             );
         }
@@ -6551,6 +6558,7 @@ fn repair_item_record_id_in_node(
     entities_with_record_id: &BTreeSet<String>,
     entities_with_id: &BTreeSet<String>,
     query_entities: &BTreeMap<String, String>,
+    entity_fields: &BTreeMap<String, BTreeSet<String>>,
     log: &mut RepairLog,
 ) {
     let entity_has_record_id =
@@ -6607,6 +6615,7 @@ fn repair_item_record_id_in_node(
                 entities_with_record_id,
                 entities_with_id,
                 query_entities,
+                entity_fields,
                 log,
             );
             repair_item_record_id_in_node(
@@ -6617,6 +6626,7 @@ fn repair_item_record_id_in_node(
                 entities_with_record_id,
                 entities_with_id,
                 query_entities,
+                entity_fields,
                 log,
             );
             return;
@@ -6630,6 +6640,23 @@ fn repair_item_record_id_in_node(
             on_tap,
             ..
         } => {
+            if let Some(eid) = row_entity {
+                if let Some(fields) = entity_fields.get(eid) {
+                    wrap_bare_row_field(title, fields, &join_key(path, "title"), log);
+                    if let Some(s) = subtitle {
+                        wrap_bare_row_field(s, fields, &join_key(path, "subtitle"), log);
+                    }
+                    if let Some(t) = trailing {
+                        wrap_bare_row_field(t, fields, &join_key(path, "trailing"), log);
+                    }
+                    if let Some(b) = badge {
+                        wrap_bare_row_field(b, fields, &join_key(path, "badge"), log);
+                    }
+                    if let Some(p) = progress {
+                        wrap_bare_row_field(p, fields, &join_key(path, "progress"), log);
+                    }
+                }
+            }
             if allow_in_row {
                 apply_item_record_id_repair(title, &join_key(path, "title"), log);
                 if let Some(s) = subtitle {
@@ -6692,8 +6719,31 @@ fn repair_item_record_id_in_node(
             entities_with_record_id,
             entities_with_id,
             query_entities,
+            entity_fields,
             log,
         );
+    }
+}
+
+fn wrap_bare_row_field(
+    value: &mut String,
+    entity_fields: &BTreeSet<String>,
+    path: &str,
+    log: &mut RepairLog,
+) {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.contains("{{") || trimmed.starts_with("expr(") {
+        return;
+    }
+    if entity_fields.contains(trimmed)
+        && log.apply(
+            "wrap_bare_row_field",
+            path,
+            trimmed,
+            &format!("{{{{{trimmed}}}}}"),
+        )
+    {
+        *value = format!("{{{{{trimmed}}}}}");
     }
 }
 
@@ -6957,5 +7007,85 @@ mod tests {
         assert_eq!(ch[5]["media_field"], "img");
         assert_eq!(ch[5]["columns"], 3);
         assert_eq!(ch[5]["on_add"]["action"], "add_pic");
+    }
+
+    #[test]
+    fn wraps_bare_record_row_field_names_in_list_item_template() {
+        let mut ir: IslandIr = serde_json::from_value(json!({
+            "ir_version": "0.5",
+            "meta": {
+                "island_id": "creative_studio",
+                "name": "全能创意工作室",
+                "icon": "sparkles",
+                "accent": "indigo"
+            },
+            "schema": {
+                "entities": {
+                    "projects": {
+                        "fields": {
+                            "title": { "field_type": "text", "required": true },
+                            "status": { "field_type": "text", "required": true },
+                            "note": { "field_type": "text", "required": false }
+                        }
+                    }
+                }
+            },
+            "queries": {
+                "all_projects": { "entity": "projects" }
+            },
+            "views": {
+                "home": {
+                    "id": "home_page",
+                    "type": "page",
+                    "title": "工作室",
+                    "children": [
+                        {
+                            "id": "proj_list",
+                            "type": "list",
+                            "data": "queries.all_projects",
+                            "item_template": {
+                                "id": "proj_row",
+                                "type": "record_row",
+                                "title": "title",
+                                "badge": "status",
+                                "subtitle": "note",
+                                "trailing": "固定后缀"
+                            },
+                            "empty_state": {
+                                "id": "proj_empty",
+                                "type": "empty_state",
+                                "title": "暂无项目"
+                            }
+                        }
+                    ]
+                }
+            },
+            "actions": {}
+        }))
+        .expect("parse ir");
+
+        let mut log = RepairLog::default();
+        repair_item_record_id_aliases(&mut ir, &mut log);
+        let ViewNodeKind::Page { children, .. } = &ir.views["home"].kind else {
+            panic!("expected page");
+        };
+        let ViewNodeKind::List { item_template, .. } = &children[0].kind else {
+            panic!("expected list");
+        };
+        let ViewNodeKind::RecordRow {
+            title,
+            badge,
+            subtitle,
+            trailing,
+            ..
+        } = &item_template.kind
+        else {
+            panic!("expected record_row");
+        };
+        assert_eq!(title, "{{title}}");
+        assert_eq!(badge.as_deref(), Some("{{status}}"));
+        assert_eq!(subtitle.as_deref(), Some("{{note}}"));
+        assert_eq!(trailing.as_deref(), Some("固定后缀"));
+        assert!(log.repairs.iter().any(|r| r.code == "wrap_bare_row_field"));
     }
 }

@@ -435,17 +435,20 @@ public struct HolmMediaGalleryView: View {
     public let accentColor: Color
     public let isPreviewMode: Bool
     public let thumbnailLoader: ((String) -> Data?)?
+    public let fullImageLoader: ((String) -> Data?)?
     public let onTapItem: ((MediaGalleryItemModel) -> Void)?
     public let onAddPhoto: (() -> Void)?
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
+    @State private var lightboxItem: MediaGalleryItemModel?
 
     public init(
         props: MediaGalleryProps,
         accentColor: Color = .accentColor,
         isPreviewMode: Bool = false,
         thumbnailLoader: ((String) -> Data?)? = nil,
+        fullImageLoader: ((String) -> Data?)? = nil,
         onTapItem: ((MediaGalleryItemModel) -> Void)? = nil,
         onAddPhoto: (() -> Void)? = nil
     ) {
@@ -453,6 +456,7 @@ public struct HolmMediaGalleryView: View {
         self.accentColor = accentColor
         self.isPreviewMode = isPreviewMode
         self.thumbnailLoader = thumbnailLoader
+        self.fullImageLoader = fullImageLoader
         self.onTapItem = onTapItem
         self.onAddPhoto = onAddPhoto
     }
@@ -501,41 +505,59 @@ public struct HolmMediaGalleryView: View {
                 }
             }
         }
+        .sheet(item: $lightboxItem) { item in
+            let data = item.attachmentId.flatMap { id in
+                fullImageLoader?(id) ?? thumbnailLoader?(id)
+            }
+            HolmMediaLightboxView(
+                title: item.caption,
+                dateLabel: item.dateLabel,
+                imageData: data,
+                onDismiss: { lightboxItem = nil }
+            )
+        }
     }
 
     private func galleryCard(_ item: MediaGalleryItemModel) -> some View {
         let thumbData: Data? = item.attachmentId.flatMap { thumbnailLoader?($0) }
         return Button {
             guard !isPreviewMode else { return }
-            onTapItem?(item)
+            if item.attachmentId != nil && (fullImageLoader != nil || thumbnailLoader != nil) {
+                lightboxItem = item
+            } else {
+                onTapItem?(item)
+            }
         } label: {
             VStack(alignment: .leading, spacing: 0) {
-                ZStack {
-                    if let data = thumbData, let image = platformImage(from: data) {
-                        image
-                            .resizable()
-                            .scaledToFill()
-                    } else {
-                        VStack(spacing: 4) {
-                            Image(systemName: "photo")
-                                .font(.body)
+                Color.primary.opacity(0.05)
+                    .frame(maxWidth: .infinity)
+                    .aspectRatio(4 / 3, contentMode: .fit)
+                    .overlay {
+                        if let data = thumbData, let image = platformImage(from: data) {
+                            image
+                                .resizable()
+                                .scaledToFill()
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            VStack(spacing: 4) {
+                                Image(systemName: "photo")
+                                    .font(.body)
+                                    .foregroundStyle(.secondary)
+                                Text(
+                                    item.attachmentId == nil
+                                        ? (HolmKitL10n.isEnglish() ? "No photo" : "暂无图片")
+                                        : (HolmKitL10n.isEnglish() ? "Device only" : "仅原设备可见")
+                                )
+                                .font(.system(size: 10))
                                 .foregroundStyle(.secondary)
-                            Text(
-                                item.attachmentId == nil
-                                    ? (HolmKitL10n.isEnglish() ? "No photo" : "暂无图片")
-                                    : (HolmKitL10n.isEnglish() ? "Device only" : "仅原设备可见")
-                            )
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .padding(6)
                         }
-                        .padding(6)
                     }
-                }
-                .frame(maxWidth: .infinity)
-                .aspectRatio(4 / 3, contentMode: .fit)
-                .background(Color.primary.opacity(0.05))
-                .clipped()
+                    .clipped()
 
                 if item.caption != nil || item.dateLabel != nil {
                     VStack(alignment: .leading, spacing: 2) {

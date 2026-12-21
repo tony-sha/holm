@@ -57,6 +57,7 @@ public struct QuickCaptureDraft: Sendable, Equatable {
     public let entity: String
     public let rawInput: String
     public let fields: [String: HolmValue]
+    public let fieldLabels: [String: String]
     public let matchedTokens: [QuickCaptureTokenMatch]
     public let confidence: Double
     public let missingRequired: [String]
@@ -68,6 +69,7 @@ public struct QuickCaptureDraft: Sendable, Equatable {
         entity: String,
         rawInput: String,
         fields: [String: HolmValue],
+        fieldLabels: [String: String] = [:],
         matchedTokens: [QuickCaptureTokenMatch] = [],
         confidence: Double,
         missingRequired: [String] = [],
@@ -78,6 +80,7 @@ public struct QuickCaptureDraft: Sendable, Equatable {
         self.entity = entity
         self.rawInput = rawInput
         self.fields = fields
+        self.fieldLabels = fieldLabels
         self.matchedTokens = matchedTokens
         self.confidence = confidence
         self.missingRequired = missingRequired
@@ -249,6 +252,87 @@ public enum QuickCaptureCopy {
         isEnglish
             ? "Quick log, e.g. Iced latte 120mg or Lunch $12"
             : "快速记一笔，如：冰美式 32 元 或 跑步 5 公里"
+    }
+
+    /// Generates an example placeholder tailored to the active island's fields and name.
+    public static func placeholder(
+        for fieldHints: [QuickCaptureFieldHint],
+        islandName: String? = nil,
+        isEnglish: Bool
+    ) -> String {
+        let keys = Set(fieldHints.map { $0.name.lowercased() })
+        let title = (islandName ?? "").lowercased()
+        if keys.contains("mg") || keys.contains("caffeine_mg") || keys.contains("drink") || title.contains("咖啡") || title.contains("caffeine") {
+            return isEnglish
+                ? "Quick log, e.g. Iced latte 120mg"
+                : "快速记一笔，如：冰美式 120mg"
+        }
+        if keys.contains("amount") || keys.contains("price") || keys.contains("cost") || title.contains("记账") || title.contains("ledger") || title.contains("budget") {
+            return isEnglish
+                ? "Quick log, e.g. Lunch $12 food"
+                : "快速记一笔，如：午餐 38 元 餐饮"
+        }
+        if keys.contains("habit") || keys.contains("duration_min") || keys.contains("distance_km") || title.contains("健身") || title.contains("习惯") || title.contains("habit") || title.contains("fitness") {
+            return isEnglish
+                ? "Quick log, e.g. Strength training 30 min"
+                : "快速记一笔，如：力量训练 30 分钟"
+        }
+        if keys.contains("pages") || keys.contains("book") || title.contains("读书") || title.contains("reading") {
+            return isEnglish
+                ? "Quick log, e.g. Dune 40 pages 5 stars"
+                : "快速记一笔，如：三体 40 页 5 分"
+        }
+        return placeholder(isEnglish: isEnglish)
+    }
+
+    /// Friendly localized fallback dictionary ensuring raw snake_case keys are never displayed.
+    public static func friendlyFieldLabel(_ key: String, isEnglish: Bool) -> String {
+        switch key.lowercased() {
+        case "checked_at", "checkin_at": return isEnglish ? "Check-in Time" : "打卡时间"
+        case "spent_at", "paid_at": return isEnglish ? "Spent At" : "消费时间"
+        case "taken_at", "drank_at": return isEnglish ? "Time" : "饮用时间"
+        case "logged_at", "recorded_at", "created_at", "updated_at", "date", "day":
+            return isEnglish ? "Time" : "时间"
+        case "duration_min", "duration_minutes", "minutes", "duration":
+            return isEnglish ? "Duration (min)" : "时长(分钟)"
+        case "amount", "price", "cost", "fee", "money", "total":
+            return isEnglish ? "Amount" : "金额"
+        case "mg", "caffeine_mg": return isEnglish ? "Caffeine (mg)" : "咖啡因(mg)"
+        case "ml", "volume_ml", "size_ml": return isEnglish ? "Volume (ml)" : "容量(ml)"
+        case "habit": return isEnglish ? "Habit" : "习惯"
+        case "drink": return isEnglish ? "Drink" : "饮品"
+        case "title", "item", "activity": return isEnglish ? "Title" : "标题"
+        case "name": return isEnglish ? "Name" : "名称"
+        case "category": return isEnglish ? "Category" : "分类"
+        case "kind", "type": return isEnglish ? "Type" : "类型"
+        case "status", "state": return isEnglish ? "Status" : "状态"
+        case "rating", "stars": return isEnglish ? "Rating" : "评分"
+        case "mood_score": return isEnglish ? "Mood" : "心情分"
+        case "progress": return isEnglish ? "Progress" : "进度"
+        case "pages", "page": return isEnglish ? "Pages" : "页数"
+        case "distance_km", "km": return isEnglish ? "Distance (km)" : "距离(km)"
+        case "note", "notes", "memo", "remark": return isEnglish ? "Note" : "备注"
+        default: return key.replacingOccurrences(of: "_", with: " ")
+        }
+    }
+
+    /// Detects a likely better-matching local island when the input looks out of place.
+    public static func suggestAlternativeIsland(
+        input: String,
+        currentIslandId: String,
+        warnings: [String],
+        islands: [IslandSummary]
+    ) -> IslandSummary? {
+        let lower = input.lowercased()
+        let moneyOrDining = ["火锅", "烧烤", "午饭", "午餐", "晚饭", "晚餐", "早饭", "早餐", "夜宵", "外卖", "元", "块", "¥", "$", "rmb", "cny", "usd", "lunch", "dinner", "hotpot", "spent", "paid"]
+        let isMoneyHint = moneyOrDining.contains { lower.contains($0) }
+            || warnings.contains { $0.contains("餐饮") || $0.contains("消费") }
+        guard isMoneyHint else { return nil }
+        return islands.first { island in
+            guard island.islandId != currentIslandId else { return false }
+            let hay = "\(island.islandId) \(island.name) \(island.description ?? "")".lowercased()
+            return hay.contains("记账") || hay.contains("账本") || hay.contains("budget") || hay.contains("ledger") || hay.contains("expense") || hay.contains("finance")
+        }
     }
 
     public static func saveButton(isEnglish: Bool) -> String {

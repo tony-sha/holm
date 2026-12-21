@@ -900,6 +900,12 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -947,6 +953,8 @@ fun uniffi_holm_ffi_checksum_func_sync_generate_identity(
 ): Short
 fun uniffi_holm_ffi_checksum_func_sync_import_key_material(
 ): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_auto_memory_key_slug(
+): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_begin_shape(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_bind_media_attachment(
@@ -990,6 +998,10 @@ fun uniffi_holm_ffi_checksum_method_holmengine_export_island_html(
 fun uniffi_holm_ffi_checksum_method_holmengine_export_island_json(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_export_island_package_json(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_extract_all_offline_memory_candidates(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_extract_memory_candidates_from_prompt(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_extract_offline_memory_candidates(
 ): Short
@@ -1160,6 +1172,8 @@ fun uniffi_holm_ffi_fn_constructor_holmengine_open_in_memory(uniffi_out_err: Uni
 ): Pointer
 fun uniffi_holm_ffi_fn_constructor_holmengine_open_with_device_id(`dbPath`: RustBuffer.ByValue,`deviceId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Pointer
+fun uniffi_holm_ffi_fn_method_holmengine_auto_memory_key_slug(`ptr`: Pointer,`category`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_begin_shape(`ptr`: Pointer,`req`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_bind_media_attachment(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`entity`: RustBuffer.ByValue,`recordId`: RustBuffer.ByValue,`fieldName`: RustBuffer.ByValue,`attachmentId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1203,6 +1217,10 @@ fun uniffi_holm_ffi_fn_method_holmengine_export_island_html(`ptr`: Pointer,`isla
 fun uniffi_holm_ffi_fn_method_holmengine_export_island_json(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_export_island_package_json(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_extract_all_offline_memory_candidates(`ptr`: Pointer,`limit`: Int,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_extract_memory_candidates_from_prompt(`ptr`: Pointer,`prompt`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_extract_offline_memory_candidates(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`limit`: Int,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1514,6 +1532,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_func_sync_import_key_material() != 44127.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_auto_memory_key_slug() != 53798.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_begin_shape() != 188.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1578,6 +1599,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_export_island_package_json() != 20295.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_extract_all_offline_memory_candidates() != 54773.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_extract_memory_candidates_from_prompt() != 56220.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_extract_offline_memory_candidates() != 51082.toShort()) {
@@ -2229,6 +2256,11 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 public interface HolmEngineInterface {
     
     /**
+     * Deterministic stable ASCII `key_slug` generated from category + natural-language content.
+     */
+    fun `autoMemoryKeySlug`(`category`: FfiOfflineMemoryCategory, `content`: kotlin.String): kotlin.String
+    
+    /**
      * Starts an inversion-of-control Shaper Step Loop session (zero network IO, zero real record reads).
      */
     fun `beginShape`(`req`: FfiShapeRequest): FfiShapeStep
@@ -2342,6 +2374,17 @@ public interface HolmEngineInterface {
      * Exports a pure `.holm.json` template package containing zero real user records.
      */
     fun `exportIslandPackageJson`(`islandId`: kotlin.String): kotlin.String
+    
+    /**
+     * Scans all local islands (recent records + repeated theme/density choices) for offline
+     * preference memory candidates, deduplicating and filtering already-saved memories.
+     */
+    fun `extractAllOfflineMemoryCandidates`(`limit`: kotlin.UInt, `tzOffsetSecs`: kotlin.Int): List<FfiOfflineMemoryCandidate>
+    
+    /**
+     * Zero-network extraction of long-term preference candidates from a Shaper prompt.
+     */
+    fun `extractMemoryCandidatesFromPrompt`(`prompt`: kotlin.String): List<FfiOfflineMemoryCandidate>
     
     /**
      * Mines human-readable offline preference memory candidates from recent local records.
@@ -2707,6 +2750,21 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 
     
     /**
+     * Deterministic stable ASCII `key_slug` generated from category + natural-language content.
+     */override fun `autoMemoryKeySlug`(`category`: FfiOfflineMemoryCategory, `content`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_auto_memory_key_slug(
+        it, FfiConverterTypeFfiOfflineMemoryCategory.lower(`category`),FfiConverterString.lower(`content`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Starts an inversion-of-control Shaper Step Loop session (zero network IO, zero real record reads).
      */
     @Throws(HolmFfiException::class)override fun `beginShape`(`req`: FfiShapeRequest): FfiShapeStep {
@@ -3048,6 +3106,38 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_export_island_package_json(
         it, FfiConverterString.lower(`islandId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Scans all local islands (recent records + repeated theme/density choices) for offline
+     * preference memory candidates, deduplicating and filtering already-saved memories.
+     */
+    @Throws(HolmFfiException::class)override fun `extractAllOfflineMemoryCandidates`(`limit`: kotlin.UInt, `tzOffsetSecs`: kotlin.Int): List<FfiOfflineMemoryCandidate> {
+            return FfiConverterSequenceTypeFfiOfflineMemoryCandidate.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_extract_all_offline_memory_candidates(
+        it, FfiConverterUInt.lower(`limit`),FfiConverterInt.lower(`tzOffsetSecs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Zero-network extraction of long-term preference candidates from a Shaper prompt.
+     */override fun `extractMemoryCandidatesFromPrompt`(`prompt`: kotlin.String): List<FfiOfflineMemoryCandidate> {
+            return FfiConverterSequenceTypeFfiOfflineMemoryCandidate.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_extract_memory_candidates_from_prompt(
+        it, FfiConverterString.lower(`prompt`),_status)
 }
     }
     )
@@ -6435,6 +6525,7 @@ data class FfiQuickCaptureDraft (
     var `entity`: kotlin.String, 
     var `rawInput`: kotlin.String, 
     var `fields`: Map<kotlin.String, FfiHolmValue>, 
+    var `fieldLabels`: Map<kotlin.String, kotlin.String>, 
     var `matchedTokens`: List<FfiQuickCaptureTokenMatch>, 
     var `confidence`: kotlin.Double, 
     var `missingRequired`: List<kotlin.String>, 
@@ -6455,6 +6546,7 @@ public object FfiConverterTypeFfiQuickCaptureDraft: FfiConverterRustBuffer<FfiQu
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterMapStringTypeFfiHolmValue.read(buf),
+            FfiConverterMapStringString.read(buf),
             FfiConverterSequenceTypeFfiQuickCaptureTokenMatch.read(buf),
             FfiConverterDouble.read(buf),
             FfiConverterSequenceString.read(buf),
@@ -6468,6 +6560,7 @@ public object FfiConverterTypeFfiQuickCaptureDraft: FfiConverterRustBuffer<FfiQu
             FfiConverterString.allocationSize(value.`entity`) +
             FfiConverterString.allocationSize(value.`rawInput`) +
             FfiConverterMapStringTypeFfiHolmValue.allocationSize(value.`fields`) +
+            FfiConverterMapStringString.allocationSize(value.`fieldLabels`) +
             FfiConverterSequenceTypeFfiQuickCaptureTokenMatch.allocationSize(value.`matchedTokens`) +
             FfiConverterDouble.allocationSize(value.`confidence`) +
             FfiConverterSequenceString.allocationSize(value.`missingRequired`) +
@@ -6480,6 +6573,7 @@ public object FfiConverterTypeFfiQuickCaptureDraft: FfiConverterRustBuffer<FfiQu
             FfiConverterString.write(value.`entity`, buf)
             FfiConverterString.write(value.`rawInput`, buf)
             FfiConverterMapStringTypeFfiHolmValue.write(value.`fields`, buf)
+            FfiConverterMapStringString.write(value.`fieldLabels`, buf)
             FfiConverterSequenceTypeFfiQuickCaptureTokenMatch.write(value.`matchedTokens`, buf)
             FfiConverterDouble.write(value.`confidence`, buf)
             FfiConverterSequenceString.write(value.`missingRequired`, buf)

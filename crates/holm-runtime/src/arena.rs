@@ -574,6 +574,31 @@ impl<'a> ArenaBuilder<'a> {
         eval_template(tmpl, ctx)
     }
 
+    /// Evaluates a `RecordRow` display slot with read-only backward compatibility for legacy
+    /// islands where the model wrote a bare exact field name (e.g. `"title"`, `"status"`)
+    /// without `{{...}}`.
+    fn eval_record_row_tmpl(
+        &mut self,
+        tmpl: &str,
+        ctx: &RowEvalContext,
+    ) -> Result<String, ExprError> {
+        let trimmed = tmpl.trim();
+        if !trimmed.is_empty() && !trimmed.contains("{{") && !trimmed.starts_with("expr(") {
+            if let Some(val) = ctx.fields.get(trimmed) {
+                return Ok(val.to_display_string());
+            }
+        }
+        self.eval_tmpl(tmpl, ctx)
+    }
+
+    fn eval_opt_record_row_tmpl(
+        &mut self,
+        tmpl: Option<&str>,
+        ctx: &RowEvalContext,
+    ) -> Result<Option<String>, ExprError> {
+        tmpl.map(|t| self.eval_record_row_tmpl(t, ctx)).transpose()
+    }
+
     fn eval_opt_tmpl(
         &mut self,
         tmpl: Option<&str>,
@@ -1066,10 +1091,10 @@ impl<'a> ArenaBuilder<'a> {
                 on_tap,
             } => {
                 let (Ok(res_title), Ok(res_sub), Ok(res_trail), Ok(res_badge)) = (
-                    self.eval_tmpl(title, ctx),
-                    self.eval_opt_tmpl(subtitle.as_deref(), ctx),
-                    self.eval_opt_tmpl(trailing.as_deref(), ctx),
-                    self.eval_opt_tmpl(badge.as_deref(), ctx),
+                    self.eval_record_row_tmpl(title, ctx),
+                    self.eval_opt_record_row_tmpl(subtitle.as_deref(), ctx),
+                    self.eval_opt_record_row_tmpl(trailing.as_deref(), ctx),
+                    self.eval_opt_record_row_tmpl(badge.as_deref(), ctx),
                 ) else {
                     return self.push_placeholder(
                         ir_node_id,
@@ -2404,6 +2429,107 @@ mod cross_island_tests {
                     &n.kind,
                     FlatNodeKind::MetricCard { value, .. } if value == "正常"
                 )
+        }));
+    }
+
+    #[test]
+    fn record_row_bare_field_name_fallback_renders_legacy_islands() {
+        let storage = HolmStorage::open_in_memory().unwrap();
+        let ir: IslandIr = serde_json::from_value(serde_json::json!({
+            "ir_version": "0.5",
+            "meta": {
+                "island_id": "creative_studio",
+                "name": "全能创意工作室",
+                "icon": "sparkles",
+                "accent": "indigo"
+            },
+            "schema": {
+                "entities": {
+                    "projects": {
+                        "fields": {
+                            "title": { "field_type": "text", "required": true },
+                            "status": { "field_type": "text", "required": true }
+                        }
+                    }
+                }
+            },
+            "queries": {
+                "all_projects": { "entity": "projects" }
+            },
+            "views": {
+                "home": {
+                    "id": "home_page",
+                    "type": "page",
+                    "title": "工作室",
+                    "children": [
+                        {
+                            "id": "proj_list",
+                            "type": "list",
+                            "data": "queries.all_projects",
+                            "item_template": {
+                                "id": "proj_row",
+                                "type": "record_row",
+                                "title": "title",
+                                "badge": "status",
+                                "trailing": "非字段字面量"
+                            },
+                            "empty_state": {
+                                "id": "proj_empty",
+                                "type": "empty_state",
+                                "title": "暂无项目"
+                            }
+                        }
+                    ]
+                }
+            },
+            "actions": {}
+        }))
+        .unwrap();
+
+        storage
+            .create_island(
+                "creative_studio",
+                "全能创意工作室",
+                &serde_json::to_string(&ir).unwrap(),
+                "init",
+                NOW_MS,
+            )
+            .unwrap();
+        let mut payload = BTreeMap::new();
+        payload.insert("title".to_string(), serde_json::json!("海报设计"));
+        payload.insert("status".to_string(), serde_json::json!("进行中"));
+        storage
+            .insert_record(
+                "creative_studio",
+                "projects",
+                1,
+                payload,
+                &holm_storage::IndexSlotBinding::default(),
+                NOW_MS,
+            )
+            .unwrap();
+
+        let arena = build_resolved_arena(
+            &ir,
+            &storage,
+            "creative_studio",
+            "home",
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            EvalClock::new(NOW_MS, TZ_OFFSET),
+            1,
+            None,
+        )
+        .unwrap();
+
+        assert!(arena.nodes.iter().any(|n| {
+            matches!(
+                &n.kind,
+                FlatNodeKind::RecordRow { title, badge, trailing, .. }
+                if title == "海报设计"
+                    && badge.as_deref() == Some("进行中")
+                    && trailing.as_deref() == Some("非字段字面量")
+            )
         }));
     }
 }

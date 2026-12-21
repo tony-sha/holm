@@ -535,22 +535,26 @@ public final class HolmAppModel {
             }
             await self.replayPendingWidgetActions()
             await self.syncWidgetSnapshot()
-            #if os(macOS)
-            if self.liveClient != nil, self.externalDbWatcher == nil,
+            if self.liveClient != nil,
                let dbPath = try? Self.defaultDatabasePath() {
-                let watcher = ExternalDbChangeWatcher(databaseURL: URL(fileURLWithPath: dbPath)) { [weak self] in
-                    guard let self else { return }
-                    Task { @MainActor in
-                        guard !self.isDeletingIsland else { return }
-                        await self.store.loadIslands(selectFirstIfNeeded: false)
-                        await self.store.reloadCurrentIsland()
-                        self.syncCoordinator?.notifyLocalChange()
+                let dbURL = URL(fileURLWithPath: dbPath)
+                self.store.localMediaCache = LocalMediaCache(baseDirectoryURL: dbURL.deletingLastPathComponent())
+                #if os(macOS)
+                if self.externalDbWatcher == nil {
+                    let watcher = ExternalDbChangeWatcher(databaseURL: dbURL) { [weak self] in
+                        guard let self else { return }
+                        Task { @MainActor in
+                            guard !self.isDeletingIsland else { return }
+                            await self.store.loadIslands(selectFirstIfNeeded: false)
+                            await self.store.reloadCurrentIsland()
+                            self.syncCoordinator?.notifyLocalChange()
+                        }
                     }
+                    watcher.start()
+                    self.externalDbWatcher = watcher
                 }
-                watcher.start()
-                self.externalDbWatcher = watcher
+                #endif
             }
-            #endif
             self.hasBootstrapped = true
         }
         bootstrapTask = task
@@ -600,11 +604,12 @@ public final class HolmAppModel {
     }
 
     public func refreshCreateFormViewId(for islandId: String) async {
-        guard let resolved = await resolveCreateFormViewId(for: islandId) else {
+        // Distinguish export failure (keep existing value) from a valid island with no create form (clear it).
+        guard let pkgJson = try? await engineService.exportIslandPackageJson(islandId: islandId) else {
             return
         }
         guard store.currentIslandId == islandId else { return }
-        currentIslandCreateFormViewId = resolved
+        currentIslandCreateFormViewId = CommandPaletteMatcher.resolveCreateFormViewId(fromPackageJson: pkgJson)
     }
 
     public func togglePinCurrentIslandToMenuBar() {

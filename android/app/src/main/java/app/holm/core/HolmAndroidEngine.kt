@@ -22,6 +22,7 @@ import uniffi.holm_ffi.FfiIslandSummary
 import uniffi.holm_ffi.FfiRemoteSyncBlob
 import uniffi.holm_ffi.FfiReminderFireLogEntry
 import uniffi.holm_ffi.FfiReminderSpecSummary
+import androidx.compose.ui.graphics.asImageBitmap
 import uniffi.holm_ffi.FfiRevisionBranchInfo
 import uniffi.holm_ffi.FfiRevisionInfo
 import uniffi.holm_ffi.FfiScheduledReminder
@@ -62,7 +63,30 @@ class HolmAndroidEngine private constructor(
     val dbFilePath: String,
     val deviceId: String,
 ) : QuickCaptureEngine {
+    private val thumbCache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(120)
+
     private fun currentTzOffsetSecs(): Int = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000
+
+    fun storageBaseDir(): String = File(dbFilePath).parent ?: ""
+
+    fun loadThumbnailBitmap(attachmentId: String): androidx.compose.ui.graphics.ImageBitmap? {
+        if (attachmentId.length != 64 || !attachmentId.all { it in '0'..'9' || it in 'a'..'f' }) {
+            return null
+        }
+        thumbCache.get(attachmentId)?.let { return it }
+        val baseDir = storageBaseDir()
+        if (baseDir.isBlank()) return null
+        val bytes = runCatching {
+            engine.readMediaAttachment(baseDir, attachmentId, true)?.bytes
+                ?: engine.readMediaAttachment(baseDir, attachmentId, false)?.bytes
+        }.getOrNull() ?: return null
+        val bmp = runCatching {
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()?.asImageBitmap()
+            ?: return null
+        thumbCache.put(attachmentId, bmp)
+        return bmp
+    }
 
     fun installSeedIfEmpty(seedJson: String): String = engine.installSeedIfEmpty(seedJson)
 
@@ -95,6 +119,7 @@ class HolmAndroidEngine private constructor(
             entity = res.entity,
             rawInput = res.rawInput,
             fields = res.fields,
+            fieldLabels = res.fieldLabels,
             matchedTokens = res.matchedTokens.map {
                 QuickCaptureTokenMatch(
                     field = it.field,
@@ -139,6 +164,37 @@ class HolmAndroidEngine private constructor(
         tzOffsetSecs: Int = currentTzOffsetSecs(),
     ): List<FfiOfflineMemoryCandidate> =
         engine.extractOfflineMemoryCandidates(islandId, limit, tzOffsetSecs)
+
+    fun extractAllOfflineMemoryCandidates(
+        limit: UInt = 6u,
+        tzOffsetSecs: Int = currentTzOffsetSecs(),
+    ): List<FfiOfflineMemoryCandidate> =
+        engine.extractAllOfflineMemoryCandidates(limit, tzOffsetSecs)
+
+    fun extractMemoryCandidatesFromPrompt(prompt: String): List<FfiOfflineMemoryCandidate> =
+        engine.extractMemoryCandidatesFromPrompt(prompt)
+
+    fun autoMemoryKeySlug(
+        category: uniffi.holm_ffi.FfiOfflineMemoryCategory,
+        content: String,
+    ): String = engine.autoMemoryKeySlug(category, content)
+
+    fun listShaperMemories(includeDisabled: Boolean = true): List<uniffi.holm_ffi.FfiShaperMemory> =
+        engine.listShaperMemories(includeDisabled)
+
+    fun upsertShaperMemory(
+        memoryId: String? = null,
+        category: uniffi.holm_ffi.FfiMemoryCategory,
+        keySlug: String,
+        content: String,
+        enabled: Boolean = true,
+        nowMs: Long = System.currentTimeMillis(),
+    ): uniffi.holm_ffi.FfiShaperMemory =
+        engine.upsertShaperMemory(memoryId, category, keySlug, content, enabled, nowMs)
+
+    fun deleteShaperMemory(memoryId: String, nowMs: Long = System.currentTimeMillis()) {
+        engine.deleteShaperMemory(memoryId, nowMs)
+    }
 
     // --- v0.4.0 Local Media Attachments (WS-D) ---
 

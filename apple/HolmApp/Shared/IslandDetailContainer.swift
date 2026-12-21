@@ -278,6 +278,8 @@ public struct IslandDetailContainer: View {
                     QuickCaptureBarView(
                         islandId: islandId,
                         entity: qc.entity,
+                        islandName: appModel.store.currentIslandSummary?.name,
+                        islandSummaries: appModel.store.islands,
                         fieldHints: qc.hints,
                         engine: appModel.engineService,
                         isEnglish: appModel.appLanguage.isEnglish(),
@@ -309,6 +311,9 @@ public struct IslandDetailContainer: View {
                                     }
                                 }
                             }
+                        },
+                        onSwitchIsland: { targetId in
+                            Task { await appModel.selectIsland(targetId) }
                         }
                     )
                     .padding(.horizontal, DesignTokens.Spacing.md)

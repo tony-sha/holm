@@ -57,6 +57,9 @@ pub struct QuickCaptureDraft {
     pub entity: String,
     pub raw_input: String,
     pub fields: BTreeMap<String, HolmValue>,
+    /// Human-readable display labels keyed by field name (never bare `snake_case` when known).
+    #[serde(default)]
+    pub field_labels: BTreeMap<String, String>,
     pub matched_tokens: Vec<QuickCaptureTokenMatch>,
     /// Overall extraction confidence in `[0.0, 1.0]`.
     pub confidence: f64,
@@ -201,6 +204,7 @@ pub fn parse_quick_capture(
             entity: entity_name.to_string(),
             raw_input: clipped,
             fields,
+            field_labels: build_default_field_labels(entity_spec, &BTreeMap::new()),
             matched_tokens,
             confidence: 0.0,
             missing_required,
@@ -294,12 +298,31 @@ pub fn parse_quick_capture(
         &mut used_ranges,
     );
 
-    // 5. Text fields: build clean title/name from unmatched residual text.
+    // 4.5. Explicit trailing note extraction (e.g. "备注：加冰" / "note: iced").
     let text_fields: Vec<(&String, &FieldSpec)> = active_fields
         .iter()
         .copied()
         .filter(|(_, s)| s.field_type == FieldType::Text)
         .collect();
+    if let Some((note_field, _)) = text_fields.iter().find(|(n, _)| {
+        let l = n.to_lowercase();
+        matches!(l.as_str(), "note" | "notes" | "memo" | "remark" | "comment")
+    }) {
+        if let Some((note_val, range)) = extract_explicit_note(&clipped, &used_ranges) {
+            if !note_val.is_empty() {
+                fields.insert((*note_field).clone(), HolmValue::Text(note_val.clone()));
+                matched_tokens.push(QuickCaptureTokenMatch {
+                    field: (*note_field).clone(),
+                    matched_text: note_val,
+                    unit_hint: Some("note".to_string()),
+                    confidence: 0.90,
+                });
+                used_ranges.push(range);
+            }
+        }
+    }
+
+    // 5. Text fields: build clean title/name from unmatched residual text.
     let residual = build_residual_text(&clipped, &used_ranges);
     if !residual.is_empty() {
         if let Some((primary_text, _)) = pick_primary_text_field(&text_fields) {
@@ -334,18 +357,37 @@ pub fn parse_quick_capture(
         }
     }
 
+    // 8. Never emit empty-string or null optional preview fields (eliminates bare `note:` pills).
+    fields.retain(|_, val| match val {
+        HolmValue::Null => false,
+        HolmValue::Text(s) => !s.trim().is_empty(),
+        _ => true,
+    });
+    matched_tokens.retain(|tok| fields.contains_key(&tok.field));
+
     let missing_required = collect_missing_required(entity_spec, &fields);
-    let confidence = compute_draft_confidence(
+    let mut confidence = compute_draft_confidence(
         &active_fields,
         &matched_tokens,
         &missing_required,
         !warnings.is_empty(),
     );
 
+    // 9. Detect cross-domain semantic mismatch (e.g. "火锅 100" typed into a workout/habit island).
+    if let Some(mismatch_warning) =
+        detect_domain_mismatch(&clipped, &active_fields, &matched_tokens)
+    {
+        warnings.push(mismatch_warning);
+        confidence = confidence.min(0.38);
+    }
+
+    let field_labels = build_default_field_labels(entity_spec, &BTreeMap::new());
+
     QuickCaptureDraft {
         entity: entity_name.to_string(),
         raw_input: clipped,
         fields,
+        field_labels,
         matched_tokens,
         confidence,
         missing_required,
@@ -719,6 +761,341 @@ pub fn extract_offline_memory_candidates(
     candidates
 }
 
+/// Infers the most fitting [`OfflineMemoryCategory`] from a natural-language preference sentence.
+#[must_use]
+pub fn infer_memory_category(content: &str) -> OfflineMemoryCategory {
+    let lower = content.to_lowercase();
+    if contains_any(
+        &lower,
+        &[
+            "元",
+            "人民币",
+            "美元",
+            "货币",
+            "金额",
+            "rmb",
+            "cny",
+            "usd",
+            "mg",
+            "ml",
+            "公里",
+            "km",
+            "分钟",
+            "小时",
+            "24 小时",
+            "24小时",
+            "24h",
+            "12h",
+            "阈值",
+            "上限",
+            "目标",
+            "单位",
+            "unit",
+            "threshold",
+            "currency",
+            "limit",
+        ],
+    ) {
+        OfflineMemoryCategory::UnitThreshold
+    } else if contains_any(
+        &lower,
+        &[
+            "风格",
+            "主题",
+            "配色",
+            "蓝图",
+            "复古",
+            "掌机",
+            "和纸",
+            "手账",
+            "胶片",
+            "暗房",
+            "茶室",
+            "森系",
+            "暖陶",
+            "极简",
+            "水墨",
+            "暗色",
+            "深色",
+            "浅色",
+            "紧凑",
+            "双列",
+            "单列",
+            "三列",
+            "网格",
+            "布局",
+            "字体",
+            "衬线",
+            "少文字",
+            "多图表",
+            "图表",
+            "卡片",
+            "density",
+            "compact",
+            "layout",
+            "theme",
+            "dark",
+            "light",
+            "grid",
+            "chart",
+            "serif",
+            "minimal",
+            "blueprint",
+            "retro",
+            "washi",
+            "film",
+            "botanical",
+            "clay",
+            "eink",
+        ],
+    ) {
+        OfflineMemoryCategory::StyleLayout
+    } else {
+        OfflineMemoryCategory::FavoriteInstruction
+    }
+}
+
+/// Generates a deterministic, stable, privacy-safe ASCII `key_slug` (`<= 64` chars) from a
+/// category and natural-language preference text so users never have to type identifiers.
+#[must_use]
+pub fn auto_memory_key_slug(category: OfflineMemoryCategory, content: &str) -> String {
+    let normalized: String = content
+        .trim()
+        .to_lowercase()
+        .chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '，' | '。' | '、' | ',' | '.' | '！' | '!'))
+        .collect();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in normalized.as_bytes() {
+        hash ^= u64::from(*b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    let prefix = match category {
+        OfflineMemoryCategory::StyleLayout => "style",
+        OfflineMemoryCategory::UnitThreshold => "unit",
+        OfflineMemoryCategory::FavoriteInstruction => "pref",
+    };
+    format!("{prefix}_{:012x}", hash & 0xFFFF_FFFF_FFFF)
+}
+
+/// Zero-network, sub-millisecond extractor identifying long-term preferences naturally stated
+/// in a Shaper prompt (e.g. `"以后默认用建筑蓝图"`, `"金额用人民币元"`, `"紧凑双列"`).
+/// Read-only: candidates must always be confirmed by the user before persisting.
+#[must_use]
+pub fn extract_memory_candidates_from_prompt(prompt: &str) -> Vec<OfflineMemoryCandidate> {
+    let trimmed = prompt.trim();
+    if trimmed.is_empty() || looks_sensitive(trimmed) {
+        return Vec::new();
+    }
+    let lower = trimmed.to_lowercase();
+    let mut candidates: Vec<OfflineMemoryCandidate> = Vec::new();
+    let mut push_unique = |cat: OfflineMemoryCategory,
+                           slug: &str,
+                           zh: &str,
+                           en: &str,
+                           reason_zh: &str,
+                           reason_en: &str,
+                           conf: f64| {
+        if candidates.iter().any(|c| c.key_slug == slug) {
+            return;
+        }
+        push_safe_candidate(
+            &mut candidates,
+            OfflineMemoryCandidate {
+                category: cat,
+                key_slug: slug.to_string(),
+                content_zh: zh.to_string(),
+                content_en: en.to_string(),
+                reason_zh: reason_zh.to_string(),
+                reason_en: reason_en.to_string(),
+                evidence_count: 1,
+                confidence: conf,
+            },
+        );
+    };
+
+    const THEME_HINTS: &[(&[&str], &str, &str, &str)] = &[
+        (
+            &["建筑蓝图", "蓝图风格", "blueprint"],
+            "pref_theme_blueprint_arch",
+            "偏好「建筑蓝图」视觉风格",
+            "Prefer Blueprint Arch visual style",
+        ),
+        (
+            &["复古掌机", "像素风", "retro arcade", "gameboy"],
+            "pref_theme_retro_arcade",
+            "偏好「复古掌机」视觉风格",
+            "Prefer Retro Arcade visual style",
+        ),
+        (
+            &["和纸手账", "和纸", "washi"],
+            "pref_theme_washi_journal",
+            "偏好「和纸手账」视觉风格",
+            "Prefer Washi Journal visual style",
+        ),
+        (
+            &["胶片暗房", "黑胶", "胶片风", "film studio"],
+            "pref_theme_film_studio",
+            "偏好「胶片暗房」视觉风格",
+            "Prefer Film Studio visual style",
+        ),
+        (
+            &["森系茶室", "森系", "茶室", "botanical"],
+            "pref_theme_botanical_zen",
+            "偏好「森系茶室」视觉风格",
+            "Prefer Botanical Zen visual style",
+        ),
+        (
+            &["暖陶手作", "暖陶", "warm clay"],
+            "pref_theme_warm_clay",
+            "偏好「暖陶手作」视觉风格",
+            "Prefer Warm Clay visual style",
+        ),
+        (
+            &["墨水屏", "水墨", "e-ink", "eink"],
+            "pref_theme_eink_mono",
+            "偏好「墨水屏极简」视觉风格",
+            "Prefer E-Ink Mono visual style",
+        ),
+        (
+            &["纸本杂志", "杂志风", "editorial"],
+            "pref_theme_editorial_paper",
+            "偏好「纸本杂志」视觉风格",
+            "Prefer Editorial Paper visual style",
+        ),
+    ];
+    for (kws, slug, zh, en) in THEME_HINTS {
+        if contains_any(&lower, kws) {
+            push_unique(
+                OfflineMemoryCategory::StyleLayout,
+                slug,
+                zh,
+                en,
+                "来自塑形对话",
+                "From shaping prompt",
+                0.86,
+            );
+        }
+    }
+
+    const TRAIT_HINTS: &[(&[&str], OfflineMemoryCategory, &str, &str, &str)] = &[
+        (
+            &[
+                "紧凑双列",
+                "双列紧凑",
+                "compact two-column",
+                "compact 2-column",
+            ],
+            OfflineMemoryCategory::StyleLayout,
+            "pref_layout_compact_2col",
+            "默认采用紧凑双列布局",
+            "Default to compact two-column layout",
+        ),
+        (
+            &[
+                "优先暗色",
+                "暗色模式",
+                "深色模式",
+                "prefer dark",
+                "dark mode",
+            ],
+            OfflineMemoryCategory::StyleLayout,
+            "pref_color_mode_dark",
+            "优先使用暗色外观",
+            "Prefer dark appearance",
+        ),
+        (
+            &["少文字多图表", "多图表", "less text more charts"],
+            OfflineMemoryCategory::StyleLayout,
+            "pref_style_chart_first",
+            "界面少文字、优先展示图表",
+            "Prefer charts with concise copy",
+        ),
+        (
+            &["人民币", "金额用元", "用元", "rmb", "cny"],
+            OfflineMemoryCategory::UnitThreshold,
+            "pref_unit_currency_cny",
+            "金额单位默认使用人民币元（¥）",
+            "Default currency to CNY (¥)",
+        ),
+        (
+            &["用美元", "美元", "usd"],
+            OfflineMemoryCategory::UnitThreshold,
+            "pref_unit_currency_usd",
+            "金额单位默认使用美元（$）",
+            "Default currency to USD ($)",
+        ),
+        (
+            &["24 小时制", "24小时制", "24h", "24-hour"],
+            OfflineMemoryCategory::UnitThreshold,
+            "pref_unit_time_24h",
+            "时间显示使用 24 小时制",
+            "Use 24-hour time format",
+        ),
+    ];
+    for (kws, cat, slug, zh, en) in TRAIT_HINTS {
+        if contains_any(&lower, kws) {
+            push_unique(
+                *cat,
+                slug,
+                zh,
+                en,
+                "来自塑形对话",
+                "From shaping prompt",
+                0.84,
+            );
+        }
+    }
+
+    const INTENT_PREFIXES: &[&str] = &[
+        "以后默认",
+        "以后都",
+        "默认用",
+        "我习惯",
+        "我偏好",
+        "以后尽量",
+        "always default to ",
+        "i prefer ",
+        "prefer ",
+    ];
+    drop(push_unique);
+
+    if candidates.is_empty() {
+        for prefix in INTENT_PREFIXES {
+            if let Some(pos) = find_keyword_ci(trimmed, &lower, prefix) {
+                let raw_clause: String = trimmed[pos..]
+                    .split(['\n', '。', '；', ';', '!'])
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .chars()
+                    .take(MAX_MEMORY_CANDIDATE_CONTENT_CHARS)
+                    .collect();
+                if raw_clause.chars().count() >= 5 && !looks_sensitive(&raw_clause) {
+                    let cat = infer_memory_category(&raw_clause);
+                    let slug = auto_memory_key_slug(cat, &raw_clause);
+                    push_safe_candidate(
+                        &mut candidates,
+                        OfflineMemoryCandidate {
+                            category: cat,
+                            key_slug: slug,
+                            content_zh: raw_clause.clone(),
+                            content_en: raw_clause,
+                            reason_zh: "来自塑形对话".to_string(),
+                            reason_en: "From shaping prompt".to_string(),
+                            evidence_count: 1,
+                            confidence: 0.76,
+                        },
+                    );
+                    break;
+                }
+            }
+        }
+    }
+
+    candidates
+}
+
 fn push_safe_candidate(out: &mut Vec<OfflineMemoryCandidate>, mut c: OfflineMemoryCandidate) {
     c.content_zh = truncate_chars(c.content_zh.trim(), MAX_MEMORY_CANDIDATE_CONTENT_CHARS);
     c.content_en = truncate_chars(c.content_en.trim(), MAX_MEMORY_CANDIDATE_CONTENT_CHARS);
@@ -829,13 +1206,17 @@ fn extract_timestamp(
     let lower = input.to_lowercase();
     const REL_KEYWORDS: &[(&str, i64, bool, f64)] = &[
         ("前天", -2, false, 0.92),
+        ("昨晚", -1, false, 0.92),
         ("昨天", -1, false, 0.92),
         ("昨日", -1, false, 0.92),
+        ("今早", 0, false, 0.90),
+        ("今晚", 0, false, 0.90),
         ("今天", 0, false, 0.90),
         ("今日", 0, false, 0.90),
         ("刚才", 0, true, 0.88),
         ("刚刚", 0, true, 0.88),
         ("day before yesterday", -2, false, 0.90),
+        ("last night", -1, false, 0.90),
         ("yesterday", -1, false, 0.90),
         ("today", 0, false, 0.88),
         ("just now", 0, true, 0.88),
@@ -849,8 +1230,16 @@ fn extract_timestamp(
                 return Some((now_ms, input[pos..end].to_string(), (pos, end), *conf));
             }
             let target_date = today + Duration::days(*day_delta);
-            let mut hour = now_dt.hour();
-            let mut minute = now_dt.minute();
+            let mut hour = match *kw {
+                "昨晚" | "last night" => 21,
+                "今早" => 8,
+                "今晚" => 20,
+                _ => now_dt.hour(),
+            };
+            let mut minute = match *kw {
+                "昨晚" | "last night" | "今早" | "今晚" => 0,
+                _ => now_dt.minute(),
+            };
 
             // Optional period qualifier immediately following the day keyword.
             let tail = &input[end..];
@@ -1338,6 +1727,7 @@ fn match_unit_suffix(
         ("pages", UnitKind::Page, true),
         ("page", UnitKind::Page, true),
         ("页", UnitKind::Page, false),
+        ("章", UnitKind::Page, false),
         ("stars", UnitKind::Rating, true),
         ("star", UnitKind::Rating, true),
         ("星", UnitKind::Rating, false),
@@ -2136,19 +2526,185 @@ fn unit_label_for_field_name(field: &str) -> Option<(&'static str, &'static str)
 
 fn human_field_label(field: &str) -> (&'static str, &'static str) {
     let lower = field.to_lowercase();
-    if contains_any(&lower, &["mg", "caffeine"]) {
-        ("摄入量", "caffeine dose")
-    } else if contains_any(&lower, &["amount", "price", "cost"]) {
-        ("金额", "amount")
-    } else if contains_any(&lower, &["duration", "min"]) {
-        ("时长", "duration")
-    } else if contains_any(&lower, &["km", "distance"]) {
-        ("距离", "distance")
-    } else if contains_any(&lower, &["page"]) {
-        ("页数", "pages")
-    } else {
-        ("数值", "value")
+    match lower.as_str() {
+        "checked_at" | "checkin_at" => ("打卡时间", "Check-in Time"),
+        "spent_at" | "paid_at" => ("消费时间", "Spent At"),
+        "taken_at" | "drank_at" => ("饮用时间", "Time"),
+        "logged_at" | "recorded_at" | "created_at" | "updated_at" | "date" | "day" => {
+            ("时间", "Time")
+        }
+        "duration_min" | "duration_minutes" | "minutes" | "duration" | "elapsed_min" => {
+            ("时长(分钟)", "Duration (min)")
+        }
+        "amount" | "price" | "cost" | "fee" | "money" | "total" => ("金额", "Amount"),
+        "mg" | "caffeine_mg" | "dose_mg" => ("咖啡因(mg)", "Caffeine (mg)"),
+        "ml" | "volume_ml" | "size_ml" => ("容量(ml)", "Volume (ml)"),
+        "habit" => ("习惯", "Habit"),
+        "drink" | "beverage" => ("饮品", "Drink"),
+        "title" | "item" | "activity" => ("标题", "Title"),
+        "name" => ("名称", "Name"),
+        "book" => ("书名", "Book"),
+        "album" => ("专辑", "Album"),
+        "artist" => ("歌手/作者", "Artist"),
+        "category" | "cat" => ("分类", "Category"),
+        "kind" | "type" => ("类型", "Type"),
+        "status" | "state" => ("状态", "Status"),
+        "rating" | "stars" => ("评分", "Rating"),
+        "mood_score" => ("心情分", "Mood"),
+        "score" => ("分数", "Score"),
+        "progress" => ("进度", "Progress"),
+        "pages" | "page" | "page_count" => ("页数", "Pages"),
+        "distance_km" | "km" | "distance" => ("距离(km)", "Distance (km)"),
+        "calories" | "kcal" => ("热量(kcal)", "Calories"),
+        "note" | "notes" | "memo" | "remark" | "comment" => ("备注", "Note"),
+        "summary" | "description" | "desc" => ("描述", "Description"),
+        "tags" | "tag" => ("标签", "Tags"),
+        "completed" | "done" | "is_done" => ("已完成", "Done"),
+        _ => {
+            if contains_any(&lower, &["mg", "caffeine"]) {
+                ("咖啡因(mg)", "Caffeine (mg)")
+            } else if contains_any(&lower, &["amount", "price", "cost"]) {
+                ("金额", "Amount")
+            } else if contains_any(&lower, &["duration", "min"]) {
+                ("时长", "Duration")
+            } else if contains_any(&lower, &["km", "distance"]) {
+                ("距离", "Distance")
+            } else if contains_any(&lower, &["page"]) {
+                ("页数", "Pages")
+            } else if lower.ends_with("_at") || lower.contains("date") || lower.contains("time") {
+                ("时间", "Time")
+            } else if contains_any(&lower, &["note", "memo"]) {
+                ("备注", "Note")
+            } else {
+                ("内容", "Value")
+            }
+        }
     }
+}
+
+/// Builds a map of human-readable field labels for every active field in `entity_spec`.
+/// Priority: explicit `form_labels` (from the island's create form) > built-in friendly dictionary.
+#[must_use]
+pub fn build_default_field_labels(
+    entity_spec: &EntitySpec,
+    form_labels: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let mut labels = BTreeMap::new();
+    for (field_name, spec) in &entity_spec.fields {
+        if spec.deprecated_at.is_some() {
+            continue;
+        }
+        if let Some(form_label) = form_labels.get(field_name) {
+            let trimmed = form_label.trim();
+            if !trimmed.is_empty() {
+                labels.insert(field_name.clone(), trimmed.to_string());
+                continue;
+            }
+        }
+        let (zh, _) = human_field_label(field_name);
+        labels.insert(field_name.clone(), zh.to_string());
+    }
+    labels
+}
+
+fn extract_explicit_note(
+    input: &str,
+    used_ranges: &[(usize, usize)],
+) -> Option<(String, (usize, usize))> {
+    let lower = input.to_lowercase();
+    for marker in ["备注：", "备注:", "note:", "note：", "memo:", "memo："] {
+        if let Some(pos) = find_keyword_ci(input, &lower, marker) {
+            let start = pos;
+            let content_start = pos + marker.len();
+            if overlaps(used_ranges, start, content_start) {
+                continue;
+            }
+            let content = input[content_start..].trim().to_string();
+            if !content.is_empty() {
+                return Some((content, (start, input.len())));
+            }
+        }
+    }
+    None
+}
+
+fn detect_domain_mismatch(
+    input: &str,
+    active_fields: &[(&String, &FieldSpec)],
+    matched_tokens: &[QuickCaptureTokenMatch],
+) -> Option<String> {
+    let lower = input.to_lowercase();
+    let has_money_or_dining_cue = contains_any(
+        &lower,
+        &[
+            "火锅",
+            "烧烤",
+            "午饭",
+            "午餐",
+            "晚饭",
+            "晚餐",
+            "早饭",
+            "早餐",
+            "夜宵",
+            "外卖",
+            "聚餐",
+            "买菜",
+            "消费",
+            "花了",
+            "买了",
+            "付款",
+            "报销",
+            "元",
+            "块",
+            "¥",
+            "￥",
+            "$",
+            "rmb",
+            "cny",
+            "usd",
+            "lunch",
+            "dinner",
+            "breakfast",
+            "hotpot",
+            "spent",
+            "paid",
+            "bought",
+            "takeout",
+        ],
+    );
+    let has_currency_field = active_fields.iter().any(|(name, _)| {
+        let l = name.to_lowercase();
+        contains_any(
+            &l,
+            &[
+                "amount", "price", "cost", "fee", "money", "spend", "expense", "total",
+            ],
+        )
+    });
+    let looks_like_fitness_or_habit = active_fields.iter().any(|(name, _)| {
+        let l = name.to_lowercase();
+        contains_any(
+            &l,
+            &[
+                "habit", "duration", "reps", "sets", "workout", "exercise", "distance", "km",
+                "pages",
+            ],
+        )
+    });
+    let bare_number_assigned_to_duration = matched_tokens.iter().any(|t| {
+        let l = t.field.to_lowercase();
+        t.unit_hint.is_none() && contains_any(&l, &["duration", "min", "minute", "km", "page"])
+    });
+
+    if has_money_or_dining_cue
+        && !has_currency_field
+        && (looks_like_fitness_or_habit || bare_number_assigned_to_duration)
+    {
+        return Some(
+            "这段内容更像餐饮或消费记录，建议改记到记账小岛或点 AI 语义解析。".to_string(),
+        );
+    }
+    None
 }
 
 fn format_compact_number(val: f64) -> String {
@@ -2577,5 +3133,161 @@ mod tests {
         }
         let avg_ms = start.elapsed().as_secs_f64() * 1000.0 / 20.0;
         assert!(avg_ms < 5.0, "expected avg parse < 5ms, got {avg_ms:.3}ms");
+    }
+
+    #[test]
+    fn field_labels_hide_empty_note_extract_note_and_detect_domain_mismatch() {
+        let mut fields = BTreeMap::new();
+        fields.insert(
+            "habit".to_string(),
+            FieldSpec {
+                field_type: FieldType::Text,
+                required: true,
+                default: None,
+                min: None,
+                max: None,
+                enum_values: None,
+                index_slot: None,
+                deprecated_at: None,
+            },
+        );
+        fields.insert(
+            "duration_min".to_string(),
+            FieldSpec {
+                field_type: FieldType::Number,
+                required: false,
+                default: None,
+                min: Some(1.0),
+                max: Some(600.0),
+                enum_values: None,
+                index_slot: None,
+                deprecated_at: None,
+            },
+        );
+        fields.insert(
+            "checked_at".to_string(),
+            FieldSpec {
+                field_type: FieldType::Timestamp,
+                required: true,
+                default: None,
+                min: None,
+                max: None,
+                enum_values: None,
+                index_slot: None,
+                deprecated_at: None,
+            },
+        );
+        fields.insert(
+            "note".to_string(),
+            FieldSpec {
+                field_type: FieldType::Text,
+                required: false,
+                default: Some(HolmValue::Text(String::new())),
+                min: None,
+                max: None,
+                enum_values: None,
+                index_slot: None,
+                deprecated_at: None,
+            },
+        );
+        let habit_spec = EntitySpec {
+            label: Some("习惯打卡".to_string()),
+            fields,
+        };
+
+        // Empty default `note` must not appear; friendly labels must be populated.
+        let workout = parse_quick_capture(
+            "habits",
+            &habit_spec,
+            "昨晚 力量训练 45 分钟 备注：状态不错",
+            NOW_MS,
+            TZ_UTC8,
+        );
+        assert_eq!(
+            workout.field_labels.get("checked_at").map(String::as_str),
+            Some("打卡时间")
+        );
+        assert_eq!(
+            workout.field_labels.get("duration_min").map(String::as_str),
+            Some("时长(分钟)")
+        );
+        assert_eq!(
+            workout.field_labels.get("habit").map(String::as_str),
+            Some("习惯")
+        );
+        assert_eq!(
+            workout.fields.get("duration_min"),
+            Some(&HolmValue::Int(45))
+        );
+        assert_eq!(
+            workout.fields.get("note"),
+            Some(&HolmValue::Text("状态不错".to_string()))
+        );
+
+        // Empty note is stripped even when schema has default "".
+        let no_note = parse_quick_capture("habits", &habit_spec, "晨跑 30 分钟", NOW_MS, TZ_UTC8);
+        assert!(!no_note.fields.contains_key("note"));
+
+        // Semantic mismatch: "火锅 100" inside habit/workout island lowers confidence & warns.
+        let mismatch = parse_quick_capture("habits", &habit_spec, "火锅 100", NOW_MS, TZ_UTC8);
+        assert!(
+            mismatch.confidence <= 0.40,
+            "expected low confidence, got {}",
+            mismatch.confidence
+        );
+        assert!(mismatch
+            .warnings
+            .iter()
+            .any(|w| w.contains("餐饮") || w.contains("消费")));
+        assert!(!mismatch.fields.contains_key("note"));
+
+        // Form labels override built-in dictionary.
+        let mut form_labels = BTreeMap::new();
+        form_labels.insert("duration_min".to_string(), "训练时长".to_string());
+        let merged = build_default_field_labels(&habit_spec, &form_labels);
+        assert_eq!(
+            merged.get("duration_min").map(String::as_str),
+            Some("训练时长")
+        );
+    }
+
+    #[test]
+    fn prompt_memory_extraction_auto_slug_and_category_inference() {
+        let extracted = extract_memory_candidates_from_prompt(
+            "帮我新建阅读岛，以后偏好建筑蓝图，金额用人民币元，紧凑双列",
+        );
+        assert!(extracted
+            .iter()
+            .any(|c| c.key_slug == "pref_theme_blueprint_arch"));
+        assert!(extracted
+            .iter()
+            .any(|c| c.key_slug == "pref_unit_currency_cny"));
+        assert!(extracted
+            .iter()
+            .any(|c| c.key_slug == "pref_layout_compact_2col"));
+        assert!(extracted.iter().all(|c| c.reason_zh == "来自塑形对话"));
+
+        // Explicit habit clause fallback
+        let custom = extract_memory_candidates_from_prompt("我习惯每周一复盘工作进度。");
+        assert_eq!(custom.len(), 1);
+        assert!(custom[0].key_slug.starts_with("pref_"));
+        assert!(custom[0].content_zh.contains("每周一复盘"));
+
+        // Secret/PII prompt must produce zero candidates
+        let fake_secret = format!("以后默认用 {}00000000000000000000", "sk-");
+        assert!(extract_memory_candidates_from_prompt(&fake_secret).is_empty());
+
+        // Stable auto slug without user input
+        let cat = infer_memory_category("默认用建筑蓝图风格");
+        assert_eq!(cat, OfflineMemoryCategory::StyleLayout);
+        let slug1 = auto_memory_key_slug(cat, "默认用建筑蓝图风格");
+        let slug2 = auto_memory_key_slug(cat, " 默认用建筑蓝图风格。");
+        assert_eq!(slug1, slug2);
+        assert!(slug1.starts_with("style_"));
+        assert!(slug1.len() <= MAX_MEMORY_CANDIDATE_SLUG_CHARS);
+        assert_eq!(
+            infer_memory_category("金额用人民币元"),
+            OfflineMemoryCategory::UnitThreshold
+        );
     }
 }

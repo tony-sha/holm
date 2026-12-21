@@ -51,9 +51,14 @@ fun QuickCaptureBar(
     entity: String,
     engine: QuickCaptureEngine,
     modifier: Modifier = Modifier,
+    islandName: String? = null,
+    fieldKeys: Set<String> = emptySet(),
+    availableIslands: List<Pair<String, String>> = emptyList(),
     isChinese: Boolean = Locale.getDefault().language.startsWith("zh"),
     onSave: (Map<String, FfiHolmValue>, QuickCaptureUndoRequest) -> Unit,
     onOpenForm: ((Map<String, FfiHolmValue>) -> Unit)? = null,
+    onSwitchIsland: ((String) -> Unit)? = null,
+    onAiParse: (suspend (String) -> Map<String, FfiHolmValue>?)? = null,
 ) {
     var inputText by remember(islandId, entity) { mutableStateOf("") }
     var draft by remember(islandId, entity) { mutableStateOf<QuickCaptureDraft?>(null) }
@@ -147,7 +152,7 @@ fun QuickCaptureBar(
                     decorationBox = { innerTextField ->
                         if (inputText.isEmpty()) {
                             Text(
-                                text = QuickCaptureCopy.placeholder(isChinese),
+                                text = QuickCaptureCopy.placeholder(islandName, fieldKeys, isChinese),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -194,13 +199,29 @@ fun QuickCaptureBar(
                     highlighted = true,
                 )
                 activeDraft.fields.entries
-                    .filter { it.value !is FfiHolmValue.Null }
+                    .filter { QuickCaptureCopy.isDisplayableFieldValue(it.value) }
                     .sortedBy { it.key }
                     .forEach { (key, value) ->
+                        val label = activeDraft.fieldLabels[key]?.takeIf { it.isNotBlank() }
+                            ?: QuickCaptureCopy.friendlyFieldLabel(key, isChinese)
                         QuickCaptureChip(
-                            text = "$key: ${QuickCaptureCopy.formatValue(value, isChinese)}",
+                            text = "$label: ${QuickCaptureCopy.formatValue(value, isChinese)}",
                         )
                     }
+                val altIsland = QuickCaptureCopy.suggestAlternativeIslandId(
+                    input = inputText,
+                    currentIslandId = islandId,
+                    warnings = activeDraft.warnings,
+                    islands = availableIslands,
+                )
+                if (altIsland != null && onSwitchIsland != null && (activeDraft.isLowConfidence || activeDraft.warnings.isNotEmpty())) {
+                    TextButton(onClick = { onSwitchIsland(altIsland.first) }) {
+                        Text(
+                            if (isChinese) "改记到『${altIsland.second}』→"
+                            else "Log to \"${altIsland.second}\" →"
+                        )
+                    }
+                }
                 if (activeDraft.missingRequired.isNotEmpty()) {
                     QuickCaptureChip(
                         text = QuickCaptureCopy.missingHint(activeDraft.missingRequired, isChinese),

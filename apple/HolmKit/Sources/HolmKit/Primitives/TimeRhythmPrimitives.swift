@@ -464,16 +464,23 @@ public struct HolmLiveTimerView: View {
 
 public struct HolmTimelineView: View {
     public let props: TimelineProps
+    public let thumbnailLoader: ((String) -> Data?)?
+    public let fullImageLoader: ((String) -> Data?)?
     public let onTap: (@MainActor (TimelineEntryModel) -> Void)?
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
+    @State private var previewEntry: TimelineEntryModel?
 
     public init(
         props: TimelineProps,
+        thumbnailLoader: ((String) -> Data?)? = nil,
+        fullImageLoader: ((String) -> Data?)? = nil,
         onTap: (@MainActor (TimelineEntryModel) -> Void)? = nil
     ) {
         self.props = props
+        self.thumbnailLoader = thumbnailLoader
+        self.fullImageLoader = fullImageLoader
         self.onTap = onTap
     }
 
@@ -562,16 +569,32 @@ public struct HolmTimelineView: View {
                                         .foregroundStyle(theme.textSecondaryColor)
                                         .multilineTextAlignment(.leading)
                                 }
-                                if entry.attachmentId != nil {
-                                    Label(
-                                        isEnglish ? "Photo stored on original device" : "此照片仅保存在原设备",
-                                        systemImage: "photo"
-                                    )
-                                    .font(.caption2)
-                                    .foregroundStyle(theme.textTertiaryColor)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 6)
-                                    .background(theme.cardColor, in: RoundedRectangle(cornerRadius: theme.radiusSM))
+                                if let attachmentId = entry.attachmentId {
+                                    if let data = thumbnailLoader?(attachmentId),
+                                       let image = LocalMediaCache.decodeImage(from: data) {
+                                        Color.clear
+                                            .frame(height: 112)
+                                            .frame(maxWidth: 180)
+                                            .overlay {
+                                                image
+                                                    .resizable()
+                                                    .scaledToFill()
+                                            }
+                                            .clipShape(RoundedRectangle(cornerRadius: theme.radiusSM))
+                                            .onTapGesture {
+                                                previewEntry = entry
+                                            }
+                                    } else {
+                                        Label(
+                                            isEnglish ? "Photo stored on original device" : "此照片仅保存在原设备",
+                                            systemImage: "photo"
+                                        )
+                                        .font(.caption2)
+                                        .foregroundStyle(theme.textTertiaryColor)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 6)
+                                        .background(theme.cardColor, in: RoundedRectangle(cornerRadius: theme.radiusSM))
+                                    }
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -590,5 +613,16 @@ public struct HolmTimelineView: View {
         }
         .padding(theme.cardPadding)
         .holmThemedCard(theme: theme, radius: theme.radiusMD)
+        .sheet(item: $previewEntry) { entry in
+            let data = entry.attachmentId.flatMap { id in
+                fullImageLoader?(id) ?? thumbnailLoader?(id)
+            }
+            HolmMediaLightboxView(
+                title: entry.title,
+                dateLabel: entry.dateLabel,
+                imageData: data,
+                onDismiss: { previewEntry = nil }
+            )
+        }
     }
 }

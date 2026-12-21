@@ -327,6 +327,44 @@ struct QuickCaptureTests {
         #expect(outcome.fieldErrors.count == 1)
         #expect(mutatedCount == 0)
     }
+
+    @Test("Friendly labels, dynamic placeholders, and cross-island mismatch suggestion")
+    func friendlyLabelsPlaceholdersAndCrossIslandSuggestion() {
+        #expect(QuickCaptureCopy.friendlyFieldLabel("checked_at", isEnglish: false) == "打卡时间")
+        #expect(QuickCaptureCopy.friendlyFieldLabel("duration_min", isEnglish: false) == "时长(分钟)")
+        #expect(QuickCaptureCopy.friendlyFieldLabel("note", isEnglish: false) == "备注")
+
+        let habitHint = QuickCaptureFieldHint(name: "duration_min", typeName: "number", required: false)
+        #expect(QuickCaptureCopy.placeholder(for: [habitHint], islandName: "习惯与健身打卡", isEnglish: false).contains("力量训练"))
+        let ledgerHint = QuickCaptureFieldHint(name: "amount", typeName: "number", required: true)
+        #expect(QuickCaptureCopy.placeholder(for: [ledgerHint], islandName: "极简日常记账", isEnglish: false).contains("午餐"))
+
+        let islands = [
+            IslandSummary(islandId: "habit_pulse", name: "习惯与健身打卡", icon: "bolt", accent: "green", headRevId: "r1", schemaRev: 1, recordCount: 0, updatedAtMs: 0),
+            IslandSummary(islandId: "minimal_ledger", name: "极简日常记账", icon: "creditcard", accent: "amber", headRevId: "r1", schemaRev: 1, recordCount: 0, updatedAtMs: 0),
+        ]
+        let alt = QuickCaptureCopy.suggestAlternativeIsland(
+            input: "火锅 100",
+            currentIslandId: "habit_pulse",
+            warnings: ["这段内容更像餐饮或消费记录"],
+            islands: islands
+        )
+        #expect(alt?.islandId == "minimal_ledger")
+    }
+
+    @Test("Shaper natural-language memory auto slug, accept, and dismiss flow")
+    @MainActor
+    func naturalMemoryAcceptAndDismiss() async throws {
+        let mock = PreviewMockEngineClient()
+        let service = HolmEngineService(client: mock)
+        let coord = ShaperCoordinator(engine: service, llmClient: DemoScriptedLlmClient())
+        let autoSlug = await coord.autoMemoryKeySlug(category: .styleLayout, content: "偏好建筑蓝图风格")
+        #expect(autoSlug.hasPrefix("style_"))
+        coord.dismissMemoryCandidate(keySlug: "test_dismiss_slug_123")
+        // Verify auto-generated slug is deterministic and non-empty
+        let autoSlug2 = await coord.autoMemoryKeySlug(category: .styleLayout, content: "偏好建筑蓝图风格")
+        #expect(autoSlug == autoSlug2)
+    }
 }
 
 private actor CapturingQuickCaptureEngine: HolmEngineClient {

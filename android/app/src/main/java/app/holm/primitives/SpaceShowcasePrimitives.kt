@@ -277,6 +277,7 @@ fun HolmCoverShelf(
     columns: Int = 3,
     isEnglish: Boolean = false,
     coverContent: (@Composable (attachmentId: String) -> Unit)? = null,
+    coverBitmapLoader: ((String) -> androidx.compose.ui.graphics.ImageBitmap?)? = null,
     onItemClick: (CoverItemModel) -> Unit = {},
 ) {
     val theme = LocalHolmTheme.current
@@ -319,6 +320,7 @@ fun HolmCoverShelf(
                         item = item,
                         isMono = isMono,
                         coverContent = coverContent,
+                        coverBitmapLoader = coverBitmapLoader,
                         onClick = { onItemClick(item) },
                         modifier = Modifier.weight(1f),
                     )
@@ -336,6 +338,7 @@ private fun CoverShelfCard(
     item: CoverItemModel,
     isMono: Boolean,
     coverContent: (@Composable (attachmentId: String) -> Unit)?,
+    coverBitmapLoader: ((String) -> androidx.compose.ui.graphics.ImageBitmap?)?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -365,7 +368,17 @@ private fun CoverShelfCard(
                 .border(theme.borderWidth, theme.border, shape),
         ) {
             val validAttachment = item.safeAttachmentId
-            if (validAttachment != null && coverContent != null) {
+            val loadedBmp = remember(validAttachment) {
+                if (validAttachment != null) coverBitmapLoader?.invoke(validAttachment) else null
+            }
+            if (loadedBmp != null) {
+                androidx.compose.foundation.Image(
+                    bitmap = loadedBmp,
+                    contentDescription = item.title,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+            } else if (validAttachment != null && coverContent != null) {
                 coverContent(validAttachment)
             } else {
                 GeneratedCoverCanvas(

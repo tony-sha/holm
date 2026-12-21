@@ -2,6 +2,7 @@ package app.holm.shaper
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +53,7 @@ fun ShaperSheet(
     controller: ShaperController,
     activeIslandId: String?,
     initialPrompt: String = "",
+    engine: app.holm.core.HolmAndroidEngine? = null,
     onOpenModelSettings: () -> Unit,
     onCommitApplied: (newIslandId: String) -> Unit,
     onDismiss: () -> Unit,
@@ -275,6 +277,234 @@ fun ShaperSheet(
                         }
                     }
                 }
+            }
+
+            if (engine != null) {
+                ShaperNaturalMemorySection(engine = engine, latestPrompt = prompt)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShaperNaturalMemorySection(
+    engine: app.holm.core.HolmAndroidEngine,
+    latestPrompt: String,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("holm_shaper_memory", android.content.Context.MODE_PRIVATE) }
+    var dismissedSlugs by remember {
+        mutableStateOf(prefs.getStringSet("dismissed_slugs", emptySet())?.toSet() ?: emptySet())
+    }
+    var refreshTick by remember { mutableStateOf(0) }
+    var draftText by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf(uniffi.holm_ffi.FfiMemoryCategory.STYLE_LAYOUT) }
+    var showEditor by remember { mutableStateOf(false) }
+
+    val memories = remember(refreshTick) {
+        runCatching { engine.listShaperMemories(true) }.getOrDefault(emptyList())
+    }
+    val candidates = remember(refreshTick, latestPrompt, dismissedSlugs) {
+        val savedSlugs = memories.map { it.keySlug }.toSet()
+        val fromPrompt = if (latestPrompt.isNotBlank()) {
+            runCatching { engine.extractMemoryCandidatesFromPrompt(latestPrompt) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val fromHistory = runCatching { engine.extractAllOfflineMemoryCandidates(6u) }.getOrDefault(emptyList())
+        (fromPrompt + fromHistory)
+            .distinctBy { it.keySlug }
+            .filter { it.keySlug !in savedSlugs && it.keySlug !in dismissedSlugs }
+    }
+
+    val quickPresets = listOf(
+        "紧凑双列" to ("默认采用紧凑双列布局" to uniffi.holm_ffi.FfiMemoryCategory.STYLE_LAYOUT),
+        "人民币元" to ("金额单位默认使用人民币元（¥）" to uniffi.holm_ffi.FfiMemoryCategory.UNIT_THRESHOLD),
+        "24 小时制" to ("时间显示使用 24 小时制" to uniffi.holm_ffi.FfiMemoryCategory.UNIT_THRESHOLD),
+        "少文字多图表" to ("界面少文字、优先展示图表" to uniffi.holm_ffi.FfiMemoryCategory.STYLE_LAYOUT),
+        "优先暗色" to ("优先使用暗色外观" to uniffi.holm_ffi.FfiMemoryCategory.STYLE_LAYOUT),
+        "建筑蓝图" to ("偏好「建筑蓝图」视觉风格" to uniffi.holm_ffi.FfiMemoryCategory.STYLE_LAYOUT),
+    )
+
+    fun inferCat(text: String): uniffi.holm_ffi.FfiMemoryCategory {
+        val l = text.lowercase()
+        return when {
+            listOf("元", "人民币", "美元", "货币", "金额", "24", "小时", "分钟", "单位", "阈值").any { it in l } ->
+                uniffi.holm_ffi.FfiMemoryCategory.UNIT_THRESHOLD
+            listOf("风格", "主题", "蓝图", "复古", "手账", "胶片", "紧凑", "双列", "图表", "暗色", "深色").any { it in l } ->
+                uniffi.holm_ffi.FfiMemoryCategory.STYLE_LAYOUT
+            else -> uniffi.holm_ffi.FfiMemoryCategory.FAVORITE_INSTRUCTION
+        }
+    }
+
+    fun toOfflineCat(cat: uniffi.holm_ffi.FfiMemoryCategory): uniffi.holm_ffi.FfiOfflineMemoryCategory = when (cat) {
+        uniffi.holm_ffi.FfiMemoryCategory.STYLE_LAYOUT -> uniffi.holm_ffi.FfiOfflineMemoryCategory.STYLE_LAYOUT
+        uniffi.holm_ffi.FfiMemoryCategory.UNIT_THRESHOLD -> uniffi.holm_ffi.FfiOfflineMemoryCategory.UNIT_THRESHOLD
+        uniffi.holm_ffi.FfiMemoryCategory.FAVORITE_INSTRUCTION -> uniffi.holm_ffi.FfiOfflineMemoryCategory.FAVORITE_INSTRUCTION
+    }
+
+    fun fromOfflineCat(cat: uniffi.holm_ffi.FfiOfflineMemoryCategory): uniffi.holm_ffi.FfiMemoryCategory = when (cat) {
+        uniffi.holm_ffi.FfiOfflineMemoryCategory.STYLE_LAYOUT -> uniffi.holm_ffi.FfiMemoryCategory.STYLE_LAYOUT
+        uniffi.holm_ffi.FfiOfflineMemoryCategory.UNIT_THRESHOLD -> uniffi.holm_ffi.FfiMemoryCategory.UNIT_THRESHOLD
+        uniffi.holm_ffi.FfiOfflineMemoryCategory.FAVORITE_INSTRUCTION -> uniffi.holm_ffi.FfiMemoryCategory.FAVORITE_INSTRUCTION
+    }
+
+    fun categoryLabel(cat: uniffi.holm_ffi.FfiMemoryCategory): String = when (cat) {
+        uniffi.holm_ffi.FfiMemoryCategory.STYLE_LAYOUT -> "审美与布局"
+        uniffi.holm_ffi.FfiMemoryCategory.UNIT_THRESHOLD -> "单位与阈值"
+        uniffi.holm_ffi.FfiMemoryCategory.FAVORITE_INSTRUCTION -> "常用指令收藏"
+    }
+
+    val theme = LocalHolmTheme.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .clip(RoundedCornerShape(theme.cornerRadius))
+            .background(theme.bgSurface)
+            .border(1.dp, theme.border, RoundedCornerShape(theme.cornerRadius))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("偏好记忆", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            TextButton(onClick = { showEditor = !showEditor }) {
+                Text(if (showEditor) "收起" else "新增偏好")
+            }
+        }
+
+        if (candidates.isNotEmpty()) {
+            Text("为你发现的偏好", style = MaterialTheme.typography.labelMedium, color = theme.accent)
+            candidates.forEach { cand ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(theme.accent.copy(alpha = 0.08f))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(cand.contentZh, style = MaterialTheme.typography.bodySmall, color = theme.textPrimary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(cand.reasonZh, style = MaterialTheme.typography.labelSmall, color = theme.textSecondary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                val next = dismissedSlugs + cand.keySlug
+                                dismissedSlugs = next
+                                prefs.edit().putStringSet("dismissed_slugs", next).apply()
+                            }) { Text("忽略") }
+                            Button(onClick = {
+                                runCatching {
+                                    engine.upsertShaperMemory(
+                                        category = fromOfflineCat(cand.category),
+                                        keySlug = cand.keySlug,
+                                        content = cand.contentZh,
+                                        enabled = true,
+                                    )
+                                }
+                                refreshTick++
+                            }) { Text("记住") }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showEditor) {
+            OutlinedTextField(
+                value = draftText,
+                onValueChange = {
+                    draftText = it
+                    selectedCategory = inferCat(it)
+                },
+                placeholder = { Text("一句话告诉 Holm 你的偏好，如：默认用建筑蓝图风格、金额用人民币元") },
+                minLines = 2,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                quickPresets.forEach { (label, pair) ->
+                    FilterChip(
+                        selected = draftText == pair.first,
+                        onClick = {
+                            draftText = pair.first
+                            selectedCategory = pair.second
+                        },
+                        label = { Text(label) },
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                Button(
+                    enabled = draftText.isNotBlank(),
+                    onClick = {
+                        val content = draftText.trim()
+                        val slug = engine.autoMemoryKeySlug(toOfflineCat(selectedCategory), content)
+                        runCatching {
+                            engine.upsertShaperMemory(
+                                category = selectedCategory,
+                                keySlug = slug,
+                                content = content,
+                                enabled = true,
+                            )
+                        }
+                        draftText = ""
+                        showEditor = false
+                        refreshTick++
+                    },
+                ) { Text("记住这条偏好") }
+            }
+        }
+
+        memories.forEach { mem ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(theme.bgCard)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                androidx.compose.material3.Switch(
+                    checked = mem.enabled,
+                    onCheckedChange = { enabled ->
+                        runCatching {
+                            engine.upsertShaperMemory(
+                                memoryId = mem.memoryId,
+                                category = mem.category,
+                                keySlug = mem.keySlug,
+                                content = mem.content,
+                                enabled = enabled,
+                            )
+                        }
+                        refreshTick++
+                    },
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(mem.content, style = MaterialTheme.typography.bodySmall, color = theme.textPrimary)
+                    Text(categoryLabel(mem.category), style = MaterialTheme.typography.labelSmall, color = theme.textSecondary)
+                }
+                TextButton(onClick = {
+                    runCatching { engine.deleteShaperMemory(mem.memoryId) }
+                    refreshTick++
+                }) { Text("删除") }
             }
         }
     }

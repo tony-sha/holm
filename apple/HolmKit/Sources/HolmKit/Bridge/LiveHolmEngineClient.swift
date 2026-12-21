@@ -688,6 +688,7 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 entity: draft.entity,
                 rawInput: draft.rawInput,
                 fields: draft.fields.mapValues(Self.fromFfiValue),
+                fieldLabels: draft.fieldLabels,
                 matchedTokens: draft.matchedTokens.map {
                     QuickCaptureTokenMatch(
                         field: $0.field,
@@ -766,6 +767,59 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         } catch {
             throw Self.mapError(error)
         }
+    }
+
+    public func extractAllOfflineMemoryCandidates(
+        limit: UInt32,
+        tzOffsetSecs: Int32
+    ) async throws -> [OfflineMemoryCandidate] {
+        do {
+            return try engine.extractAllOfflineMemoryCandidates(
+                limit: limit,
+                tzOffsetSecs: tzOffsetSecs
+            ).map(Self.mapOfflineMemoryCandidate)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func extractMemoryCandidatesFromPrompt(
+        prompt: String
+    ) async -> [OfflineMemoryCandidate] {
+        engine.extractMemoryCandidatesFromPrompt(prompt: prompt)
+            .map(Self.mapOfflineMemoryCandidate)
+    }
+
+    public func autoMemoryKeySlug(
+        category: OfflineMemoryCategory,
+        content: String
+    ) async -> String {
+        let ffiCat: FfiOfflineMemoryCategory
+        switch category {
+        case .styleLayout: ffiCat = .styleLayout
+        case .unitThreshold: ffiCat = .unitThreshold
+        case .favoriteInstruction: ffiCat = .favoriteInstruction
+        }
+        return engine.autoMemoryKeySlug(category: ffiCat, content: content)
+    }
+
+    private static func mapOfflineMemoryCandidate(_ item: FfiOfflineMemoryCandidate) -> OfflineMemoryCandidate {
+        let category: OfflineMemoryCategory
+        switch item.category {
+        case .styleLayout: category = .styleLayout
+        case .unitThreshold: category = .unitThreshold
+        case .favoriteInstruction: category = .favoriteInstruction
+        }
+        return OfflineMemoryCandidate(
+            category: category,
+            keySlug: item.keySlug,
+            contentZh: item.contentZh,
+            contentEn: item.contentEn,
+            reasonZh: item.reasonZh,
+            reasonEn: item.reasonEn,
+            evidenceCount: item.evidenceCount,
+            confidence: item.confidence
+        )
     }
 
     // MARK: - v0.4.0 Local Media Attachments (WS-D)

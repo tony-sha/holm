@@ -434,14 +434,22 @@ fun HolmRootApp(
                         // Active island Arena content
                         val snap = state.snapshot
                         if (snap != null) {
-                            var primaryEntity by remember(snap.islandId) { mutableStateOf<String?>(null) }
+                            var primaryEntity by remember(snap.islandId) {
+                                mutableStateOf<Pair<String, Set<String>>?>(null)
+                            }
                             LaunchedEffect(snap.islandId) {
                                 primaryEntity = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                     runCatching {
                                         viewModel.engine.listIslandSchemaSummary(snap.islandId)
-                                            .entities.firstOrNull()?.entityId
+                                            .entities.firstOrNull()?.let { ent ->
+                                                ent.entityId to ent.fields.map { it.name }.toSet()
+                                            }
                                     }.getOrNull()
                                 }
+                            }
+                            val activeIslandName = state.islands.firstOrNull { it.islandId == snap.islandId }?.name
+                            val availableIslandPairs = remember(state.islands) {
+                                state.islands.map { it.islandId to it.name }
                             }
                             Column(
                                 modifier = Modifier
@@ -449,11 +457,14 @@ fun HolmRootApp(
                                     .verticalScroll(rememberScrollState())
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
                             ) {
-                                primaryEntity?.let { entityId ->
+                                primaryEntity?.let { (entityId, fieldKeys) ->
                                     QuickCaptureBar(
                                         islandId = snap.islandId,
                                         entity = entityId,
                                         engine = viewModel.engine,
+                                        islandName = activeIslandName,
+                                        fieldKeys = fieldKeys,
+                                        availableIslands = availableIslandPairs,
                                         modifier = Modifier.padding(bottom = 10.dp),
                                         onSave = { fields, undoRequest ->
                                             val formNode = snap.arena.nodes.firstOrNull {
@@ -471,6 +482,9 @@ fun HolmRootApp(
                                                 viewModel.showBanner(undoRequest.message)
                                             }
                                         },
+                                        onSwitchIsland = { targetId ->
+                                            viewModel.selectIsland(targetId)
+                                        },
                                     )
                                 }
                                 ArenaRenderer(
@@ -484,6 +498,9 @@ fun HolmRootApp(
                                         },
                                         onFixInShaper = { suggestedPrompt ->
                                             viewModel.openShaper(suggestedPrompt)
+                                        },
+                                        thumbnailLoader = { attachmentId ->
+                                            viewModel.engine.loadThumbnailBitmap(attachmentId)
                                         },
                                     ),
                                     serverFieldErrors = state.fieldErrors,
@@ -563,6 +580,7 @@ fun HolmRootApp(
                     controller = viewModel.shaperController,
                     activeIslandId = state.activeIslandId,
                     initialPrompt = state.shaperInitialPrompt,
+                    engine = viewModel.engine,
                     onOpenModelSettings = {
                         viewModel.closeShaper()
                         viewModel.setShowModelSheet(true)

@@ -99,6 +99,10 @@ public final class ShaperCoordinator {
     public var injectMemoriesForNextRequest: Bool = true
     /// Loaded Shaper Memories displayed in the secondary `MemoryStatusCapsule` row.
     public private(set) var memories: [ShaperMemoryItem] = []
+    /// Naturally discovered offline preference candidates awaiting explicit user confirmation.
+    public private(set) var memoryCandidates: [OfflineMemoryCandidate] = []
+    /// Locally dismissed candidate slugs so ignored suggestions never bother the user again.
+    private let dismissedMemorySlugsKey = "holm.shaper.dismissedMemorySlugs"
     /// Cached redacted suggestion context keyed by `islandId`.
     public private(set) var suggestionContexts: [String: IslandSuggestionContext] = [:]
 
@@ -122,6 +126,73 @@ public final class ShaperCoordinator {
         if let items = try? await engine.listShaperMemories(includeDisabled: true) {
             memories = items
         }
+        await refreshMemoryCandidates()
+    }
+
+    public func refreshMemoryCandidates(extraPrompt: String? = nil) async {
+        let existingSlugs = Set(memories.map(\.keySlug))
+        let dismissed = dismissedMemorySlugs()
+        var merged: [OfflineMemoryCandidate] = []
+        if let prompt = extraPrompt, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            merged.append(contentsOf: await engine.extractMemoryCandidatesFromPrompt(prompt: prompt))
+        }
+        if !lastInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            merged.append(contentsOf: await engine.extractMemoryCandidatesFromPrompt(prompt: lastInstruction))
+        }
+        if let scanned = try? await engine.extractAllOfflineMemoryCandidates(limit: 8) {
+            merged.append(contentsOf: scanned)
+        }
+        // Preserve already-discovered prompt candidates not yet saved/dismissed.
+        merged.append(contentsOf: memoryCandidates)
+        var seen = Set<String>()
+        memoryCandidates = merged.filter { cand in
+            !existingSlugs.contains(cand.keySlug)
+                && !dismissed.contains(cand.keySlug)
+                && seen.insert(cand.keySlug).inserted
+        }
+    }
+
+    public func acceptMemoryCandidate(_ candidate: OfflineMemoryCandidate, isEnglish: Bool = false) async throws {
+        let cat: ShaperMemoryCategory
+        switch candidate.category {
+        case .styleLayout: cat = .styleLayout
+        case .unitThreshold: cat = .unitThreshold
+        case .favoriteInstruction: cat = .favoriteInstruction
+        }
+        let content = candidate.localizedContent(isEnglish: isEnglish)
+        try await upsertMemory(
+            category: cat,
+            keySlug: candidate.keySlug,
+            content: content,
+            enabled: true
+        )
+        memoryCandidates.removeAll { $0.keySlug == candidate.keySlug }
+    }
+
+    public func dismissMemoryCandidate(keySlug: String) {
+        var set = dismissedMemorySlugs()
+        set.insert(keySlug)
+        UserDefaults.standard.set(Array(set), forKey: dismissedMemorySlugsKey)
+        memoryCandidates.removeAll { $0.keySlug == keySlug }
+    }
+
+    public func autoMemoryKeySlug(category: ShaperMemoryCategory, content: String) async -> String {
+        let offlineCat: OfflineMemoryCategory
+        switch category {
+        case .styleLayout: offlineCat = .styleLayout
+        case .unitThreshold: offlineCat = .unitThreshold
+        case .favoriteInstruction: offlineCat = .favoriteInstruction
+        }
+        return await engine.autoMemoryKeySlug(category: offlineCat, content: content)
+    }
+
+    public func capturePromptMemoryCandidates(from prompt: String) async {
+        await refreshMemoryCandidates(extraPrompt: prompt)
+    }
+
+    private func dismissedMemorySlugs() -> Set<String> {
+        let saved = UserDefaults.standard.stringArray(forKey: dismissedMemorySlugsKey) ?? []
+        return Set(saved)
     }
 
     public func upsertMemory(

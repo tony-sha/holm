@@ -592,4 +592,33 @@ struct HolmMacAppSidebarTests {
         #expect(afterACount == beforeACount)
         #expect(afterBCount == beforeBCount + 1)
     }
+
+    @Test("P2-4: Cold-start replay with currentIslandId == nil writes quickNote to target island")
+    func testColdStartReplayQuickNoteWithNilCurrentIsland() async throws {
+        let engine = try LiveHolmEngineClient.inMemory()
+        _ = try await engine.installBundledSeedsIfEmpty()
+        let appModel = HolmAppModel(engineClient: engine)
+        await appModel.store.loadIslands(selectFirstIfNeeded: false)
+        #expect(appModel.store.currentIslandId == nil)
+
+        let target = try #require(appModel.store.islands.first { $0.islandId == "caffeine_tracker" })
+        let before = try #require(try await engine.listIslands().first { $0.islandId == target.islandId }).recordCount
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("holm_cold_replay_\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let queued = PendingWidgetAction(
+            islandId: target.islandId,
+            actionId: nil,
+            quickNote: "拿铁 110mg"
+        )
+        #expect(WidgetSnapshotWriter.enqueuePendingAction(queued, in: tempDir))
+
+        await appModel.replayPendingWidgetActions(from: tempDir)
+
+        let after = try #require(try await engine.listIslands().first { $0.islandId == target.islandId }).recordCount
+        #expect(after == before + 1)
+    }
 }

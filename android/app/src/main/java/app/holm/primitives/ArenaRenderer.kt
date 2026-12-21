@@ -77,6 +77,7 @@ data class ArenaCallbacks(
     val onAction: (binding: FfiActionBinding, formDraft: Map<String, FfiHolmValue>) -> Unit,
     val onStateChange: (stateKey: String, value: FfiHolmValue) -> Unit,
     val onFixInShaper: (suggestedPrompt: String) -> Unit = {},
+    val thumbnailLoader: (String) -> androidx.compose.ui.graphics.ImageBitmap? = { null },
 )
 
 /**
@@ -750,6 +751,7 @@ private fun RenderNode(
                 tone = kind.tone?.name?.lowercase() ?: "neutral",
                 modifier = modifier,
                 isEnglish = isEn,
+                thumbnailLoader = callbacks.thumbnailLoader,
             )
         }
 
@@ -770,6 +772,7 @@ private fun RenderNode(
                 modifier = modifier,
                 columns = kind.columns.toInt(),
                 isEnglish = isEn,
+                coverBitmapLoader = callbacks.thumbnailLoader,
                 onItemClick = { item ->
                     val binding = kind.items.firstOrNull { it.recordId == item.recordId }?.onTap
                     if (binding != null) {
@@ -917,6 +920,7 @@ private fun RenderNode(
                         callbacks.onAction(binding, emptyMap())
                     }
                 },
+                thumbnailLoader = callbacks.thumbnailLoader,
                 onAddPhoto = kind.onAdd?.let { binding ->
                     { callbacks.onAction(binding, emptyMap()) }
                 },

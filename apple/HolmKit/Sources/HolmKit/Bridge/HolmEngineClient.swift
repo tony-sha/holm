@@ -320,6 +320,20 @@ public protocol HolmEngineClient: Sendable {
         tzOffsetSecs: Int32
     ) async throws -> [OfflineMemoryCandidate]
 
+    func extractAllOfflineMemoryCandidates(
+        limit: UInt32,
+        tzOffsetSecs: Int32
+    ) async throws -> [OfflineMemoryCandidate]
+
+    func extractMemoryCandidatesFromPrompt(
+        prompt: String
+    ) async -> [OfflineMemoryCandidate]
+
+    func autoMemoryKeySlug(
+        category: OfflineMemoryCategory,
+        content: String
+    ) async -> String
+
     // MARK: - v0.4.0 Local Media Attachments (WS-D) — declared in protocol body for dynamic dispatch
 
     func saveMediaAttachment(
@@ -792,6 +806,33 @@ public extension HolmEngineClient {
         tzOffsetSecs: Int32
     ) async throws -> [OfflineMemoryCandidate] {
         []
+    }
+
+    func extractAllOfflineMemoryCandidates(
+        limit: UInt32,
+        tzOffsetSecs: Int32
+    ) async throws -> [OfflineMemoryCandidate] {
+        []
+    }
+
+    func extractMemoryCandidatesFromPrompt(
+        prompt: String
+    ) async -> [OfflineMemoryCandidate] {
+        []
+    }
+
+    func autoMemoryKeySlug(
+        category: OfflineMemoryCategory,
+        content: String
+    ) async -> String {
+        let prefix: String
+        switch category {
+        case .styleLayout: prefix = "style"
+        case .unitThreshold: prefix = "unit"
+        case .favoriteInstruction: prefix = "pref"
+        }
+        let hash = SpaceShowcaseMath.fnv1aHash(content.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+        return String(format: "%@_%012llx", prefix, hash & 0xFFFF_FFFF_FFFF)
     }
 
     func saveMediaAttachment(
@@ -1416,6 +1457,29 @@ public actor HolmEngineService: ReminderEngineProtocol, CrossIslandGrantManaging
             limit: limit,
             tzOffsetSecs: tzOffsetSecs
         )
+    }
+
+    public func extractAllOfflineMemoryCandidates(
+        limit: UInt32 = 6,
+        tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())
+    ) async throws -> [OfflineMemoryCandidate] {
+        try await client.extractAllOfflineMemoryCandidates(
+            limit: limit,
+            tzOffsetSecs: tzOffsetSecs
+        )
+    }
+
+    public func extractMemoryCandidatesFromPrompt(
+        prompt: String
+    ) async -> [OfflineMemoryCandidate] {
+        await client.extractMemoryCandidatesFromPrompt(prompt: prompt)
+    }
+
+    public func autoMemoryKeySlug(
+        category: OfflineMemoryCategory,
+        content: String
+    ) async -> String {
+        await client.autoMemoryKeySlug(category: category, content: content)
     }
 
     // MARK: - v0.4.0 Local Media Attachments (WS-D)

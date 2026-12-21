@@ -601,6 +601,11 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 public protocol HolmEngineProtocol: AnyObject, Sendable {
     
     /**
+     * Deterministic stable ASCII `key_slug` generated from category + natural-language content.
+     */
+    func autoMemoryKeySlug(category: FfiOfflineMemoryCategory, content: String)  -> String
+    
+    /**
      * Starts an inversion-of-control Shaper Step Loop session (zero network IO, zero real record reads).
      */
     func beginShape(req: FfiShapeRequest) throws  -> FfiShapeStep
@@ -714,6 +719,17 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      * Exports a pure `.holm.json` template package containing zero real user records.
      */
     func exportIslandPackageJson(islandId: String) throws  -> String
+    
+    /**
+     * Scans all local islands (recent records + repeated theme/density choices) for offline
+     * preference memory candidates, deduplicating and filtering already-saved memories.
+     */
+    func extractAllOfflineMemoryCandidates(limit: UInt32, tzOffsetSecs: Int32) throws  -> [FfiOfflineMemoryCandidate]
+    
+    /**
+     * Zero-network extraction of long-term preference candidates from a Shaper prompt.
+     */
+    func extractMemoryCandidatesFromPrompt(prompt: String)  -> [FfiOfflineMemoryCandidate]
     
     /**
      * Mines human-readable offline preference memory candidates from recent local records.
@@ -1079,6 +1095,18 @@ public static func openWithDeviceId(dbPath: String, deviceId: String)throws  -> 
 
     
     /**
+     * Deterministic stable ASCII `key_slug` generated from category + natural-language content.
+     */
+open func autoMemoryKeySlug(category: FfiOfflineMemoryCategory, content: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_holm_ffi_fn_method_holmengine_auto_memory_key_slug(self.uniffiClonePointer(),
+        FfiConverterTypeFfiOfflineMemoryCategory_lower(category),
+        FfiConverterString.lower(content),$0
+    )
+})
+}
+    
+    /**
      * Starts an inversion-of-control Shaper Step Loop session (zero network IO, zero real record reads).
      */
 open func beginShape(req: FfiShapeRequest)throws  -> FfiShapeStep  {
@@ -1354,6 +1382,30 @@ open func exportIslandPackageJson(islandId: String)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_method_holmengine_export_island_package_json(self.uniffiClonePointer(),
         FfiConverterString.lower(islandId),$0
+    )
+})
+}
+    
+    /**
+     * Scans all local islands (recent records + repeated theme/density choices) for offline
+     * preference memory candidates, deduplicating and filtering already-saved memories.
+     */
+open func extractAllOfflineMemoryCandidates(limit: UInt32, tzOffsetSecs: Int32)throws  -> [FfiOfflineMemoryCandidate]  {
+    return try  FfiConverterSequenceTypeFfiOfflineMemoryCandidate.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_extract_all_offline_memory_candidates(self.uniffiClonePointer(),
+        FfiConverterUInt32.lower(limit),
+        FfiConverterInt32.lower(tzOffsetSecs),$0
+    )
+})
+}
+    
+    /**
+     * Zero-network extraction of long-term preference candidates from a Shaper prompt.
+     */
+open func extractMemoryCandidatesFromPrompt(prompt: String) -> [FfiOfflineMemoryCandidate]  {
+    return try!  FfiConverterSequenceTypeFfiOfflineMemoryCandidate.lift(try! rustCall() {
+    uniffi_holm_ffi_fn_method_holmengine_extract_memory_candidates_from_prompt(self.uniffiClonePointer(),
+        FfiConverterString.lower(prompt),$0
     )
 })
 }
@@ -7257,6 +7309,7 @@ public struct FfiQuickCaptureDraft {
     public var entity: String
     public var rawInput: String
     public var fields: [String: FfiHolmValue]
+    public var fieldLabels: [String: String]
     public var matchedTokens: [FfiQuickCaptureTokenMatch]
     public var confidence: Double
     public var missingRequired: [String]
@@ -7266,10 +7319,11 @@ public struct FfiQuickCaptureDraft {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(entity: String, rawInput: String, fields: [String: FfiHolmValue], matchedTokens: [FfiQuickCaptureTokenMatch], confidence: Double, missingRequired: [String], warnings: [String], source: FfiQuickCaptureSource, latencyUs: UInt64) {
+    public init(entity: String, rawInput: String, fields: [String: FfiHolmValue], fieldLabels: [String: String], matchedTokens: [FfiQuickCaptureTokenMatch], confidence: Double, missingRequired: [String], warnings: [String], source: FfiQuickCaptureSource, latencyUs: UInt64) {
         self.entity = entity
         self.rawInput = rawInput
         self.fields = fields
+        self.fieldLabels = fieldLabels
         self.matchedTokens = matchedTokens
         self.confidence = confidence
         self.missingRequired = missingRequired
@@ -7293,6 +7347,9 @@ extension FfiQuickCaptureDraft: Equatable, Hashable {
             return false
         }
         if lhs.fields != rhs.fields {
+            return false
+        }
+        if lhs.fieldLabels != rhs.fieldLabels {
             return false
         }
         if lhs.matchedTokens != rhs.matchedTokens {
@@ -7320,6 +7377,7 @@ extension FfiQuickCaptureDraft: Equatable, Hashable {
         hasher.combine(entity)
         hasher.combine(rawInput)
         hasher.combine(fields)
+        hasher.combine(fieldLabels)
         hasher.combine(matchedTokens)
         hasher.combine(confidence)
         hasher.combine(missingRequired)
@@ -7341,6 +7399,7 @@ public struct FfiConverterTypeFfiQuickCaptureDraft: FfiConverterRustBuffer {
                 entity: FfiConverterString.read(from: &buf), 
                 rawInput: FfiConverterString.read(from: &buf), 
                 fields: FfiConverterDictionaryStringTypeFfiHolmValue.read(from: &buf), 
+                fieldLabels: FfiConverterDictionaryStringString.read(from: &buf), 
                 matchedTokens: FfiConverterSequenceTypeFfiQuickCaptureTokenMatch.read(from: &buf), 
                 confidence: FfiConverterDouble.read(from: &buf), 
                 missingRequired: FfiConverterSequenceString.read(from: &buf), 
@@ -7354,6 +7413,7 @@ public struct FfiConverterTypeFfiQuickCaptureDraft: FfiConverterRustBuffer {
         FfiConverterString.write(value.entity, into: &buf)
         FfiConverterString.write(value.rawInput, into: &buf)
         FfiConverterDictionaryStringTypeFfiHolmValue.write(value.fields, into: &buf)
+        FfiConverterDictionaryStringString.write(value.fieldLabels, into: &buf)
         FfiConverterSequenceTypeFfiQuickCaptureTokenMatch.write(value.matchedTokens, into: &buf)
         FfiConverterDouble.write(value.confidence, into: &buf)
         FfiConverterSequenceString.write(value.missingRequired, into: &buf)
@@ -16815,6 +16875,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_func_sync_import_key_material() != 44127) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_auto_memory_key_slug() != 53798) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_begin_shape() != 188) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -16879,6 +16942,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_export_island_package_json() != 20295) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_extract_all_offline_memory_candidates() != 54773) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_extract_memory_candidates_from_prompt() != 56220) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_extract_offline_memory_candidates() != 51082) {
