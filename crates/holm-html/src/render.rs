@@ -4,11 +4,11 @@ use std::collections::BTreeMap;
 use holm_agent_bridge::generate_synthetic_samples;
 use holm_ir::{
     ButtonStyle, DesktopColumn, DesktopLayout, FieldType, FormMode, HolmValue, IslandIr,
-    StackAlignment, TextStyle, ThemeBanner, ThemeStyle,
+    StackAlignment, TextStyle, ThemeBanner, ThemeStyle, ViewNode, ViewNodeKind,
 };
 use holm_runtime::{
     build_resolved_arena_with_queries, evaluate_queries, holm_to_storage_json, ir_entity_binding,
-    EvalClock, FlatNodeKind, FlatResolvedNode, ResolvedArena,
+    EvalClock, EvaluatedQueries, FlatNodeKind, FlatResolvedNode, ResolvedArena,
 };
 use holm_storage::{HolmStorage, RecordFilter};
 
@@ -232,6 +232,11 @@ pub fn export_island_html_from_ir_with_media(
     let is_template_mode = opts.mode == HtmlExportMode::TemplateSynthetic;
     let chart_counter = Cell::new(0u32);
 
+    let mut ir_nodes: BTreeMap<String, &ViewNode> = BTreeMap::new();
+    for view_node in ir.views.values() {
+        index_ir_nodes(view_node, &mut ir_nodes);
+    }
+
     let mut primary_html = String::new();
     if let Some(root_view) = ir.views.get(&primary_view_key) {
         let arena = build_resolved_arena_with_queries(
@@ -256,6 +261,9 @@ pub fn export_island_html_from_ir_with_media(
             inlined_media_uris.as_ref(),
             media_budget_notice.as_deref(),
             &chart_counter,
+            &evaluated,
+            &ir_nodes,
+            clock,
         );
     }
 
@@ -292,6 +300,9 @@ pub fn export_island_html_from_ir_with_media(
             inlined_media_uris.as_ref(),
             media_budget_notice.as_deref(),
             &chart_counter,
+            &evaluated,
+            &ir_nodes,
+            clock,
         ));
     }
 
@@ -303,7 +314,12 @@ pub fn export_island_html_from_ir_with_media(
     let safe_spec_json = escape_json_for_script(&raw_spec_json);
 
     let title = localize_seed_text(&ir.meta.island_id, opts.locale, &ir.meta.name);
-    let root_classes = build_root_theme_classes(&ir.meta.accent, ir.theme.as_ref());
+    let mut root_classes = build_root_theme_classes(&ir.meta.accent, ir.theme.as_ref());
+    if ir.ir_version == holm_ir::IR_VERSION_V1_0 {
+        let theme = ir.theme.clone().unwrap_or_default();
+        root_classes.push(' ');
+        root_classes.push_str(&crate::primitives_v10::morphology_classes(&theme));
+    }
     let csp_meta = build_csp_meta(STATIC_INLINE_JS_SHA256);
     let mode_pill_cls = match opts.mode {
         HtmlExportMode::TemplateSynthetic => "holm-mode-pill",
@@ -866,6 +882,13 @@ fn find_sample_record_id_for_view(
     None
 }
 
+fn index_ir_nodes<'a>(node: &'a ViewNode, map: &mut BTreeMap<String, &'a ViewNode>) {
+    map.insert(node.id.clone(), node);
+    for (_, child) in node.all_child_nodes() {
+        index_ir_nodes(child, map);
+    }
+}
+
 struct NodeCtx<'a> {
     arena: &'a ResolvedArena,
     ir: &'a IslandIr,
@@ -876,11 +899,51 @@ struct NodeCtx<'a> {
     inlined_uris: Option<&'a BTreeMap<String, String>>,
     budget_notice: Option<&'a str>,
     chart_counter: &'a Cell<u32>,
+    evaluated: &'a EvaluatedQueries,
+    ir_nodes: &'a BTreeMap<String, &'a ViewNode>,
+    clock: EvalClock,
 }
 
 impl<'a> NodeCtx<'a> {
     fn loc(&self, text: &str) -> String {
         localize_seed_text(&self.ir.meta.island_id, self.locale, text)
+    }
+
+    fn ir_node(&self, id: &str) -> Option<&'a ViewNode> {
+        self.ir_nodes.get(id).copied()
+    }
+
+    fn wrap_v10_meta(&self, node: &FlatResolvedNode, inner: String) -> String {
+        let Some(ir_node) = self.ir_node(&node.ir_node_id) else {
+            return inner;
+        };
+        let style_cls = ir_node
+            .node_style
+            .as_ref()
+            .map(crate::primitives_v10::node_style_classes)
+            .unwrap_or_default();
+        let cf_attrs = if matches!(ir_node.kind, ViewNodeKind::VisualPlot { .. }) {
+            String::new()
+        } else {
+            crate::primitives_v10::cross_filter_attrs(ir_node.cross_filter.as_ref(), None)
+        };
+        let tone_cls = if ir_node.tone_expr.is_some() {
+            crate::primitives_v10::eval_tone_expr(
+                ir_node.tone_expr.as_deref(),
+                None,
+                None,
+                self.clock,
+            )
+            .map(|t| tone_class(Some(t)))
+            .unwrap_or("")
+        } else {
+            ""
+        };
+        if style_cls.is_empty() && cf_attrs.is_empty() && tone_cls.is_empty() {
+            inner
+        } else {
+            format!("<div class=\"holm-ns {style_cls} {tone_cls}\"{cf_attrs}>{inner}</div>")
+        }
     }
 
     fn render_node(&self, index: u32, inside_page_grid: bool) -> String {
@@ -897,7 +960,7 @@ impl<'a> NodeCtx<'a> {
             ""
         };
 
-        let inner = self.render_node_inner(node);
+        let inner = self.wrap_v10_meta(node, self.render_node_inner(node));
         if col_cls.is_empty() {
             inner
         } else {
@@ -913,8 +976,16 @@ impl<'a> NodeCtx<'a> {
                 desktop_layout,
                 toolbar_indices,
             } => {
+                let arch_cls = self
+                    .ir_node(&node.ir_node_id)
+                    .and_then(|n| match &n.kind {
+                        ViewNodeKind::Page { archetype, .. } => *archetype,
+                        _ => None,
+                    })
+                    .map(|a| format!(" {}", crate::primitives_v10::page_archetype_class(a)))
+                    .unwrap_or_default();
                 let mut out = String::new();
-                out.push_str("<section class=\"holm-page\">");
+                out.push_str(&format!("<section class=\"holm-page{arch_cls}\">"));
                 out.push_str(
                     "<div class=\"holm-page-header\"><div class=\"holm-page-title-wrap\">",
                 );
@@ -956,7 +1027,15 @@ impl<'a> NodeCtx<'a> {
                 out
             }
             FlatNodeKind::Section { title, subtitle } => {
-                let mut out = String::from("<section class=\"holm-section\">");
+                let sec_var_cls = self
+                    .ir_node(&node.ir_node_id)
+                    .and_then(|n| match &n.kind {
+                        ViewNodeKind::Section { variant, .. } => *variant,
+                        _ => None,
+                    })
+                    .map(|v| format!(" {}", crate::primitives_v10::section_variant_class(v)))
+                    .unwrap_or_default();
+                let mut out = format!("<section class=\"holm-section{sec_var_cls}\">");
                 if title.is_some() || subtitle.is_some() {
                     out.push_str("<div class=\"holm-section-header\">");
                     if let Some(t) = title.as_deref().filter(|s| !s.is_empty()) {
@@ -1017,12 +1096,58 @@ impl<'a> NodeCtx<'a> {
                 tone,
             } => {
                 let t_cls = tone_class(*tone);
-                let mut out = format!("<div class=\"holm-metric-card {t_cls}\">");
+                let mc_variant = self.ir_node(&node.ir_node_id).and_then(|n| match &n.kind {
+                    ViewNodeKind::MetricCard { variant, .. } => *variant,
+                    _ => None,
+                });
+                let var_cls = mc_variant
+                    .map(|v| format!(" {}", crate::primitives_v10::metric_card_variant_class(v)))
+                    .unwrap_or_default();
+                let mut out = format!("<div class=\"holm-metric-card {t_cls}{var_cls}\">");
                 out.push_str("<div class=\"holm-metric-label\">");
                 out.push_str(&escape_html(&self.loc(label)));
                 out.push_str("</div><div class=\"holm-metric-value\">");
                 out.push_str(&escape_html(&format_kpi_commas(&self.loc(value))));
                 out.push_str("</div>");
+                if let Some(v) = mc_variant {
+                    if matches!(
+                        v,
+                        holm_ir::MetricCardVariant::Gauge
+                            | holm_ir::MetricCardVariant::Ring
+                            | holm_ir::MetricCardVariant::Spark
+                    ) {
+                        let spark_vals: Vec<f64> = self
+                            .ir_node(&node.ir_node_id)
+                            .and_then(|n| match &n.kind {
+                                ViewNodeKind::MetricCard { spark_data, .. } => {
+                                    spark_data.as_deref()
+                                }
+                                _ => None,
+                            })
+                            .and_then(|sd| {
+                                let qid = sd.strip_prefix("queries.").unwrap_or(sd);
+                                self.evaluated.rows(qid)
+                            })
+                            .map(|rows| {
+                                rows.iter()
+                                    .filter_map(|r| {
+                                        r.values().find_map(|val| match val {
+                                            HolmValue::Float(f) if f.is_finite() => Some(*f),
+                                            HolmValue::Int(i) => Some(*i as f64),
+                                            _ => None,
+                                        })
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        out.push_str(&crate::primitives_v10::render_metric_variant_visual(
+                            v,
+                            0.62,
+                            &spark_vals,
+                            *tone,
+                        ));
+                    }
+                }
                 if let Some(sub) = subtitle.as_deref().filter(|s| !s.is_empty()) {
                     out.push_str("<div class=\"holm-metric-subtitle\">");
                     out.push_str(&escape_html(&self.loc(sub)));
@@ -1110,8 +1235,16 @@ impl<'a> NodeCtx<'a> {
                 }
                 let search_attr = escape_html(&search_parts.join(" "));
 
+                let rr_var_cls = self
+                    .ir_node(&node.ir_node_id)
+                    .and_then(|n| match &n.kind {
+                        ViewNodeKind::RecordRow { variant, .. } => *variant,
+                        _ => None,
+                    })
+                    .map(|v| format!(" {}", crate::primitives_v10::record_row_variant_class(v)))
+                    .unwrap_or_default();
                 let mut out = format!(
-                    "<div class=\"holm-record-row {t_cls}\" data-search-text=\"{search_attr}\" data-readonly-hint=\"{hint}\">",
+                    "<div class=\"holm-record-row {t_cls}{rr_var_cls}\" data-search-text=\"{search_attr}\" data-readonly-hint=\"{hint}\">",
                     hint = escape_html(self.strings.readonly_hint)
                 );
                 out.push_str("<div class=\"holm-record-main\"><div class=\"holm-record-title-line\"><span class=\"holm-record-title\">");
@@ -1685,22 +1818,188 @@ impl<'a> NodeCtx<'a> {
                     is_en: self.locale == HtmlLocale::En,
                 },
             ),
-            FlatNodeKind::LayoutFrame { .. } => {
-                let mut out = String::from("<div class=\"holm-layout-frame\">");
+            FlatNodeKind::LayoutFrame {
+                frame_kind,
+                columns,
+                data,
+                tabs,
+                lenses,
+                snap,
+                ..
+            } => {
+                let mut children_html = Vec::with_capacity(node.children_indices.len());
                 for &ci in &node.children_indices {
-                    out.push_str(&self.render_node(ci, false));
+                    children_html.push(self.render_node(ci, false));
                 }
-                out.push_str("</div>");
-                out
+                let card_layout = self.ir_node(&node.ir_node_id).and_then(|n| match &n.kind {
+                    ViewNodeKind::LayoutFrame { card_layout, .. } => card_layout.as_ref(),
+                    _ => None,
+                });
+                crate::primitives_v10::render_layout_frame_html(
+                    &node.ir_node_id,
+                    *frame_kind,
+                    *columns,
+                    tabs,
+                    lenses,
+                    snap.unwrap_or(true),
+                    data.as_deref(),
+                    card_layout,
+                    &children_html,
+                    self.evaluated,
+                    self.clock,
+                )
             }
-            FlatNodeKind::VisualPlot { title, .. }
-            | FlatNodeKind::PebbleJar { title, .. }
-            | FlatNodeKind::LivingScene { title, .. }
-            | FlatNodeKind::CreativeCanvas { title, .. } => {
-                let label = title.as_deref().unwrap_or("");
-                format!(
-                    "<div class=\"holm-v10-placeholder\">{}</div>",
-                    escape_html(label)
+            FlatNodeKind::VisualPlot {
+                mark,
+                title,
+                y_label,
+                tone,
+                cross_filter_key,
+                ..
+            } => {
+                let ir_node = self.ir_node(&node.ir_node_id);
+                let (data_ref, x_f, y_f, band_low, band_high, ref_lines, anns) =
+                    match ir_node.map(|n| &n.kind) {
+                        Some(ViewNodeKind::VisualPlot {
+                            data,
+                            x,
+                            y,
+                            band_low,
+                            band_high,
+                            reference_lines,
+                            annotations,
+                            ..
+                        }) => (
+                            data.as_str(),
+                            x.as_str(),
+                            y.as_str(),
+                            band_low.as_deref(),
+                            band_high.as_deref(),
+                            reference_lines.as_slice(),
+                            annotations.as_slice(),
+                        ),
+                        _ => ("", "x", "y", None, None, &[][..], &[][..]),
+                    };
+                let loc_title = title.as_deref().map(|t| self.loc(t));
+                crate::primitives_v10::render_visual_plot_html(
+                    &crate::primitives_v10::VisualPlotHtmlInput {
+                        mark: *mark,
+                        data_ref,
+                        x_field: x_f,
+                        y_field: y_f,
+                        band_low,
+                        band_high,
+                        reference_lines: ref_lines,
+                        annotations: anns,
+                        title: loc_title.as_deref(),
+                        y_label: y_label.as_deref(),
+                        tone: *tone,
+                        cross_filter: ir_node.and_then(|n| n.cross_filter.as_ref()),
+                        cross_filter_key: cross_filter_key.as_deref(),
+                        evaluated: self.evaluated,
+                        empty_label: self.strings.chart_empty,
+                    },
+                )
+            }
+            FlatNodeKind::PebbleJar {
+                title, jar_shape, ..
+            } => {
+                let (data_ref, label_field, value_field, tone_field, capacity) =
+                    match self.ir_node(&node.ir_node_id).map(|n| &n.kind) {
+                        Some(ViewNodeKind::PebbleJar {
+                            data,
+                            label_field,
+                            value_field,
+                            tone_field,
+                            capacity,
+                            ..
+                        }) => (
+                            data.as_str(),
+                            label_field.as_str(),
+                            value_field.as_deref(),
+                            tone_field.as_deref(),
+                            *capacity,
+                        ),
+                        _ => ("", "label", None, None, None),
+                    };
+                let loc_title = title.as_deref().map(|t| self.loc(t));
+                crate::primitives_v10::render_pebble_jar_html(
+                    loc_title.as_deref(),
+                    *jar_shape,
+                    data_ref,
+                    label_field,
+                    value_field,
+                    tone_field,
+                    capacity,
+                    self.evaluated,
+                    self.locale,
+                )
+            }
+            FlatNodeKind::LivingScene {
+                scene_kind,
+                vector_frame,
+                diorama_state,
+                title,
+                caption,
+                tone,
+            } => {
+                let preset = self.ir_node(&node.ir_node_id).and_then(|n| match &n.kind {
+                    ViewNodeKind::LivingScene { vector_preset, .. } => *vector_preset,
+                    _ => None,
+                });
+                let loc_title = title.as_deref().map(|t| self.loc(t));
+                let loc_cap = caption.as_deref().map(|c| self.loc(c));
+                crate::primitives_v10::render_living_scene_html(
+                    *scene_kind,
+                    preset,
+                    vector_frame.as_ref(),
+                    diorama_state.as_ref(),
+                    loc_title.as_deref(),
+                    loc_cap.as_deref(),
+                    *tone,
+                    self.clock,
+                )
+            }
+            FlatNodeKind::CreativeCanvas {
+                canvas_kind,
+                title,
+                base_attachment_id,
+                ..
+            } => {
+                let (data_ref, caption_field, x_field, y_field, angle_field, sticker_field) =
+                    match self.ir_node(&node.ir_node_id).map(|n| &n.kind) {
+                        Some(ViewNodeKind::CreativeCanvas {
+                            data,
+                            caption_field,
+                            x_field,
+                            y_field,
+                            angle_field,
+                            sticker_field,
+                            ..
+                        }) => (
+                            data.as_deref(),
+                            caption_field.as_deref(),
+                            x_field.as_deref(),
+                            y_field.as_deref(),
+                            angle_field.as_deref(),
+                            sticker_field.as_deref(),
+                        ),
+                        _ => (None, None, None, None, None, None),
+                    };
+                let loc_title = title.as_deref().map(|t| self.loc(t));
+                crate::primitives_v10::render_creative_canvas_html(
+                    *canvas_kind,
+                    loc_title.as_deref(),
+                    data_ref,
+                    caption_field,
+                    x_field,
+                    y_field,
+                    angle_field,
+                    sticker_field,
+                    base_attachment_id.is_some(),
+                    self.is_template_mode,
+                    self.evaluated,
+                    self.locale,
                 )
             }
         }
@@ -1739,6 +2038,9 @@ fn render_arena_root(
     inlined_uris: Option<&BTreeMap<String, String>>,
     budget_notice: Option<&str>,
     chart_counter: &Cell<u32>,
+    evaluated: &EvaluatedQueries,
+    ir_nodes: &BTreeMap<String, &ViewNode>,
+    clock: EvalClock,
 ) -> String {
     let ctx = NodeCtx {
         arena,
@@ -1750,6 +2052,9 @@ fn render_arena_root(
         inlined_uris,
         budget_notice,
         chart_counter,
+        evaluated,
+        ir_nodes,
+        clock,
     };
     ctx.render_node(arena.root_index, false)
 }
@@ -1766,6 +2071,9 @@ fn render_secondary_view(
     inlined_uris: Option<&BTreeMap<String, String>>,
     budget_notice: Option<&str>,
     chart_counter: &Cell<u32>,
+    evaluated: &EvaluatedQueries,
+    ir_nodes: &BTreeMap<String, &ViewNode>,
+    clock: EvalClock,
 ) -> String {
     let ctx = NodeCtx {
         arena,
@@ -1777,6 +2085,9 @@ fn render_secondary_view(
         inlined_uris,
         budget_notice,
         chart_counter,
+        evaluated,
+        ir_nodes,
+        clock,
     };
     let title = arena
         .root()

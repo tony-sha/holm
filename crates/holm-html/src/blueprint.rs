@@ -13,8 +13,8 @@ use flate2::write::DeflateEncoder;
 use flate2::Compression;
 use holm_agent_bridge::redact_snippet_tokens;
 use holm_ir::{
-    ActionStep, HolmValue, IslandIr, ThemeStyle, ViewNode, ViewNodeKind, IR_VERSION_V0_5,
-    IR_VERSION_V1_0,
+    ActionStep, HolmValue, IslandIr, MicroAtomNode, ThemeStyle, ViewNode, ViewNodeKind,
+    IR_VERSION_V0_5, IR_VERSION_V1_0,
 };
 use holm_storage::{HolmStorage, IslandRow};
 use holm_validator::{is_whitelisted_accent, validate_candidate, DiagnosticError};
@@ -486,10 +486,14 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
         ViewNodeKind::List {
             item_template,
             empty_state,
+            card_layout,
             ..
         } => {
             sanitize_view_node(item_template, counter);
             sanitize_view_node(empty_state, counter);
+            if let Some(atom) = card_layout.as_mut() {
+                sanitize_micro_atom(atom, counter);
+            }
         }
         ViewNodeKind::MetricCard {
             label,
@@ -518,12 +522,16 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
             subtitle,
             trailing,
             badge,
+            card_layout,
             ..
         } => {
             redact_in_place(title, counter);
             redact_opt_in_place(subtitle, counter);
             redact_opt_in_place(trailing, counter);
             redact_opt_in_place(badge, counter);
+            if let Some(atom) = card_layout.as_mut() {
+                sanitize_micro_atom(atom, counter);
+            }
         }
         ViewNodeKind::EmptyState {
             title,
@@ -576,6 +584,7 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
             subtitle,
             badge,
             media_field,
+            card_layout,
             empty_state,
             ..
         } => {
@@ -583,6 +592,9 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
             redact_opt_media_and_text(subtitle, counter);
             redact_opt_media_and_text(badge, counter);
             strip_literal_media_ref_opt(media_field);
+            if let Some(atom) = card_layout.as_mut() {
+                sanitize_micro_atom(atom, counter);
+            }
             if let Some(empty) = empty_state.as_mut() {
                 sanitize_view_node(empty, counter);
             }
@@ -592,6 +604,7 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
             subtitle,
             cover_field,
             badge,
+            card_layout,
             empty_state,
             ..
         } => {
@@ -599,6 +612,9 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
             redact_opt_media_and_text(subtitle, counter);
             redact_opt_media_and_text(badge, counter);
             strip_literal_media_ref_opt(cover_field);
+            if let Some(atom) = card_layout.as_mut() {
+                sanitize_micro_atom(atom, counter);
+            }
             if let Some(empty) = empty_state.as_mut() {
                 sanitize_view_node(empty, counter);
             }
@@ -607,11 +623,15 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
             title,
             subtitle,
             trailing,
+            card_layout,
             ..
         } => {
             redact_media_and_text(title, counter);
             redact_opt_media_and_text(subtitle, counter);
             redact_opt_media_and_text(trailing, counter);
+            if let Some(atom) = card_layout.as_mut() {
+                sanitize_micro_atom(atom, counter);
+            }
         }
         ViewNodeKind::QuadrantBoard {
             label,
@@ -714,14 +734,54 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
             redact_media_and_text(label, counter);
             redact_opt_media_and_text(unit, counter);
         }
-        ViewNodeKind::LayoutFrame { children, .. } => {
+        ViewNodeKind::LayoutFrame {
+            tabs,
+            lenses,
+            card_layout,
+            children,
+            ..
+        } => {
+            for tab in tabs {
+                redact_media_and_text(&mut tab.label, counter);
+            }
+            for lens in lenses {
+                redact_media_and_text(&mut lens.label, counter);
+                redact_opt_media_and_text(&mut lens.title, counter);
+                redact_opt_media_and_text(&mut lens.subtitle, counter);
+                redact_opt_media_and_text(&mut lens.badge, counter);
+                strip_literal_media_ref_opt(&mut lens.cover_field);
+            }
+            if let Some(atom) = card_layout.as_mut() {
+                sanitize_micro_atom(atom, counter);
+            }
             for child in children {
                 sanitize_view_node(child, counter);
             }
         }
-        ViewNodeKind::VisualPlot { title, y_label, .. } => {
+        ViewNodeKind::VisualPlot {
+            title,
+            y_label,
+            reference_lines,
+            annotations,
+            ..
+        } => {
             redact_opt_media_and_text(title, counter);
             redact_opt_media_and_text(y_label, counter);
+            for line in reference_lines {
+                redact_opt_media_and_text(&mut line.label, counter);
+            }
+            for ann in annotations {
+                match ann {
+                    holm_ir::PlotAnnotation::Peak { label, .. }
+                    | holm_ir::PlotAnnotation::Trough { label, .. }
+                    | holm_ir::PlotAnnotation::Anomaly { label, .. } => {
+                        redact_opt_media_and_text(label, counter);
+                    }
+                    holm_ir::PlotAnnotation::PointIndex { label, .. } => {
+                        redact_media_and_text(label, counter);
+                    }
+                }
+            }
         }
         ViewNodeKind::PebbleJar { title, .. } => {
             redact_opt_media_and_text(title, counter);
@@ -731,6 +791,7 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
             redact_opt_media_and_text(caption, counter);
         }
         ViewNodeKind::CreativeCanvas {
+            media_field,
             base_attachment_id,
             title,
             on_save_sketch,
@@ -738,6 +799,7 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
             ..
         } => {
             *base_attachment_id = None;
+            strip_literal_media_ref_opt(media_field);
             redact_opt_media_and_text(title, counter);
             if let Some(b) = on_save_sketch.as_mut() {
                 b.params.clear();
@@ -749,6 +811,28 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
     }
 }
 
+fn sanitize_micro_atom(atom: &mut MicroAtomNode, counter: &mut u32) {
+    match atom {
+        MicroAtomNode::Row { children, .. } | MicroAtomNode::Col { children, .. } => {
+            for child in children {
+                sanitize_micro_atom(child, counter);
+            }
+        }
+        MicroAtomNode::MicroText { value, .. } => {
+            redact_media_and_text(value, counter);
+        }
+        MicroAtomNode::MicroBadge { label, .. } => {
+            redact_media_and_text(label, counter);
+        }
+        MicroAtomNode::MicroThumb { field, .. } => {
+            strip_literal_media_ref(field);
+        }
+        MicroAtomNode::MicroMeter { .. }
+        | MicroAtomNode::MicroSpark { .. }
+        | MicroAtomNode::MicroSpacer { .. } => {}
+    }
+}
+
 fn contains_sha256_or_local_media_path(s: &str) -> bool {
     let lower = s.to_ascii_lowercase();
     if lower.contains("attachments/")
@@ -757,6 +841,8 @@ fn contains_sha256_or_local_media_path(s: &str) -> bool {
         || lower.contains(".thumb.jpg")
         || lower.contains("/users/")
         || lower.contains("c:\\")
+        || lower.contains("data:image/")
+        || lower.contains(";base64,")
     {
         return true;
     }

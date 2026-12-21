@@ -130,12 +130,19 @@ pub struct ImportPreview {
 }
 
 /// Serializes an `IslandIr` as a clean `.holm.json` template package (zero user records).
+/// In `TemplateSynthetic` mode, unconditionally sanitizes the IR via blueprint privacy stripping
+/// so `cover_attachment_id`, `base_attachment_id`, 64-hex attachment IDs, and base64 never leak.
 pub fn export_island_package_json(
     ir: &IslandIr,
     mode: HtmlExportMode,
     exported_at_ms: i64,
 ) -> Result<String, HtmlError> {
-    let pkg = HolmIslandPackage::new(ir.clone(), mode, exported_at_ms);
+    let clean_ir = if mode == HtmlExportMode::TemplateSynthetic {
+        crate::blueprint::sanitize_ir_for_blueprint(ir, false).0
+    } else {
+        ir.clone()
+    };
+    let pkg = HolmIslandPackage::new(clean_ir, mode, exported_at_ms);
     Ok(serde_json::to_string_pretty(&pkg)?)
 }
 
