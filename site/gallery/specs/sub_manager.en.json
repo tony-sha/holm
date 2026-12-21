@@ -1,0 +1,403 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "sub_manager",
+    "name": "Subscription Manager",
+    "description": "Clean horizontal bar ranking of monthly recurring fees with 3-day renewal alerts",
+    "icon": "calendar",
+    "accent": "blue",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "native",
+    "accent": "blue",
+    "surface": "clean",
+    "typography": "sans",
+    "density": "comfortable",
+    "banner": "none"
+  },
+  "reminders": [
+    {
+      "id": "renew_lead_3d",
+      "title": "Subscription renewing soon",
+      "body": "A recurring subscription renews in 3 days. Review before it charges.",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "record_date_lead_time",
+        "entity": "subscription",
+        "date_field": "renew_at",
+        "lead_days": 3,
+        "hour": 10,
+        "minute": 0
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "subscription": {
+        "label": "Subscriptions",
+        "fields": {
+          "service": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "monthly_fee": {
+            "field_type": "number",
+            "required": true,
+            "min": 0.01,
+            "max": 100000.0,
+            "index_slot": "num_1"
+          },
+          "category": {
+            "field_type": "enum",
+            "required": true,
+            "default": "Software",
+            "enum_values": ["Software", "Cloud", "Media", "Reading", "Other"]
+          },
+          "renew_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          }
+        }
+      }
+    }
+  },
+  "state": {},
+  "queries": {
+    "sub_summary": {
+      "entity": "subscription",
+      "aggregate": {
+        "monthly_total": "round(sum(monthly_fee), 2)",
+        "sub_count": "count()"
+      }
+    },
+    "fee_ranking": {
+      "entity": "subscription",
+      "group_by": "category",
+      "group_alias": "category",
+      "aggregate": {
+        "total": "round(sum(monthly_fee), 2)"
+      },
+      "order_by": {
+        "expr": "total",
+        "direction": "desc"
+      }
+    },
+    "all_subs": {
+      "entity": "subscription",
+      "order_by": {
+        "expr": "monthly_fee",
+        "direction": "desc"
+      },
+      "limit": 50
+    }
+  },
+  "views": {
+    "home": {
+      "id": "sub_home_page",
+      "type": "page",
+      "title": "Subscription Manager",
+      "subtitle": "3-day renewal alerts · Recurring spend at a glance",
+      "desktop_layout": "two_column",
+      "toolbar": [
+        {
+          "id": "toolbar_add_sub",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "Add Subscription",
+          "shortcut": "cmd+n",
+          "action": {
+            "action": "open_create"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "sub_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "card_monthly_total",
+              "type": "metric_card",
+              "label": "Monthly Total",
+              "value": "${{queries.sub_summary.monthly_total}}",
+              "subtitle": "{{queries.sub_summary.sub_count}} active subscriptions",
+              "tone": "accent"
+            },
+            {
+              "id": "card_sub_count",
+              "type": "metric_card",
+              "label": "Active Plans",
+              "value": "{{queries.sub_summary.sub_count}}",
+              "subtitle": "Alert 3 days prior at 10:00",
+              "tone": "positive"
+            }
+          ]
+        },
+        {
+          "id": "sec_fee_ranking",
+          "type": "section",
+          "title": "Monthly Spend by Category",
+          "children": [
+            {
+              "id": "chart_fee_hbar",
+              "type": "chart",
+              "chart_type": "horizontal_bar",
+              "data": "queries.fee_ranking",
+              "x": "category",
+              "y": "total",
+              "y_label": "USD",
+              "tone": "accent"
+            }
+          ]
+        },
+        {
+          "id": "sec_sub_list",
+          "type": "section",
+          "title": "Subscriptions",
+          "children": [
+            {
+              "id": "list_subs",
+              "type": "list",
+              "data": "queries.all_subs",
+              "item_template": {
+                "id": "row_sub",
+                "type": "record_row",
+                "title": "{{item.service}}",
+                "subtitle": "{{item.category}}",
+                "trailing": "${{item.monthly_fee}}/mo",
+                "on_tap": {
+                  "action": "open_edit",
+                  "params": {
+                    "record_id": "{{item._id}}"
+                  }
+                }
+              },
+              "empty_state": {
+                "id": "empty_subs",
+                "type": "empty_state",
+                "icon": "calendar",
+                "title": "No subscriptions yet",
+                "subtitle": "Tap + to track cloud, media, and software renewals",
+                "action_label": "Add Subscription",
+                "action": {
+                  "action": "open_create"
+                }
+              },
+              "on_delete": {
+                "action": "delete_sub",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_sub": {
+      "id": "create_sub_page",
+      "type": "page",
+      "title": "New Subscription",
+      "children": [
+        {
+          "id": "form_create_sub",
+          "type": "form",
+          "entity": "subscription",
+          "mode": "create",
+          "submit_action": "create_sub",
+          "submit_label": "Save Subscription",
+          "children": [
+            {
+              "id": "create_s_name",
+              "type": "field_input",
+              "field": "service",
+              "label": "Service"
+            },
+            {
+              "id": "create_s_fee",
+              "type": "field_input",
+              "field": "monthly_fee",
+              "label": "Monthly Fee"
+            },
+            {
+              "id": "create_s_cat",
+              "type": "field_input",
+              "field": "category",
+              "label": "Category"
+            },
+            {
+              "id": "create_s_renew",
+              "type": "field_input",
+              "field": "renew_at",
+              "label": "Next Renewal"
+            }
+          ]
+        }
+      ]
+    },
+    "edit_sub": {
+      "id": "edit_sub_page",
+      "type": "page",
+      "title": "Edit Subscription",
+      "children": [
+        {
+          "id": "form_edit_sub",
+          "type": "form",
+          "entity": "subscription",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_sub",
+          "submit_label": "Save Changes",
+          "children": [
+            {
+              "id": "edit_s_name",
+              "type": "field_input",
+              "field": "service",
+              "label": "Service"
+            },
+            {
+              "id": "edit_s_fee",
+              "type": "field_input",
+              "field": "monthly_fee",
+              "label": "Monthly Fee"
+            },
+            {
+              "id": "edit_s_cat",
+              "type": "field_input",
+              "field": "category",
+              "label": "Category"
+            },
+            {
+              "id": "edit_s_renew",
+              "type": "field_input",
+              "field": "renew_at",
+              "label": "Next Renewal"
+            }
+          ]
+        },
+        {
+          "id": "btn_delete_sub",
+          "type": "button",
+          "label": "Remove Subscription",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_sub",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "open_create": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_sub",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "open_edit": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_sub",
+          "presentation": "sheet",
+          "params": {
+            "record_id": "args.record_id"
+          }
+        }
+      ]
+    },
+    "create_sub": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.service) > 0",
+          "field_id": "create_s_name",
+          "message": "Please enter a service name"
+        },
+        {
+          "op": "insert_record",
+          "entity": "subscription",
+          "data": {
+            "service": "form.service",
+            "monthly_fee": "form.monthly_fee",
+            "category": "coalesce(form.category, 'Software')",
+            "renew_at": "coalesce(form.renew_at, now())"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Subscription added",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "update_sub": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.service) > 0",
+          "field_id": "edit_s_name",
+          "message": "Please enter a service name"
+        },
+        {
+          "op": "update_record",
+          "entity": "subscription",
+          "record_id": "params.record_id",
+          "data": {
+            "service": "form.service",
+            "monthly_fee": "form.monthly_fee",
+            "category": "coalesce(form.category, 'Software')",
+            "renew_at": "form.renew_at"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Subscription updated",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "delete_sub": {
+      "confirm": {
+        "title": "Remove this subscription?",
+        "message": "Your monthly total will recalculate immediately.",
+        "confirm_label": "Remove",
+        "cancel_label": "Cancel",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "subscription",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "Subscription removed",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    }
+  }
+}

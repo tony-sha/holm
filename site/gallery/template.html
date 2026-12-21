@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="${lang}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="${description}">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f6f7f2">
+  <title>${title}</title>
+  <link rel="canonical" href="${canonical_url}">
+  <link rel="alternate" hreflang="en" href="${site_url}gallery/">
+  <link rel="alternate" hreflang="zh-Hans" href="${site_url}zh/gallery/">
+  <link rel="alternate" hreflang="x-default" href="${site_url}gallery/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Holm">
+  <meta property="og:title" content="${title}">
+  <meta property="og:description" content="${description}">
+  <meta property="og:url" content="${canonical_url}">
+  <meta property="og:locale" content="${og_locale}">
+  <meta property="og:locale:alternate" content="${og_locale_alternate}">
+  <meta property="og:image" content="${og_image_url}">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="${og_image_alt}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="${title}">
+  <meta name="twitter:description" content="${description}">
+  <meta name="twitter:image" content="${og_image_url}">
+  <meta name="twitter:image:alt" content="${og_image_alt}">
+  <script type="application/ld+json">${json_ld}</script>
+  <link rel="icon" href="${asset_prefix}assets/holm-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="${asset_prefix}assets/style.css">
+  <link rel="stylesheet" href="${asset_prefix}gallery/gallery.css">
+  <script src="${asset_prefix}gallery/gallery.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">${skip}</a>
+  <header class="site-header wrap">
+    <a class="brand" href="${home_href}" aria-label="${home}"><img src="${asset_prefix}assets/holm-icon.svg" width="36" height="36" alt="">Holm</a>
+    <nav aria-label="${navigation}">
+      <a href="${home_href}">${nav_home}</a>
+      <a href="./" aria-current="page">${nav_gallery}</a>
+      <a href="https://github.com/tony-sha/holm">GitHub</a>
+      <a class="language" href="${language_target}" lang="${other_lang}" hreflang="${other_lang}">${language_label}</a>
+    </nav>
+  </header>
+  <main id="main" class="wrap gallery-main">
+    <section class="gallery-hero" aria-labelledby="gallery-title">
+      <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span>${eyebrow}</p>
+      <h1 id="gallery-title">${heading}</h1>
+      <p class="hero-description">${intro}</p>
+      <p class="gallery-honesty">${honesty_note}</p>
+      <div class="gallery-filters" role="group" aria-label="${filter_label}" hidden>
+        <button type="button" data-filter="all" aria-pressed="true">${filter_all}</button>
+        ${filter_buttons}
+      </div>
+    </section>
+    <section class="gallery-grid" aria-label="${grid_label}">
+      ${template_cards}
+    </section>
+    <section class="gallery-tier-note" aria-labelledby="blueprint-title">
+      <p class="eyebrow">${blueprint_eyebrow}</p>
+      <h2 id="blueprint-title">${blueprint_title}</h2>
+      <p>${blueprint_body}</p>
+      <a class="button secondary" href="${home_href}#install">${install_cta}<span aria-hidden="true">↗</span></a>
+    </section>
+  </main>
+  <footer class="site-footer wrap">
+    <a class="brand" href="${home_href}"><img src="${asset_prefix}assets/holm-icon.svg" width="28" height="28" alt="">Holm</a>
+    <p>${footer_note}</p>
+    <nav aria-label="${footer_navigation}">
+      <a href="https://github.com/tony-sha/holm">GitHub</a>
+      <a href="https://github.com/tony-sha/holm/blob/main/SECURITY.md">${footer_privacy}</a>
+      <a href="${language_target}" lang="${other_lang}">${language_label}</a>
+    </nav>
+  </footer>
+</body>
+</html>

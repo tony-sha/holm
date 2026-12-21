@@ -1,0 +1,426 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "monthly_budget",
+    "name": "Monthly Budget",
+    "description": "Bold Swiss brutalist monthly budget tracker with category pie chart and 80% threshold alert",
+    "icon": "creditcard.fill",
+    "accent": "orange",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "swiss_brutal",
+    "accent": "orange",
+    "surface": "flat",
+    "typography": "sans",
+    "density": "compact",
+    "banner": "grid"
+  },
+  "reminders": [
+    {
+      "id": "budget_80_pct",
+      "title": "Monthly budget hit 80%",
+      "body": "Spending is approaching your monthly cap.",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "local_threshold",
+        "query_id": "month_summary",
+        "metric_field": "spent_total",
+        "operator": "gte",
+        "threshold": 1600.0,
+        "cooldown_bucket": "month"
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "expense": {
+        "label": "Budget Expenses",
+        "fields": {
+          "title": {
+            "field_type": "text",
+            "required": true
+          },
+          "amount": {
+            "field_type": "number",
+            "required": true,
+            "min": 0.01,
+            "max": 500000.0,
+            "index_slot": "num_1"
+          },
+          "category": {
+            "field_type": "enum",
+            "required": true,
+            "default": "Dining",
+            "enum_values": ["Dining", "Transport", "Housing", "Shopping", "Fun", "Other"],
+            "index_slot": "text_1"
+          },
+          "spent_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "month_offset": {
+      "field_type": "number",
+      "default": 0
+    },
+    "budget_cap": {
+      "field_type": "number",
+      "default": 2000
+    }
+  },
+  "queries": {
+    "month_summary": {
+      "entity": "expense",
+      "filter": "in_month(spent_at, state.month_offset)",
+      "aggregate": {
+        "spent_total": "round(sum(amount), 2)",
+        "entry_count": "count()"
+      }
+    },
+    "category_share": {
+      "entity": "expense",
+      "filter": "in_month(spent_at, state.month_offset)",
+      "group_by": "category",
+      "group_alias": "category",
+      "aggregate": {
+        "total": "round(sum(amount), 2)"
+      },
+      "order_by": {
+        "expr": "total",
+        "direction": "desc"
+      }
+    },
+    "recent_expenses": {
+      "entity": "expense",
+      "filter": "in_month(spent_at, state.month_offset)",
+      "order_by": {
+        "expr": "spent_at",
+        "direction": "desc"
+      },
+      "limit": 50
+    }
+  },
+  "views": {
+    "home": {
+      "id": "budget_home_page",
+      "type": "page",
+      "title": "Monthly Budget",
+      "subtitle": "{{format_month(state.month_offset)}} · Cap ${{state.budget_cap}}",
+      "desktop_layout": "two_column",
+      "toolbar": [
+        {
+          "id": "toolbar_add_expense",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "Add Expense",
+          "shortcut": "cmd+n",
+          "action": {
+            "action": "open_create"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "budget_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "card_spent_total",
+              "type": "metric_card",
+              "label": "Spent This Month",
+              "value": "${{queries.month_summary.spent_total}}",
+              "subtitle": "{{queries.month_summary.entry_count}} entries",
+              "tone": "warning"
+            },
+            {
+              "id": "card_budget_cap",
+              "type": "metric_card",
+              "label": "Monthly Cap",
+              "value": "${{state.budget_cap}}",
+              "subtitle": "Alert triggers at 80% ($1600)",
+              "tone": "accent"
+            }
+          ]
+        },
+        {
+          "id": "budget_progress",
+          "type": "progress_bar",
+          "label": "Budget Burn",
+          "current": "queries.month_summary.spent_total",
+          "target": "state.budget_cap",
+          "show_percentage": true,
+          "tone": "warning"
+        },
+        {
+          "id": "sec_category_pie",
+          "type": "section",
+          "title": "Category Breakdown",
+          "children": [
+            {
+              "id": "chart_category_pie",
+              "type": "chart",
+              "chart_type": "pie",
+              "data": "queries.category_share",
+              "x": "category",
+              "y": "total",
+              "y_label": "USD",
+              "tone": "accent"
+            }
+          ]
+        },
+        {
+          "id": "sec_expense_list",
+          "type": "section",
+          "title": "Expenses",
+          "children": [
+            {
+              "id": "list_expenses",
+              "type": "list",
+              "data": "queries.recent_expenses",
+              "item_template": {
+                "id": "row_expense",
+                "type": "record_row",
+                "title": "{{item.title}}",
+                "subtitle": "{{item.category}}",
+                "trailing": "${{item.amount}}",
+                "on_tap": {
+                  "action": "open_edit",
+                  "params": {
+                    "record_id": "{{item._id}}"
+                  }
+                }
+              },
+              "empty_state": {
+                "id": "empty_expenses",
+                "type": "empty_state",
+                "icon": "creditcard",
+                "title": "No expenses yet",
+                "subtitle": "Tap + to log your first expense",
+                "action_label": "Add Expense",
+                "action": {
+                  "action": "open_create"
+                }
+              },
+              "on_delete": {
+                "action": "delete_expense",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_expense": {
+      "id": "create_expense_page",
+      "type": "page",
+      "title": "New Expense",
+      "children": [
+        {
+          "id": "form_create_expense",
+          "type": "form",
+          "entity": "expense",
+          "mode": "create",
+          "submit_action": "create_expense",
+          "submit_label": "Save Expense",
+          "children": [
+            {
+              "id": "create_exp_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "Item",
+              "placeholder": "e.g. Groceries / Transit"
+            },
+            {
+              "id": "create_exp_amount",
+              "type": "field_input",
+              "field": "amount",
+              "label": "Amount",
+              "placeholder": "0.01 - 500000"
+            },
+            {
+              "id": "create_exp_category",
+              "type": "field_input",
+              "field": "category",
+              "label": "Category"
+            },
+            {
+              "id": "create_exp_spent_at",
+              "type": "field_input",
+              "field": "spent_at",
+              "label": "Date"
+            }
+          ]
+        }
+      ]
+    },
+    "edit_expense": {
+      "id": "edit_expense_page",
+      "type": "page",
+      "title": "Edit Expense",
+      "children": [
+        {
+          "id": "form_edit_expense",
+          "type": "form",
+          "entity": "expense",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_expense",
+          "submit_label": "Save Changes",
+          "children": [
+            {
+              "id": "edit_exp_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "Item"
+            },
+            {
+              "id": "edit_exp_amount",
+              "type": "field_input",
+              "field": "amount",
+              "label": "Amount"
+            },
+            {
+              "id": "edit_exp_category",
+              "type": "field_input",
+              "field": "category",
+              "label": "Category"
+            },
+            {
+              "id": "edit_exp_spent_at",
+              "type": "field_input",
+              "field": "spent_at",
+              "label": "Date"
+            }
+          ]
+        },
+        {
+          "id": "btn_delete_expense",
+          "type": "button",
+          "label": "Delete Expense",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_expense",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "open_create": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_expense",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "open_edit": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_expense",
+          "presentation": "sheet",
+          "params": {
+            "record_id": "args.record_id"
+          }
+        }
+      ]
+    },
+    "create_expense": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "create_exp_title",
+          "message": "Please enter an item name"
+        },
+        {
+          "op": "insert_record",
+          "entity": "expense",
+          "data": {
+            "title": "form.title",
+            "amount": "form.amount",
+            "category": "coalesce(form.category, 'Dining')",
+            "spent_at": "coalesce(form.spent_at, now())"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Expense saved",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "update_expense": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "edit_exp_title",
+          "message": "Please enter an item name"
+        },
+        {
+          "op": "update_record",
+          "entity": "expense",
+          "record_id": "params.record_id",
+          "data": {
+            "title": "form.title",
+            "amount": "form.amount",
+            "category": "coalesce(form.category, 'Dining')",
+            "spent_at": "form.spent_at"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Expense updated",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "delete_expense": {
+      "confirm": {
+        "title": "Delete this expense?",
+        "message": "Monthly budget totals will update immediately.",
+        "confirm_label": "Delete",
+        "cancel_label": "Cancel",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "expense",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "Expense deleted",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    }
+  }
+}

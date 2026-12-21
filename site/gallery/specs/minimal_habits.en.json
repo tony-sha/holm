@@ -1,0 +1,392 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "minimal_habits",
+    "name": "Minimal Habits",
+    "description": "High-contrast monochrome e-ink habit check-ins with hatched bars and streak stats",
+    "icon": "checkmark.circle.fill",
+    "accent": "neutral",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "eink_mono",
+    "accent": "neutral",
+    "surface": "flat",
+    "typography": "mono",
+    "density": "comfortable",
+    "banner": "none"
+  },
+  "reminders": [
+    {
+      "id": "evening_checkin",
+      "title": "Daily habit check-in",
+      "body": "Review your quiet checklist and keep your streak alive.",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 20,
+        "minute": 30
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "checkins": {
+        "label": "Habit Check-ins",
+        "fields": {
+          "habit": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "checked_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          },
+          "duration_min": {
+            "field_type": "number",
+            "required": false,
+            "default": 20,
+            "min": 1.0,
+            "max": 600.0
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "selected_habit": {
+      "field_type": "text",
+      "default": "Morning Writing"
+    }
+  },
+  "queries": {
+    "habit_summary": {
+      "entity": "checkins",
+      "filter": "habit == state.selected_habit",
+      "aggregate": {
+        "streak_days": "streak(checked_at)",
+        "total_checkins": "count()"
+      }
+    },
+    "last_7_days": {
+      "entity": "checkins",
+      "filter": "habit == state.selected_habit && days_since(checked_at) < 7",
+      "group_by": "day(checked_at)",
+      "group_alias": "day",
+      "fill_empty_buckets": {
+        "kind": "last_n_days",
+        "days": 7,
+        "field": "checked_at"
+      },
+      "aggregate": {
+        "count": "count()"
+      },
+      "order_by": {
+        "expr": "day",
+        "direction": "asc"
+      }
+    },
+    "recent_checkins": {
+      "entity": "checkins",
+      "filter": "habit == state.selected_habit",
+      "order_by": {
+        "expr": "checked_at",
+        "direction": "desc"
+      },
+      "limit": 30
+    }
+  },
+  "views": {
+    "home": {
+      "id": "habit_home_page",
+      "type": "page",
+      "title": "Minimal Habits",
+      "subtitle": "Habit: {{state.selected_habit}}",
+      "desktop_layout": "two_column",
+      "toolbar": [
+        {
+          "id": "toolbar_add_checkin",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "Check In",
+          "shortcut": "cmd+n",
+          "action": {
+            "action": "open_create"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "habit_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "card_streak",
+              "type": "metric_card",
+              "label": "Current Streak",
+              "value": "{{queries.habit_summary.streak_days}} d",
+              "subtitle": "Zero-distraction monochrome view",
+              "tone": "neutral"
+            },
+            {
+              "id": "card_total_checkins",
+              "type": "metric_card",
+              "label": "Completed",
+              "value": "{{queries.habit_summary.total_checkins}}",
+              "subtitle": "Daily 20:30 gentle reminder",
+              "tone": "neutral"
+            }
+          ]
+        },
+        {
+          "id": "sec_habit_trend",
+          "type": "section",
+          "title": "7-Day Check-ins",
+          "children": [
+            {
+              "id": "chart_habit_7d",
+              "type": "chart",
+              "chart_type": "bar",
+              "data": "queries.last_7_days",
+              "x": "day",
+              "y": "count",
+              "y_label": "count",
+              "tone": "neutral"
+            }
+          ]
+        },
+        {
+          "id": "sec_checkin_history",
+          "type": "section",
+          "title": "Log",
+          "children": [
+            {
+              "id": "list_checkins",
+              "type": "list",
+              "data": "queries.recent_checkins",
+              "item_template": {
+                "id": "row_checkin",
+                "type": "record_row",
+                "title": "{{item.habit}}",
+                "trailing": "{{item.duration_min}} min",
+                "on_tap": {
+                  "action": "open_edit",
+                  "params": {
+                    "record_id": "{{item._id}}"
+                  }
+                }
+              },
+              "empty_state": {
+                "id": "empty_checkins",
+                "type": "empty_state",
+                "icon": "checkmark.circle",
+                "title": "No check-ins yet",
+                "subtitle": "Tap + to record your first session",
+                "action_label": "Check In",
+                "action": {
+                  "action": "open_create"
+                }
+              },
+              "on_delete": {
+                "action": "delete_checkin",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_checkin": {
+      "id": "create_checkin_page",
+      "type": "page",
+      "title": "New Check-in",
+      "children": [
+        {
+          "id": "form_create_checkin",
+          "type": "form",
+          "entity": "checkins",
+          "mode": "create",
+          "submit_action": "create_checkin",
+          "submit_label": "Log Check-in",
+          "children": [
+            {
+              "id": "create_h_name",
+              "type": "field_input",
+              "field": "habit",
+              "label": "Habit"
+            },
+            {
+              "id": "create_h_at",
+              "type": "field_input",
+              "field": "checked_at",
+              "label": "Time"
+            },
+            {
+              "id": "create_h_min",
+              "type": "field_input",
+              "field": "duration_min",
+              "label": "Duration (min)"
+            }
+          ]
+        }
+      ]
+    },
+    "edit_checkin": {
+      "id": "edit_checkin_page",
+      "type": "page",
+      "title": "Edit Check-in",
+      "children": [
+        {
+          "id": "form_edit_checkin",
+          "type": "form",
+          "entity": "checkins",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_checkin",
+          "submit_label": "Save Changes",
+          "children": [
+            {
+              "id": "edit_h_name",
+              "type": "field_input",
+              "field": "habit",
+              "label": "Habit"
+            },
+            {
+              "id": "edit_h_at",
+              "type": "field_input",
+              "field": "checked_at",
+              "label": "Time"
+            },
+            {
+              "id": "edit_h_min",
+              "type": "field_input",
+              "field": "duration_min",
+              "label": "Duration (min)"
+            }
+          ]
+        },
+        {
+          "id": "btn_delete_checkin",
+          "type": "button",
+          "label": "Delete Check-in",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_checkin",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "open_create": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_checkin",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "open_edit": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_checkin",
+          "presentation": "sheet",
+          "params": {
+            "record_id": "args.record_id"
+          }
+        }
+      ]
+    },
+    "create_checkin": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.habit) > 0",
+          "field_id": "create_h_name",
+          "message": "Please enter a habit name"
+        },
+        {
+          "op": "insert_record",
+          "entity": "checkins",
+          "data": {
+            "habit": "form.habit",
+            "checked_at": "coalesce(form.checked_at, now())",
+            "duration_min": "coalesce(form.duration_min, 20)"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Check-in recorded",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "update_checkin": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.habit) > 0",
+          "field_id": "edit_h_name",
+          "message": "Please enter a habit name"
+        },
+        {
+          "op": "update_record",
+          "entity": "checkins",
+          "record_id": "params.record_id",
+          "data": {
+            "habit": "form.habit",
+            "checked_at": "form.checked_at",
+            "duration_min": "coalesce(form.duration_min, 20)"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Check-in updated",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "delete_checkin": {
+      "confirm": {
+        "title": "Delete this check-in?",
+        "message": "Your streak total will recalculate immediately.",
+        "confirm_label": "Delete",
+        "cancel_label": "Cancel",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "checkins",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "Entry deleted",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    }
+  }
+}

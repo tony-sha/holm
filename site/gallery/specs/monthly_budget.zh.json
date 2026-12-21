@@ -1,0 +1,426 @@
+{
+  "ir_version": "0.5",
+  "meta": {
+    "island_id": "monthly_budget",
+    "name": "波普野兽派月度预算",
+    "description": "粗黑描边硬阴影月度预算管理、分类占比饼图与 80% 预算阈值提醒",
+    "icon": "creditcard.fill",
+    "accent": "orange",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "swiss_brutal",
+    "accent": "orange",
+    "surface": "flat",
+    "typography": "sans",
+    "density": "compact",
+    "banner": "grid"
+  },
+  "reminders": [
+    {
+      "id": "budget_80_pct",
+      "title": "月度预算已达 80%",
+      "body": "本月支出接近设定上限，请留意大额开销",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "local_threshold",
+        "query_id": "month_summary",
+        "metric_field": "spent_total",
+        "operator": "gte",
+        "threshold": 4000.0,
+        "cooldown_bucket": "month"
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "expense": {
+        "label": "预算支出",
+        "fields": {
+          "title": {
+            "field_type": "text",
+            "required": true
+          },
+          "amount": {
+            "field_type": "number",
+            "required": true,
+            "min": 0.01,
+            "max": 500000.0,
+            "index_slot": "num_1"
+          },
+          "category": {
+            "field_type": "enum",
+            "required": true,
+            "default": "餐饮",
+            "enum_values": ["餐饮", "交通", "居住", "购物", "娱乐", "其他"],
+            "index_slot": "text_1"
+          },
+          "spent_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "month_offset": {
+      "field_type": "number",
+      "default": 0
+    },
+    "budget_cap": {
+      "field_type": "number",
+      "default": 5000
+    }
+  },
+  "queries": {
+    "month_summary": {
+      "entity": "expense",
+      "filter": "in_month(spent_at, state.month_offset)",
+      "aggregate": {
+        "spent_total": "round(sum(amount), 2)",
+        "entry_count": "count()"
+      }
+    },
+    "category_share": {
+      "entity": "expense",
+      "filter": "in_month(spent_at, state.month_offset)",
+      "group_by": "category",
+      "group_alias": "category",
+      "aggregate": {
+        "total": "round(sum(amount), 2)"
+      },
+      "order_by": {
+        "expr": "total",
+        "direction": "desc"
+      }
+    },
+    "recent_expenses": {
+      "entity": "expense",
+      "filter": "in_month(spent_at, state.month_offset)",
+      "order_by": {
+        "expr": "spent_at",
+        "direction": "desc"
+      },
+      "limit": 50
+    }
+  },
+  "views": {
+    "home": {
+      "id": "budget_home_page",
+      "type": "page",
+      "title": "波普野兽派月度预算",
+      "subtitle": "{{format_month(state.month_offset)}} · 预算上限 ¥{{state.budget_cap}}",
+      "desktop_layout": "two_column",
+      "toolbar": [
+        {
+          "id": "toolbar_add_expense",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "记一笔",
+          "shortcut": "cmd+n",
+          "action": {
+            "action": "open_create"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "budget_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "card_spent_total",
+              "type": "metric_card",
+              "label": "本月已支出",
+              "value": "¥{{queries.month_summary.spent_total}}",
+              "subtitle": "共 {{queries.month_summary.entry_count}} 笔账单",
+              "tone": "warning"
+            },
+            {
+              "id": "card_budget_cap",
+              "type": "metric_card",
+              "label": "预算上限",
+              "value": "¥{{state.budget_cap}}",
+              "subtitle": "达 80%（¥4000）自动提醒",
+              "tone": "accent"
+            }
+          ]
+        },
+        {
+          "id": "budget_progress",
+          "type": "progress_bar",
+          "label": "预算消耗进度",
+          "current": "queries.month_summary.spent_total",
+          "target": "state.budget_cap",
+          "show_percentage": true,
+          "tone": "warning"
+        },
+        {
+          "id": "sec_category_pie",
+          "type": "section",
+          "title": "分类占比",
+          "children": [
+            {
+              "id": "chart_category_pie",
+              "type": "chart",
+              "chart_type": "pie",
+              "data": "queries.category_share",
+              "x": "category",
+              "y": "total",
+              "y_label": "元",
+              "tone": "accent"
+            }
+          ]
+        },
+        {
+          "id": "sec_expense_list",
+          "type": "section",
+          "title": "本月明细",
+          "children": [
+            {
+              "id": "list_expenses",
+              "type": "list",
+              "data": "queries.recent_expenses",
+              "item_template": {
+                "id": "row_expense",
+                "type": "record_row",
+                "title": "{{item.title}}",
+                "subtitle": "{{item.category}}",
+                "trailing": "¥{{item.amount}}",
+                "on_tap": {
+                  "action": "open_edit",
+                  "params": {
+                    "record_id": "{{item._id}}"
+                  }
+                }
+              },
+              "empty_state": {
+                "id": "empty_expenses",
+                "type": "empty_state",
+                "icon": "creditcard",
+                "title": "本月暂无支出记录",
+                "subtitle": "点击右上角 + 记录第一笔开销",
+                "action_label": "记一笔",
+                "action": {
+                  "action": "open_create"
+                }
+              },
+              "on_delete": {
+                "action": "delete_expense",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_expense": {
+      "id": "create_expense_page",
+      "type": "page",
+      "title": "新增预算支出",
+      "children": [
+        {
+          "id": "form_create_expense",
+          "type": "form",
+          "entity": "expense",
+          "mode": "create",
+          "submit_action": "create_expense",
+          "submit_label": "保存支出",
+          "children": [
+            {
+              "id": "create_exp_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "项目",
+              "placeholder": "如 午餐 / 地铁"
+            },
+            {
+              "id": "create_exp_amount",
+              "type": "field_input",
+              "field": "amount",
+              "label": "金额 (元)",
+              "placeholder": "0.01 ~ 500000"
+            },
+            {
+              "id": "create_exp_category",
+              "type": "field_input",
+              "field": "category",
+              "label": "分类"
+            },
+            {
+              "id": "create_exp_spent_at",
+              "type": "field_input",
+              "field": "spent_at",
+              "label": "时间"
+            }
+          ]
+        }
+      ]
+    },
+    "edit_expense": {
+      "id": "edit_expense_page",
+      "type": "page",
+      "title": "编辑预算支出",
+      "children": [
+        {
+          "id": "form_edit_expense",
+          "type": "form",
+          "entity": "expense",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_expense",
+          "submit_label": "保存修改",
+          "children": [
+            {
+              "id": "edit_exp_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "项目"
+            },
+            {
+              "id": "edit_exp_amount",
+              "type": "field_input",
+              "field": "amount",
+              "label": "金额 (元)"
+            },
+            {
+              "id": "edit_exp_category",
+              "type": "field_input",
+              "field": "category",
+              "label": "分类"
+            },
+            {
+              "id": "edit_exp_spent_at",
+              "type": "field_input",
+              "field": "spent_at",
+              "label": "时间"
+            }
+          ]
+        },
+        {
+          "id": "btn_delete_expense",
+          "type": "button",
+          "label": "删除这笔支出",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_expense",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "open_create": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_expense",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "open_edit": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_expense",
+          "presentation": "sheet",
+          "params": {
+            "record_id": "args.record_id"
+          }
+        }
+      ]
+    },
+    "create_expense": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "create_exp_title",
+          "message": "请输入项目名称"
+        },
+        {
+          "op": "insert_record",
+          "entity": "expense",
+          "data": {
+            "title": "form.title",
+            "amount": "form.amount",
+            "category": "coalesce(form.category, '餐饮')",
+            "spent_at": "coalesce(form.spent_at, now())"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "已保存支出",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "update_expense": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "edit_exp_title",
+          "message": "请输入项目名称"
+        },
+        {
+          "op": "update_record",
+          "entity": "expense",
+          "record_id": "params.record_id",
+          "data": {
+            "title": "form.title",
+            "amount": "form.amount",
+            "category": "coalesce(form.category, '餐饮')",
+            "spent_at": "form.spent_at"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "已更新支出",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "delete_expense": {
+      "confirm": {
+        "title": "确认删除这笔支出？",
+        "message": "删除后月度预算进度会同步重算。",
+        "confirm_label": "删除",
+        "cancel_label": "取消",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "expense",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "已删除支出",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    }
+  }
+}

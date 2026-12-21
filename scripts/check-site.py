@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check static site semantics, SEO metadata, and every local URL at a project-site prefix."""
+"""Check static site semantics, SEO metadata, gallery CSP templates, and every local URL."""
 import json
 import pathlib
 import struct
@@ -26,7 +26,9 @@ class Page(HTMLParser):
         self.seo_links = []
         self.meta_props = {}
         self.meta_names = {}
+        self.meta_http_equiv = {}
         self.json_ld_blocks = []
+        self.has_holm_spec = False
         self._in_json_ld = False
         self._json_ld_buf = []
         self.headings = 0
@@ -36,23 +38,27 @@ class Page(HTMLParser):
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         if "id" in attrs:
-            assert attrs["id"] not in self.ids, "Duplicate ID: " + attrs["id"]
+            assert attrs["id"] not in self.ids, f"Duplicate ID in {self.file}: " + attrs["id"]
             self.ids.add(attrs["id"])
         if tag == "html":
             self.lang = attrs.get("lang")
         if tag == "h1":
             self.headings += 1
         if tag == "img":
-            assert "alt" in attrs, "Missing image alternative"
-            assert attrs.get("width") and attrs.get("height"), "Image dimensions prevent layout shifts"
+            assert "alt" in attrs, f"Missing image alternative in {self.file}"
+            assert attrs.get("width") and attrs.get("height"), f"Image dimensions prevent layout shifts in {self.file}"
         if tag == "meta":
             if "property" in attrs and "content" in attrs:
                 self.meta_props[attrs["property"]] = attrs["content"]
             if "name" in attrs and "content" in attrs:
                 self.meta_names[attrs["name"]] = attrs["content"]
+            if "http-equiv" in attrs and "content" in attrs:
+                self.meta_http_equiv[attrs["http-equiv"].lower()] = attrs["content"]
         if tag == "script" and attrs.get("type") == "application/ld+json":
             self._in_json_ld = True
             self._json_ld_buf = []
+        if tag == "script" and attrs.get("type") == "application/json" and attrs.get("id") == "holm-spec":
+            self.has_holm_spec = True
         if tag == "link" and attrs.get("rel") in ("canonical", "alternate") and "href" in attrs:
             self.seo_links.append(attrs)
             return
@@ -100,18 +106,29 @@ def check_seo_files():
             if link.attrib.get("rel") == "alternate"
         }
         urls[loc] = alts
-    expected_urls = {SITE_URL, SITE_URL + "zh/"}
-    expected_alts = {
+
+    home_alts = {
         "en": SITE_URL,
         "zh-Hans": SITE_URL + "zh/",
         "x-default": SITE_URL,
     }
-    assert set(urls) == expected_urls, f"Unexpected sitemap URLs: {sorted(urls)}"
-    for loc, alts in urls.items():
-        assert alts == expected_alts, f"Unexpected hreflang alternates in sitemap for {loc}: {alts}"
+    gallery_alts = {
+        "en": SITE_URL + "gallery/",
+        "zh-Hans": SITE_URL + "zh/gallery/",
+        "x-default": SITE_URL + "gallery/",
+    }
+    expected = {
+        SITE_URL: home_alts,
+        SITE_URL + "zh/": home_alts,
+        SITE_URL + "gallery/": gallery_alts,
+        SITE_URL + "zh/gallery/": gallery_alts,
+    }
+    assert set(urls) == set(expected), f"Unexpected sitemap URLs: {sorted(urls)}"
+    for loc, expected_alts in expected.items():
+        assert urls[loc] == expected_alts, f"Unexpected hreflang alternates in sitemap for {loc}: {urls[loc]}"
 
 
-def check_page_seo(page, expected_canonical, release):
+def check_page_seo(page, expected_canonical, expected_hreflangs, release):
     canonicals = [link["href"] for link in page.seo_links if link.get("rel") == "canonical"]
     assert canonicals == [expected_canonical], f"Bad canonical for {page.file}: {canonicals}"
 
@@ -119,11 +136,6 @@ def check_page_seo(page, expected_canonical, release):
         link["hreflang"]: link["href"]
         for link in page.seo_links
         if link.get("rel") == "alternate" and "hreflang" in link
-    }
-    expected_hreflangs = {
-        "en": SITE_URL,
-        "zh-Hans": SITE_URL + "zh/",
-        "x-default": SITE_URL,
     }
     assert hreflangs == expected_hreflangs, f"Bad hreflang links for {page.file}: {hreflangs}"
 
@@ -159,37 +171,88 @@ def check_page_seo(page, expected_canonical, release):
         assert ld.get("downloadUrl") == release["dmg_url"]
 
 
+def check_template_html(path):
+    page = Page(path)
+    csp = page.meta_http_equiv.get("content-security-policy", "")
+    assert "sha256-" in csp, f"Template missing sha256 CSP in {path}"
+    assert "default-src 'none'" in csp, f"Template CSP missing default-src 'none' in {path}"
+    assert page.has_holm_spec, f"Template missing <script type='application/json' id='holm-spec'> in {path}"
+    for link in page.links:
+        parsed = urllib.parse.urlparse(link)
+        assert parsed.scheme == "", f"Template contains external/scheme URL '{link}' in {path}"
+        assert not link.startswith("/"), f"Template contains root-relative URL '{link}' in {path}"
+
+
 def main():
     copies = json.loads((ROOT / "site/copy.json").read_text())
     release = json.loads((ROOT / "site/release.json").read_text())
+    catalog = json.loads((ROOT / "site/gallery/catalog.json").read_text())
     assert set(copies["en"]) == set(copies["zh"]), "Translation keys differ"
-    pages = {path.resolve(): Page(path) for path in SITE.rglob("*.html")}
-    assert len(pages) == 2
+    assert len(catalog["templates"]) >= 6, "Gallery must include at least 6 templates"
+
+    home_hreflangs = {
+        "en": SITE_URL,
+        "zh-Hans": SITE_URL + "zh/",
+        "x-default": SITE_URL,
+    }
+    gallery_hreflangs = {
+        "en": SITE_URL + "gallery/",
+        "zh-Hans": SITE_URL + "zh/gallery/",
+        "x-default": SITE_URL + "gallery/",
+    }
+
+    seo_specs = [
+        (SITE / "index.html", SITE_URL, home_hreflangs, "en"),
+        (SITE / "zh/index.html", SITE_URL + "zh/", home_hreflangs, "zh-CN"),
+        (SITE / "gallery/index.html", SITE_URL + "gallery/", gallery_hreflangs, "en"),
+        (SITE / "zh/gallery/index.html", SITE_URL + "zh/gallery/", gallery_hreflangs, "zh-CN"),
+    ]
+    seo_pages = {}
+    for path, canonical, hreflangs, expected_lang in seo_specs:
+        assert path.is_file(), f"Missing SEO page: {path}"
+        page = Page(path)
+        assert page.lang == expected_lang and page.headings == 1, f"Bad lang/h1 in {path}"
+        check_page_seo(page, canonical, hreflangs, release)
+        seo_pages[path.resolve()] = page
+
+    template_files = sorted((SITE / "gallery/templates").glob("*.html"))
+    expected_template_count = len(catalog["templates"]) * 2
+    assert len(template_files) == expected_template_count, (
+        f"Expected {expected_template_count} template HTML files, found {len(template_files)}"
+    )
+    for tpl_path in template_files:
+        check_template_html(tpl_path)
+
+    all_html = {path.resolve() for path in SITE.rglob("*.html")}
+    expected_html = set(seo_pages) | {p.resolve() for p in template_files}
+    assert all_html == expected_html, f"Unexpected HTML files in build/site: {sorted(all_html ^ expected_html)}"
+
     check_seo_files()
     check_png(ROOT / "site/assets/og-card.png", 1280, 640, 400 * 1024)
     check_png(SITE / "assets/og-card.png", 1280, 640, 400 * 1024)
 
     link_count = 0
-    for path, page in pages.items():
-        assert page.lang in ("en", "zh-CN") and page.headings == 1
-        expected_canonical = SITE_URL + "zh/" if page.lang == "zh-CN" else SITE_URL
-        check_page_seo(page, expected_canonical, release)
+    for path, page in seo_pages.items():
         for link in page.links:
             parsed = urllib.parse.urlparse(link)
-            assert parsed.scheme in ("", "https"), "Unexpected URL scheme"
+            assert parsed.scheme in ("", "https"), f"Unexpected URL scheme '{link}' in {path}"
             if parsed.scheme:
-                assert parsed.netloc == "github.com", "Unexpected remote dependency"
+                assert parsed.netloc == "github.com", f"Unexpected remote dependency '{link}' in {path}"
                 continue
-            assert not link.startswith("/"), "Root-relative URL breaks GitHub project sites"
+            assert not link.startswith("/"), f"Root-relative URL breaks GitHub project sites: {link}"
             target = (path.parent / urllib.parse.unquote(parsed.path)).resolve() if parsed.path else path
             if target.is_dir():
                 target /= "index.html"
-            assert target.is_relative_to(SITE.resolve()) and target.is_file(), "Missing local target: " + link
-            if parsed.fragment and target in pages:
-                assert parsed.fragment in pages[target].ids, "Missing anchor: " + link
+            assert target.is_relative_to(SITE.resolve()) and target.is_file(), f"Missing local target: {link} from {path}"
+            if parsed.fragment and target in seo_pages:
+                assert parsed.fragment in seo_pages[target].ids, f"Missing anchor: {link}"
             link_count += 1
+
     assert all((SITE / "assets" / name).stat().st_size > 1000 for name in ("local-island.svg", "ghost-preview.svg"))
-    print(f"Checked {len(pages)} language pages, {link_count} local URLs, SEO metadata, robots.txt, sitemap.xml, og-card.png (1280x640), semantic landmarks and translation parity.")
+    print(
+        f"Checked {len(seo_pages)} SEO pages, {len(template_files)} offline template previews (CSP + #holm-spec), "
+        f"{link_count} local URLs, robots.txt, sitemap.xml, og-card.png (1280x640), and translation parity."
+    )
 
 
 if __name__ == "__main__":

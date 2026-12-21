@@ -7,6 +7,8 @@ repository.workspace = true
 description = "Zero-network single-file offline HTML export and validated round-trip import engine for Holm"
 
 [dependencies]
+data-encoding = "2.6"
+flate2 = { version = "1.0", default-features = false, features = ["rust_backend"] }
 holm-agent-bridge = { path = "../holm-agent-bridge" }
 holm-expr = { path = "../holm-expr" }
 holm-ir = { path = "../holm-ir" }

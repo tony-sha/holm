@@ -1,6 +1,7 @@
 //! Pure-Rust, zero-network single-file offline HTML export and validated round-trip import for Holm.
 
 pub mod assets;
+pub mod blueprint;
 pub mod charts;
 pub mod error;
 pub mod icons;
