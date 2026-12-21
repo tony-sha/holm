@@ -63,6 +63,9 @@ public actor PreviewMockEngineClient: HolmEngineClient {
     private var customRecordsByIsland: [String: [CustomIslandRecord]] = [:]
     private var customIslandBannerByIsland: [String: String] = [:]
     private var shapeSessions: [String: ShapeSession] = [:]
+    private var agentSessions: [String: AgentSessionModel] = [:]
+    private var agentMessagesBySession: [String: [AgentMessageModel]] = [:]
+    private var agentTodos: [String: AgentTodoModel] = [:]
     private var caffeineHalfLifeBanner: String?
     private var ledgerBudgetWarningThreshold: Double?
 
@@ -2827,6 +2830,155 @@ public actor PreviewMockEngineClient: HolmEngineClient {
             return compacted
         }
         return String(compacted.prefix(18))
+    }
+
+    // MARK: - v0.5.0 Agent Loop Preview Storage
+
+    public func createAgentSession(
+        islandId: String?,
+        title: String,
+        nowMs: Int64
+    ) async throws -> AgentSessionModel {
+        let sessionId = "preview_sess_\(UUID().uuidString.prefix(8))"
+        for (key, existing) in agentSessions where existing.islandId == islandId && existing.isActive {
+            agentSessions[key] = AgentSessionModel(
+                sessionId: existing.sessionId,
+                islandId: existing.islandId,
+                title: existing.title,
+                compactSummary: existing.compactSummary,
+                isActive: false,
+                createdAt: existing.createdAt,
+                updatedAt: nowMs
+            )
+        }
+        let session = AgentSessionModel(
+            sessionId: sessionId,
+            islandId: islandId,
+            title: title,
+            compactSummary: nil,
+            isActive: true,
+            createdAt: nowMs,
+            updatedAt: nowMs
+        )
+        agentSessions[sessionId] = session
+        agentMessagesBySession[sessionId] = []
+        return session
+    }
+
+    public func getActiveAgentSession(islandId: String?) async throws -> AgentSessionModel? {
+        agentSessions.values
+            .filter { $0.islandId == islandId && $0.isActive }
+            .sorted { $0.updatedAt > $1.updatedAt }
+            .first
+    }
+
+    public func listAgentSessions(islandId: String?, limit: UInt32) async throws -> [AgentSessionModel] {
+        let filtered = agentSessions.values.filter { islandId == nil || $0.islandId == islandId }
+        return Array(filtered.sorted { $0.updatedAt > $1.updatedAt }.prefix(Int(limit)))
+    }
+
+    public func deleteAgentSession(sessionId: String) async throws -> Bool {
+        agentMessagesBySession.removeValue(forKey: sessionId)
+        return agentSessions.removeValue(forKey: sessionId) != nil
+    }
+
+    public func appendAgentMessage(
+        sessionId: String,
+        role: String,
+        contentText: String,
+        toolCallsJson: String?,
+        toolCallId: String?,
+        toolName: String?,
+        uiMetaJson: String?,
+        nowMs: Int64
+    ) async throws -> AgentMessageModel {
+        var list = agentMessagesBySession[sessionId] ?? []
+        let msg = AgentMessageModel(
+            messageId: "preview_msg_\(UUID().uuidString.prefix(8))",
+            sessionId: sessionId,
+            seq: Int64(list.count + 1),
+            role: role,
+            contentText: contentText,
+            toolCallsJson: toolCallsJson,
+            toolCallId: toolCallId,
+            toolName: toolName,
+            uiMetaJson: uiMetaJson,
+            isCompacted: false,
+            createdAt: nowMs
+        )
+        list.append(msg)
+        agentMessagesBySession[sessionId] = list
+        if let existing = agentSessions[sessionId] {
+            agentSessions[sessionId] = AgentSessionModel(
+                sessionId: existing.sessionId,
+                islandId: existing.islandId,
+                title: existing.title,
+                compactSummary: existing.compactSummary,
+                isActive: existing.isActive,
+                createdAt: existing.createdAt,
+                updatedAt: nowMs
+            )
+        }
+        return msg
+    }
+
+    public func listAgentMessages(sessionId: String) async throws -> [AgentMessageModel] {
+        agentMessagesBySession[sessionId] ?? []
+    }
+
+    public func listAgentTodos(
+        statusFilter: String?,
+        islandId: String?,
+        limit: UInt32
+    ) async throws -> [AgentTodoModel] {
+        let filtered = agentTodos.values.filter { todo in
+            let statusOk = statusFilter == nil || statusFilter == "all" || todo.status == statusFilter
+            let islandOk = islandId == nil || todo.islandId == islandId
+            return statusOk && islandOk
+        }
+        return Array(filtered.sorted { $0.updatedAt > $1.updatedAt }.prefix(Int(limit)))
+    }
+
+    public func createAgentTodo(
+        title: String,
+        note: String?,
+        islandId: String?,
+        dueAtMs: Int64?,
+        nowMs: Int64
+    ) async throws -> AgentTodoModel {
+        let todo = AgentTodoModel(
+            todoId: "preview_todo_\(UUID().uuidString.prefix(8))",
+            title: title,
+            note: note,
+            islandId: islandId,
+            dueAtMs: dueAtMs,
+            status: "open",
+            createdAt: nowMs,
+            updatedAt: nowMs,
+            completedAt: nil
+        )
+        agentTodos[todo.todoId] = todo
+        return todo
+    }
+
+    public func updateAgentTodoStatus(
+        todoId: String,
+        status: String,
+        nowMs: Int64
+    ) async throws -> Bool {
+        guard let existing = agentTodos[todoId] else { return false }
+        agentTodos[todoId] = AgentTodoModel(
+            todoId: existing.todoId,
+            title: existing.title,
+            note: existing.note,
+            islandId: existing.islandId,
+            dueAtMs: existing.dueAtMs,
+            status: status,
+            createdAt: existing.createdAt,
+            updatedAt: nowMs,
+            completedAt: status == "done" ? nowMs : nil
+        )
+        return true
     }
 }
 
