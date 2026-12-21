@@ -560,6 +560,157 @@ fn validate_view_node_gate1(
         ViewNodeKind::SegmentedControl { options, .. } => {
             validate_segmented_options_gate1(&path, options, errors);
         }
+        ViewNodeKind::HeatmapGrid {
+            days, scale_max, ..
+        } => {
+            if let Some(d) = days {
+                if !(1..=366).contains(d) {
+                    errors.push(DiagnosticError::sanitized(
+                        1,
+                        format!("{path}.days"),
+                        "invalid_heatmap_days",
+                        "1..=366",
+                        d.to_string(),
+                        "Set heatmap_grid.days between 1 and 366",
+                    ));
+                }
+            }
+            if let Some(s) = scale_max {
+                if !s.is_finite() || *s <= 0.0 {
+                    errors.push(DiagnosticError::sanitized(
+                        1,
+                        format!("{path}.scale_max"),
+                        "invalid_heatmap_scale_max",
+                        "positive finite float",
+                        s.to_string(),
+                        "Set heatmap_grid.scale_max to a positive finite number",
+                    ));
+                }
+            }
+        }
+        ViewNodeKind::LiveTimer {
+            default_seconds,
+            preset_seconds,
+            ..
+        } => {
+            if !(1..=14_400).contains(default_seconds) {
+                errors.push(DiagnosticError::sanitized(
+                    1,
+                    format!("{path}.default_seconds"),
+                    "invalid_timer_duration",
+                    "1..=14400",
+                    default_seconds.to_string(),
+                    "Set live_timer.default_seconds between 1 and 14400",
+                ));
+            }
+            if let Some(presets) = preset_seconds {
+                for (i, sec) in presets.iter().enumerate() {
+                    if !(1..=14_400).contains(sec) {
+                        errors.push(DiagnosticError::sanitized(
+                            1,
+                            format!("{path}.preset_seconds[{i}]"),
+                            "invalid_timer_preset",
+                            "1..=14400",
+                            sec.to_string(),
+                            "Set each preset_seconds value between 1 and 14400",
+                        ));
+                    }
+                }
+            }
+        }
+        ViewNodeKind::CoverShelf {
+            columns: Some(cols),
+            ..
+        } if !(2..=5).contains(cols) => {
+            errors.push(DiagnosticError::sanitized(
+                1,
+                format!("{path}.columns"),
+                "invalid_cover_shelf_columns",
+                "2..=5",
+                cols.to_string(),
+                "Set cover_shelf.columns between 2 and 5",
+            ));
+        }
+        ViewNodeKind::QuadrantBoard {
+            quadrant_labels: Some(labels),
+            ..
+        } if labels.len() != 4 => {
+            errors.push(DiagnosticError::sanitized(
+                1,
+                format!("{path}.quadrant_labels"),
+                "invalid_quadrant_labels_count",
+                "exactly 4 labels",
+                labels.len().to_string(),
+                "Provide exactly 4 strings in quadrant_board.quadrant_labels",
+            ));
+        }
+        ViewNodeKind::StampGrid {
+            target_count,
+            stamp_icon,
+            ..
+        } => {
+            if let Some(tc) = target_count {
+                if !(1..=366).contains(tc) {
+                    errors.push(DiagnosticError::sanitized(
+                        1,
+                        format!("{path}.target_count"),
+                        "invalid_stamp_target_count",
+                        "1..=366",
+                        tc.to_string(),
+                        "Set stamp_grid.target_count between 1 and 366",
+                    ));
+                }
+            }
+            if let Some(icon) = stamp_icon {
+                if !is_whitelisted_icon(icon) {
+                    errors.push(DiagnosticError::sanitized(
+                        1,
+                        format!("{path}.stamp_icon"),
+                        "invalid_icon",
+                        "whitelisted SF Symbol",
+                        icon.clone(),
+                        "Use a whitelisted SF Symbol for stamp_grid.stamp_icon",
+                    ));
+                }
+            }
+        }
+        ViewNodeKind::RandomPicker { data, options, .. } => {
+            if data.is_none() && options.as_ref().is_none_or(Vec::is_empty) {
+                errors.push(DiagnosticError::sanitized(
+                    1,
+                    path.clone(),
+                    "missing_picker_source",
+                    "data query or non-empty options",
+                    "neither provided",
+                    "Provide either `data` or non-empty `options` for random_picker",
+                ));
+            }
+            if let Some(opts) = options {
+                if opts.len() > 64 {
+                    errors.push(DiagnosticError::sanitized(
+                        1,
+                        format!("{path}.options"),
+                        "too_many_picker_options",
+                        "<= 64 options",
+                        opts.len().to_string(),
+                        "Keep random_picker.options to at most 64 items",
+                    ));
+                }
+            }
+        }
+        ViewNodeKind::MediaGallery {
+            columns: Some(cols),
+            ..
+        } if !(2..=4).contains(cols) => {
+            errors.push(DiagnosticError::sanitized(
+                1,
+                format!("{path}.columns"),
+                "invalid_media_gallery_columns",
+                "2..=4",
+                cols.to_string(),
+                "Set media_gallery.columns between 2 and 4",
+            ));
+        }
         _ => {}
     }
 

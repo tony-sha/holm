@@ -103,6 +103,12 @@ pub const fn theme_style_class(style: ThemeStyle) -> &'static str {
         ThemeStyle::CyberTelemetry => "theme-cyber-telemetry",
         ThemeStyle::BentoGlass => "theme-bento-glass",
         ThemeStyle::EinkMono => "theme-eink-mono",
+        ThemeStyle::WashiJournal => "theme-washi-journal",
+        ThemeStyle::RetroArcade => "theme-retro-arcade",
+        ThemeStyle::FilmStudio => "theme-film-studio",
+        ThemeStyle::BotanicalZen => "theme-botanical-zen",
+        ThemeStyle::BlueprintArch => "theme-blueprint-arch",
+        ThemeStyle::WarmClay => "theme-warm-clay",
     }
 }
 

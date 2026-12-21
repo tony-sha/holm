@@ -18,6 +18,12 @@ pub enum FfiThemeStyle {
     CyberTelemetry,
     BentoGlass,
     EinkMono,
+    WashiJournal,
+    RetroArcade,
+    FilmStudio,
+    BotanicalZen,
+    BlueprintArch,
+    WarmClay,
 }
 
 impl From<ThemeStyle> for FfiThemeStyle {
@@ -29,6 +35,12 @@ impl From<ThemeStyle> for FfiThemeStyle {
             ThemeStyle::CyberTelemetry => Self::CyberTelemetry,
             ThemeStyle::BentoGlass => Self::BentoGlass,
             ThemeStyle::EinkMono => Self::EinkMono,
+            ThemeStyle::WashiJournal => Self::WashiJournal,
+            ThemeStyle::RetroArcade => Self::RetroArcade,
+            ThemeStyle::FilmStudio => Self::FilmStudio,
+            ThemeStyle::BotanicalZen => Self::BotanicalZen,
+            ThemeStyle::BlueprintArch => Self::BlueprintArch,
+            ThemeStyle::WarmClay => Self::WarmClay,
         }
     }
 }
@@ -42,6 +54,12 @@ impl From<FfiThemeStyle> for ThemeStyle {
             FfiThemeStyle::CyberTelemetry => Self::CyberTelemetry,
             FfiThemeStyle::BentoGlass => Self::BentoGlass,
             FfiThemeStyle::EinkMono => Self::EinkMono,
+            FfiThemeStyle::WashiJournal => Self::WashiJournal,
+            FfiThemeStyle::RetroArcade => Self::RetroArcade,
+            FfiThemeStyle::FilmStudio => Self::FilmStudio,
+            FfiThemeStyle::BotanicalZen => Self::BotanicalZen,
+            FfiThemeStyle::BlueprintArch => Self::BlueprintArch,
+            FfiThemeStyle::WarmClay => Self::WarmClay,
         }
     }
 }

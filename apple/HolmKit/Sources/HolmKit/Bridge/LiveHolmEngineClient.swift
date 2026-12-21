@@ -643,6 +643,14 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         }
     }
 
+    public func reorderIslands(orderedIslandIds: [String]) async throws {
+        do {
+            try engine.reorderIslands(orderedIslandIds: orderedIslandIds)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
     public func deleteRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws {
         do {
             try engine.deleteRecord(islandId: islandId, entityId: entityId, recordId: recordId, nowMs: nowMs)
@@ -1450,6 +1458,27 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 message: message,
                 suggestedFixPrompt: suggestedFixPrompt
             ))
+
+        // Phase-0 minimal compatibility branches for the 9 v0.4.0 creative primitives.
+        // WS-B / WS-C / WS-D will replace these with full typed FlatNodeKind cases.
+        case let .heatmapGrid(title, _, _, _, cells, _):
+            kind = .section(SectionProps(title: title, subtitle: "\(cells.count) cells"))
+        case let .liveTimer(title, _, defaultSeconds, _, _, _):
+            kind = .section(SectionProps(title: title, subtitle: "\(defaultSeconds)s"))
+        case let .timeline(_, _, _, entries):
+            kind = .section(SectionProps(title: "Timeline", subtitle: "\(entries.count) entries"))
+        case let .coverShelf(_, _, _, items):
+            kind = .section(SectionProps(title: "Cover Shelf", subtitle: "\(items.count) items"))
+        case let .kanbanBoard(_, _, columns, items, _):
+            kind = .section(SectionProps(title: "Kanban Board", subtitle: "\(columns.count) cols · \(items.count) items"))
+        case let .quadrantBoard(label, _, _, points):
+            kind = .section(SectionProps(title: label, subtitle: "\(points.count) points"))
+        case let .stampGrid(title, _, currentStreak, _, _, _, _, _):
+            kind = .section(SectionProps(title: title, subtitle: "streak \(currentStreak)"))
+        case let .randomPicker(title, _, _, _, candidates, _):
+            kind = .section(SectionProps(title: title, subtitle: "\(candidates.count) options"))
+        case let .mediaGallery(_, _, items, _):
+            kind = .section(SectionProps(title: "Media Gallery", subtitle: "\(items.count) items"))
         }
 
         return FlatResolvedNode(
@@ -1598,6 +1627,12 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         case .cyberTelemetry: style = .cyberTelemetry
         case .bentoGlass: style = .bentoGlass
         case .einkMono: style = .einkMono
+        case .washiJournal: style = .washiJournal
+        case .retroArcade: style = .retroArcade
+        case .filmStudio: style = .filmStudio
+        case .botanicalZen: style = .botanicalZen
+        case .blueprintArch: style = .blueprintArch
+        case .warmClay: style = .warmClay
         }
         let surface: HolmThemeSurface
         switch ffi.surface {
@@ -1643,6 +1678,12 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         case .cyberTelemetry: style = .cyberTelemetry
         case .bentoGlass: style = .bentoGlass
         case .einkMono: style = .einkMono
+        case .washiJournal: style = .washiJournal
+        case .retroArcade: style = .retroArcade
+        case .filmStudio: style = .filmStudio
+        case .botanicalZen: style = .botanicalZen
+        case .blueprintArch: style = .blueprintArch
+        case .warmClay: style = .warmClay
         }
         let surface: FfiThemeSurface
         switch spec.surface {

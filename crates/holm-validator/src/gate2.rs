@@ -1791,6 +1791,238 @@ fn validate_view_node_gate2(
                 }
             }
         }
+        ViewNodeKind::HeatmapGrid {
+            data, on_day_tap, ..
+        } => {
+            check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            if let Some(b) = on_day_tap {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_day_tap"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::LiveTimer { on_complete, .. } => {
+            if let Some(b) = on_complete {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_complete"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::Timeline {
+            data,
+            on_tap,
+            empty_state,
+            ..
+        }
+        | ViewNodeKind::CoverShelf {
+            data,
+            on_tap,
+            empty_state,
+            ..
+        } => {
+            let item_cols =
+                check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            if let Some(b) = on_tap {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_tap"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    item_cols.or(list_item_cols),
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(empty) = empty_state {
+                validate_view_node_gate2(
+                    view_id,
+                    empty,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    action_form_keys,
+                    list_item_cols,
+                    form_entity,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::KanbanBoard {
+            data,
+            on_move,
+            on_tap,
+            ..
+        } => {
+            let item_cols =
+                check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            validate_action_binding_gate2(
+                &format!("{path}.on_move"),
+                on_move,
+                ir,
+                query_cols,
+                action_required_args,
+                item_cols.or(list_item_cols),
+                view_used_params,
+                errors,
+            );
+            if let Some(b) = on_tap {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_tap"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    item_cols.or(list_item_cols),
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::QuadrantBoard { data, on_tap, .. } => {
+            let item_cols =
+                check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            if let Some(b) = on_tap {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_tap"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    item_cols.or(list_item_cols),
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::StampGrid { data, on_stamp, .. } => {
+            check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            if let Some(b) = on_stamp {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_stamp"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::RandomPicker { data, on_pick, .. } => {
+            if let Some(d) = data {
+                check_data_query_ref_gate2(&format!("{path}.data"), d, query_cols, errors);
+            }
+            if let Some(b) = on_pick {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_pick"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::MediaGallery {
+            data,
+            on_tap,
+            on_add,
+            empty_state,
+            ..
+        } => {
+            let item_cols =
+                check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            if let Some(b) = on_tap {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_tap"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    item_cols.or(list_item_cols),
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(b) = on_add {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_add"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(empty) = empty_state {
+                validate_view_node_gate2(
+                    view_id,
+                    empty,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    action_form_keys,
+                    list_item_cols,
+                    form_entity,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+    }
+}
+
+fn check_data_query_ref_gate2<'a>(
+    path: &str,
+    data: &str,
+    query_cols: &'a BTreeMap<String, BTreeSet<String>>,
+    errors: &mut Vec<DiagnosticError>,
+) -> Option<&'a BTreeSet<String>> {
+    let trimmed = data.trim();
+    let Some(qid) = trimmed.strip_prefix("queries.") else {
+        errors.push(DiagnosticError::sanitized(
+            2,
+            path,
+            "invalid_data_ref",
+            "queries.<query_id>",
+            trimmed,
+            "Bind `data` to `queries.<query_id>`",
+        ));
+        return None;
+    };
+    if let Some(cols) = query_cols.get(qid) {
+        Some(cols)
+    } else {
+        errors.push(DiagnosticError::sanitized(
+            2,
+            path,
+            "unknown_query",
+            "defined query id",
+            qid,
+            "Define the referenced query inside `queries`",
+        ));
+        None
     }
 }
 

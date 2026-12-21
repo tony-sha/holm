@@ -179,6 +179,7 @@ actor SpyEngineClient: HolmEngineClient {
 
     func exportIslandJson(islandId: String) async throws -> String { "{}" }
     func deleteIsland(islandId: String, nowMs: Int64) async throws { deletedIslandIds.append(islandId) }
+    func reorderIslands(orderedIslandIds: [String]) async throws {}
     func deleteRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws {
         deletedRecords.append((islandId, entityId, recordId))
     }

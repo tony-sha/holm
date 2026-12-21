@@ -1127,6 +1127,23 @@ fn remove_child_from_tree(
                     res => res,
                 }
             }
+            ViewNodeKind::Timeline {
+                empty_state: Some(empty),
+                ..
+            }
+            | ViewNodeKind::CoverShelf {
+                empty_state: Some(empty),
+                ..
+            }
+            | ViewNodeKind::MediaGallery {
+                empty_state: Some(empty),
+                ..
+            } => {
+                if empty.id == target_id {
+                    return Outcome::ProtectedSlot;
+                }
+                recurse(empty, target_id)
+            }
             _ => Outcome::NotFound,
         }
     }

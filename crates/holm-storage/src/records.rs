@@ -383,6 +383,11 @@ impl HolmStorage {
     }
 
     /// Soft-delete a record by writing a `deleted_at` tombstone and recording a `record_delete` oplog entry.
+    ///
+    /// Note (v0.4.0 Schema v5 invariant): `attachment_refs` and local media files are intentionally
+    /// **retained** during soft delete so 4s Undo Toast, Time Machine rollback, and HLC conflict
+    /// resurrection never lose photos. Physical cleanup happens only via delayed
+    /// [`HolmStorage::gc_orphan_attachments`] after the grace period, or on `delete_island`.
     pub fn soft_delete_record(
         &self,
         island_id: &str,

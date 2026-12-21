@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Holm v0.3.0 Theme Specification (mirrors crates/holm-ir ThemeSpec)
 
-/// Six curated visual gene presets shared identically between Apple SwiftUI and `crates/holm-html`.
+/// Twelve curated visual gene presets shared identically between Apple SwiftUI and `crates/holm-html`.
 public enum HolmThemeStyle: String, CaseIterable, Identifiable, Sendable, Equatable, Hashable, Codable {
     case native
     case editorialPaper = "editorial_paper"
@@ -10,6 +10,12 @@ public enum HolmThemeStyle: String, CaseIterable, Identifiable, Sendable, Equata
     case cyberTelemetry = "cyber_telemetry"
     case bentoGlass = "bento_glass"
     case einkMono = "eink_mono"
+    case washiJournal = "washi_journal"
+    case retroArcade = "retro_arcade"
+    case filmStudio = "film_studio"
+    case botanicalZen = "botanical_zen"
+    case blueprintArch = "blueprint_arch"
+    case warmClay = "warm_clay"
 
     public var id: String { rawValue }
 
@@ -25,6 +31,12 @@ public enum HolmThemeStyle: String, CaseIterable, Identifiable, Sendable, Equata
         case .cyberTelemetry: return "Cyber Telemetry"
         case .bentoGlass: return "Bento Glass"
         case .einkMono: return "E-Ink Mono"
+        case .washiJournal: return "Washi Journal"
+        case .retroArcade: return "Retro Arcade"
+        case .filmStudio: return "Film Studio"
+        case .botanicalZen: return "Botanical Zen"
+        case .blueprintArch: return "Blueprint Arch"
+        case .warmClay: return "Warm Clay"
         }
     }
 
@@ -36,6 +48,12 @@ public enum HolmThemeStyle: String, CaseIterable, Identifiable, Sendable, Equata
         case .cyberTelemetry: return "暗夜遥测"
         case .bentoGlass: return "柔光玻璃"
         case .einkMono: return "墨水屏"
+        case .washiJournal: return "和纸手账"
+        case .retroArcade: return "复古掌机"
+        case .filmStudio: return "胶片暗房"
+        case .botanicalZen: return "森系茶室"
+        case .blueprintArch: return "建筑蓝图"
+        case .warmClay: return "温润陶瓷"
         }
     }
 
@@ -53,6 +71,18 @@ public enum HolmThemeStyle: String, CaseIterable, Identifiable, Sendable, Equata
             return HolmKitL10n.isEnglish() ? "Frosted halo & soft pills" : "柔光渐变与磨砂胶囊"
         case .einkMono:
             return HolmKitL10n.isEnglish() ? "Zero color & hatch ink" : "零彩色与斜线排线"
+        case .washiJournal:
+            return HolmKitL10n.isEnglish() ? "Soft washi & seal notes" : "温润和纸与手账印记"
+        case .retroArcade:
+            return HolmKitL10n.isEnglish() ? "Pixel LCD & crisp borders" : "像素液晶与复古边框"
+        case .filmStudio:
+            return HolmKitL10n.isEnglish() ? "Safelight & silver grain" : "暗房安全灯与银盐灰"
+        case .botanicalZen:
+            return HolmKitL10n.isEnglish() ? "Moss green & quiet air" : "苔绿原木与静谧留白"
+        case .blueprintArch:
+            return HolmKitL10n.isEnglish() ? "Cyanotype grid & draft lines" : "青蓝网格与制图细线"
+        case .warmClay:
+            return HolmKitL10n.isEnglish() ? "Matte glaze & soft warmth" : "哑光陶釉与柔和暖调"
         }
     }
 }
@@ -511,6 +541,66 @@ public enum DesignTokens {
              "#F5F5F0", "#121210", "#F5F5F0", 1.0, 1.5, "#F5F5F0", 0.25,
              2, 2, 2, 0, 0, false, false, false, false, true, .default, .default,
              ["#F5F5F0", "#C9C9C2", "#9E9E97", "#767670", "#52524D", "#33332F", "#E0E0D8"])
+        case (.washiJournal, false):
+            ("#F8F4EC", "#FFFCF6", 1.0, "#EFE8DB", "#26211B", "#5A5044", "#63584B",
+             "#A84432", "#FFFFFF", "#DDD2C1", 1.0, 1.0, "#5A5044", 0.14,
+             6, 10, 12, 0, 0, false, true, false, false, false, .serif, .default,
+             ["#A84432", "#4B6B7A", "#6D7F5D", "#B88442", "#7E5B69", "#695D51", "#8C8276"])
+        case (.washiJournal, true):
+            ("#1A1714", "#24201B", 1.0, "#2F2922", "#F2ECE1", "#C2B7A6", "#ADA18F",
+             "#E59886", "#1A1714", "#3E362C", 1.0, 1.0, "#F2ECE1", 0.10,
+             6, 10, 12, 0, 0, false, true, false, false, false, .serif, .default,
+             ["#E59886", "#88B0C2", "#A4BD8E", "#E0B473", "#C79AAE", "#B5A594", "#988F83"])
+        case (.retroArcade, false):
+            ("#E9F0DF", "#F6FAEF", 1.0, "#DCE6CE", "#182618", "#3A4D35", "#43573D",
+             "#235A2C", "#FFFFFF", "#2B4628", 1.0, 2.0, "#182618", 0.18,
+             2, 2, 2, 2, 0, false, false, true, false, false, .monospaced, .monospaced,
+             ["#235A2C", "#546E22", "#A14B16", "#2C4D75", "#7B335E", "#3B5239", "#617255"])
+        case (.retroArcade, true):
+            ("#0F1612", "#17221B", 1.0, "#1F2E24", "#D8F3B8", "#9CB88A", "#8CA87B",
+             "#8BD95A", "#0F1612", "#5F9E4A", 0.65, 2.0, "#8BD95A", 0.14,
+             2, 2, 2, 2, 6, false, false, true, false, false, .monospaced, .monospaced,
+             ["#8BD95A", "#C4E86B", "#F2A65A", "#6EC6E6", "#E58FD8", "#7BA86C", "#9CB88A"])
+        case (.filmStudio, false):
+            ("#EFECE8", "#FAF8F5", 1.0, "#E4DFD9", "#1E1A18", "#544944", "#5D524C",
+             "#9E2A2B", "#FFFFFF", "#C9BFB6", 1.0, 1.0, "#1E1A18", 0.12,
+             3, 4, 6, 0, 0, false, false, false, false, false, .monospaced, .default,
+             ["#9E2A2B", "#525B66", "#B07D3C", "#3D5A66", "#6D4C52", "#5E5650", "#847B74"])
+        case (.filmStudio, true):
+            ("#120F0F", "#1C1717", 1.0, "#272020", "#F2E9E4", "#C2B2AC", "#B09F99",
+             "#F07167", "#120F0F", "#3B3131", 1.0, 1.0, "#F2E9E4", 0.10,
+             3, 4, 6, 0, 6, false, false, false, false, false, .monospaced, .default,
+             ["#F07167", "#9BB1C4", "#E6B472", "#84A9B8", "#C8959E", "#B2A49C", "#948A84"])
+        case (.botanicalZen, false):
+            ("#EFF3EE", "#F8FAF7", 1.0, "#E2E9E0", "#1E2A22", "#47584B", "#4F6154",
+             "#2E6044", "#FFFFFF", "#CBD6C9", 1.0, 1.0, "#2E6044", 0.10,
+             8, 12, 16, 0, 0, false, true, false, false, false, .serif, .default,
+             ["#2E6044", "#5B7A58", "#8F6B4A", "#4F6B7A", "#7A625B", "#5C6B5E", "#829183"])
+        case (.botanicalZen, true):
+            ("#111713", "#19221C", 1.0, "#222E26", "#E8EFE9", "#AEBEB1", "#9BAC9E",
+             "#81C798", "#111713", "#2F4034", 1.0, 1.0, "#E8EFE9", 0.08,
+             8, 12, 16, 0, 0, false, true, false, false, false, .serif, .default,
+             ["#81C798", "#9EC496", "#CFA882", "#88B4C4", "#BFA198", "#92A895", "#7C8F7E"])
+        case (.blueprintArch, false):
+            ("#E9F0F8", "#F6F9FD", 1.0, "#DCE6F2", "#0E2744", "#314D6D", "#3B5878",
+             "#0F52BA", "#FFFFFF", "#8EB1D6", 1.0, 1.0, "#0F52BA", 0.16,
+             2, 3, 4, 0, 0, false, false, true, false, false, .monospaced, .default,
+             ["#0F52BA", "#1E6F9F", "#2B8A8E", "#B45309", "#4C4B8C", "#2E4A66", "#5D7894"])
+        case (.blueprintArch, true):
+            ("#0B1B2E", "#122742", 1.0, "#1A3557", "#E8F2FC", "#A9C6E2", "#97B6D5",
+             "#7CC4FA", "#0B1B2E", "#3B6C9E", 0.9, 1.0, "#7CC4FA", 0.16,
+             2, 3, 4, 0, 0, false, false, true, false, false, .monospaced, .default,
+             ["#7CC4FA", "#67E8F9", "#5EEAD4", "#FCD34D", "#A5B4FC", "#93C5FD", "#7EA3C4"])
+        case (.warmClay, false):
+            ("#F5ECE6", "#FCF7F3", 1.0, "#EBDDD4", "#2B1F19", "#604B40", "#695347",
+             "#9E4B2F", "#FFFFFF", "#DECBC0", 1.0, 1.0, "#604B40", 0.11,
+             12, 16, 20, 0, 0, false, false, false, true, false, .rounded, .rounded,
+             ["#9E4B2F", "#6B7C5E", "#B87A40", "#597180", "#8D5668", "#756054", "#98867A"])
+        case (.warmClay, true):
+            ("#1B1411", "#261D19", 1.0, "#332721", "#F5EAE3", "#CCB5A8", "#BA9F92",
+             "#E79D7F", "#1B1411", "#45362E", 1.0, 1.0, "#F5EAE3", 0.09,
+             12, 16, 20, 0, 0, false, false, false, true, false, .rounded, .rounded,
+             ["#E79D7F", "#9FB58E", "#E0AA70", "#91B0C4", "#CE92A6", "#BFA698", "#9D8B80"])
         }
 
         // Apply optional curated accent override (eink_mono remains strictly zero-color).
@@ -621,6 +711,54 @@ public enum DesignTokens {
                 usesSteppedLine: false, usesGlowingLine: false, usesSmoothCurve: false,
                 areaOpacity: 0.16, pieInnerRadiusRatio: 0.51, pieAngularInset: 1.5,
                 pieCornerRadius: 0, horizontalBarHeight: 16, usesMonochromeInk: true,
+                piePaletteHex: pieHex
+            )
+        case .washiJournal:
+            HolmChartVisualStyle(
+                barCornerRadius: 3, barBorderWidth: 0, lineStrokeWidth: 2.0,
+                usesSteppedLine: false, usesGlowingLine: false, usesSmoothCurve: true,
+                areaOpacity: 0.14, pieInnerRadiusRatio: 0.49, pieAngularInset: 1.2,
+                pieCornerRadius: 2, horizontalBarHeight: 17, usesMonochromeInk: false,
+                piePaletteHex: pieHex
+            )
+        case .retroArcade:
+            HolmChartVisualStyle(
+                barCornerRadius: 0, barBorderWidth: 1.6, lineStrokeWidth: 2.4,
+                usesSteppedLine: true, usesGlowingLine: false, usesSmoothCurve: false,
+                areaOpacity: 0.20, pieInnerRadiusRatio: 0.0, pieAngularInset: 2.0,
+                pieCornerRadius: 0, horizontalBarHeight: 16, usesMonochromeInk: false,
+                piePaletteHex: pieHex
+            )
+        case .filmStudio:
+            HolmChartVisualStyle(
+                barCornerRadius: 1, barBorderWidth: 0, lineStrokeWidth: 2.0,
+                usesSteppedLine: false, usesGlowingLine: false, usesSmoothCurve: false,
+                areaOpacity: 0.16, pieInnerRadiusRatio: 0.58, pieAngularInset: 1.5,
+                pieCornerRadius: 1, horizontalBarHeight: 14, usesMonochromeInk: false,
+                piePaletteHex: pieHex
+            )
+        case .botanicalZen:
+            HolmChartVisualStyle(
+                barCornerRadius: 3, barBorderWidth: 0, lineStrokeWidth: 2.0,
+                usesSteppedLine: false, usesGlowingLine: false, usesSmoothCurve: true,
+                areaOpacity: 0.16, pieInnerRadiusRatio: 0.58, pieAngularInset: 1.5,
+                pieCornerRadius: 3, horizontalBarHeight: 17, usesMonochromeInk: false,
+                piePaletteHex: pieHex
+            )
+        case .blueprintArch:
+            HolmChartVisualStyle(
+                barCornerRadius: 0, barBorderWidth: 1.0, lineStrokeWidth: 1.8,
+                usesSteppedLine: true, usesGlowingLine: false, usesSmoothCurve: false,
+                areaOpacity: 0.12, pieInnerRadiusRatio: 0.68, pieAngularInset: 1.5,
+                pieCornerRadius: 0, horizontalBarHeight: 14, usesMonochromeInk: false,
+                piePaletteHex: pieHex
+            )
+        case .warmClay:
+            HolmChartVisualStyle(
+                barCornerRadius: 10, barBorderWidth: 0, lineStrokeWidth: 2.4,
+                usesSteppedLine: false, usesGlowingLine: false, usesSmoothCurve: true,
+                areaOpacity: 0.22, pieInnerRadiusRatio: 0.60, pieAngularInset: 2.0,
+                pieCornerRadius: 6, horizontalBarHeight: 18, usesMonochromeInk: false,
                 piePaletteHex: pieHex
             )
         }

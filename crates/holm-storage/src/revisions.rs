@@ -48,10 +48,15 @@ impl HolmStorage {
         }
 
         let schema_rev: i64 = 1;
+        let next_sort_order: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM islands",
+            [],
+            |row| row.get(0),
+        )?;
         tx.execute(
-            "INSERT INTO islands (island_id, name, head_rev_id, created_at, updated_at, archived_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
-            params![island_id, name, rev_id, now_ms, now_ms],
+            "INSERT INTO islands (island_id, name, head_rev_id, created_at, updated_at, archived_at, sort_order)
+             VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6)",
+            params![island_id, name, rev_id, now_ms, now_ms, next_sort_order],
         )?;
 
         tx.execute(
@@ -297,19 +302,64 @@ impl HolmStorage {
         })
     }
 
-    /// List all active (non-archived) islands ordered by `updated_at DESC, island_id ASC`.
+    /// List all active (non-archived) islands ordered by `sort_order ASC, created_at ASC, island_id ASC`.
     pub fn list_islands(&self) -> Result<Vec<IslandRow>> {
         let inner = self.lock_inner()?;
         let mut stmt = inner.conn.prepare(
             "SELECT island_id, name, head_rev_id, created_at, updated_at, archived_at
              FROM islands
              WHERE archived_at IS NULL
-             ORDER BY updated_at DESC, island_id ASC",
+             ORDER BY sort_order ASC, created_at ASC, island_id ASC",
         )?;
         let rows = stmt
             .query_map([], map_island_row)?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         Ok(rows)
+    }
+
+    /// Atomically persist a user-defined island order into `islands.sort_order`.
+    ///
+    /// Unknown or archived IDs are ignored safely. Any existing islands omitted from
+    /// `ordered_island_ids` keep their relative current order after the explicitly listed ones.
+    pub fn reorder_islands(&self, ordered_island_ids: &[String]) -> Result<()> {
+        let mut inner = self.lock_inner()?;
+        let tx = inner.conn.transaction()?;
+
+        let current_ids: Vec<String> = {
+            let mut stmt = tx.prepare(
+                "SELECT island_id FROM islands ORDER BY sort_order ASC, created_at ASC, island_id ASC",
+            )?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            rows
+        };
+
+        let existing: std::collections::HashSet<&str> =
+            current_ids.iter().map(String::as_str).collect();
+        let mut seen = std::collections::HashSet::new();
+        let mut final_order = Vec::with_capacity(current_ids.len());
+
+        for id in ordered_island_ids {
+            if existing.contains(id.as_str()) && seen.insert(id.as_str()) {
+                final_order.push(id.as_str());
+            }
+        }
+        for id in &current_ids {
+            if seen.insert(id.as_str()) {
+                final_order.push(id.as_str());
+            }
+        }
+
+        for (idx, island_id) in final_order.iter().enumerate() {
+            tx.execute(
+                "UPDATE islands SET sort_order = ?1 WHERE island_id = ?2",
+                params![idx as i64, island_id],
+            )?;
+        }
+
+        tx.commit()?;
+        Ok(())
     }
 
     /// Count active (`deleted_at IS NULL`) records per `island_id`.
@@ -366,9 +416,21 @@ impl HolmStorage {
     }
 
     /// Permanently delete an island and all of its dependent rows (`revision_branches`, `revisions`,
-    /// `records`, `sync_pending_ops`, `islands`) inside a single atomic transaction, and append an
-    /// `island_delete` tombstone entry to `oplog` for cross-device sync consistency.
+    /// `records`, `sync_pending_ops`, `attachment_refs`, unreferenced `media_attachments`, `islands`)
+    /// inside a single atomic transaction, and append an `island_delete` tombstone entry to `oplog`.
     pub fn delete_island(&self, island_id: &str, now_ms: i64) -> Result<()> {
+        let _ = self.delete_island_with_orphans(island_id, now_ms)?;
+        Ok(())
+    }
+
+    /// Permanently delete an island inside a single atomic transaction and return any local media
+    /// attachment paths that became unreferenced. Callers MUST unlink `orphan_paths` only **after**
+    /// this call returns `Ok` (i.e. after transaction commit).
+    pub fn delete_island_with_orphans(
+        &self,
+        island_id: &str,
+        now_ms: i64,
+    ) -> Result<crate::attachments_v5::DeleteIslandOutcome> {
         if island_id.trim().is_empty() {
             return Err(StorageError::InvalidArgument(
                 "island_id must not be empty".to_string(),
@@ -392,7 +454,7 @@ impl HolmStorage {
             return Err(StorageError::IslandNotFound(island_id.to_string()));
         }
 
-        // Delete in FK-safe order (revision_branches -> revisions -> records -> sync_pending_ops -> islands).
+        // Delete in FK-safe order (revision_branches -> revisions -> records -> sync_pending_ops -> attachment_refs/media -> islands).
         // Also match any branch referencing a revision belonging to this island for defensive safety.
         tx.execute(
             "DELETE FROM revision_branches
@@ -424,6 +486,8 @@ impl HolmStorage {
             "DELETE FROM island_reminder_prefs WHERE scope_id = ?1",
             params![island_id],
         )?;
+        let orphan_paths =
+            crate::attachments_v5::collect_and_delete_island_attachments_conn(&tx, island_id)?;
         tx.execute(
             "DELETE FROM islands WHERE island_id = ?1",
             params![island_id],
@@ -448,7 +512,10 @@ impl HolmStorage {
         )?;
 
         tx.commit()?;
-        Ok(())
+        Ok(crate::attachments_v5::DeleteIslandOutcome {
+            deleted: true,
+            orphan_paths,
+        })
     }
 
     /// Fetch the current head revision of an island.

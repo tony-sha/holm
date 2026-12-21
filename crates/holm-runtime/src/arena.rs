@@ -6,8 +6,8 @@ use holm_expr::{
 };
 use holm_ir::{
     ActionBinding, ButtonStyle, ChartType, ConfirmSpec, DesktopColumn, DesktopLayout, FieldType,
-    FormMode, HolmValue, IrDiff, IslandIr, NodeDiffKind, StackAlignment, TextStyle, ThresholdLine,
-    Tone, ViewNode, ViewNodeKind,
+    FormMode, HolmValue, IrDiff, IslandIr, NodeDiffKind, PickerStyle, StackAlignment, TextStyle,
+    ThresholdLine, TimerMode, Tone, ViewNode, ViewNodeKind,
 };
 use holm_storage::HolmStorage;
 use serde::{Deserialize, Serialize};
@@ -54,6 +54,98 @@ pub struct ResolvedSegmentedOption {
     pub value: String,
     pub label: String,
     pub icon: Option<String>,
+}
+
+/// Pre-aggregated date bucket cell for [`FlatNodeKind::HeatmapGrid`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HeatmapCell {
+    pub date_iso: String,
+    pub count: u32,
+    pub value: f64,
+    pub level: u8,
+}
+
+/// Flat timeline entry for [`FlatNodeKind::Timeline`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TimelineEntry {
+    pub record_id: String,
+    pub date_label: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub badge: Option<String>,
+    pub attachment_id: Option<String>,
+    pub on_tap: Option<ResolvedActionBinding>,
+}
+
+/// Flat cover shelf item for [`FlatNodeKind::CoverShelf`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CoverItem {
+    pub record_id: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub cover_attachment_id: Option<String>,
+    pub cover_seed: String,
+    pub badge: Option<String>,
+    pub progress: Option<f64>,
+    pub on_tap: Option<ResolvedActionBinding>,
+}
+
+/// Flat column header metadata for [`FlatNodeKind::KanbanBoard`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanbanColumnMeta {
+    pub key: String,
+    pub label: String,
+    pub count: u32,
+}
+
+/// Flat board card item for [`FlatNodeKind::KanbanBoard`] (no nested `Vec<Vec<T>>`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KanbanItem {
+    pub column_key: String,
+    pub record_id: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub trailing: Option<String>,
+    pub on_tap: Option<ResolvedActionBinding>,
+}
+
+/// Normalized 2D scatter point for [`FlatNodeKind::QuadrantBoard`] (`x_norm`, `y_norm` in `[0.0, 1.0]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QuadrantPoint {
+    pub record_id: String,
+    pub label: String,
+    pub x_norm: f64,
+    pub y_norm: f64,
+    pub raw_x: f64,
+    pub raw_y: f64,
+    pub on_tap: Option<ResolvedActionBinding>,
+}
+
+/// Individual stamp cell for [`FlatNodeKind::StampGrid`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StampCell {
+    pub date_iso: String,
+    pub stamped: bool,
+    pub label: String,
+}
+
+/// Candidate item for [`FlatNodeKind::RandomPicker`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PickerCandidate {
+    pub id: String,
+    pub label: String,
+    pub value: String,
+}
+
+/// Flat gallery media item for [`FlatNodeKind::MediaGallery`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MediaGalleryItem {
+    pub record_id: String,
+    pub attachment_id: Option<String>,
+    pub caption: Option<String>,
+    pub date_label: Option<String>,
+    pub has_thumb: bool,
+    pub on_tap: Option<ResolvedActionBinding>,
 }
 
 /// Resolved, FFI-friendly node kind with zero `serde_json::Value` and zero recursion.
@@ -182,6 +274,72 @@ pub enum FlatNodeKind {
         min: Option<f64>,
         max: Option<f64>,
         enum_values: Option<Vec<String>>,
+    },
+    // --- v0.4.0 WS-B/C/D: 9 Creative Primitives (strictly flat, Kotlin/Swift-safe) ---
+    HeatmapGrid {
+        title: Option<String>,
+        days: u32,
+        scale_max: f64,
+        tone: Option<Tone>,
+        cells: Vec<HeatmapCell>,
+        on_day_tap: Option<ResolvedActionBinding>,
+    },
+    LiveTimer {
+        title: Option<String>,
+        mode: TimerMode,
+        default_seconds: u32,
+        preset_seconds: Vec<u32>,
+        tone: Option<Tone>,
+        on_complete: Option<ResolvedActionBinding>,
+    },
+    Timeline {
+        date_field: String,
+        tone: Option<Tone>,
+        is_empty: bool,
+        entries: Vec<TimelineEntry>,
+    },
+    CoverShelf {
+        columns: u8,
+        tone: Option<Tone>,
+        is_empty: bool,
+        items: Vec<CoverItem>,
+    },
+    KanbanBoard {
+        group_field: String,
+        tone: Option<Tone>,
+        columns: Vec<KanbanColumnMeta>,
+        items: Vec<KanbanItem>,
+        on_move: ResolvedActionBinding,
+    },
+    QuadrantBoard {
+        label: String,
+        quadrant_labels: Vec<String>,
+        tone: Option<Tone>,
+        points: Vec<QuadrantPoint>,
+    },
+    StampGrid {
+        title: Option<String>,
+        target_count: u32,
+        current_streak: u32,
+        longest_streak: u32,
+        stamp_icon: String,
+        tone: Option<Tone>,
+        cells: Vec<StampCell>,
+        on_stamp: Option<ResolvedActionBinding>,
+    },
+    RandomPicker {
+        title: Option<String>,
+        button_label: String,
+        style: PickerStyle,
+        tone: Option<Tone>,
+        candidates: Vec<PickerCandidate>,
+        on_pick: Option<ResolvedActionBinding>,
+    },
+    MediaGallery {
+        columns: u8,
+        is_empty: bool,
+        items: Vec<MediaGalleryItem>,
+        on_add: Option<ResolvedActionBinding>,
     },
     ErrorPlaceholder {
         code: String,
@@ -1543,6 +1701,637 @@ impl<'a> ArenaBuilder<'a> {
                     Vec::new(),
                 )
             }
+            // --- v0.4.0 Phase-0 minimal baseline resolution for the 9 creative primitives ---
+            ViewNodeKind::HeatmapGrid {
+                data,
+                date_field,
+                value_field,
+                scale_max,
+                days,
+                title,
+                tone,
+                on_day_tap,
+            } => {
+                let rows = parse_query_data_ref(data)
+                    .and_then(|qid| self.evaluated.rows(qid))
+                    .map(<[_]>::to_vec)
+                    .unwrap_or_default();
+                let res_title = self.eval_opt_tmpl(title.as_deref(), ctx).ok().flatten();
+                let resolved_tap = on_day_tap
+                    .as_ref()
+                    .and_then(|b| self.resolve_binding(b, ctx).ok());
+                let mut buckets: BTreeMap<String, (u32, f64)> = BTreeMap::new();
+                for row in &rows {
+                    let key = row
+                        .get(date_field)
+                        .map(holm_value_to_date_iso)
+                        .unwrap_or_default();
+                    if key.is_empty() {
+                        continue;
+                    }
+                    let val = value_field
+                        .as_deref()
+                        .and_then(|f| row.get(f))
+                        .and_then(holm_value_to_finite_f64)
+                        .unwrap_or(1.0);
+                    let entry = buckets.entry(key).or_insert((0, 0.0));
+                    entry.0 = entry.0.saturating_add(1);
+                    entry.1 += val;
+                }
+                let max_val = scale_max
+                    .filter(|v| v.is_finite() && *v > 0.0)
+                    .unwrap_or_else(|| {
+                        buckets
+                            .values()
+                            .map(|(_, v)| *v)
+                            .fold(0.0_f64, f64::max)
+                            .max(1.0)
+                    });
+                let cells = buckets
+                    .into_iter()
+                    .map(|(date_iso, (count, value))| {
+                        let ratio = (value / max_val).clamp(0.0, 1.0);
+                        let level = if value <= 0.0 {
+                            0
+                        } else {
+                            ((ratio * 4.0).ceil() as u8).clamp(1, 4)
+                        };
+                        HeatmapCell {
+                            date_iso,
+                            count,
+                            value,
+                            level,
+                        }
+                    })
+                    .collect();
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::HeatmapGrid {
+                        title: res_title,
+                        days: days.unwrap_or(90).clamp(1, 366),
+                        scale_max: max_val,
+                        tone: *tone,
+                        cells,
+                        on_day_tap: resolved_tap,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::LiveTimer {
+                title,
+                mode,
+                default_seconds,
+                preset_seconds,
+                tone,
+                on_complete,
+            } => {
+                let res_title = self.eval_opt_tmpl(title.as_deref(), ctx).ok().flatten();
+                let resolved_complete = on_complete
+                    .as_ref()
+                    .and_then(|b| self.resolve_binding(b, ctx).ok());
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::LiveTimer {
+                        title: res_title,
+                        mode: *mode,
+                        default_seconds: (*default_seconds).clamp(1, 14_400),
+                        preset_seconds: preset_seconds
+                            .clone()
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter(|s| (1..=14_400).contains(s))
+                            .collect(),
+                        tone: *tone,
+                        on_complete: resolved_complete,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::Timeline {
+                data,
+                date_field,
+                title,
+                subtitle,
+                badge,
+                media_field,
+                tone,
+                on_tap,
+                empty_state,
+            } => {
+                let rows = parse_query_data_ref(data)
+                    .and_then(|qid| self.evaluated.rows(qid))
+                    .map(<[_]>::to_vec)
+                    .unwrap_or_default();
+                let mut entries = Vec::with_capacity(rows.len());
+                for (idx, row) in rows.iter().enumerate() {
+                    let mut item_ctx = ctx.clone();
+                    if let Ok(fields) = holm_map_to_expr(row) {
+                        item_ctx.fields = fields;
+                    }
+                    let record_id = derive_row_key(row, idx);
+                    let date_label = row
+                        .get(date_field)
+                        .map(holm_value_to_date_iso)
+                        .unwrap_or_default();
+                    let res_title = self
+                        .eval_tmpl(title, &item_ctx)
+                        .unwrap_or_else(|_| title.clone());
+                    let res_sub = self
+                        .eval_opt_tmpl(subtitle.as_deref(), &item_ctx)
+                        .ok()
+                        .flatten();
+                    let res_badge = self
+                        .eval_opt_tmpl(badge.as_deref(), &item_ctx)
+                        .ok()
+                        .flatten();
+                    let attachment_id = media_field
+                        .as_deref()
+                        .and_then(|f| row.get(f))
+                        .and_then(holm_value_to_valid_attachment_id);
+                    let resolved_tap = on_tap
+                        .as_ref()
+                        .and_then(|b| self.resolve_binding(b, &item_ctx).ok());
+                    entries.push(TimelineEntry {
+                        record_id,
+                        date_label,
+                        title: res_title,
+                        subtitle: res_sub,
+                        badge: res_badge,
+                        attachment_id,
+                        on_tap: resolved_tap,
+                    });
+                }
+                let is_empty = entries.is_empty();
+                let children = if is_empty {
+                    empty_state
+                        .as_ref()
+                        .map(|e| vec![self.build_node(e, ctx, None, None)])
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::Timeline {
+                        date_field: date_field.clone(),
+                        tone: *tone,
+                        is_empty,
+                        entries,
+                    },
+                    children,
+                )
+            }
+            ViewNodeKind::CoverShelf {
+                data,
+                title,
+                subtitle,
+                cover_field,
+                badge,
+                progress,
+                columns,
+                tone,
+                on_tap,
+                empty_state,
+            } => {
+                let rows = parse_query_data_ref(data)
+                    .and_then(|qid| self.evaluated.rows(qid))
+                    .map(<[_]>::to_vec)
+                    .unwrap_or_default();
+                let mut items = Vec::with_capacity(rows.len());
+                for (idx, row) in rows.iter().enumerate() {
+                    let mut item_ctx = ctx.clone();
+                    if let Ok(fields) = holm_map_to_expr(row) {
+                        item_ctx.fields = fields;
+                    }
+                    let record_id = derive_row_key(row, idx);
+                    let res_title = self
+                        .eval_tmpl(title, &item_ctx)
+                        .unwrap_or_else(|_| title.clone());
+                    let res_sub = self
+                        .eval_opt_tmpl(subtitle.as_deref(), &item_ctx)
+                        .ok()
+                        .flatten();
+                    let res_badge = self
+                        .eval_opt_tmpl(badge.as_deref(), &item_ctx)
+                        .ok()
+                        .flatten();
+                    let res_progress = progress
+                        .as_deref()
+                        .and_then(|p| self.eval_opt_progress(p, &item_ctx).ok())
+                        .map(|v| v.clamp(0.0, 1.0));
+                    let cover_attachment_id = cover_field
+                        .as_deref()
+                        .and_then(|f| row.get(f))
+                        .and_then(holm_value_to_valid_attachment_id);
+                    let cover_seed =
+                        format!("{}:{}", res_title, res_sub.as_deref().unwrap_or_default());
+                    let resolved_tap = on_tap
+                        .as_ref()
+                        .and_then(|b| self.resolve_binding(b, &item_ctx).ok());
+                    items.push(CoverItem {
+                        record_id,
+                        title: res_title,
+                        subtitle: res_sub,
+                        cover_attachment_id,
+                        cover_seed,
+                        badge: res_badge,
+                        progress: res_progress,
+                        on_tap: resolved_tap,
+                    });
+                }
+                let is_empty = items.is_empty();
+                let children = if is_empty {
+                    empty_state
+                        .as_ref()
+                        .map(|e| vec![self.build_node(e, ctx, None, None)])
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::CoverShelf {
+                        columns: columns.unwrap_or(3).clamp(2, 5),
+                        tone: *tone,
+                        is_empty,
+                        items,
+                    },
+                    children,
+                )
+            }
+            ViewNodeKind::KanbanBoard {
+                data,
+                group_field,
+                title,
+                subtitle,
+                trailing,
+                tone,
+                on_move,
+                on_tap,
+            } => {
+                let rows = parse_query_data_ref(data)
+                    .and_then(|qid| self.evaluated.rows(qid))
+                    .map(<[_]>::to_vec)
+                    .unwrap_or_default();
+                let mut col_counts: BTreeMap<String, u32> = BTreeMap::new();
+                let mut items = Vec::with_capacity(rows.len());
+                for (idx, row) in rows.iter().enumerate() {
+                    let mut item_ctx = ctx.clone();
+                    if let Ok(fields) = holm_map_to_expr(row) {
+                        item_ctx.fields = fields;
+                    }
+                    let column_key = row
+                        .get(group_field)
+                        .map(holm_value_to_display_str)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| "default".to_string());
+                    *col_counts.entry(column_key.clone()).or_insert(0) += 1;
+                    let record_id = derive_row_key(row, idx);
+                    let res_title = self
+                        .eval_tmpl(title, &item_ctx)
+                        .unwrap_or_else(|_| title.clone());
+                    let res_sub = self
+                        .eval_opt_tmpl(subtitle.as_deref(), &item_ctx)
+                        .ok()
+                        .flatten();
+                    let res_trailing = self
+                        .eval_opt_tmpl(trailing.as_deref(), &item_ctx)
+                        .ok()
+                        .flatten();
+                    let resolved_tap = on_tap
+                        .as_ref()
+                        .and_then(|b| self.resolve_binding(b, &item_ctx).ok());
+                    items.push(KanbanItem {
+                        column_key,
+                        record_id,
+                        title: res_title,
+                        subtitle: res_sub,
+                        trailing: res_trailing,
+                        on_tap: resolved_tap,
+                    });
+                }
+                let columns = col_counts
+                    .into_iter()
+                    .map(|(key, count)| KanbanColumnMeta {
+                        label: key.clone(),
+                        key,
+                        count,
+                    })
+                    .collect();
+                let resolved_move =
+                    self.resolve_binding(on_move, ctx)
+                        .unwrap_or_else(|_| ResolvedActionBinding {
+                            action: on_move.action.clone(),
+                            params: BTreeMap::new(),
+                            confirm: None,
+                        });
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::KanbanBoard {
+                        group_field: group_field.clone(),
+                        tone: *tone,
+                        columns,
+                        items,
+                        on_move: resolved_move,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::QuadrantBoard {
+                data,
+                x_field,
+                y_field,
+                label,
+                x_min,
+                x_max,
+                y_min,
+                y_max,
+                quadrant_labels,
+                tone,
+                on_tap,
+            } => {
+                let rows = parse_query_data_ref(data)
+                    .and_then(|qid| self.evaluated.rows(qid))
+                    .map(<[_]>::to_vec)
+                    .unwrap_or_default();
+                let mut raw_points = Vec::with_capacity(rows.len());
+                for (idx, row) in rows.iter().enumerate() {
+                    let Some(rx) = row.get(x_field).and_then(holm_value_to_finite_f64) else {
+                        continue;
+                    };
+                    let Some(ry) = row.get(y_field).and_then(holm_value_to_finite_f64) else {
+                        continue;
+                    };
+                    let mut item_ctx = ctx.clone();
+                    if let Ok(fields) = holm_map_to_expr(row) {
+                        item_ctx.fields = fields;
+                    }
+                    let record_id = derive_row_key(row, idx);
+                    let res_label = self
+                        .eval_tmpl(label, &item_ctx)
+                        .unwrap_or_else(|_| label.clone());
+                    let resolved_tap = on_tap
+                        .as_ref()
+                        .and_then(|b| self.resolve_binding(b, &item_ctx).ok());
+                    raw_points.push((record_id, res_label, rx, ry, resolved_tap));
+                }
+                let xlo = x_min.filter(|v| v.is_finite()).unwrap_or_else(|| {
+                    raw_points.iter().map(|p| p.2).fold(f64::INFINITY, f64::min)
+                });
+                let xhi = x_max.filter(|v| v.is_finite()).unwrap_or_else(|| {
+                    raw_points
+                        .iter()
+                        .map(|p| p.2)
+                        .fold(f64::NEG_INFINITY, f64::max)
+                });
+                let ylo = y_min.filter(|v| v.is_finite()).unwrap_or_else(|| {
+                    raw_points.iter().map(|p| p.3).fold(f64::INFINITY, f64::min)
+                });
+                let yhi = y_max.filter(|v| v.is_finite()).unwrap_or_else(|| {
+                    raw_points
+                        .iter()
+                        .map(|p| p.3)
+                        .fold(f64::NEG_INFINITY, f64::max)
+                });
+                let norm = |v: f64, lo: f64, hi: f64| -> f64 {
+                    if !lo.is_finite() || !hi.is_finite() || (hi - lo).abs() < f64::EPSILON {
+                        0.5
+                    } else {
+                        ((v - lo) / (hi - lo)).clamp(0.0, 1.0)
+                    }
+                };
+                let points = raw_points
+                    .into_iter()
+                    .map(
+                        |(record_id, pt_label, rx, ry, resolved_tap)| QuadrantPoint {
+                            record_id,
+                            label: pt_label,
+                            x_norm: norm(rx, xlo, xhi),
+                            y_norm: norm(ry, ylo, yhi),
+                            raw_x: rx,
+                            raw_y: ry,
+                            on_tap: resolved_tap,
+                        },
+                    )
+                    .collect();
+                let res_label = self.eval_tmpl(label, ctx).unwrap_or_else(|_| label.clone());
+                let qlabels = quadrant_labels
+                    .clone()
+                    .filter(|v| v.len() == 4)
+                    .unwrap_or_else(|| {
+                        vec![
+                            "Q1".to_string(),
+                            "Q2".to_string(),
+                            "Q3".to_string(),
+                            "Q4".to_string(),
+                        ]
+                    });
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::QuadrantBoard {
+                        label: res_label,
+                        quadrant_labels: qlabels,
+                        tone: *tone,
+                        points,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::StampGrid {
+                data,
+                date_field,
+                title,
+                target_count,
+                stamp_icon,
+                tone,
+                on_stamp,
+            } => {
+                let rows = parse_query_data_ref(data)
+                    .and_then(|qid| self.evaluated.rows(qid))
+                    .map(<[_]>::to_vec)
+                    .unwrap_or_default();
+                let res_title = self.eval_opt_tmpl(title.as_deref(), ctx).ok().flatten();
+                let resolved_stamp = on_stamp
+                    .as_ref()
+                    .and_then(|b| self.resolve_binding(b, ctx).ok());
+                let mut stamped_dates: std::collections::BTreeSet<String> =
+                    std::collections::BTreeSet::new();
+                for row in &rows {
+                    if let Some(d) = row.get(date_field).map(holm_value_to_date_iso) {
+                        if !d.is_empty() {
+                            stamped_dates.insert(d);
+                        }
+                    }
+                }
+                let cells: Vec<StampCell> = stamped_dates
+                    .iter()
+                    .map(|d| StampCell {
+                        date_iso: d.clone(),
+                        stamped: true,
+                        label: d.clone(),
+                    })
+                    .collect();
+                let count = cells.len() as u32;
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::StampGrid {
+                        title: res_title,
+                        target_count: target_count.unwrap_or(30).clamp(1, 366),
+                        current_streak: count,
+                        longest_streak: count,
+                        stamp_icon: stamp_icon
+                            .clone()
+                            .unwrap_or_else(|| "seal.fill".to_string()),
+                        tone: *tone,
+                        cells,
+                        on_stamp: resolved_stamp,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::RandomPicker {
+                data,
+                options,
+                label_field,
+                title,
+                button_label,
+                style,
+                tone,
+                on_pick,
+            } => {
+                let res_title = self.eval_opt_tmpl(title.as_deref(), ctx).ok().flatten();
+                let res_btn = self
+                    .eval_opt_tmpl(button_label.as_deref(), ctx)
+                    .ok()
+                    .flatten()
+                    .unwrap_or_else(|| "抽一个".to_string());
+                let resolved_pick = on_pick
+                    .as_ref()
+                    .and_then(|b| self.resolve_binding(b, ctx).ok());
+                let candidates: Vec<PickerCandidate> = if let Some(opts) = options {
+                    opts.iter()
+                        .take(64)
+                        .enumerate()
+                        .map(|(i, s)| PickerCandidate {
+                            id: format!("opt_{i}"),
+                            label: s.clone(),
+                            value: s.clone(),
+                        })
+                        .collect()
+                } else if let Some(data_ref) = data {
+                    let rows = parse_query_data_ref(data_ref)
+                        .and_then(|qid| self.evaluated.rows(qid))
+                        .map(<[_]>::to_vec)
+                        .unwrap_or_default();
+                    rows.iter()
+                        .take(64)
+                        .enumerate()
+                        .map(|(i, row)| {
+                            let val = label_field
+                                .as_deref()
+                                .and_then(|f| row.get(f))
+                                .map(holm_value_to_display_str)
+                                .unwrap_or_else(|| format!("#{}", i + 1));
+                            PickerCandidate {
+                                id: derive_row_key(row, i),
+                                label: val.clone(),
+                                value: val,
+                            }
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::RandomPicker {
+                        title: res_title,
+                        button_label: res_btn,
+                        style: style.unwrap_or(PickerStyle::Wheel),
+                        tone: *tone,
+                        candidates,
+                        on_pick: resolved_pick,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::MediaGallery {
+                data,
+                media_field,
+                caption,
+                date_field,
+                columns,
+                on_tap,
+                on_add,
+                empty_state,
+            } => {
+                let rows = parse_query_data_ref(data)
+                    .and_then(|qid| self.evaluated.rows(qid))
+                    .map(<[_]>::to_vec)
+                    .unwrap_or_default();
+                let mut items = Vec::with_capacity(rows.len());
+                for (idx, row) in rows.iter().enumerate() {
+                    let mut item_ctx = ctx.clone();
+                    if let Ok(fields) = holm_map_to_expr(row) {
+                        item_ctx.fields = fields;
+                    }
+                    let record_id = derive_row_key(row, idx);
+                    let attachment_id = row
+                        .get(media_field)
+                        .and_then(holm_value_to_valid_attachment_id);
+                    let res_caption = self
+                        .eval_opt_tmpl(caption.as_deref(), &item_ctx)
+                        .ok()
+                        .flatten();
+                    let date_label = date_field
+                        .as_deref()
+                        .and_then(|f| row.get(f))
+                        .map(holm_value_to_date_iso)
+                        .filter(|s| !s.is_empty());
+                    let resolved_tap = on_tap
+                        .as_ref()
+                        .and_then(|b| self.resolve_binding(b, &item_ctx).ok());
+                    items.push(MediaGalleryItem {
+                        record_id,
+                        attachment_id,
+                        caption: res_caption,
+                        date_label,
+                        has_thumb: false,
+                        on_tap: resolved_tap,
+                    });
+                }
+                let is_empty = items.is_empty();
+                let children = if is_empty {
+                    empty_state
+                        .as_ref()
+                        .map(|e| vec![self.build_node(e, ctx, None, None)])
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                let resolved_add = on_add
+                    .as_ref()
+                    .and_then(|b| self.resolve_binding(b, ctx).ok());
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::MediaGallery {
+                        columns: columns.unwrap_or(3).clamp(2, 4),
+                        is_empty,
+                        items,
+                        on_add: resolved_add,
+                    },
+                    children,
+                )
+            }
         }
     }
 
@@ -1651,6 +2440,51 @@ fn parse_expr_or_prefixed(input: &str) -> Result<Expr, ExprError> {
     match parse_prefixed_expr(input)? {
         Some(expr) => Ok(expr),
         None => parse_expr(input),
+    }
+}
+
+fn holm_value_to_date_iso(val: &HolmValue) -> String {
+    match val {
+        HolmValue::TimestampMs(ms) => chrono::DateTime::from_timestamp_millis(*ms)
+            .map(|dt| dt.format("%Y-%m-%d").to_string())
+            .unwrap_or_default(),
+        HolmValue::Text(s) => {
+            if s.len() >= 10 {
+                s[..10].to_string()
+            } else {
+                s.clone()
+            }
+        }
+        _ => String::new(),
+    }
+}
+
+fn holm_value_to_finite_f64(val: &HolmValue) -> Option<f64> {
+    match val {
+        HolmValue::Int(i) => Some(*i as f64),
+        HolmValue::Float(f) if f.is_finite() => Some(*f),
+        HolmValue::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
+        _ => None,
+    }
+}
+
+fn holm_value_to_display_str(val: &HolmValue) -> String {
+    match val {
+        HolmValue::Null => String::new(),
+        HolmValue::Text(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn holm_value_to_valid_attachment_id(val: &HolmValue) -> Option<String> {
+    let s = val.as_str()?.trim();
+    if s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        Some(s.to_string())
+    } else {
+        None
     }
 }
 

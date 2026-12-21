@@ -1,0 +1,687 @@
+//! Local-only content-addressed media attachments (SQLite Schema v5) and delayed tombstone GC.
+//!
+//! Security & privacy invariants (Design v2 §2.3 & §3.2):
+//! - `media_attachments` and `attachment_refs` are strictly local-only and never enter E2EE sync.
+//! - `attachment_id` is strictly a 64-character lowercase ASCII hex SHA-256 digest (`^[a-f0-9]{64}$`).
+//! - Only magic-byte-sniffed `image/jpeg`, `image/png`, and `image/webp` are accepted (never SVG/GIF/HTML).
+//! - Every filesystem read/write/delete rejects symlinks and enforces canonical containment inside
+//!   `attachments_root`.
+//! - Writes are atomic: temp file -> `sync_all()` -> `rename` -> `INSERT OR IGNORE`.
+//! - `soft_delete_record` retains `attachment_refs` and disk files so 4s Undo Toast, Time Machine
+//!   rollback, and HLC conflict resurrection never lose photos. Only explicit delayed GC (after
+//!   grace period) or `delete_island` (commit-then-unlink) removes files from disk.
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::error::{Result, StorageError};
+use crate::HolmStorage;
+
+/// Maximum accepted raw input byte size before compression (12 MiB).
+pub const MAX_RAW_ATTACHMENT_BYTES: usize = 12 * 1024 * 1024;
+/// Maximum stored main image byte size (1.5 MiB).
+pub const MAX_MAIN_IMAGE_BYTES: usize = 1_572_864;
+/// Maximum stored JPEG thumbnail byte size (120 KiB).
+pub const MAX_THUMB_IMAGE_BYTES: usize = 122_880;
+/// Default grace period before soft-deleted record attachments may be garbage-collected (7 days).
+pub const ATTACHMENT_GC_GRACE_MS: i64 = 7 * 24 * 3600 * 1000;
+/// Age threshold after which orphaned `*.tmp.*` staging files are swept (10 minutes).
+pub const STALE_TMP_FILE_AGE_MS: i64 = 10 * 60 * 1000;
+
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Metadata row stored in `media_attachments`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaAttachmentMeta {
+    pub attachment_id: String,
+    pub mime_type: String,
+    pub byte_size: i64,
+    pub thumb_bytes: i64,
+    pub width: i64,
+    pub height: i64,
+    pub rel_path: String,
+    pub thumb_path: String,
+    pub created_at: i64,
+}
+
+/// Summary returned by [`HolmStorage::gc_orphan_attachments`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentGcReport {
+    pub removed_refs: usize,
+    pub removed_metadata: usize,
+    pub removed_files: usize,
+    pub removed_tmp_files: usize,
+    pub skipped_paths: Vec<String>,
+}
+
+/// Outcome returned by `delete_island_with_orphans` and `delete_island_rows_with_orphans`.
+///
+/// Callers holding `attachments_root` MUST unlink `orphan_paths` only **after** the SQLite
+/// transaction has committed (via [`unlink_safe_paths`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeleteIslandOutcome {
+    pub deleted: bool,
+    pub orphan_paths: Vec<String>,
+}
+
+/// Strictly validates that `id` is a 64-character lowercase ASCII hex SHA-256 string.
+#[must_use]
+pub fn is_valid_attachment_id(id: &str) -> bool {
+    id.len() == 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Computes the canonical lowercase hex SHA-256 attachment ID for raw bytes.
+#[must_use]
+pub fn compute_attachment_id(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+/// Sniffs magic bytes for the strict allowed image MIME whitelist.
+/// Returns `(mime_type, file_extension)`. Rejects SVG, GIF, HTML, and unknown formats.
+#[must_use]
+pub fn sniff_allowed_image_mime(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+    if bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF {
+        return Some(("image/jpeg", "jpg"));
+    }
+    if bytes.len() >= 8 && bytes[..8] == [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] {
+        return Some(("image/png", "png"));
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some(("image/webp", "webp"));
+    }
+    None
+}
+
+/// Builds canonical relative paths `("attachments/<h2>/<id>.<ext>", "attachments/<h2>/<id>.thumb.jpg")`.
+pub fn attachment_rel_paths(attachment_id: &str, ext: &str) -> Result<(String, String)> {
+    if !is_valid_attachment_id(attachment_id) {
+        return Err(StorageError::InvalidArgument(
+            "attachment_id must be 64 lowercase hex characters".to_string(),
+        ));
+    }
+    if !matches!(ext, "jpg" | "png" | "webp") {
+        return Err(StorageError::InvalidArgument(format!(
+            "unsupported attachment extension: {ext}"
+        )));
+    }
+    let shard = &attachment_id[..2];
+    let main_rel = format!("attachments/{shard}/{attachment_id}.{ext}");
+    let thumb_rel = format!("attachments/{shard}/{attachment_id}.thumb.jpg");
+    Ok((main_rel, thumb_rel))
+}
+
+fn validate_rel_path_syntax(rel_path: &str) -> Result<()> {
+    if rel_path.is_empty() || rel_path.contains('\\') || !rel_path.starts_with("attachments/") {
+        return Err(StorageError::InvalidArgument(format!(
+            "invalid attachment relative path: {rel_path}"
+        )));
+    }
+    for comp in Path::new(rel_path).components() {
+        match comp {
+            Component::Normal(_) => {}
+            _ => {
+                return Err(StorageError::InvalidArgument(format!(
+                    "attachment path must not contain traversal or root components: {rel_path}"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Resolves `rel_path` strictly within `attachments_root`, rejecting path traversal and symlinks.
+pub fn resolve_safe_attachment_path(root: &Path, rel_path: &str) -> Result<PathBuf> {
+    validate_rel_path_syntax(rel_path)?;
+    if !root.exists() {
+        fs::create_dir_all(root).map_err(|e| {
+            StorageError::InvalidArgument(format!("failed to create attachments root: {e}"))
+        })?;
+    }
+    let root_meta = fs::symlink_metadata(root).map_err(|e| {
+        StorageError::InvalidArgument(format!("failed to stat attachments root: {e}"))
+    })?;
+    if root_meta.file_type().is_symlink() {
+        return Err(StorageError::InvalidArgument(
+            "attachments root must not be a symlink".to_string(),
+        ));
+    }
+    let canonical_root = fs::canonicalize(root).map_err(|e| {
+        StorageError::InvalidArgument(format!("failed to canonicalize attachments root: {e}"))
+    })?;
+
+    let mut cur = canonical_root.clone();
+    let comps: Vec<Component<'_>> = Path::new(rel_path).components().collect();
+    for (idx, comp) in comps.iter().enumerate() {
+        let Component::Normal(seg) = comp else {
+            return Err(StorageError::InvalidArgument(
+                "invalid path component".to_string(),
+            ));
+        };
+        cur.push(seg);
+        if let Ok(meta) = fs::symlink_metadata(&cur) {
+            if meta.file_type().is_symlink() {
+                return Err(StorageError::InvalidArgument(format!(
+                    "refusing to traverse or operate on symlink: {rel_path}"
+                )));
+            }
+            let is_last = idx + 1 == comps.len();
+            if !is_last && !meta.is_dir() {
+                return Err(StorageError::InvalidArgument(format!(
+                    "expected directory along attachment path: {rel_path}"
+                )));
+            }
+        }
+    }
+
+    if !cur.starts_with(&canonical_root) {
+        return Err(StorageError::InvalidArgument(format!(
+            "attachment path escapes root: {rel_path}"
+        )));
+    }
+    Ok(cur)
+}
+
+/// Atomically writes `bytes` to `target` inside `root` (`tmp -> sync_all -> rename`), refusing symlinks.
+pub fn write_file_atomic(root: &Path, rel_path: &str, bytes: &[u8]) -> Result<PathBuf> {
+    let target = resolve_safe_attachment_path(root, rel_path)?;
+    let parent = target.parent().ok_or_else(|| {
+        StorageError::InvalidArgument("attachment target has no parent directory".to_string())
+    })?;
+    fs::create_dir_all(parent).map_err(|e| {
+        StorageError::InvalidArgument(format!("failed to create attachment shard directory: {e}"))
+    })?;
+    // Re-verify parent containment and non-symlink after creation.
+    let canonical_root = fs::canonicalize(root).map_err(|e| {
+        StorageError::InvalidArgument(format!("failed to canonicalize attachments root: {e}"))
+    })?;
+    let parent_meta = fs::symlink_metadata(parent).map_err(|e| {
+        StorageError::InvalidArgument(format!("failed to stat attachment shard directory: {e}"))
+    })?;
+    if parent_meta.file_type().is_symlink() {
+        return Err(StorageError::InvalidArgument(
+            "attachment shard directory must not be a symlink".to_string(),
+        ));
+    }
+    let canonical_parent = fs::canonicalize(parent).map_err(|e| {
+        StorageError::InvalidArgument(format!("failed to canonicalize shard directory: {e}"))
+    })?;
+    if !canonical_parent.starts_with(&canonical_root) {
+        return Err(StorageError::InvalidArgument(
+            "attachment shard directory escapes root".to_string(),
+        ));
+    }
+
+    let file_name = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| StorageError::InvalidArgument("invalid target file name".to_string()))?;
+    let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = canonical_parent.join(format!("{file_name}.tmp.{}.{seq}", std::process::id()));
+
+    let write_res = (|| -> std::io::Result<()> {
+        let mut f = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        fs::rename(&tmp_path, &target)?;
+        Ok(())
+    })();
+
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(StorageError::InvalidArgument(format!(
+            "failed to atomically write attachment: {err}"
+        )));
+    }
+    Ok(target)
+}
+
+/// Safely unlinks a list of relative attachment paths after a DB transaction commits.
+/// Rejects symlinks and path escapes; returns any paths that failed or were skipped.
+#[must_use]
+pub fn unlink_safe_paths(root: &Path, rel_paths: &[String]) -> Vec<String> {
+    let mut skipped = Vec::new();
+    for rel in rel_paths {
+        match resolve_safe_attachment_path(root, rel) {
+            Ok(path) => match fs::symlink_metadata(&path) {
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    skipped.push(rel.clone());
+                }
+                Ok(meta) if meta.is_file() => {
+                    if fs::remove_file(&path).is_err() {
+                        skipped.push(rel.clone());
+                    }
+                }
+                Ok(_) => skipped.push(rel.clone()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => skipped.push(rel.clone()),
+            },
+            Err(_) => skipped.push(rel.clone()),
+        }
+    }
+    skipped
+}
+
+/// Removes `attachment_refs` owned by `island_id` and deletes any `media_attachments` rows that
+/// become unreferenced. Must be executed inside the same SQLite transaction as `DELETE FROM islands`.
+///
+/// Returns relative file paths to be unlinked **after** the transaction commits.
+pub(crate) fn collect_and_delete_island_attachments_conn(
+    conn: &Connection,
+    island_id: &str,
+) -> Result<Vec<String>> {
+    let candidate_ids: Vec<String> = {
+        let mut stmt = conn
+            .prepare("SELECT DISTINCT attachment_id FROM attachment_refs WHERE island_id = ?1")?;
+        let rows = stmt
+            .query_map(params![island_id], |row| row.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        rows
+    };
+
+    if candidate_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    conn.execute(
+        "DELETE FROM attachment_refs WHERE island_id = ?1",
+        params![island_id],
+    )?;
+
+    let mut orphan_paths = Vec::new();
+    for att_id in candidate_ids {
+        let still_ref: bool = conn
+            .query_row(
+                "SELECT 1 FROM attachment_refs WHERE attachment_id = ?1 LIMIT 1",
+                params![&att_id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if !still_ref {
+            if let Some((rel_path, thumb_path)) = conn
+                .query_row(
+                    "SELECT rel_path, thumb_path FROM media_attachments WHERE attachment_id = ?1",
+                    params![&att_id],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .optional()?
+            {
+                orphan_paths.push(rel_path);
+                orphan_paths.push(thumb_path);
+                conn.execute(
+                    "DELETE FROM media_attachments WHERE attachment_id = ?1",
+                    params![&att_id],
+                )?;
+            }
+        }
+    }
+    Ok(orphan_paths)
+}
+
+fn map_media_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MediaAttachmentMeta> {
+    Ok(MediaAttachmentMeta {
+        attachment_id: row.get(0)?,
+        mime_type: row.get(1)?,
+        byte_size: row.get(2)?,
+        thumb_bytes: row.get(3)?,
+        width: row.get(4)?,
+        height: row.get(5)?,
+        rel_path: row.get(6)?,
+        thumb_path: row.get(7)?,
+        created_at: row.get(8)?,
+    })
+}
+
+fn sweep_stale_tmp_files(root: &Path, now_ms: i64) -> usize {
+    let base = root.join("attachments");
+    if !base.is_dir() {
+        return 0;
+    }
+    if let Ok(meta) = fs::symlink_metadata(&base) {
+        if meta.file_type().is_symlink() {
+            return 0;
+        }
+    }
+    let mut removed = 0;
+    let Ok(shards) = fs::read_dir(&base) else {
+        return 0;
+    };
+    for shard in shards.flatten() {
+        let shard_path = shard.path();
+        let Ok(shard_meta) = fs::symlink_metadata(&shard_path) else {
+            continue;
+        };
+        if shard_meta.file_type().is_symlink() || !shard_meta.is_dir() {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&shard_path) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !name.contains(".tmp.") {
+                continue;
+            }
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                continue;
+            }
+            let modified_ms = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or_else(|| {
+                    SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map(|d| d.as_millis() as i64)
+                        .unwrap_or(0)
+                });
+            if now_ms.saturating_sub(modified_ms) >= STALE_TMP_FILE_AGE_MS
+                && fs::remove_file(&path).is_ok()
+            {
+                removed += 1;
+            }
+        }
+    }
+    removed
+}
+
+impl HolmStorage {
+    /// Atomically validates, writes to disk (`tmp -> fsync -> rename`), and indexes a local media
+    /// attachment in `media_attachments`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn store_media_attachment_files(
+        &self,
+        root: &Path,
+        main_bytes: &[u8],
+        thumb_bytes: &[u8],
+        width: u32,
+        height: u32,
+        now_ms: i64,
+    ) -> Result<MediaAttachmentMeta> {
+        if main_bytes.is_empty() || main_bytes.len() > MAX_MAIN_IMAGE_BYTES {
+            return Err(StorageError::InvalidArgument(format!(
+                "main attachment size {} out of bounds (1..={MAX_MAIN_IMAGE_BYTES})",
+                main_bytes.len()
+            )));
+        }
+        if thumb_bytes.is_empty() || thumb_bytes.len() > MAX_THUMB_IMAGE_BYTES {
+            return Err(StorageError::InvalidArgument(format!(
+                "thumbnail size {} out of bounds (1..={MAX_THUMB_IMAGE_BYTES})",
+                thumb_bytes.len()
+            )));
+        }
+        let (mime_type, ext) = sniff_allowed_image_mime(main_bytes).ok_or_else(|| {
+            StorageError::InvalidArgument(
+                "unsupported main attachment format (only JPEG/PNG/WebP allowed)".to_string(),
+            )
+        })?;
+        let Some(("image/jpeg", _)) = sniff_allowed_image_mime(thumb_bytes) else {
+            return Err(StorageError::InvalidArgument(
+                "thumbnail must be a valid JPEG image".to_string(),
+            ));
+        };
+
+        let attachment_id = compute_attachment_id(main_bytes);
+        let (rel_path, thumb_path) = attachment_rel_paths(&attachment_id, ext)?;
+
+        write_file_atomic(root, &rel_path, main_bytes)?;
+        write_file_atomic(root, &thumb_path, thumb_bytes)?;
+
+        let meta = MediaAttachmentMeta {
+            attachment_id,
+            mime_type: mime_type.to_string(),
+            byte_size: main_bytes.len() as i64,
+            thumb_bytes: thumb_bytes.len() as i64,
+            width: i64::from(width),
+            height: i64::from(height),
+            rel_path,
+            thumb_path,
+            created_at: now_ms,
+        };
+        self.upsert_media_attachment(&meta)?;
+        Ok(meta)
+    }
+
+    /// Inserts or ignores a `media_attachments` metadata row.
+    pub fn upsert_media_attachment(&self, meta: &MediaAttachmentMeta) -> Result<()> {
+        if !is_valid_attachment_id(&meta.attachment_id) {
+            return Err(StorageError::InvalidArgument(
+                "attachment_id must be 64 lowercase hex characters".to_string(),
+            ));
+        }
+        validate_rel_path_syntax(&meta.rel_path)?;
+        validate_rel_path_syntax(&meta.thumb_path)?;
+        let inner = self.lock_inner()?;
+        inner.conn.execute(
+            "INSERT OR IGNORE INTO media_attachments
+             (attachment_id, mime_type, byte_size, thumb_bytes, width, height, rel_path, thumb_path, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                meta.attachment_id,
+                meta.mime_type,
+                meta.byte_size,
+                meta.thumb_bytes,
+                meta.width,
+                meta.height,
+                meta.rel_path,
+                meta.thumb_path,
+                meta.created_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Looks up a single `media_attachments` row by validated 64-hex `attachment_id`.
+    pub fn get_media_attachment(&self, attachment_id: &str) -> Result<Option<MediaAttachmentMeta>> {
+        if !is_valid_attachment_id(attachment_id) {
+            return Err(StorageError::InvalidArgument(
+                "attachment_id must be 64 lowercase hex characters".to_string(),
+            ));
+        }
+        let inner = self.lock_inner()?;
+        let row = inner
+            .conn
+            .query_row(
+                "SELECT attachment_id, mime_type, byte_size, thumb_bytes, width, height, rel_path, thumb_path, created_at
+                 FROM media_attachments WHERE attachment_id = ?1",
+                params![attachment_id],
+                map_media_row,
+            )
+            .optional()?;
+        Ok(row)
+    }
+
+    /// Safely resolves the on-disk path for an attachment (or its thumbnail), refusing symlinks.
+    pub fn resolve_media_attachment_path(
+        &self,
+        root: &Path,
+        attachment_id: &str,
+        thumb: bool,
+    ) -> Result<Option<PathBuf>> {
+        let Some(meta) = self.get_media_attachment(attachment_id)? else {
+            return Ok(None);
+        };
+        let rel = if thumb {
+            &meta.thumb_path
+        } else {
+            &meta.rel_path
+        };
+        let path = resolve_safe_attachment_path(root, rel)?;
+        if path.is_file() {
+            Ok(Some(path))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Binds a record field to an indexed `attachment_id` in `attachment_refs`.
+    pub fn bind_attachment_ref(
+        &self,
+        island_id: &str,
+        entity: &str,
+        record_id: &str,
+        field_name: &str,
+        attachment_id: &str,
+        now_ms: i64,
+    ) -> Result<()> {
+        if !is_valid_attachment_id(attachment_id) {
+            return Err(StorageError::InvalidArgument(
+                "attachment_id must be 64 lowercase hex characters".to_string(),
+            ));
+        }
+        let inner = self.lock_inner()?;
+        inner.conn.execute(
+            "INSERT INTO attachment_refs
+             (island_id, entity, record_id, field_name, attachment_id, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(island_id, entity, record_id, field_name)
+             DO UPDATE SET attachment_id = excluded.attachment_id, created_at = excluded.created_at",
+            params![island_id, entity, record_id, field_name, attachment_id, now_ms],
+        )?;
+        Ok(())
+    }
+
+    /// Lists `(field_name, attachment_id)` pairs bound to a specific record.
+    pub fn list_attachment_refs_for_record(
+        &self,
+        island_id: &str,
+        entity: &str,
+        record_id: &str,
+    ) -> Result<Vec<(String, String)>> {
+        let inner = self.lock_inner()?;
+        let mut stmt = inner.conn.prepare(
+            "SELECT field_name, attachment_id FROM attachment_refs
+             WHERE island_id = ?1 AND entity = ?2 AND record_id = ?3
+             ORDER BY field_name ASC",
+        )?;
+        let rows = stmt
+            .query_map(params![island_id, entity, record_id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// Delayed tombstone GC for local media attachments.
+    ///
+    /// Preserves:
+    /// - Any attachment referenced by an active record (`deleted_at IS NULL`).
+    /// - Any attachment referenced by a soft-deleted record within `grace_ms` (supports 4s Undo
+    ///   Toast, Time Machine rollback, and HLC conflict resurrection).
+    /// - Any newly created unreferenced `media_attachments` row within `grace_ms` (avoids racing
+    ///   in-flight uploads before `bind_attachment_ref`).
+    ///
+    /// Unlinks orphan files strictly **after** committing the SQLite transaction.
+    pub fn gc_orphan_attachments(
+        &self,
+        root: &Path,
+        now_ms: i64,
+        grace_ms: i64,
+    ) -> Result<AttachmentGcReport> {
+        let cutoff_ms = now_ms.saturating_sub(grace_ms.max(0));
+        let (removed_refs, removed_metadata, orphan_paths) = {
+            let mut inner = self.lock_inner()?;
+            let tx = inner.conn.transaction()?;
+
+            // 1. Delete refs whose owning record is soft-deleted past grace period, OR physically missing
+            //    and the ref itself is older than grace period.
+            let removed_refs = tx.execute(
+                "DELETE FROM attachment_refs
+                 WHERE EXISTS (
+                     SELECT 1 FROM records r
+                     WHERE r.island_id = attachment_refs.island_id
+                       AND r.entity = attachment_refs.entity
+                       AND r.record_id = attachment_refs.record_id
+                       AND r.deleted_at IS NOT NULL
+                       AND r.deleted_at <= ?1
+                 )
+                 OR (
+                     NOT EXISTS (
+                         SELECT 1 FROM records r
+                         WHERE r.island_id = attachment_refs.island_id
+                           AND r.entity = attachment_refs.entity
+                           AND r.record_id = attachment_refs.record_id
+                     )
+                     AND attachment_refs.created_at <= ?1
+                 )",
+                params![cutoff_ms],
+            )?;
+
+            // 2. Collect and delete unreferenced media_attachments older than cutoff_ms.
+            let orphans: Vec<(String, String, String)> = {
+                let mut stmt = tx.prepare(
+                    "SELECT m.attachment_id, m.rel_path, m.thumb_path
+                     FROM media_attachments m
+                     WHERE m.created_at <= ?1
+                       AND NOT EXISTS (
+                           SELECT 1 FROM attachment_refs a
+                           WHERE a.attachment_id = m.attachment_id
+                       )",
+                )?;
+                let rows = stmt
+                    .query_map(params![cutoff_ms], |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, String>(2)?,
+                        ))
+                    })?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                rows
+            };
+
+            let mut paths = Vec::with_capacity(orphans.len() * 2);
+            for (att_id, rel_path, thumb_path) in &orphans {
+                tx.execute(
+                    "DELETE FROM media_attachments WHERE attachment_id = ?1",
+                    params![att_id],
+                )?;
+                paths.push(rel_path.clone());
+                paths.push(thumb_path.clone());
+            }
+
+            tx.commit()?;
+            (removed_refs, orphans.len(), paths)
+        };
+
+        // 3. Unlink files strictly after SQLite commit.
+        let skipped_paths = unlink_safe_paths(root, &orphan_paths);
+        let removed_files = orphan_paths.len().saturating_sub(skipped_paths.len());
+        let removed_tmp_files = sweep_stale_tmp_files(root, now_ms);
+
+        Ok(AttachmentGcReport {
+            removed_refs,
+            removed_metadata,
+            removed_files,
+            removed_tmp_files,
+            skipped_paths,
+        })
+    }
+}

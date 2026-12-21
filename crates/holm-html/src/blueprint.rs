@@ -223,7 +223,7 @@ pub fn find_gallery_template(slug: &str) -> Option<&'static GalleryTemplateMeta>
     GALLERY_TEMPLATES.iter().find(|item| item.slug == slug)
 }
 
-/// Parses a `ThemeStyle` token strictly against the curated 6-style allowlist.
+/// Parses a `ThemeStyle` token strictly against the curated 12-style allowlist.
 #[must_use]
 pub fn parse_theme_style(raw: &str) -> Option<ThemeStyle> {
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -233,6 +233,12 @@ pub fn parse_theme_style(raw: &str) -> Option<ThemeStyle> {
         "cyber_telemetry" => Some(ThemeStyle::CyberTelemetry),
         "bento_glass" => Some(ThemeStyle::BentoGlass),
         "eink_mono" => Some(ThemeStyle::EinkMono),
+        "washi_journal" => Some(ThemeStyle::WashiJournal),
+        "retro_arcade" => Some(ThemeStyle::RetroArcade),
+        "film_studio" => Some(ThemeStyle::FilmStudio),
+        "botanical_zen" => Some(ThemeStyle::BotanicalZen),
+        "blueprint_arch" => Some(ThemeStyle::BlueprintArch),
+        "warm_clay" => Some(ThemeStyle::WarmClay),
         _ => None,
     }
 }
@@ -495,6 +501,144 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
         } => {
             redact_in_place(label, counter);
             redact_opt_in_place(placeholder, counter);
+        }
+        // --- v0.4.0 creative primitives: redact text + strip any local media paths/SHA-256 refs ---
+        ViewNodeKind::HeatmapGrid { title, .. } => {
+            redact_opt_media_and_text(title, counter);
+        }
+        ViewNodeKind::LiveTimer { title, .. } => {
+            redact_opt_media_and_text(title, counter);
+        }
+        ViewNodeKind::Timeline {
+            title,
+            subtitle,
+            badge,
+            media_field,
+            empty_state,
+            ..
+        } => {
+            redact_media_and_text(title, counter);
+            redact_opt_media_and_text(subtitle, counter);
+            redact_opt_media_and_text(badge, counter);
+            strip_literal_media_ref_opt(media_field);
+            if let Some(empty) = empty_state.as_mut() {
+                sanitize_view_node(empty, counter);
+            }
+        }
+        ViewNodeKind::CoverShelf {
+            title,
+            subtitle,
+            cover_field,
+            badge,
+            empty_state,
+            ..
+        } => {
+            redact_media_and_text(title, counter);
+            redact_opt_media_and_text(subtitle, counter);
+            redact_opt_media_and_text(badge, counter);
+            strip_literal_media_ref_opt(cover_field);
+            if let Some(empty) = empty_state.as_mut() {
+                sanitize_view_node(empty, counter);
+            }
+        }
+        ViewNodeKind::KanbanBoard {
+            title,
+            subtitle,
+            trailing,
+            ..
+        } => {
+            redact_media_and_text(title, counter);
+            redact_opt_media_and_text(subtitle, counter);
+            redact_opt_media_and_text(trailing, counter);
+        }
+        ViewNodeKind::QuadrantBoard {
+            label,
+            quadrant_labels,
+            ..
+        } => {
+            redact_media_and_text(label, counter);
+            if let Some(labels) = quadrant_labels.as_mut() {
+                for l in labels {
+                    redact_media_and_text(l, counter);
+                }
+            }
+        }
+        ViewNodeKind::StampGrid { title, .. } => {
+            redact_opt_media_and_text(title, counter);
+        }
+        ViewNodeKind::RandomPicker {
+            title,
+            button_label,
+            options,
+            ..
+        } => {
+            redact_opt_media_and_text(title, counter);
+            redact_opt_media_and_text(button_label, counter);
+            if let Some(opts) = options.as_mut() {
+                for opt in opts {
+                    redact_media_and_text(opt, counter);
+                }
+            }
+        }
+        ViewNodeKind::MediaGallery {
+            media_field,
+            caption,
+            empty_state,
+            ..
+        } => {
+            strip_literal_media_ref(media_field);
+            redact_opt_media_and_text(caption, counter);
+            if let Some(empty) = empty_state.as_mut() {
+                sanitize_view_node(empty, counter);
+            }
+        }
+    }
+}
+
+fn contains_sha256_or_local_media_path(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    if lower.contains("attachments/")
+        || lower.contains("holm-media://")
+        || lower.contains("file://")
+        || lower.contains(".thumb.jpg")
+        || lower.contains("/users/")
+        || lower.contains("c:\\")
+    {
+        return true;
+    }
+    // Check for any standalone 64-char hex digest token.
+    s.split(|c: char| !c.is_ascii_hexdigit())
+        .any(|tok| tok.len() == 64 && tok.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+fn strip_literal_media_ref(field: &mut String) {
+    if contains_sha256_or_local_media_path(field) {
+        *field = "media".to_string();
+    }
+}
+
+fn strip_literal_media_ref_opt(field: &mut Option<String>) {
+    if let Some(f) = field.as_mut() {
+        if contains_sha256_or_local_media_path(f) {
+            *field = None;
+        }
+    }
+}
+
+fn redact_media_and_text(target: &mut String, counter: &mut u32) {
+    if contains_sha256_or_local_media_path(target) {
+        *target = String::new();
+    } else {
+        redact_in_place(target, counter);
+    }
+}
+
+fn redact_opt_media_and_text(target: &mut Option<String>, counter: &mut u32) {
+    if let Some(text) = target.as_mut() {
+        if contains_sha256_or_local_media_path(text) {
+            *target = None;
+        } else {
+            redact_in_place(text, counter);
         }
     }
 }

@@ -15,10 +15,11 @@ pub use action::{
     NavigationInstruction, ToastEffect, MAX_CROSS_ISLAND_DEPTH,
 };
 pub use arena::{
-    build_resolved_arena, build_resolved_arena_with_queries, ChartPoint, DiffStatus, FlatNodeKind,
-    FlatResolvedNode, ResolvedActionBinding, ResolvedArena, CROSS_ISLAND_ENTITY_MISSING_CODE,
-    CROSS_ISLAND_FIELD_MISSING_CODE, CROSS_ISLAND_SCHEMA_INCOMPATIBLE_CODE,
-    CROSS_ISLAND_TARGET_MISSING_CODE,
+    build_resolved_arena, build_resolved_arena_with_queries, ChartPoint, CoverItem, DiffStatus,
+    FlatNodeKind, FlatResolvedNode, HeatmapCell, KanbanColumnMeta, KanbanItem, MediaGalleryItem,
+    PickerCandidate, QuadrantPoint, ResolvedActionBinding, ResolvedArena, StampCell, TimelineEntry,
+    CROSS_ISLAND_ENTITY_MISSING_CODE, CROSS_ISLAND_FIELD_MISSING_CODE,
+    CROSS_ISLAND_SCHEMA_INCOMPATIBLE_CODE, CROSS_ISLAND_TARGET_MISSING_CODE,
 };
 pub use error::{RuntimeError, StorageErrorKind};
 pub use holm_expr::{EvalClock, RefreshPolicy};

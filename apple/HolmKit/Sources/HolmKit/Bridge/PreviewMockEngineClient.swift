@@ -1196,6 +1196,22 @@ public actor PreviewMockEngineClient: HolmEngineClient {
         }
     }
 
+    public func reorderIslands(orderedIslandIds: [String]) async throws {
+        var seen = Set<String>()
+        let byId = Dictionary(uniqueKeysWithValues: islands.map { ($0.islandId, $0) })
+        var reordered: [IslandSummary] = []
+        reordered.reserveCapacity(islands.count)
+        for id in orderedIslandIds {
+            if let item = byId[id], seen.insert(id).inserted {
+                reordered.append(item)
+            }
+        }
+        for item in islands where seen.insert(item.islandId).inserted {
+            reordered.append(item)
+        }
+        islands = reordered
+    }
+
     public func deleteRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws {
         switch islandId {
         case "caffeine_tracker":

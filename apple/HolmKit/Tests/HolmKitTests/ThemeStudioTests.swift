@@ -5,15 +5,21 @@ import Testing
 
 @Suite("WS-D Theme Engine & Theme Studio")
 struct ThemeStudioTests {
-    @Test("Six curated theme styles match Rust snake_case raw values")
+    @Test("Twelve curated theme styles match Rust snake_case raw values")
     func styleRawValuesMatchRustIr() {
-        #expect(HolmThemeStyle.allCases.count == 6)
+        #expect(HolmThemeStyle.allCases.count == 12)
         #expect(HolmThemeStyle.native.rawValue == "native")
         #expect(HolmThemeStyle.editorialPaper.rawValue == "editorial_paper")
         #expect(HolmThemeStyle.swissBrutal.rawValue == "swiss_brutal")
         #expect(HolmThemeStyle.cyberTelemetry.rawValue == "cyber_telemetry")
         #expect(HolmThemeStyle.bentoGlass.rawValue == "bento_glass")
         #expect(HolmThemeStyle.einkMono.rawValue == "eink_mono")
+        #expect(HolmThemeStyle.washiJournal.rawValue == "washi_journal")
+        #expect(HolmThemeStyle.retroArcade.rawValue == "retro_arcade")
+        #expect(HolmThemeStyle.filmStudio.rawValue == "film_studio")
+        #expect(HolmThemeStyle.botanicalZen.rawValue == "botanical_zen")
+        #expect(HolmThemeStyle.blueprintArch.rawValue == "blueprint_arch")
+        #expect(HolmThemeStyle.warmClay.rawValue == "warm_clay")
     }
 
     @Test("HolmThemeSpec sanitizes untrusted accents and round-trips Codable")

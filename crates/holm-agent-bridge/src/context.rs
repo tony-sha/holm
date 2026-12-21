@@ -936,16 +936,37 @@ fn collect_node_refs(
         extract_prefixed_identifiers(&json_str, "state.", state);
     }
 
-    match &node.kind {
-        ViewNodeKind::Chart { data, .. } | ViewNodeKind::List { data, .. } => {
-            if let Some(qid) = data.trim().strip_prefix("queries.") {
-                if let Some(head) = qid.split('.').next() {
-                    if !head.is_empty() {
-                        queries.insert(head.to_string());
-                    }
+    let insert_query_ref = |data: &str, out: &mut BTreeSet<String>| {
+        if let Some(qid) = data.trim().strip_prefix("queries.") {
+            if let Some(head) = qid.split('.').next() {
+                if !head.is_empty() {
+                    out.insert(head.to_string());
                 }
             }
         }
+    };
+
+    match &node.kind {
+        ViewNodeKind::Chart { data, .. }
+        | ViewNodeKind::List { data, .. }
+        | ViewNodeKind::HeatmapGrid { data, .. }
+        | ViewNodeKind::Timeline { data, .. }
+        | ViewNodeKind::CoverShelf { data, .. }
+        | ViewNodeKind::KanbanBoard { data, .. }
+        | ViewNodeKind::QuadrantBoard { data, .. }
+        | ViewNodeKind::StampGrid { data, .. }
+        | ViewNodeKind::MediaGallery { data, .. } => {
+            insert_query_ref(data, queries);
+        }
+        ViewNodeKind::RandomPicker {
+            data: Some(data), ..
+        } => {
+            insert_query_ref(data, queries);
+        }
+        _ => {}
+    }
+
+    match &node.kind {
         ViewNodeKind::RecordRow {
             on_tap: Some(binding),
             ..
@@ -953,8 +974,56 @@ fn collect_node_refs(
         | ViewNodeKind::EmptyState {
             action: Some(binding),
             ..
+        }
+        | ViewNodeKind::HeatmapGrid {
+            on_day_tap: Some(binding),
+            ..
+        }
+        | ViewNodeKind::LiveTimer {
+            on_complete: Some(binding),
+            ..
+        }
+        | ViewNodeKind::Timeline {
+            on_tap: Some(binding),
+            ..
+        }
+        | ViewNodeKind::CoverShelf {
+            on_tap: Some(binding),
+            ..
+        }
+        | ViewNodeKind::QuadrantBoard {
+            on_tap: Some(binding),
+            ..
+        }
+        | ViewNodeKind::StampGrid {
+            on_stamp: Some(binding),
+            ..
+        }
+        | ViewNodeKind::RandomPicker {
+            on_pick: Some(binding),
+            ..
+        }
+        | ViewNodeKind::List {
+            on_delete: Some(binding),
+            ..
         } => {
             actions.insert(binding.action.clone());
+        }
+        ViewNodeKind::KanbanBoard {
+            on_move, on_tap, ..
+        } => {
+            actions.insert(on_move.action.clone());
+            if let Some(binding) = on_tap {
+                actions.insert(binding.action.clone());
+            }
+        }
+        ViewNodeKind::MediaGallery { on_tap, on_add, .. } => {
+            if let Some(binding) = on_tap {
+                actions.insert(binding.action.clone());
+            }
+            if let Some(binding) = on_add {
+                actions.insert(binding.action.clone());
+            }
         }
         ViewNodeKind::ChipItem { action, .. }
         | ViewNodeKind::Button { action, .. }
@@ -969,14 +1038,6 @@ fn collect_node_refs(
             actions.insert(submit_action.clone());
         }
         _ => {}
-    }
-
-    if let ViewNodeKind::List {
-        on_delete: Some(binding),
-        ..
-    } = &node.kind
-    {
-        actions.insert(binding.action.clone());
     }
 
     for (_, child) in node.all_child_nodes() {

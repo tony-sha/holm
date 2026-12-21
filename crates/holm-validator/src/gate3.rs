@@ -288,6 +288,21 @@ fn collect_dry_run_targets<'a>(
             collect_dry_run_targets(view_id, empty_state, inside_list_item, forms, quick_actions);
             return;
         }
+        ViewNodeKind::Timeline {
+            empty_state: Some(empty),
+            ..
+        }
+        | ViewNodeKind::CoverShelf {
+            empty_state: Some(empty),
+            ..
+        }
+        | ViewNodeKind::MediaGallery {
+            empty_state: Some(empty),
+            ..
+        } => {
+            collect_dry_run_targets(view_id, empty, inside_list_item, forms, quick_actions);
+            return;
+        }
         _ => {}
     }
 

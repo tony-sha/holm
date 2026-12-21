@@ -15,9 +15,9 @@ pub const CURATED_THEME_ACCENTS: &[&str] = &[
 /// Compact aesthetic selection guide injected only on demand into user prompts (0 tokens added to
 /// `SHAPER_SYSTEM_PROMPT`, keeping it strictly `<= 1,385`).
 pub const THEME_SELECTION_GUIDE: &str = r#"主题审美选型（可选 `theme`，禁止输出任意 CSS 或 Hex 色值）：
-- `theme`: `{"style": "native|editorial_paper|swiss_brutal|cyber_telemetry|bento_glass|eink_mono", "accent"?: "<策展色板名>", "surface"?: "auto|clean|textured|glass|flat", "typography"?: "auto|sans|serif|mono|rounded", "density"?: "comfortable|compact", "banner"?: "none|horizon|grid|dots|wash"}`
-- 场景映射：读书/笔记→`editorial_paper`；预算/账单/收支→`swiss_brutal`；健身/PR/指标→`cyber_telemetry`；咖啡因/饮品/情绪→`bento_glass`；习惯/专注/打卡→`eink_mono`；通用/订阅→`native`。
-- 若用户提出换肤指令（如“改成波普野兽派”），仅使用上述枚举值更新 `theme`。"#;
+- `theme`: `{"style": "native|editorial_paper|swiss_brutal|cyber_telemetry|bento_glass|eink_mono|washi_journal|retro_arcade|film_studio|botanical_zen|blueprint_arch|warm_clay", "accent"?: "<策展色板名>", "surface"?: "auto|clean|textured|glass|flat", "typography"?: "auto|sans|serif|mono|rounded", "density"?: "comfortable|compact", "banner"?: "none|horizon|grid|dots|wash"}`
+- 场景映射：读书/笔记→`editorial_paper`；预算/账单/收支→`swiss_brutal`；健身/PR/指标→`cyber_telemetry`；咖啡因/饮品/情绪→`bento_glass`；习惯/专注/打卡→`eink_mono`；手账/日记→`washi_journal`；游戏/像素/打卡闯关→`retro_arcade`；摄影/电影/暗房→`film_studio`；茶饮/植物/冥想→`botanical_zen`；工程/建筑/计划→`blueprint_arch`；居家/器物/生活→`warm_clay`；通用/订阅→`native`。
+- 若用户提出换肤指令（如“改成波普野兽派”“换成建筑蓝图”），仅使用上述枚举值更新 `theme`。"#;
 
 /// Returns `true` when the user instruction asks for a theme/style/restyle change.
 #[must_use]
@@ -41,13 +41,25 @@ pub fn wants_theme_change(instruction: &str) -> bool {
         "mono",
         "typography",
         "banner",
+        "washi",
+        "arcade",
+        "retro",
+        "film",
+        "darkroom",
+        "botanical",
+        "zen",
+        "blueprint",
+        "arch",
+        "clay",
+        "ceramic",
     ];
     if ASCII_KEYWORDS.iter().any(|kw| lower.contains(kw)) {
         return true;
     }
     const CJK_KEYWORDS: &[&str] = &[
         "主题", "风格", "换肤", "外观", "皮肤", "纸墨", "野兽", "波普", "遥测", "暗夜", "终端",
-        "玻璃", "柔光", "墨水", "头图", "密度", "字体",
+        "玻璃", "柔光", "墨水", "头图", "密度", "字体", "和纸", "手账", "复古", "掌机", "像素",
+        "胶片", "暗房", "森系", "茶室", "禅意", "蓝图", "建筑", "陶瓷", "陶釉", "温润",
     ];
     CJK_KEYWORDS.iter().any(|kw| instruction.contains(kw))
 }
@@ -58,7 +70,7 @@ fn canonical_token(raw: &str) -> String {
         .replace(['-', ' ', '/'], "_")
 }
 
-/// Deterministically maps common theme style synonyms to the 6 canonical `ThemeStyle` values.
+/// Deterministically maps common theme style synonyms to the 12 canonical `ThemeStyle` values.
 #[must_use]
 pub fn normalize_theme_style(raw: &str) -> Option<&'static str> {
     match canonical_token(raw).as_str() {
@@ -75,6 +87,19 @@ pub fn normalize_theme_style(raw: &str) -> Option<&'static str> {
         }
         "eink_mono" | "eink" | "e_ink" | "mono" | "monochrome" | "kindle" | "bw"
         | "black_and_white" => Some("eink_mono"),
+        "washi_journal" | "washi" | "washi_paper" | "japanese_paper" | "notebook"
+        | "stationery" | "techo" => Some("washi_journal"),
+        "retro_arcade" | "retro" | "arcade" | "pixel" | "gameboy" | "handheld" | "8bit"
+        | "8_bit" | "crt" => Some("retro_arcade"),
+        "film_studio" | "film" | "darkroom" | "analog" | "cinema" | "kodak" | "leica"
+        | "halide" => Some("film_studio"),
+        "botanical_zen" | "botanical" | "zen" | "tea" | "teahouse" | "forest" | "moss"
+        | "matcha" | "nature" => Some("botanical_zen"),
+        "blueprint_arch" | "blueprint" | "architect" | "architecture" | "cad" | "drafting"
+        | "cyanotype" | "technical" => Some("blueprint_arch"),
+        "warm_clay" | "clay" | "ceramic" | "terracotta" | "pottery" | "stoneware" | "porcelain" => {
+            Some("warm_clay")
+        }
         _ => match raw.trim() {
             "原声" | "原声极简" | "极简" => Some("native"),
             "纸墨" | "纸墨志" | "报刊" => Some("editorial_paper"),
@@ -82,6 +107,12 @@ pub fn normalize_theme_style(raw: &str) -> Option<&'static str> {
             "暗夜" | "遥测" | "暗夜遥测" | "终端" => Some("cyber_telemetry"),
             "柔光" | "玻璃" | "柔光玻璃" | "毛玻璃" => Some("bento_glass"),
             "墨水" | "墨水屏" | "黑白" => Some("eink_mono"),
+            "和纸" | "和纸手账" | "手账" | "手帐" => Some("washi_journal"),
+            "复古" | "掌机" | "复古掌机" | "像素" | "街机" => Some("retro_arcade"),
+            "胶片" | "暗房" | "胶片暗房" | "银盐" => Some("film_studio"),
+            "森系" | "茶室" | "森系茶室" | "禅意" | "苔绿" => Some("botanical_zen"),
+            "蓝图" | "建筑" | "建筑蓝图" | "工程图" | "制图" => Some("blueprint_arch"),
+            "陶瓷" | "温润陶瓷" | "陶土" | "赤陶" | "陶釉" => Some("warm_clay"),
             _ => None,
         },
     }
@@ -239,6 +270,30 @@ mod tests {
             ("e-ink", "eink_mono"),
             ("mono", "eink_mono"),
             ("墨水屏", "eink_mono"),
+            ("washi_journal", "washi_journal"),
+            ("washi", "washi_journal"),
+            ("techo", "washi_journal"),
+            ("和纸手账", "washi_journal"),
+            ("retro_arcade", "retro_arcade"),
+            ("arcade", "retro_arcade"),
+            ("gameboy", "retro_arcade"),
+            ("复古掌机", "retro_arcade"),
+            ("film_studio", "film_studio"),
+            ("darkroom", "film_studio"),
+            ("analog", "film_studio"),
+            ("胶片暗房", "film_studio"),
+            ("botanical_zen", "botanical_zen"),
+            ("botanical", "botanical_zen"),
+            ("teahouse", "botanical_zen"),
+            ("森系茶室", "botanical_zen"),
+            ("blueprint_arch", "blueprint_arch"),
+            ("blueprint", "blueprint_arch"),
+            ("cyanotype", "blueprint_arch"),
+            ("建筑蓝图", "blueprint_arch"),
+            ("warm_clay", "warm_clay"),
+            ("terracotta", "warm_clay"),
+            ("ceramic", "warm_clay"),
+            ("温润陶瓷", "warm_clay"),
         ];
         for (input, expected) in cases {
             assert_eq!(
@@ -289,6 +344,9 @@ mod tests {
         assert!(wants_theme_change("换一个纸墨风格主题"));
         assert!(wants_theme_change("switch to glass theme"));
         assert!(wants_theme_change("use terminal telemetry look"));
+        assert!(wants_theme_change("换成建筑蓝图风格"));
+        assert!(wants_theme_change("switch to washi journal"));
+        assert!(wants_theme_change("复古掌机像素风"));
         assert!(!wants_theme_change("把卡片标题改成今日支出"));
         assert!(!wants_theme_change("调整色调为警告色"));
     }

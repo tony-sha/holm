@@ -1,3 +1,4 @@
+mod attachments_v5;
 mod error;
 mod export;
 mod hlc;
@@ -17,6 +18,12 @@ use std::time::Duration;
 use rusqlite::backup::Backup;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
+pub use attachments_v5::{
+    attachment_rel_paths, compute_attachment_id, is_valid_attachment_id,
+    resolve_safe_attachment_path, sniff_allowed_image_mime, unlink_safe_paths, write_file_atomic,
+    AttachmentGcReport, DeleteIslandOutcome, MediaAttachmentMeta, ATTACHMENT_GC_GRACE_MS,
+    MAX_MAIN_IMAGE_BYTES, MAX_RAW_ATTACHMENT_BYTES, MAX_THUMB_IMAGE_BYTES, STALE_TMP_FILE_AGE_MS,
+};
 pub use error::{Result, StorageError};
 pub use hlc::{compare_hlc, HlcClock, SEED_HLC};
 pub use local_v4::{
@@ -27,7 +34,9 @@ pub use memory::{
     validate_memory_input, MemoryCategory, MemorySyncTx, ShaperMemory, GLOBAL_PREFS_ISLAND_ID,
     MAX_MEMORY_CONTENT_CHARS, MAX_MEMORY_KEY_SLUG_CHARS, META_MEMORY_SYNC_V2_RESCAN_DONE,
 };
-pub use schema::{SCHEMA_DDL, SCHEMA_V2_DDL, SCHEMA_V3_DDL, SCHEMA_V4_DDL, SCHEMA_VERSION};
+pub use schema::{
+    SCHEMA_DDL, SCHEMA_V2_DDL, SCHEMA_V3_DDL, SCHEMA_V4_DDL, SCHEMA_V5_DDL, SCHEMA_VERSION,
+};
 pub use seed::{deterministic_seed_ids, SeedIds};
 pub use sync::{
     blob_status, branch_status, DownloadedBlob, PendingOp, RevisionBranch, RevisionMeta,

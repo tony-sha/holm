@@ -101,10 +101,15 @@ impl HolmStorage {
         }
 
         let schema_rev: i64 = 1;
+        let next_sort_order: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM islands",
+            [],
+            |row| row.get(0),
+        )?;
         tx.execute(
-            "INSERT INTO islands (island_id, name, head_rev_id, created_at, updated_at, archived_at)
-             VALUES (?1, ?2, ?3, ?4, ?4, NULL)",
-            params![island_id, name, ids.rev_id, now_ms],
+            "INSERT INTO islands (island_id, name, head_rev_id, created_at, updated_at, archived_at, sort_order)
+             VALUES (?1, ?2, ?3, ?4, ?4, NULL, ?5)",
+            params![island_id, name, ids.rev_id, now_ms, next_sort_order],
         )?;
         tx.execute(
             "INSERT OR IGNORE INTO revisions

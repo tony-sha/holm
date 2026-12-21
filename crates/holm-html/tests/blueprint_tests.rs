@@ -434,3 +434,59 @@ fn zip_bomb_is_blocked_by_streaming_512_kib_limit() {
     let err = parse_blueprint_input(&uri).expect_err("URI bomb must be rejected");
     assert!(matches!(err, HtmlError::PayloadTooLarge { .. }));
 }
+
+#[test]
+fn sanitizer_strips_local_media_paths_and_sha256_refs_from_v040_primitives() {
+    use holm_ir::{ViewNode, ViewNodeKind};
+
+    let fake_sha = "a".repeat(64);
+    let mut ir = make_minimal_custom_ir("media_test", "Media Test", "Gallery");
+    if let ViewNodeKind::Page { children, .. } = &mut ir.views.get_mut("home").unwrap().kind {
+        children.push(ViewNode {
+            id: "gal_1".to_string(),
+            column: None,
+            kind: ViewNodeKind::MediaGallery {
+                data: "queries.notes".to_string(),
+                media_field: format!("attachments/aa/{fake_sha}.jpg"),
+                caption: Some(format!("Photo {fake_sha} from /Users/alice/pic.jpg")),
+                date_field: None,
+                columns: Some(3),
+                on_tap: None,
+                on_add: None,
+                empty_state: None,
+            },
+        });
+        children.push(ViewNode {
+            id: "tl_1".to_string(),
+            column: None,
+            kind: ViewNodeKind::Timeline {
+                data: "queries.notes".to_string(),
+                date_field: "ts".to_string(),
+                title: format!("holm-media://{fake_sha}"),
+                subtitle: Some("file:///tmp/private.jpg".to_string()),
+                badge: None,
+                media_field: Some(fake_sha.clone()),
+                tone: None,
+                on_tap: None,
+                empty_state: None,
+            },
+        });
+    }
+
+    let (clean, _report) = holm_html::blueprint::sanitize_ir_for_blueprint(&ir, true);
+    let dumped = serde_json::to_string(&clean).unwrap();
+    assert!(!dumped.contains(&fake_sha), "SHA-256 leaked: {dumped}");
+    assert!(
+        !dumped.contains("attachments/"),
+        "local attachment path leaked: {dumped}"
+    );
+    assert!(
+        !dumped.contains("holm-media://"),
+        "holm-media:// leaked: {dumped}"
+    );
+    assert!(!dumped.contains("file://"), "file:// leaked: {dumped}");
+    assert!(
+        !dumped.contains("/Users/"),
+        "local user path leaked: {dumped}"
+    );
+}

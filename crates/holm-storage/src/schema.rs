@@ -4,7 +4,7 @@ use crate::error::Result;
 use crate::hlc::HlcClock;
 
 /// Current `PRAGMA user_version` of the Holm SQLite schema.
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 /// Phase-1 base DDL (schema v1). Always executed idempotently; schema v2 is layered on top by
 /// [`migrate_to_v2`] so that legacy databases created before the E2EE sync work open unchanged.
@@ -188,6 +188,37 @@ CREATE TABLE IF NOT EXISTS island_reminder_prefs (
 );
 "#;
 
+/// Schema v5 additions (local-only content-addressed media attachments and reference tracking).
+/// Neither table ever enters E2EE sync blobs.
+pub const SCHEMA_V5_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS media_attachments (
+    attachment_id  TEXT PRIMARY KEY,
+    mime_type      TEXT NOT NULL,
+    byte_size      INTEGER NOT NULL,
+    thumb_bytes    INTEGER NOT NULL,
+    width          INTEGER NOT NULL,
+    height         INTEGER NOT NULL,
+    rel_path       TEXT NOT NULL,
+    thumb_path     TEXT NOT NULL,
+    created_at     INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS attachment_refs (
+    island_id      TEXT NOT NULL,
+    entity         TEXT NOT NULL,
+    record_id      TEXT NOT NULL,
+    field_name     TEXT NOT NULL,
+    attachment_id  TEXT NOT NULL REFERENCES media_attachments(attachment_id) ON DELETE CASCADE,
+    created_at     INTEGER NOT NULL,
+    PRIMARY KEY (island_id, entity, record_id, field_name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_attachment_refs_att
+    ON attachment_refs (attachment_id);
+CREATE INDEX IF NOT EXISTS idx_attachment_refs_island
+    ON attachment_refs (island_id);
+"#;
+
 /// Configure required SQLite pragmas (WAL, Foreign Keys, busy timeout), run base DDL, then migrate.
 pub(crate) fn initialize_connection(conn: &Connection) -> Result<()> {
     conn.execute_batch(
@@ -200,6 +231,7 @@ pub(crate) fn initialize_connection(conn: &Connection) -> Result<()> {
     migrate_to_v2(conn)?;
     migrate_to_v3(conn)?;
     migrate_to_v4(conn)?;
+    migrate_to_v5(conn)?;
     Ok(())
 }
 
@@ -359,6 +391,51 @@ pub(crate) fn migrate_to_v4(conn: &Connection) -> Result<()> {
     }
 }
 
+/// Idempotent, backward-compatible migration `v4 -> v5` gated by `PRAGMA user_version`.
+/// Adds local-only `media_attachments` and `attachment_refs` tables plus `islands.sort_order`
+/// inside an atomic `BEGIN IMMEDIATE` transaction without breaking any existing v1/v2/v3/v4 data.
+pub(crate) fn migrate_to_v5(conn: &Connection) -> Result<()> {
+    const V5: i64 = 5;
+    let version: i64 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
+    if version >= V5 {
+        return Ok(());
+    }
+
+    conn.execute_batch("BEGIN IMMEDIATE;")?;
+    let result = (|| -> Result<()> {
+        add_column_if_missing(conn, "islands", "sort_order", "INTEGER NOT NULL DEFAULT 0")?;
+        // Preserve existing pre-v5 visual order (`updated_at DESC, island_id ASC`) as 0, 1, 2, ...
+        let existing_ids: Vec<String> = {
+            let mut stmt = conn
+                .prepare("SELECT island_id FROM islands ORDER BY updated_at DESC, island_id ASC")?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            rows
+        };
+        for (idx, island_id) in existing_ids.iter().enumerate() {
+            conn.execute(
+                "UPDATE islands SET sort_order = ?1 WHERE island_id = ?2",
+                params![idx as i64, island_id],
+            )?;
+        }
+
+        conn.execute_batch(SCHEMA_V5_DDL)?;
+        conn.execute_batch(&format!("PRAGMA user_version = {V5};"))?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            conn.execute_batch("COMMIT;")?;
+            Ok(())
+        }
+        Err(err) => {
+            let _ = conn.execute_batch("ROLLBACK;");
+            Err(err)
+        }
+    }
+}
+
 /// Configure foreign keys on a freshly cloned in-memory database (schema already cloned by Backup).
 pub(crate) fn configure_cloned_memory_connection(conn: &Connection) -> Result<()> {
     conn.execute_batch(
@@ -373,8 +450,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn migration_chain_advances_user_version_step_by_step_v1_v2_v3_v4() {
+    fn migration_chain_advances_user_version_step_by_step_v1_v2_v3_v4_v5() {
         let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
         conn.execute_batch(SCHEMA_DDL).unwrap();
 
         let ver = |c: &Connection| -> i64 {
@@ -394,13 +472,29 @@ mod tests {
         );
 
         migrate_to_v4(&conn).unwrap();
-        assert_eq!(ver(&conn), 4);
-        assert_eq!(SCHEMA_VERSION, 4);
+        assert_eq!(
+            ver(&conn),
+            4,
+            "migrate_to_v4 must write fixed V4=4, not SCHEMA_VERSION"
+        );
+
+        migrate_to_v5(&conn).unwrap();
+        assert_eq!(ver(&conn), 5);
+        assert_eq!(SCHEMA_VERSION, 5);
+
+        // Verify foreign key integrity.
+        let fk_issues: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check;", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(fk_issues, 0);
 
         // Re-running all migrations is idempotent.
         migrate_to_v2(&conn).unwrap();
         migrate_to_v3(&conn).unwrap();
         migrate_to_v4(&conn).unwrap();
-        assert_eq!(ver(&conn), 4);
+        migrate_to_v5(&conn).unwrap();
+        assert_eq!(ver(&conn), 5);
     }
 }

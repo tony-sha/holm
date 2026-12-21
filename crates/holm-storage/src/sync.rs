@@ -326,16 +326,22 @@ impl SyncTx<'_> {
     }
 
     pub fn insert_island(&mut self, row: &IslandRow) -> Result<()> {
+        let next_sort_order: i64 = self.conn().query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM islands",
+            [],
+            |r| r.get(0),
+        )?;
         self.conn().execute(
-            "INSERT INTO islands (island_id, name, head_rev_id, created_at, updated_at, archived_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO islands (island_id, name, head_rev_id, created_at, updated_at, archived_at, sort_order)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 row.island_id,
                 row.name,
                 row.head_rev_id,
                 row.created_at,
                 row.updated_at,
-                row.archived_at
+                row.archived_at,
+                next_sort_order
             ],
         )?;
         Ok(())
@@ -361,9 +367,22 @@ impl SyncTx<'_> {
     /// `sync_pending_ops`, `islands`) inside the current sync transaction. Returns `true` if
     /// the island existed and was deleted.
     pub fn delete_island_rows(&mut self, island_id: &str) -> Result<bool> {
+        Ok(self.delete_island_rows_with_orphans(island_id)?.deleted)
+    }
+
+    /// Delete an island and all dependent rows inside the current sync transaction, returning
+    /// `DeleteIslandOutcome` containing any local media attachment paths that became unreferenced.
+    /// Callers MUST unlink `orphan_paths` only **after** the transaction commits.
+    pub fn delete_island_rows_with_orphans(
+        &mut self,
+        island_id: &str,
+    ) -> Result<crate::attachments_v5::DeleteIslandOutcome> {
         let exists = self.get_island(island_id)?.is_some();
         if !exists {
-            return Ok(false);
+            return Ok(crate::attachments_v5::DeleteIslandOutcome {
+                deleted: false,
+                orphan_paths: Vec::new(),
+            });
         }
         self.conn().execute(
             "DELETE FROM revision_branches
@@ -395,11 +414,18 @@ impl SyncTx<'_> {
             "DELETE FROM island_reminder_prefs WHERE scope_id = ?1",
             params![island_id],
         )?;
+        let orphan_paths = crate::attachments_v5::collect_and_delete_island_attachments_conn(
+            self.conn(),
+            island_id,
+        )?;
         self.conn().execute(
             "DELETE FROM islands WHERE island_id = ?1",
             params![island_id],
         )?;
-        Ok(true)
+        Ok(crate::attachments_v5::DeleteIslandOutcome {
+            deleted: true,
+            orphan_paths,
+        })
     }
 
     pub fn get_revision(&self, rev_id: &str) -> Result<Option<RevisionRow>> {
@@ -674,11 +700,11 @@ impl SyncTx<'_> {
 
         {
             let mut src_islands = self.conn().prepare(
-                "SELECT island_id, name, head_rev_id, created_at, updated_at, archived_at FROM islands",
+                "SELECT island_id, name, head_rev_id, created_at, updated_at, archived_at, sort_order FROM islands",
             )?;
             let mut ins_island = dst_tx.prepare(
-                "INSERT INTO islands (island_id, name, head_rev_id, created_at, updated_at, archived_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO islands (island_id, name, head_rev_id, created_at, updated_at, archived_at, sort_order)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             )?;
             let mut rows = src_islands.query([])?;
             while let Some(row) = rows.next()? {
@@ -689,6 +715,7 @@ impl SyncTx<'_> {
                     row.get::<_, i64>(3)?,
                     row.get::<_, i64>(4)?,
                     row.get::<_, Option<i64>>(5)?,
+                    row.get::<_, i64>(6)?,
                 ])?;
             }
         }

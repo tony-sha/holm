@@ -4,13 +4,15 @@ use holm_agent_bridge::{ShapeMode, ShapeRequest, ShapeStep};
 use holm_expr::RefreshPolicy;
 use holm_ir::{
     ButtonStyle, ChangeScope, ChangeSummaryItem, ChartType, ConfirmSpec, DesktopColumn,
-    DesktopLayout, FieldType, FormMode, HapticStyle, HolmValue, NodeDiffKind, PresentationMode,
-    StackAlignment, TextStyle, ThresholdLine, Tone,
+    DesktopLayout, FieldType, FormMode, HapticStyle, HolmValue, NodeDiffKind, PickerStyle,
+    PresentationMode, StackAlignment, TextStyle, ThresholdLine, TimerMode, Tone,
 };
 use holm_runtime::arena::ResolvedSegmentedOption;
 use holm_runtime::{
-    ActionOutcome, ChartPoint, FlatNodeKind, FlatResolvedNode, InsertedRecordRef, MenuBarSnapshot,
-    NavigationInstruction, ResolvedActionBinding, ResolvedArena, ToastEffect,
+    ActionOutcome, ChartPoint, CoverItem, FlatNodeKind, FlatResolvedNode, HeatmapCell,
+    InsertedRecordRef, KanbanColumnMeta, KanbanItem, MediaGalleryItem, MenuBarSnapshot,
+    NavigationInstruction, PickerCandidate, QuadrantPoint, ResolvedActionBinding, ResolvedArena,
+    StampCell, TimelineEntry, ToastEffect,
 };
 use holm_storage::RevisionRow;
 use holm_validator::DiagnosticError;
@@ -424,6 +426,229 @@ impl From<ResolvedSegmentedOption> for FfiSegmentedOption {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiTimerMode {
+    Countdown,
+    Stopwatch,
+}
+
+impl From<TimerMode> for FfiTimerMode {
+    fn from(v: TimerMode) -> Self {
+        match v {
+            TimerMode::Countdown => Self::Countdown,
+            TimerMode::Stopwatch => Self::Stopwatch,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiPickerStyle {
+    Wheel,
+    BlindBox,
+}
+
+impl From<PickerStyle> for FfiPickerStyle {
+    fn from(v: PickerStyle) -> Self {
+        match v {
+            PickerStyle::Wheel => Self::Wheel,
+            PickerStyle::BlindBox => Self::BlindBox,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiHeatmapCell {
+    pub date_iso: String,
+    pub count: u32,
+    pub value: f64,
+    pub level: u8,
+}
+
+impl From<HeatmapCell> for FfiHeatmapCell {
+    fn from(v: HeatmapCell) -> Self {
+        Self {
+            date_iso: v.date_iso,
+            count: v.count,
+            value: v.value,
+            level: v.level,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiTimelineEntry {
+    pub record_id: String,
+    pub date_label: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub badge: Option<String>,
+    pub attachment_id: Option<String>,
+    pub on_tap: Option<FfiActionBinding>,
+}
+
+impl From<TimelineEntry> for FfiTimelineEntry {
+    fn from(v: TimelineEntry) -> Self {
+        Self {
+            record_id: v.record_id,
+            date_label: v.date_label,
+            title: v.title,
+            subtitle: v.subtitle,
+            badge: v.badge,
+            attachment_id: v.attachment_id,
+            on_tap: v.on_tap.map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiCoverItem {
+    pub record_id: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub cover_attachment_id: Option<String>,
+    pub cover_seed: String,
+    pub badge: Option<String>,
+    pub progress: Option<f64>,
+    pub on_tap: Option<FfiActionBinding>,
+}
+
+impl From<CoverItem> for FfiCoverItem {
+    fn from(v: CoverItem) -> Self {
+        Self {
+            record_id: v.record_id,
+            title: v.title,
+            subtitle: v.subtitle,
+            cover_attachment_id: v.cover_attachment_id,
+            cover_seed: v.cover_seed,
+            badge: v.badge,
+            progress: v.progress,
+            on_tap: v.on_tap.map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiKanbanColumnMeta {
+    pub key: String,
+    pub label: String,
+    pub count: u32,
+}
+
+impl From<KanbanColumnMeta> for FfiKanbanColumnMeta {
+    fn from(v: KanbanColumnMeta) -> Self {
+        Self {
+            key: v.key,
+            label: v.label,
+            count: v.count,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiKanbanItem {
+    pub column_key: String,
+    pub record_id: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub trailing: Option<String>,
+    pub on_tap: Option<FfiActionBinding>,
+}
+
+impl From<KanbanItem> for FfiKanbanItem {
+    fn from(v: KanbanItem) -> Self {
+        Self {
+            column_key: v.column_key,
+            record_id: v.record_id,
+            title: v.title,
+            subtitle: v.subtitle,
+            trailing: v.trailing,
+            on_tap: v.on_tap.map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiQuadrantPoint {
+    pub record_id: String,
+    pub label: String,
+    pub x_norm: f64,
+    pub y_norm: f64,
+    pub raw_x: f64,
+    pub raw_y: f64,
+    pub on_tap: Option<FfiActionBinding>,
+}
+
+impl From<QuadrantPoint> for FfiQuadrantPoint {
+    fn from(v: QuadrantPoint) -> Self {
+        Self {
+            record_id: v.record_id,
+            label: v.label,
+            x_norm: v.x_norm,
+            y_norm: v.y_norm,
+            raw_x: v.raw_x,
+            raw_y: v.raw_y,
+            on_tap: v.on_tap.map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiStampCell {
+    pub date_iso: String,
+    pub stamped: bool,
+    pub label: String,
+}
+
+impl From<StampCell> for FfiStampCell {
+    fn from(v: StampCell) -> Self {
+        Self {
+            date_iso: v.date_iso,
+            stamped: v.stamped,
+            label: v.label,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiPickerCandidate {
+    pub id: String,
+    pub label: String,
+    pub value: String,
+}
+
+impl From<PickerCandidate> for FfiPickerCandidate {
+    fn from(v: PickerCandidate) -> Self {
+        Self {
+            id: v.id,
+            label: v.label,
+            value: v.value,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiMediaGalleryItem {
+    pub record_id: String,
+    pub attachment_id: Option<String>,
+    pub caption: Option<String>,
+    pub date_label: Option<String>,
+    pub has_thumb: bool,
+    pub on_tap: Option<FfiActionBinding>,
+}
+
+impl From<MediaGalleryItem> for FfiMediaGalleryItem {
+    fn from(v: MediaGalleryItem) -> Self {
+        Self {
+            record_id: v.record_id,
+            attachment_id: v.attachment_id,
+            caption: v.caption,
+            date_label: v.date_label,
+            has_thumb: v.has_thumb,
+            on_tap: v.on_tap.map(Into::into),
+        }
+    }
+}
+
 /// Flat resolved node kind exported across UniFFI (zero recursion).
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum FfiFlatNodeKind {
@@ -548,6 +773,71 @@ pub enum FfiFlatNodeKind {
         min: Option<f64>,
         max: Option<f64>,
         enum_values: Option<Vec<String>>,
+    },
+    HeatmapGrid {
+        title: Option<String>,
+        days: u32,
+        scale_max: f64,
+        tone: Option<FfiTone>,
+        cells: Vec<FfiHeatmapCell>,
+        on_day_tap: Option<FfiActionBinding>,
+    },
+    LiveTimer {
+        title: Option<String>,
+        mode: FfiTimerMode,
+        default_seconds: u32,
+        preset_seconds: Vec<u32>,
+        tone: Option<FfiTone>,
+        on_complete: Option<FfiActionBinding>,
+    },
+    Timeline {
+        date_field: String,
+        tone: Option<FfiTone>,
+        is_empty: bool,
+        entries: Vec<FfiTimelineEntry>,
+    },
+    CoverShelf {
+        columns: u8,
+        tone: Option<FfiTone>,
+        is_empty: bool,
+        items: Vec<FfiCoverItem>,
+    },
+    KanbanBoard {
+        group_field: String,
+        tone: Option<FfiTone>,
+        columns: Vec<FfiKanbanColumnMeta>,
+        items: Vec<FfiKanbanItem>,
+        on_move: FfiActionBinding,
+    },
+    QuadrantBoard {
+        label: String,
+        quadrant_labels: Vec<String>,
+        tone: Option<FfiTone>,
+        points: Vec<FfiQuadrantPoint>,
+    },
+    StampGrid {
+        title: Option<String>,
+        target_count: u32,
+        current_streak: u32,
+        longest_streak: u32,
+        stamp_icon: String,
+        tone: Option<FfiTone>,
+        cells: Vec<FfiStampCell>,
+        on_stamp: Option<FfiActionBinding>,
+    },
+    RandomPicker {
+        title: Option<String>,
+        button_label: String,
+        style: FfiPickerStyle,
+        tone: Option<FfiTone>,
+        candidates: Vec<FfiPickerCandidate>,
+        on_pick: Option<FfiActionBinding>,
+    },
+    MediaGallery {
+        columns: u8,
+        is_empty: bool,
+        items: Vec<FfiMediaGalleryItem>,
+        on_add: Option<FfiActionBinding>,
     },
     ErrorPlaceholder {
         code: String,
@@ -769,6 +1059,127 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 min,
                 max,
                 enum_values,
+            },
+            FlatNodeKind::HeatmapGrid {
+                title,
+                days,
+                scale_max,
+                tone,
+                cells,
+                on_day_tap,
+            } => Self::HeatmapGrid {
+                title,
+                days,
+                scale_max,
+                tone: tone.map(Into::into),
+                cells: cells.into_iter().map(Into::into).collect(),
+                on_day_tap: on_day_tap.map(Into::into),
+            },
+            FlatNodeKind::LiveTimer {
+                title,
+                mode,
+                default_seconds,
+                preset_seconds,
+                tone,
+                on_complete,
+            } => Self::LiveTimer {
+                title,
+                mode: mode.into(),
+                default_seconds,
+                preset_seconds,
+                tone: tone.map(Into::into),
+                on_complete: on_complete.map(Into::into),
+            },
+            FlatNodeKind::Timeline {
+                date_field,
+                tone,
+                is_empty,
+                entries,
+            } => Self::Timeline {
+                date_field,
+                tone: tone.map(Into::into),
+                is_empty,
+                entries: entries.into_iter().map(Into::into).collect(),
+            },
+            FlatNodeKind::CoverShelf {
+                columns,
+                tone,
+                is_empty,
+                items,
+            } => Self::CoverShelf {
+                columns,
+                tone: tone.map(Into::into),
+                is_empty,
+                items: items.into_iter().map(Into::into).collect(),
+            },
+            FlatNodeKind::KanbanBoard {
+                group_field,
+                tone,
+                columns,
+                items,
+                on_move,
+            } => Self::KanbanBoard {
+                group_field,
+                tone: tone.map(Into::into),
+                columns: columns.into_iter().map(Into::into).collect(),
+                items: items.into_iter().map(Into::into).collect(),
+                on_move: on_move.into(),
+            },
+            FlatNodeKind::QuadrantBoard {
+                label,
+                quadrant_labels,
+                tone,
+                points,
+            } => Self::QuadrantBoard {
+                label,
+                quadrant_labels,
+                tone: tone.map(Into::into),
+                points: points.into_iter().map(Into::into).collect(),
+            },
+            FlatNodeKind::StampGrid {
+                title,
+                target_count,
+                current_streak,
+                longest_streak,
+                stamp_icon,
+                tone,
+                cells,
+                on_stamp,
+            } => Self::StampGrid {
+                title,
+                target_count,
+                current_streak,
+                longest_streak,
+                stamp_icon,
+                tone: tone.map(Into::into),
+                cells: cells.into_iter().map(Into::into).collect(),
+                on_stamp: on_stamp.map(Into::into),
+            },
+            FlatNodeKind::RandomPicker {
+                title,
+                button_label,
+                style,
+                tone,
+                candidates,
+                on_pick,
+            } => Self::RandomPicker {
+                title,
+                button_label,
+                style: style.into(),
+                tone: tone.map(Into::into),
+                candidates: candidates.into_iter().map(Into::into).collect(),
+                on_pick: on_pick.map(Into::into),
+            },
+            FlatNodeKind::MediaGallery {
+                columns,
+                is_empty,
+                items,
+                on_add,
+            } => Self::MediaGallery {
+                columns,
+                is_empty,
+                items: items.into_iter().map(Into::into).collect(),
+                on_add: on_add.map(Into::into),
             },
             FlatNodeKind::ErrorPlaceholder {
                 code,

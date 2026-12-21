@@ -88,6 +88,9 @@ actor StepLoopTrackingEngine: HolmEngineClient {
     func deleteIsland(islandId: String, nowMs: Int64) async throws {
         try await inner.deleteIsland(islandId: islandId, nowMs: nowMs)
     }
+    func reorderIslands(orderedIslandIds: [String]) async throws {
+        try await inner.reorderIslands(orderedIslandIds: orderedIslandIds)
+    }
     func deleteRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws {
         try await inner.deleteRecord(islandId: islandId, entityId: entityId, recordId: recordId, nowMs: nowMs)
     }

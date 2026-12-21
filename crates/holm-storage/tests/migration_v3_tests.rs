@@ -61,7 +61,7 @@ fn v1_empty_and_populated_migrate_losslessly_to_v3() {
         .query_row("PRAGMA user_version;", [], |r| r.get(0))
         .unwrap();
     assert_eq!(ver, SCHEMA_VERSION);
-    assert_eq!(ver, 4);
+    assert_eq!(ver, SCHEMA_VERSION);
     let stored_ir: String = conn
         .query_row(
             "SELECT ir_json FROM revisions WHERE rev_id = 'rev_1'",
@@ -163,7 +163,7 @@ fn v2_migrates_losslessly_to_v3_and_seeds_clock_from_memories() {
     let ver: i64 = conn
         .query_row("PRAGMA user_version;", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(ver, 4);
+    assert_eq!(ver, SCHEMA_VERSION);
     let stored_payload: String = conn
         .query_row(
             "SELECT payload_json FROM records WHERE record_id = 't1'",

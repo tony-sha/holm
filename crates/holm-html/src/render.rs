@@ -1288,6 +1288,79 @@ impl<'a> NodeCtx<'a> {
                     escape_html(message)
                 )
             }
+            // Phase-0 minimal fallback HTML shells for the 9 v0.4.0 creative primitives.
+            FlatNodeKind::HeatmapGrid { title, cells, .. } => {
+                let heading = title.as_deref().unwrap_or("Heatmap");
+                format!(
+                    "<section class=\"holm-section\" data-primitive=\"heatmap_grid\"><h3 class=\"holm-section-title\">{}</h3><div class=\"holm-metric-subtitle\">{} buckets</div></section>",
+                    escape_html(heading),
+                    cells.len()
+                )
+            }
+            FlatNodeKind::LiveTimer {
+                title,
+                default_seconds,
+                ..
+            } => {
+                let heading = title.as_deref().unwrap_or("Timer");
+                format!(
+                    "<section class=\"holm-section\" data-primitive=\"live_timer\"><h3 class=\"holm-section-title\">{}</h3><div class=\"holm-metric-value\">{default_seconds}s</div></section>",
+                    escape_html(heading)
+                )
+            }
+            FlatNodeKind::Timeline { entries, .. } => {
+                format!(
+                    "<section class=\"holm-section\" data-primitive=\"timeline\"><div class=\"holm-metric-subtitle\">{} entries</div></section>",
+                    entries.len()
+                )
+            }
+            FlatNodeKind::CoverShelf { items, .. } => {
+                format!(
+                    "<section class=\"holm-section\" data-primitive=\"cover_shelf\"><div class=\"holm-metric-subtitle\">{} items</div></section>",
+                    items.len()
+                )
+            }
+            FlatNodeKind::KanbanBoard { columns, items, .. } => {
+                format!(
+                    "<section class=\"holm-section\" data-primitive=\"kanban_board\"><div class=\"holm-metric-subtitle\">{} columns · {} items</div></section>",
+                    columns.len(),
+                    items.len()
+                )
+            }
+            FlatNodeKind::QuadrantBoard { label, points, .. } => {
+                format!(
+                    "<section class=\"holm-section\" data-primitive=\"quadrant_board\"><h3 class=\"holm-section-title\">{}</h3><div class=\"holm-metric-subtitle\">{} points</div></section>",
+                    escape_html(label),
+                    points.len()
+                )
+            }
+            FlatNodeKind::StampGrid {
+                title,
+                current_streak,
+                ..
+            } => {
+                let heading = title.as_deref().unwrap_or("Stamps");
+                format!(
+                    "<section class=\"holm-section\" data-primitive=\"stamp_grid\"><h3 class=\"holm-section-title\">{}</h3><div class=\"holm-metric-subtitle\">streak {current_streak}</div></section>",
+                    escape_html(heading)
+                )
+            }
+            FlatNodeKind::RandomPicker {
+                title, candidates, ..
+            } => {
+                let heading = title.as_deref().unwrap_or("Picker");
+                format!(
+                    "<section class=\"holm-section\" data-primitive=\"random_picker\"><h3 class=\"holm-section-title\">{}</h3><div class=\"holm-metric-subtitle\">{} options</div></section>",
+                    escape_html(heading),
+                    candidates.len()
+                )
+            }
+            FlatNodeKind::MediaGallery { items, .. } => {
+                format!(
+                    "<section class=\"holm-section\" data-primitive=\"media_gallery\"><div class=\"holm-metric-subtitle\">{} items</div></section>",
+                    items.len()
+                )
+            }
         }
     }
 }

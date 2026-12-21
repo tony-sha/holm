@@ -322,9 +322,14 @@ fn render_bar_svg(
     let stride = x_label_stride(count, plot_w);
     let unit = y_label.unwrap_or("");
     let rx = match theme_style {
-        ThemeStyle::EditorialPaper | ThemeStyle::SwissBrutal | ThemeStyle::EinkMono => 0.0,
-        ThemeStyle::CyberTelemetry => 1.0,
-        ThemeStyle::BentoGlass => (bar_w / 2.0).min(12.0),
+        ThemeStyle::EditorialPaper
+        | ThemeStyle::SwissBrutal
+        | ThemeStyle::EinkMono
+        | ThemeStyle::RetroArcade
+        | ThemeStyle::BlueprintArch => 0.0,
+        ThemeStyle::CyberTelemetry | ThemeStyle::FilmStudio => 1.0,
+        ThemeStyle::BentoGlass | ThemeStyle::WarmClay => (bar_w / 2.0).min(12.0),
+        ThemeStyle::WashiJournal | ThemeStyle::BotanicalZen => 3.0,
         ThemeStyle::Native => 4.0,
     };
 
@@ -571,11 +576,12 @@ fn render_pie_html(
     let cy = 100.0;
     let r = 82.0;
     let inner_r = match theme_style {
-        ThemeStyle::SwissBrutal => 0.0,
-        ThemeStyle::EditorialPaper => 40.0,
-        ThemeStyle::CyberTelemetry => 56.0,
+        ThemeStyle::SwissBrutal | ThemeStyle::RetroArcade => 0.0,
+        ThemeStyle::EditorialPaper | ThemeStyle::WashiJournal => 40.0,
+        ThemeStyle::CyberTelemetry | ThemeStyle::BlueprintArch => 56.0,
         ThemeStyle::EinkMono => 42.0,
-        ThemeStyle::BentoGlass => 50.0,
+        ThemeStyle::BentoGlass | ThemeStyle::WarmClay => 50.0,
+        ThemeStyle::FilmStudio | ThemeStyle::BotanicalZen => 48.0,
         ThemeStyle::Native => 46.0,
     };
     let slice_stroke = match theme_style {
@@ -709,9 +715,14 @@ fn render_horizontal_bar_svg(
         _ => 18.0,
     };
     let rx = match theme_style {
-        ThemeStyle::EditorialPaper | ThemeStyle::SwissBrutal | ThemeStyle::EinkMono => 0.0,
-        ThemeStyle::CyberTelemetry => 1.0,
-        ThemeStyle::BentoGlass => 9.0,
+        ThemeStyle::EditorialPaper
+        | ThemeStyle::SwissBrutal
+        | ThemeStyle::EinkMono
+        | ThemeStyle::RetroArcade
+        | ThemeStyle::BlueprintArch => 0.0,
+        ThemeStyle::CyberTelemetry | ThemeStyle::FilmStudio => 1.0,
+        ThemeStyle::BentoGlass | ThemeStyle::WarmClay => 9.0,
+        ThemeStyle::WashiJournal | ThemeStyle::BotanicalZen => 3.0,
         ThemeStyle::Native => 5.0,
     };
 

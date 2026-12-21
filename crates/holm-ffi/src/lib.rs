@@ -394,6 +394,13 @@ impl HolmEngine {
         Ok(())
     }
 
+    /// Atomically persists a user-defined island order into SQLite (`islands.sort_order`).
+    pub fn reorder_islands(&self, ordered_island_ids: Vec<String>) -> Result<(), HolmFfiError> {
+        let storage = self.lock_storage()?;
+        storage.reorder_islands(&ordered_island_ids)?;
+        Ok(())
+    }
+
     /// Soft-deletes a single exact record identified by `(island_id, entity_id, record_id)`,
     /// emitting a `record_delete` sync tombstone in `oplog`.
     pub fn delete_record(

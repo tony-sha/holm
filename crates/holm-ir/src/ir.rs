@@ -134,6 +134,12 @@ pub enum ThemeStyle {
     CyberTelemetry,
     BentoGlass,
     EinkMono,
+    WashiJournal,
+    RetroArcade,
+    FilmStudio,
+    BotanicalZen,
+    BlueprintArch,
+    WarmClay,
 }
 
 impl ThemeStyle {
@@ -146,6 +152,12 @@ impl ThemeStyle {
             Self::CyberTelemetry => "cyber_telemetry",
             Self::BentoGlass => "bento_glass",
             Self::EinkMono => "eink_mono",
+            Self::WashiJournal => "washi_journal",
+            Self::RetroArcade => "retro_arcade",
+            Self::FilmStudio => "film_studio",
+            Self::BotanicalZen => "botanical_zen",
+            Self::BlueprintArch => "blueprint_arch",
+            Self::WarmClay => "warm_clay",
         }
     }
 }
@@ -457,6 +469,24 @@ pub enum FormMode {
     Edit,
 }
 
+/// Timer operating mode for [`ViewNodeKind::LiveTimer`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimerMode {
+    #[default]
+    Countdown,
+    Stopwatch,
+}
+
+/// Presentation style for [`ViewNodeKind::RandomPicker`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PickerStyle {
+    #[default]
+    Wheel,
+    BlindBox,
+}
+
 /// Action invocation binding attached to interactive view nodes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionBinding {
@@ -659,6 +689,157 @@ pub enum ViewNodeKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         placeholder: Option<String>,
     },
+    // --- v0.4.0 WS-B: Time & Rhythm primitives ---
+    HeatmapGrid {
+        data: String,
+        date_field: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scale_max: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        days: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_day_tap: Option<ActionBinding>,
+    },
+    LiveTimer {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default)]
+        mode: TimerMode,
+        default_seconds: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preset_seconds: Option<Vec<u32>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_complete: Option<ActionBinding>,
+    },
+    Timeline {
+        data: String,
+        date_field: String,
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtitle: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        badge: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        media_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_tap: Option<ActionBinding>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        empty_state: Option<Box<ViewNode>>,
+    },
+    // --- v0.4.0 WS-C: Space & Showcase primitives ---
+    CoverShelf {
+        data: String,
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtitle: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cover_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        badge: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        progress: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        columns: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_tap: Option<ActionBinding>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        empty_state: Option<Box<ViewNode>>,
+    },
+    KanbanBoard {
+        data: String,
+        group_field: String,
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtitle: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trailing: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+        on_move: ActionBinding,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_tap: Option<ActionBinding>,
+    },
+    QuadrantBoard {
+        data: String,
+        x_field: String,
+        y_field: String,
+        label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x_min: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x_max: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y_min: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y_max: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        quadrant_labels: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_tap: Option<ActionBinding>,
+    },
+    // --- v0.4.0 WS-D: Gamify & Local Rich Media primitives ---
+    StampGrid {
+        data: String,
+        date_field: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_count: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stamp_icon: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_stamp: Option<ActionBinding>,
+    },
+    RandomPicker {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        data: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        options: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        button_label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<PickerStyle>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_pick: Option<ActionBinding>,
+    },
+    MediaGallery {
+        data: String,
+        media_field: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        date_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        columns: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_tap: Option<ActionBinding>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_add: Option<ActionBinding>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        empty_state: Option<Box<ViewNode>>,
+    },
 }
 
 impl ViewNode {
@@ -695,6 +876,18 @@ impl ViewNode {
                 (ContainerSlot::Children, item_template.as_ref()),
                 (ContainerSlot::Children, empty_state.as_ref()),
             ],
+            ViewNodeKind::Timeline {
+                empty_state: Some(empty),
+                ..
+            }
+            | ViewNodeKind::CoverShelf {
+                empty_state: Some(empty),
+                ..
+            }
+            | ViewNodeKind::MediaGallery {
+                empty_state: Some(empty),
+                ..
+            } => vec![(ContainerSlot::Children, empty.as_ref())],
             ViewNodeKind::MetricCard { .. }
             | ViewNodeKind::Chart { .. }
             | ViewNodeKind::RecordRow { .. }
@@ -706,7 +899,22 @@ impl ViewNode {
             | ViewNodeKind::SearchBar { .. }
             | ViewNodeKind::ProgressBar { .. }
             | ViewNodeKind::SegmentedControl { .. }
-            | ViewNodeKind::FieldInput { .. } => Vec::new(),
+            | ViewNodeKind::FieldInput { .. }
+            | ViewNodeKind::HeatmapGrid { .. }
+            | ViewNodeKind::LiveTimer { .. }
+            | ViewNodeKind::Timeline {
+                empty_state: None, ..
+            }
+            | ViewNodeKind::CoverShelf {
+                empty_state: None, ..
+            }
+            | ViewNodeKind::KanbanBoard { .. }
+            | ViewNodeKind::QuadrantBoard { .. }
+            | ViewNodeKind::StampGrid { .. }
+            | ViewNodeKind::RandomPicker { .. }
+            | ViewNodeKind::MediaGallery {
+                empty_state: None, ..
+            } => Vec::new(),
         }
     }
 
@@ -806,6 +1014,18 @@ impl ViewNode {
             } => item_template
                 .find_node_mut(id)
                 .or_else(|| empty_state.find_node_mut(id)),
+            ViewNodeKind::Timeline {
+                empty_state: Some(empty),
+                ..
+            }
+            | ViewNodeKind::CoverShelf {
+                empty_state: Some(empty),
+                ..
+            }
+            | ViewNodeKind::MediaGallery {
+                empty_state: Some(empty),
+                ..
+            } => empty.find_node_mut(id),
             ViewNodeKind::MetricCard { .. }
             | ViewNodeKind::Chart { .. }
             | ViewNodeKind::RecordRow { .. }
@@ -817,7 +1037,22 @@ impl ViewNode {
             | ViewNodeKind::SearchBar { .. }
             | ViewNodeKind::ProgressBar { .. }
             | ViewNodeKind::SegmentedControl { .. }
-            | ViewNodeKind::FieldInput { .. } => None,
+            | ViewNodeKind::FieldInput { .. }
+            | ViewNodeKind::HeatmapGrid { .. }
+            | ViewNodeKind::LiveTimer { .. }
+            | ViewNodeKind::Timeline {
+                empty_state: None, ..
+            }
+            | ViewNodeKind::CoverShelf {
+                empty_state: None, ..
+            }
+            | ViewNodeKind::KanbanBoard { .. }
+            | ViewNodeKind::QuadrantBoard { .. }
+            | ViewNodeKind::StampGrid { .. }
+            | ViewNodeKind::RandomPicker { .. }
+            | ViewNodeKind::MediaGallery {
+                empty_state: None, ..
+            } => None,
         }
     }
 
@@ -827,19 +1062,26 @@ impl ViewNode {
         match &self.kind {
             ViewNodeKind::Page { title, .. }
             | ViewNodeKind::RecordRow { title, .. }
-            | ViewNodeKind::EmptyState { title, .. } => Some(title.as_str()),
-            ViewNodeKind::Section { title, .. } | ViewNodeKind::Chart { title, .. } => {
-                title.as_deref()
-            }
+            | ViewNodeKind::EmptyState { title, .. }
+            | ViewNodeKind::Timeline { title, .. }
+            | ViewNodeKind::CoverShelf { title, .. }
+            | ViewNodeKind::KanbanBoard { title, .. } => Some(title.as_str()),
+            ViewNodeKind::Section { title, .. }
+            | ViewNodeKind::Chart { title, .. }
+            | ViewNodeKind::HeatmapGrid { title, .. }
+            | ViewNodeKind::LiveTimer { title, .. }
+            | ViewNodeKind::StampGrid { title, .. }
+            | ViewNodeKind::RandomPicker { title, .. } => title.as_deref(),
             ViewNodeKind::MetricCard { label, .. }
             | ViewNodeKind::ChipItem { label, .. }
             | ViewNodeKind::Button { label, .. }
             | ViewNodeKind::IconButton { label, .. }
-            | ViewNodeKind::FieldInput { label, .. } => Some(label.as_str()),
+            | ViewNodeKind::FieldInput { label, .. }
+            | ViewNodeKind::QuadrantBoard { label, .. } => Some(label.as_str()),
             ViewNodeKind::Text { content, .. } => Some(content.as_str()),
-            ViewNodeKind::Form { entity, .. } | ViewNodeKind::List { data: entity, .. } => {
-                Some(entity.as_str())
-            }
+            ViewNodeKind::Form { entity, .. }
+            | ViewNodeKind::List { data: entity, .. }
+            | ViewNodeKind::MediaGallery { data: entity, .. } => Some(entity.as_str()),
             ViewNodeKind::SearchBar { state_key, .. }
             | ViewNodeKind::SegmentedControl { state_key, .. } => Some(state_key.as_str()),
             ViewNodeKind::ProgressBar { label, .. } => label.as_deref(),
@@ -876,6 +1118,15 @@ impl ViewNodeKind {
             Self::SegmentedControl { .. } => "segmented_control",
             Self::Form { .. } => "form",
             Self::FieldInput { .. } => "field_input",
+            Self::HeatmapGrid { .. } => "heatmap_grid",
+            Self::LiveTimer { .. } => "live_timer",
+            Self::Timeline { .. } => "timeline",
+            Self::CoverShelf { .. } => "cover_shelf",
+            Self::KanbanBoard { .. } => "kanban_board",
+            Self::QuadrantBoard { .. } => "quadrant_board",
+            Self::StampGrid { .. } => "stamp_grid",
+            Self::RandomPicker { .. } => "random_picker",
+            Self::MediaGallery { .. } => "media_gallery",
         }
     }
 
@@ -903,6 +1154,15 @@ impl ViewNodeKind {
             Self::SegmentedControl { .. } => "分段切换器",
             Self::Form { .. } => "表单",
             Self::FieldInput { .. } => "表单输入项",
+            Self::HeatmapGrid { .. } => "热力图网格",
+            Self::LiveTimer { .. } => "实时计时器",
+            Self::Timeline { .. } => "时间轴",
+            Self::CoverShelf { .. } => "封面书架",
+            Self::KanbanBoard { .. } => "看板",
+            Self::QuadrantBoard { .. } => "四象限画布",
+            Self::StampGrid { .. } => "印章墙",
+            Self::RandomPicker { .. } => "随机抽选器",
+            Self::MediaGallery { .. } => "媒体画廊",
         }
     }
 
@@ -954,6 +1214,96 @@ impl ViewNodeKind {
                 "submit_label",
             ],
             Self::FieldInput { .. } => &["field", "label", "placeholder"],
+            Self::HeatmapGrid { .. } => &[
+                "data",
+                "date_field",
+                "value_field",
+                "scale_max",
+                "days",
+                "title",
+                "tone",
+                "on_day_tap",
+            ],
+            Self::LiveTimer { .. } => &[
+                "title",
+                "mode",
+                "default_seconds",
+                "preset_seconds",
+                "tone",
+                "on_complete",
+            ],
+            Self::Timeline { .. } => &[
+                "data",
+                "date_field",
+                "title",
+                "subtitle",
+                "badge",
+                "media_field",
+                "tone",
+                "on_tap",
+            ],
+            Self::CoverShelf { .. } => &[
+                "data",
+                "title",
+                "subtitle",
+                "cover_field",
+                "badge",
+                "progress",
+                "columns",
+                "tone",
+                "on_tap",
+            ],
+            Self::KanbanBoard { .. } => &[
+                "data",
+                "group_field",
+                "title",
+                "subtitle",
+                "trailing",
+                "tone",
+                "on_move",
+                "on_tap",
+            ],
+            Self::QuadrantBoard { .. } => &[
+                "data",
+                "x_field",
+                "y_field",
+                "label",
+                "x_min",
+                "x_max",
+                "y_min",
+                "y_max",
+                "quadrant_labels",
+                "tone",
+                "on_tap",
+            ],
+            Self::StampGrid { .. } => &[
+                "data",
+                "date_field",
+                "title",
+                "target_count",
+                "stamp_icon",
+                "tone",
+                "on_stamp",
+            ],
+            Self::RandomPicker { .. } => &[
+                "data",
+                "options",
+                "label_field",
+                "title",
+                "button_label",
+                "style",
+                "tone",
+                "on_pick",
+            ],
+            Self::MediaGallery { .. } => &[
+                "data",
+                "media_field",
+                "caption",
+                "date_field",
+                "columns",
+                "on_tap",
+                "on_add",
+            ],
         }
     }
 }
