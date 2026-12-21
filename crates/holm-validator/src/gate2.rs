@@ -1792,9 +1792,21 @@ fn validate_view_node_gate2(
             }
         }
         ViewNodeKind::HeatmapGrid {
-            data, on_day_tap, ..
+            data,
+            date_field,
+            value_field,
+            on_day_tap,
+            ..
         } => {
-            check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            let item_cols =
+                check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            crate::primitives_time::validate_heatmap_columns_gate2(
+                &path,
+                date_field,
+                value_field.as_deref(),
+                item_cols,
+                errors,
+            );
             if let Some(b) = on_day_tap {
                 validate_action_binding_gate2(
                     &format!("{path}.on_day_tap"),
@@ -1824,11 +1836,49 @@ fn validate_view_node_gate2(
         }
         ViewNodeKind::Timeline {
             data,
+            date_field,
+            media_field,
             on_tap,
             empty_state,
             ..
+        } => {
+            let item_cols =
+                check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            crate::primitives_time::validate_timeline_columns_gate2(
+                &path,
+                date_field,
+                media_field.as_deref(),
+                item_cols,
+                errors,
+            );
+            if let Some(b) = on_tap {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_tap"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    item_cols.or(list_item_cols),
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(empty) = empty_state {
+                validate_view_node_gate2(
+                    view_id,
+                    empty,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    action_form_keys,
+                    list_item_cols,
+                    form_entity,
+                    view_used_params,
+                    errors,
+                );
+            }
         }
-        | ViewNodeKind::CoverShelf {
+        ViewNodeKind::CoverShelf {
             data,
             on_tap,
             empty_state,

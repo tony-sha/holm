@@ -70,6 +70,12 @@
     <string name="theme_style_cyber_telemetry">暗夜遥测</string>
     <string name="theme_style_bento_glass">柔光玻璃</string>
     <string name="theme_style_eink_mono">墨水屏</string>
+    <string name="theme_style_washi_journal">和纸手账</string>
+    <string name="theme_style_retro_arcade">复古掌机</string>
+    <string name="theme_style_film_studio">胶片暗房</string>
+    <string name="theme_style_botanical_zen">森系茶室</string>
+    <string name="theme_style_blueprint_arch">建筑蓝图</string>
+    <string name="theme_style_warm_clay">温润陶瓷</string>
     <string name="theme_knob_accent">强调色</string>
     <string name="theme_knob_surface">质感</string>
     <string name="theme_knob_typography">字体</string>

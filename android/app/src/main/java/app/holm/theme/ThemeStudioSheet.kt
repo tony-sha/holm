@@ -73,12 +73,12 @@ fun ThemeStudioSheet(
                 style = MaterialTheme.typography.titleLarge,
             )
 
-            // 6 creative theme cards
+            // 12 creative theme cards
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(236.dp),
+                    .height(312.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -265,4 +265,10 @@ fun themeStyleLabelRes(style: ThemeStyle): Int = when (style) {
     ThemeStyle.CYBER_TELEMETRY -> R.string.theme_style_cyber_telemetry
     ThemeStyle.BENTO_GLASS -> R.string.theme_style_bento_glass
     ThemeStyle.EINK_MONO -> R.string.theme_style_eink_mono
+    ThemeStyle.WASHI_JOURNAL -> R.string.theme_style_washi_journal
+    ThemeStyle.RETRO_ARCADE -> R.string.theme_style_retro_arcade
+    ThemeStyle.FILM_STUDIO -> R.string.theme_style_film_studio
+    ThemeStyle.BOTANICAL_ZEN -> R.string.theme_style_botanical_zen
+    ThemeStyle.BLUEPRINT_ARCH -> R.string.theme_style_blueprint_arch
+    ThemeStyle.WARM_CLAY -> R.string.theme_style_warm_clay
 }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Visual Theme Studio sheet allowing zero-token live switching across Holm's 6 curated styles,
+/// Visual Theme Studio sheet allowing zero-token live switching across Holm's 12 curated styles,
 /// 4 safe tuning knobs (`accent`, `surface`, `typography`, `density`), and optional ambient banner.
 ///
 /// Integrators mount this sheet from `⋯ → Appearance / 外观主题`, sidebar context menu, or `⌘K`.
@@ -226,7 +226,7 @@ public struct ThemeStudioView: View {
         .holmThemedCard(theme: theme, radius: theme.radiusMD)
     }
 
-    // MARK: - 6 Curated Style Cards
+    // MARK: - 12 Curated Style Cards
 
     private var styleGallerySection: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -272,6 +272,13 @@ public struct ThemeStudioView: View {
                             RoundedRectangle(cornerRadius: 2)
                                 .fill(theme.textSecondaryColor.opacity(0.65))
                                 .frame(width: 28, height: 4)
+                            HStack(spacing: 3) {
+                                ForEach(0..<4, id: \.self) { lvl in
+                                    RoundedRectangle(cornerRadius: theme.heatmapCellCornerRadius)
+                                        .fill(theme.heatmapLevelColors[lvl + 1])
+                                        .frame(width: 6, height: 6)
+                                }
+                            }
                         }
                         Spacer()
                         ForEach([0.45, 0.9, 0.65], id: \.self) { h in

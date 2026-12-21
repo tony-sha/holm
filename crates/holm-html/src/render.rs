@@ -1288,30 +1288,71 @@ impl<'a> NodeCtx<'a> {
                     escape_html(message)
                 )
             }
-            // Phase-0 minimal fallback HTML shells for the 9 v0.4.0 creative primitives.
-            FlatNodeKind::HeatmapGrid { title, cells, .. } => {
-                let heading = title.as_deref().unwrap_or("Heatmap");
-                format!(
-                    "<section class=\"holm-section\" data-primitive=\"heatmap_grid\"><h3 class=\"holm-section-title\">{}</h3><div class=\"holm-metric-subtitle\">{} buckets</div></section>",
-                    escape_html(heading),
-                    cells.len()
+            // WS-B: rich, theme-aware, offline interactive HTML/SVG renderers for Time & Rhythm primitives.
+            FlatNodeKind::HeatmapGrid {
+                title,
+                days,
+                tone,
+                cells,
+                ..
+            } => {
+                let uid = self.chart_counter.get();
+                self.chart_counter.set(uid.saturating_add(1));
+                let loc_title = title.as_deref().map(|t| self.loc(t));
+                crate::primitives_time::render_heatmap_grid_html(
+                    loc_title.as_deref(),
+                    *days,
+                    *tone,
+                    cells,
+                    self.theme_style,
+                    self.locale,
+                    uid,
                 )
             }
             FlatNodeKind::LiveTimer {
                 title,
+                mode,
                 default_seconds,
-                ..
+                preset_seconds,
+                tone,
+                on_complete,
             } => {
-                let heading = title.as_deref().unwrap_or("Timer");
-                format!(
-                    "<section class=\"holm-section\" data-primitive=\"live_timer\"><h3 class=\"holm-section-title\">{}</h3><div class=\"holm-metric-value\">{default_seconds}s</div></section>",
-                    escape_html(heading)
+                let uid = self.chart_counter.get();
+                self.chart_counter.set(uid.saturating_add(1));
+                let loc_title = title.as_deref().map(|t| self.loc(t));
+                crate::primitives_time::render_live_timer_html(
+                    loc_title.as_deref(),
+                    *mode,
+                    *default_seconds,
+                    preset_seconds,
+                    *tone,
+                    on_complete.is_some(),
+                    self.theme_style,
+                    self.locale,
+                    uid,
                 )
             }
-            FlatNodeKind::Timeline { entries, .. } => {
-                format!(
-                    "<section class=\"holm-section\" data-primitive=\"timeline\"><div class=\"holm-metric-subtitle\">{} entries</div></section>",
-                    entries.len()
+            FlatNodeKind::Timeline {
+                tone,
+                is_empty,
+                entries,
+                ..
+            } => {
+                let empty_html = if *is_empty && !node.children_indices.is_empty() {
+                    let mut buf = String::new();
+                    for &ci in &node.children_indices {
+                        buf.push_str(&self.render_node(ci, false));
+                    }
+                    Some(buf)
+                } else {
+                    None
+                };
+                crate::primitives_time::render_timeline_html(
+                    *tone,
+                    entries,
+                    empty_html.as_deref(),
+                    self.theme_style,
+                    self.locale,
                 )
             }
             FlatNodeKind::CoverShelf { items, .. } => {

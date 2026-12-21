@@ -25,6 +25,12 @@ enum class ThemeStyle(val wireName: String) {
     CYBER_TELEMETRY("cyber_telemetry"),
     BENTO_GLASS("bento_glass"),
     EINK_MONO("eink_mono"),
+    WASHI_JOURNAL("washi_journal"),
+    RETRO_ARCADE("retro_arcade"),
+    FILM_STUDIO("film_studio"),
+    BOTANICAL_ZEN("botanical_zen"),
+    BLUEPRINT_ARCH("blueprint_arch"),
+    WARM_CLAY("warm_clay"),
     ;
 
     companion object {
@@ -105,6 +111,12 @@ enum class ChartVisualKind {
     TELEMETRY_GLOW,
     GLASS_CAPSULE,
     EINK_HATCHED,
+    WASHI_SOFT,
+    ARCADE_PIXEL,
+    FILM_FRAME,
+    ZEN_ORGANIC,
+    BLUEPRINT_DRAFT,
+    CLAY_CAPSULE,
 }
 
 @Immutable
@@ -156,7 +168,9 @@ data class RawThemePalette(
     val bgCard: Long,
     val textPrimary: Long,
     val textSecondary: Long,
+    val textTertiary: Long = textSecondary,
     val accent: Long,
+    val accentFg: Long = if (isDark) 0xFF0A0F14 else 0xFFFFFFFF,
     val border: Long,
     val borderWidthDp: Float,
     val hardShadowOffsetDp: Float,
@@ -187,8 +201,8 @@ object ContrastUtils {
 }
 
 /**
- * Single source of truth for the 6 creative themes x Light/Dark (12 sets),
- * matching `docs/v0.3.0-design.md` §6.2 token table verbatim.
+ * Single source of truth for the 12 creative themes x Light/Dark (24 sets),
+ * matching `DesignTokens.swift` and `crates/holm-html/src/assets.rs` hex-for-hex.
  */
 object HolmThemeCatalog {
     val curatedAccents: List<String> = listOf(
@@ -225,7 +239,9 @@ object HolmThemeCatalog {
                 bgCard = 0xFFFFFFFF,
                 textPrimary = 0xFF1D1D1F,
                 textSecondary = 0xFF515154,
-                accent = 0xFF0071E3,
+                textTertiary = 0xFF59595E,
+                accent = 0xFF0066CC,
+                accentFg = 0xFFFFFFFF,
                 border = 0x141D1D1F,
                 borderWidthDp = 1f,
                 hardShadowOffsetDp = 0f,
@@ -370,7 +386,9 @@ object HolmThemeCatalog {
                 bgCard = 0xFF1A1A17,
                 textPrimary = 0xFFF5F5F0,
                 textSecondary = 0xFFC4C4BE,
+                textTertiary = 0xFFB3B3AC,
                 accent = 0xFFF5F5F0,
+                accentFg = 0xFF121210,
                 border = 0xFFF5F5F0,
                 borderWidthDp = 1.5f,
                 hardShadowOffsetDp = 0f,
@@ -385,12 +403,230 @@ object HolmThemeCatalog {
                 bgCard = 0xFFFFFFFF,
                 textPrimary = 0xFF000000,
                 textSecondary = 0xFF404040,
+                textTertiary = 0xFF4A4A4A,
                 accent = 0xFF000000,
+                accentFg = 0xFFFFFFFF,
                 border = 0xFF000000,
                 borderWidthDp = 1.5f,
                 hardShadowOffsetDp = 0f,
                 cornerRadiusDp = 2f,
                 chartKind = ChartVisualKind.EINK_HATCHED,
+            )
+        }
+
+        ThemeStyle.WASHI_JOURNAL -> if (isDark) {
+            RawThemePalette(
+                style = style,
+                isDark = true,
+                bgSurface = 0xFF1A1714,
+                bgCard = 0xFF24201B,
+                textPrimary = 0xFFF2ECE1,
+                textSecondary = 0xFFC2B7A6,
+                textTertiary = 0xFFADA18F,
+                accent = 0xFFE59886,
+                accentFg = 0xFF1A1714,
+                border = 0xFF3E362C,
+                borderWidthDp = 1f,
+                hardShadowOffsetDp = 0f,
+                cornerRadiusDp = 10f,
+                chartKind = ChartVisualKind.WASHI_SOFT,
+            )
+        } else {
+            RawThemePalette(
+                style = style,
+                isDark = false,
+                bgSurface = 0xFFF8F4EC,
+                bgCard = 0xFFFFFCF6,
+                textPrimary = 0xFF26211B,
+                textSecondary = 0xFF5A5044,
+                textTertiary = 0xFF63584B,
+                accent = 0xFFA84432,
+                accentFg = 0xFFFFFFFF,
+                border = 0xFFDDD2C1,
+                borderWidthDp = 1f,
+                hardShadowOffsetDp = 0f,
+                cornerRadiusDp = 10f,
+                chartKind = ChartVisualKind.WASHI_SOFT,
+            )
+        }
+
+        ThemeStyle.RETRO_ARCADE -> if (isDark) {
+            RawThemePalette(
+                style = style,
+                isDark = true,
+                bgSurface = 0xFF0F1612,
+                bgCard = 0xFF17221B,
+                textPrimary = 0xFFD8F3B8,
+                textSecondary = 0xFF9CB88A,
+                textTertiary = 0xFF8CA87B,
+                accent = 0xFF8BD95A,
+                accentFg = 0xFF0F1612,
+                border = 0xA65F9E4A,
+                borderWidthDp = 2f,
+                hardShadowOffsetDp = 2f,
+                cornerRadiusDp = 2f,
+                chartKind = ChartVisualKind.ARCADE_PIXEL,
+            )
+        } else {
+            RawThemePalette(
+                style = style,
+                isDark = false,
+                bgSurface = 0xFFE9F0DF,
+                bgCard = 0xFFF6FAEF,
+                textPrimary = 0xFF182618,
+                textSecondary = 0xFF3A4D35,
+                textTertiary = 0xFF43573D,
+                accent = 0xFF235A2C,
+                accentFg = 0xFFFFFFFF,
+                border = 0xFF2B4628,
+                borderWidthDp = 2f,
+                hardShadowOffsetDp = 2f,
+                cornerRadiusDp = 2f,
+                chartKind = ChartVisualKind.ARCADE_PIXEL,
+            )
+        }
+
+        ThemeStyle.FILM_STUDIO -> if (isDark) {
+            RawThemePalette(
+                style = style,
+                isDark = true,
+                bgSurface = 0xFF120F0F,
+                bgCard = 0xFF1C1717,
+                textPrimary = 0xFFF2E9E4,
+                textSecondary = 0xFFC2B2AC,
+                textTertiary = 0xFFB09F99,
+                accent = 0xFFF07167,
+                accentFg = 0xFF120F0F,
+                border = 0xFF3B3131,
+                borderWidthDp = 1f,
+                hardShadowOffsetDp = 0f,
+                cornerRadiusDp = 4f,
+                chartKind = ChartVisualKind.FILM_FRAME,
+            )
+        } else {
+            RawThemePalette(
+                style = style,
+                isDark = false,
+                bgSurface = 0xFFEFECE8,
+                bgCard = 0xFFFAF8F5,
+                textPrimary = 0xFF1E1A18,
+                textSecondary = 0xFF544944,
+                textTertiary = 0xFF5D524C,
+                accent = 0xFF9E2A2B,
+                accentFg = 0xFFFFFFFF,
+                border = 0xFFC9BFB6,
+                borderWidthDp = 1f,
+                hardShadowOffsetDp = 0f,
+                cornerRadiusDp = 4f,
+                chartKind = ChartVisualKind.FILM_FRAME,
+            )
+        }
+
+        ThemeStyle.BOTANICAL_ZEN -> if (isDark) {
+            RawThemePalette(
+                style = style,
+                isDark = true,
+                bgSurface = 0xFF111713,
+                bgCard = 0xFF19221C,
+                textPrimary = 0xFFE8EFE9,
+                textSecondary = 0xFFAEBEB1,
+                textTertiary = 0xFF9BAC9E,
+                accent = 0xFF81C798,
+                accentFg = 0xFF111713,
+                border = 0xFF2F4034,
+                borderWidthDp = 1f,
+                hardShadowOffsetDp = 0f,
+                cornerRadiusDp = 12f,
+                chartKind = ChartVisualKind.ZEN_ORGANIC,
+            )
+        } else {
+            RawThemePalette(
+                style = style,
+                isDark = false,
+                bgSurface = 0xFFEFF3EE,
+                bgCard = 0xFFF8FAF7,
+                textPrimary = 0xFF1E2A22,
+                textSecondary = 0xFF47584B,
+                textTertiary = 0xFF4F6154,
+                accent = 0xFF2E6044,
+                accentFg = 0xFFFFFFFF,
+                border = 0xFFCBD6C9,
+                borderWidthDp = 1f,
+                hardShadowOffsetDp = 0f,
+                cornerRadiusDp = 12f,
+                chartKind = ChartVisualKind.ZEN_ORGANIC,
+            )
+        }
+
+        ThemeStyle.BLUEPRINT_ARCH -> if (isDark) {
+            RawThemePalette(
+                style = style,
+                isDark = true,
+                bgSurface = 0xFF0B1B2E,
+                bgCard = 0xFF122742,
+                textPrimary = 0xFFE8F2FC,
+                textSecondary = 0xFFA9C6E2,
+                textTertiary = 0xFF97B6D5,
+                accent = 0xFF7CC4FA,
+                accentFg = 0xFF0B1B2E,
+                border = 0xE63B6C9E,
+                borderWidthDp = 1f,
+                hardShadowOffsetDp = 0f,
+                cornerRadiusDp = 3f,
+                chartKind = ChartVisualKind.BLUEPRINT_DRAFT,
+            )
+        } else {
+            RawThemePalette(
+                style = style,
+                isDark = false,
+                bgSurface = 0xFFE9F0F8,
+                bgCard = 0xFFF6F9FD,
+                textPrimary = 0xFF0E2744,
+                textSecondary = 0xFF314D6D,
+                textTertiary = 0xFF3B5878,
+                accent = 0xFF0F52BA,
+                accentFg = 0xFFFFFFFF,
+                border = 0xFF8EB1D6,
+                borderWidthDp = 1f,
+                hardShadowOffsetDp = 0f,
+                cornerRadiusDp = 3f,
+                chartKind = ChartVisualKind.BLUEPRINT_DRAFT,
+            )
+        }
+
+        ThemeStyle.WARM_CLAY -> if (isDark) {
+            RawThemePalette(
+                style = style,
+                isDark = true,
+                bgSurface = 0xFF1B1411,
+                bgCard = 0xFF261D19,
+                textPrimary = 0xFFF5EAE3,
+                textSecondary = 0xFFCCB5A8,
+                textTertiary = 0xFFBA9F92,
+                accent = 0xFFE79D7F,
+                accentFg = 0xFF1B1411,
+                border = 0xFF45362E,
+                borderWidthDp = 1f,
+                hardShadowOffsetDp = 0f,
+                cornerRadiusDp = 18f,
+                chartKind = ChartVisualKind.CLAY_CAPSULE,
+            )
+        } else {
+            RawThemePalette(
+                style = style,
+                isDark = false,
+                bgSurface = 0xFFF5ECE6,
+                bgCard = 0xFFFCF7F3,
+                textPrimary = 0xFF2B1F19,
+                textSecondary = 0xFF604B40,
+                textTertiary = 0xFF695347,
+                accent = 0xFF9E4B2F,
+                accentFg = 0xFFFFFFFF,
+                border = 0xFFDECBC0,
+                borderWidthDp = 1f,
+                hardShadowOffsetDp = 0f,
+                cornerRadiusDp = 18f,
+                chartKind = ChartVisualKind.CLAY_CAPSULE,
             )
         }
     }
@@ -424,7 +660,9 @@ data class HolmThemeTokens(
     val bgCard: Color,
     val textPrimary: Color,
     val textSecondary: Color,
+    val textTertiary: Color = textSecondary,
     val accent: Color,
+    val accentFg: Color = if (isDark) Color(0xFF0A0F14) else Color.White,
     val border: Color,
     val borderWidth: Dp,
     val hardShadowOffset: Dp,
@@ -439,6 +677,46 @@ data class HolmThemeTokens(
     val titleFontFamily: FontFamily,
     val bannerStyle: BannerStyle,
 ) {
+    val heatmapCellRadius: Dp
+        get() = when (spec.style) {
+            ThemeStyle.RETRO_ARCADE, ThemeStyle.BLUEPRINT_ARCH, ThemeStyle.SWISS_BRUTAL, ThemeStyle.EINK_MONO -> 0.dp
+            ThemeStyle.FILM_STUDIO -> 1.dp
+            ThemeStyle.EDITORIAL_PAPER -> 2.dp
+            ThemeStyle.WASHI_JOURNAL, ThemeStyle.NATIVE -> 3.dp
+            ThemeStyle.BOTANICAL_ZEN, ThemeStyle.CYBER_TELEMETRY -> 4.dp
+            ThemeStyle.WARM_CLAY, ThemeStyle.BENTO_GLASS -> 6.dp
+        }
+
+    fun heatmapLevelColor(level: Int): Color {
+        val clamped = level.coerceIn(0, 4)
+        if (spec.style == ThemeStyle.EINK_MONO) {
+            return if (isDark) {
+                listOf(
+                    Color(0xFF1F1F1B),
+                    Color(0xFF44443E),
+                    Color(0xFF767670),
+                    Color(0xFFB3B3AC),
+                    Color(0xFFF5F5F0),
+                )[clamped]
+            } else {
+                listOf(
+                    Color(0xFFEFEFE9),
+                    Color(0xFFC8C8C2),
+                    Color(0xFF8E8E88),
+                    Color(0xFF4A4A46),
+                    Color(0xFF000000),
+                )[clamped]
+            }
+        }
+        return when (clamped) {
+            0 -> if (isDark) Color(0xFF2A2A2E) else Color(0xFFE6E6EA)
+            1 -> accent.copy(alpha = if (isDark) 0.28f else 0.22f)
+            2 -> accent.copy(alpha = if (isDark) 0.50f else 0.44f)
+            3 -> accent.copy(alpha = if (isDark) 0.75f else 0.70f)
+            else -> accent
+        }
+    }
+
     fun toneColor(tone: String?): Color = when (tone?.lowercase()) {
         "accent" -> accent
         "positive" -> positive
@@ -514,12 +792,12 @@ data class HolmThemeTokens(
             }
 
             val defaultBodyFont = when (spec.style) {
-                ThemeStyle.CYBER_TELEMETRY -> FontFamily.Monospace
+                ThemeStyle.CYBER_TELEMETRY, ThemeStyle.RETRO_ARCADE -> FontFamily.Monospace
                 else -> FontFamily.SansSerif
             }
             val defaultTitleFont = when (spec.style) {
-                ThemeStyle.EDITORIAL_PAPER -> FontFamily.Serif
-                ThemeStyle.CYBER_TELEMETRY -> FontFamily.Monospace
+                ThemeStyle.EDITORIAL_PAPER, ThemeStyle.WASHI_JOURNAL, ThemeStyle.FILM_STUDIO, ThemeStyle.BOTANICAL_ZEN -> FontFamily.Serif
+                ThemeStyle.CYBER_TELEMETRY, ThemeStyle.RETRO_ARCADE, ThemeStyle.BLUEPRINT_ARCH -> FontFamily.Monospace
                 else -> FontFamily.SansSerif
             }
             val bodyFont = when (spec.typography) {
@@ -545,7 +823,9 @@ data class HolmThemeTokens(
                 bgCard = resolvedBgCard,
                 textPrimary = Color(raw.textPrimary),
                 textSecondary = Color(raw.textSecondary),
+                textTertiary = Color(raw.textTertiary),
                 accent = Color(resolvedAccentArgb),
+                accentFg = Color(raw.accentFg),
                 border = Color(raw.border),
                 borderWidth = resolvedBorderWidth,
                 hardShadowOffset = resolvedShadow,

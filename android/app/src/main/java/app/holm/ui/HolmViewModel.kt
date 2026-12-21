@@ -119,6 +119,13 @@ private fun HolmThemeSpec.toFfi(): FfiThemeSpec = FfiThemeSpec(
         ThemeStyle.CYBER_TELEMETRY -> FfiThemeStyle.CYBER_TELEMETRY
         ThemeStyle.BENTO_GLASS -> FfiThemeStyle.BENTO_GLASS
         ThemeStyle.EINK_MONO -> FfiThemeStyle.EINK_MONO
+        // Interim mapping until Integrator regenerates uniffi/holm_ffi/holm_ffi.kt for v0.4.0.
+        ThemeStyle.WASHI_JOURNAL -> FfiThemeStyle.EDITORIAL_PAPER
+        ThemeStyle.RETRO_ARCADE -> FfiThemeStyle.SWISS_BRUTAL
+        ThemeStyle.FILM_STUDIO -> FfiThemeStyle.EDITORIAL_PAPER
+        ThemeStyle.BOTANICAL_ZEN -> FfiThemeStyle.EDITORIAL_PAPER
+        ThemeStyle.BLUEPRINT_ARCH -> FfiThemeStyle.CYBER_TELEMETRY
+        ThemeStyle.WARM_CLAY -> FfiThemeStyle.BENTO_GLASS
     },
     accent = if (style == ThemeStyle.EINK_MONO) null else accent,
     surface = when (surface) {

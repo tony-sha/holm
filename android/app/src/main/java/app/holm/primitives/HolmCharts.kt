@@ -195,9 +195,15 @@ private fun BarOrColumnChart(
 
     val cornerPx = when (chartKind) {
         ChartVisualKind.ROUNDED_SMOOTH -> 10f
-        ChartVisualKind.GLASS_CAPSULE -> 24f
-        ChartVisualKind.SHARP_EDITORIAL, ChartVisualKind.BRUTAL_STEPPED, ChartVisualKind.EINK_HATCHED -> 0f
-        ChartVisualKind.TELEMETRY_GLOW -> 4f
+        ChartVisualKind.GLASS_CAPSULE, ChartVisualKind.CLAY_CAPSULE -> 24f
+        ChartVisualKind.WASHI_SOFT, ChartVisualKind.ZEN_ORGANIC -> 8f
+        ChartVisualKind.SHARP_EDITORIAL,
+        ChartVisualKind.BRUTAL_STEPPED,
+        ChartVisualKind.EINK_HATCHED,
+        ChartVisualKind.ARCADE_PIXEL,
+        ChartVisualKind.BLUEPRINT_DRAFT,
+        -> 0f
+        ChartVisualKind.TELEMETRY_GLOW, ChartVisualKind.FILM_FRAME -> 4f
     }
 
     Canvas(
@@ -234,7 +240,7 @@ private fun BarOrColumnChart(
                     size = Size(barWidth, barH),
                     cornerRadius = CornerRadius(cornerPx, cornerPx),
                 )
-                if (chartKind == ChartVisualKind.BRUTAL_STEPPED) {
+                if (chartKind == ChartVisualKind.BRUTAL_STEPPED || chartKind == ChartVisualKind.ARCADE_PIXEL) {
                     drawRect(
                         color = Color.Black,
                         topLeft = Offset(left, top),
@@ -285,7 +291,11 @@ private fun LineOrAreaChart(
         coords.forEachIndexed { idx, pt ->
             if (idx == 0) {
                 linePath.moveTo(pt.x, pt.y)
-            } else if (chartKind == ChartVisualKind.BRUTAL_STEPPED) {
+            } else if (
+                chartKind == ChartVisualKind.BRUTAL_STEPPED ||
+                chartKind == ChartVisualKind.ARCADE_PIXEL ||
+                chartKind == ChartVisualKind.BLUEPRINT_DRAFT
+            ) {
                 linePath.lineTo(pt.x, coords[idx - 1].y)
                 linePath.lineTo(pt.x, pt.y)
             } else {
@@ -325,7 +335,7 @@ private fun LineOrAreaChart(
         )
 
         coords.forEach { pt ->
-            if (chartKind == ChartVisualKind.TELEMETRY_GLOW) {
+            if (chartKind == ChartVisualKind.TELEMETRY_GLOW || chartKind == ChartVisualKind.FILM_FRAME) {
                 drawCircle(color = baseColor.copy(alpha = 0.25f), radius = 12f, center = pt)
             }
             drawCircle(color = baseColor, radius = 5f, center = pt)
@@ -380,7 +390,7 @@ private fun PieChartView(
                 )
                 start += sweep
             }
-            if (chartKind != ChartVisualKind.BRUTAL_STEPPED) {
+            if (chartKind != ChartVisualKind.BRUTAL_STEPPED && chartKind != ChartVisualKind.ARCADE_PIXEL) {
                 drawCircle(color = cardBg, radius = size.minDimension * 0.26f)
             }
         }
@@ -431,8 +441,8 @@ private fun HorizontalBarChartView(
 ) {
     val maxVal = (points.maxOfOrNull { it.y } ?: 1.0).coerceAtLeast(1.0)
     val radius = when (chartKind) {
-        ChartVisualKind.GLASS_CAPSULE -> 99.dp
-        ChartVisualKind.ROUNDED_SMOOTH -> 4.dp
+        ChartVisualKind.GLASS_CAPSULE, ChartVisualKind.CLAY_CAPSULE -> 99.dp
+        ChartVisualKind.ROUNDED_SMOOTH, ChartVisualKind.WASHI_SOFT, ChartVisualKind.ZEN_ORGANIC -> 4.dp
         else -> 1.dp
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

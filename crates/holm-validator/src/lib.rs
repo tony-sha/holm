@@ -5,6 +5,7 @@ pub mod gate1;
 pub mod gate2;
 pub mod gate3;
 pub mod gate4;
+pub mod primitives_time;
 
 use holm_ir::IslandIr;
 use holm_storage::HolmStorage;

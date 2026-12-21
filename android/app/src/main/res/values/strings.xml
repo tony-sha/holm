@@ -70,6 +70,12 @@
     <string name="theme_style_cyber_telemetry">Cyber Telemetry</string>
     <string name="theme_style_bento_glass">Bento Glass</string>
     <string name="theme_style_eink_mono">E-Ink Mono</string>
+    <string name="theme_style_washi_journal">Washi Journal</string>
+    <string name="theme_style_retro_arcade">Retro Arcade</string>
+    <string name="theme_style_film_studio">Film Studio</string>
+    <string name="theme_style_botanical_zen">Botanical Zen</string>
+    <string name="theme_style_blueprint_arch">Blueprint Arch</string>
+    <string name="theme_style_warm_clay">Warm Clay</string>
     <string name="theme_knob_accent">Accent</string>
     <string name="theme_knob_surface">Surface</string>
     <string name="theme_knob_typography">Typography</string>

@@ -357,6 +357,14 @@ fn render_bar_svg(
                 "var(--tone-fg, var(--accent))".to_string(),
                 " stroke=\"var(--text-primary)\" stroke-width=\"1.8\"",
             ),
+            ThemeStyle::RetroArcade => (
+                "var(--tone-fg, var(--accent))".to_string(),
+                " stroke=\"var(--text-primary)\" stroke-width=\"1.6\"",
+            ),
+            ThemeStyle::BlueprintArch => (
+                "var(--tone-fg, var(--accent))".to_string(),
+                " stroke=\"var(--accent)\" stroke-width=\"1.0\"",
+            ),
             ThemeStyle::EinkMono => (
                 eink_pattern_fill(chart_uid, 0),
                 " stroke=\"var(--text-primary)\" stroke-width=\"1.5\"",
@@ -423,7 +431,7 @@ fn render_line_or_area_svg(
     let mut s = format!(
         "<svg class=\"holm-chart-svg\" viewBox=\"0 0 {width:.0} {height:.0}\" role=\"img\" aria-label=\"{aria}\">"
     );
-    if is_area && theme_style == ThemeStyle::BentoGlass {
+    if is_area && matches!(theme_style, ThemeStyle::BentoGlass | ThemeStyle::WarmClay) {
         s.push_str(&bento_area_gradient_defs(chart_uid));
     } else if is_area && theme_style == ThemeStyle::EinkMono {
         s.push_str(&eink_hatch_defs(chart_uid));
@@ -431,8 +439,11 @@ fn render_line_or_area_svg(
     s.push_str(&render_y_grid_and_ticks(left, top, plot_w, plot_h, max_y));
 
     if coords.len() >= 2 {
-        let line_pts: String = if theme_style == ThemeStyle::SwissBrutal {
-            // Stepped line geometry for Swiss brutalist charts.
+        let line_pts: String = if matches!(
+            theme_style,
+            ThemeStyle::SwissBrutal | ThemeStyle::RetroArcade | ThemeStyle::BlueprintArch
+        ) {
+            // Stepped line geometry for Swiss brutalist, arcade LCD, and CAD blueprint charts.
             let mut stepped = Vec::with_capacity(coords.len() * 2);
             for (idx, (x, y, _, _)) in coords.iter().enumerate() {
                 if idx > 0 {
@@ -455,14 +466,17 @@ fn render_line_or_area_svg(
             let first_x = coords[0].0;
             let last_x = coords[coords.len() - 1].0;
             let area_fill = match theme_style {
-                ThemeStyle::BentoGlass => {
+                ThemeStyle::BentoGlass | ThemeStyle::WarmClay => {
                     format!("fill=\"url(#holm-bento-grad-{chart_uid})\"")
                 }
                 ThemeStyle::EinkMono => {
                     format!("fill=\"url(#holm-eink-{chart_uid}-0)\"")
                 }
-                ThemeStyle::CyberTelemetry => {
+                ThemeStyle::CyberTelemetry | ThemeStyle::RetroArcade => {
                     "fill=\"var(--tone-fg, var(--accent))\" fill-opacity=\"0.20\"".to_string()
+                }
+                ThemeStyle::WashiJournal | ThemeStyle::BotanicalZen | ThemeStyle::FilmStudio => {
+                    "fill=\"var(--tone-fg, var(--accent))\" fill-opacity=\"0.16\"".to_string()
                 }
                 _ => "fill=\"var(--tone-fg, var(--accent))\" fill-opacity=\"0.12\"".to_string(),
             };
@@ -471,24 +485,37 @@ fn render_line_or_area_svg(
             ));
         }
 
-        if theme_style == ThemeStyle::CyberTelemetry {
+        if matches!(
+            theme_style,
+            ThemeStyle::CyberTelemetry | ThemeStyle::FilmStudio
+        ) {
             s.push_str(&format!(
                 "<polyline points=\"{line_pts}\" fill=\"none\" stroke=\"var(--tone-fg, var(--accent))\" stroke-opacity=\"0.28\" stroke-width=\"6\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>"
             ));
         }
         let stroke_w = match theme_style {
-            ThemeStyle::EditorialPaper => "1.8",
+            ThemeStyle::EditorialPaper | ThemeStyle::BlueprintArch => "1.8",
             ThemeStyle::SwissBrutal => "2.6",
-            ThemeStyle::EinkMono => "2.0",
-            ThemeStyle::CyberTelemetry => "2.0",
+            ThemeStyle::RetroArcade | ThemeStyle::WarmClay => "2.4",
+            ThemeStyle::EinkMono
+            | ThemeStyle::CyberTelemetry
+            | ThemeStyle::FilmStudio
+            | ThemeStyle::WashiJournal
+            | ThemeStyle::BotanicalZen => "2.0",
             _ => "2.2",
         };
-        let join = if theme_style == ThemeStyle::SwissBrutal {
+        let join = if matches!(
+            theme_style,
+            ThemeStyle::SwissBrutal | ThemeStyle::RetroArcade | ThemeStyle::BlueprintArch
+        ) {
             "miter"
         } else {
             "round"
         };
-        let cap = if theme_style == ThemeStyle::SwissBrutal {
+        let cap = if matches!(
+            theme_style,
+            ThemeStyle::SwissBrutal | ThemeStyle::RetroArcade | ThemeStyle::BlueprintArch
+        ) {
             "square"
         } else {
             "round"
@@ -512,7 +539,10 @@ fn render_line_or_area_svg(
                 "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"3.2\" fill=\"var(--tone-fg, var(--accent))\" stroke=\"var(--bg-card)\" stroke-width=\"1.2\"><title>{}</title></circle>",
                 escape_html(&tip)
             ));
-        } else if theme_style == ThemeStyle::SwissBrutal {
+        } else if matches!(
+            theme_style,
+            ThemeStyle::SwissBrutal | ThemeStyle::RetroArcade
+        ) {
             s.push_str(&format!(
                 "<rect x=\"{rx:.1}\" y=\"{ry:.1}\" width=\"7\" height=\"7\" fill=\"var(--tone-fg, var(--accent))\" stroke=\"var(--text-primary)\" stroke-width=\"1.4\"><title>{}</title></rect>",
                 escape_html(&tip),
@@ -747,6 +777,14 @@ fn render_horizontal_bar_svg(
             ThemeStyle::SwissBrutal => (
                 "var(--tone-fg, var(--accent))".to_string(),
                 " stroke=\"var(--text-primary)\" stroke-width=\"1.8\"",
+            ),
+            ThemeStyle::RetroArcade => (
+                "var(--tone-fg, var(--accent))".to_string(),
+                " stroke=\"var(--text-primary)\" stroke-width=\"1.6\"",
+            ),
+            ThemeStyle::BlueprintArch => (
+                "var(--tone-fg, var(--accent))".to_string(),
+                " stroke=\"var(--accent)\" stroke-width=\"1.0\"",
             ),
             ThemeStyle::EinkMono => (
                 eink_pattern_fill(chart_uid, 0),
