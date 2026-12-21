@@ -324,6 +324,31 @@ public struct OnDeviceLightAiProvider: Sendable {
         )
     }
 
+    /// Optionally polishes a local QA answer using ONLY strictly sanitized aggregate numbers
+    /// and enum labels (never raw notes, record bodies, `_id`, or 64-hex attachment IDs).
+    public func polishLocalQaAnswer(
+        answer: LocalQaAnswer,
+        isEnglish: Bool
+    ) async -> String? {
+        guard isEnabled, generator.currentStatus().isAvailable else {
+            return nil
+        }
+        let sanitized = TalkPolishPayload.sanitized(from: answer, isEnglish: isEnglish)
+        let instructions = isEnglish
+            ? "Rewrite the provided aggregated summary JSON into one warm, concise sentence without inventing numbers."
+            : "请将给定的脱敏汇总统计数据改写为一句自然、简洁的中文结论，不要编造任何数字。"
+        let prompt = sanitized.jsonString()
+        do {
+            let output = try await Self.runWithTimeout(timeout: timeout) { [generator] in
+                try await generator.generateJsonDraft(instructions: instructions, prompt: prompt)
+            }
+            let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        } catch {
+            return nil
+        }
+    }
+
     static func buildInstructions(entity: String, fieldHints: [QuickCaptureFieldHint]) -> String {
         let lines = fieldHints.map { hint in
             let req = hint.required ? "required" : "optional"

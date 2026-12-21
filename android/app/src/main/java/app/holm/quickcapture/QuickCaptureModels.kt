@@ -1,13 +1,21 @@
 package app.holm.quickcapture
 
 import uniffi.holm_ffi.FfiHolmValue
+import uniffi.holm_ffi.FfiIntentConfidence
+import uniffi.holm_ffi.FfiLocalQaAnswer
+import uniffi.holm_ffi.FfiQaBreakdownItem
+import uniffi.holm_ffi.FfiTalkIntentResult
+import uniffi.holm_ffi.FfiTalkMode
 
 /**
- * Shared WS-E constants enforcing v0.4.0 UX invariants on Android.
+ * Shared QuickCapture / Talk constants enforcing v0.4.0 & v0.5.0 UX invariants on Android.
  */
 object QuickCaptureConstants {
     /** Unified undo toast / snackbar duration for quick-capture saves (4,000 ms). */
     const val UNDO_DURATION_MS: Long = 4_000L
+
+    /** Unified undo toast / snackbar duration for deterministic layout tweaks (5,000 ms). */
+    const val LAYOUT_UNDO_DURATION_MS: Long = 5_000L
 
     /** Live preview debounce interval while typing (IME-safe). */
     const val PREVIEW_DEBOUNCE_MS: Long = 120L
@@ -17,6 +25,9 @@ object QuickCaptureConstants {
 
     /** Confidence threshold below which users are gently advised to review fields. */
     const val LOW_CONFIDENCE_THRESHOLD: Double = 0.65
+
+    /** Talk intent confidence threshold below which dual-choice capsules appear instead of direct submit. */
+    const val AMBIGUOUS_INTENT_THRESHOLD: Double = 0.62
 }
 
 enum class QuickCaptureSource {
@@ -226,5 +237,191 @@ object QuickCaptureCopy {
             "MM-dd HH:mm",
             java.util.Locale.getDefault(),
         ).format(java.util.Date(value.value))
+    }
+}
+
+/**
+ * Refined engine seam exposing v0.5.0 Talk intent classification & local read-only QA
+ * without breaking existing [QuickCaptureEngine] implementations.
+ */
+interface TalkEngine : QuickCaptureEngine {
+    fun classifyTalkIntent(
+        islandId: String,
+        rawInput: String,
+        lockedMode: FfiTalkMode?,
+    ): FfiTalkIntentResult
+
+    fun answerLocalDataQuestion(
+        islandId: String,
+        rawQuestion: String,
+        nowMs: Long,
+        tzOffsetSecs: Int,
+    ): FfiLocalQaAnswer
+}
+
+/**
+ * Strictly sanitized aggregate payload permitted to leave device only when the user
+ * explicitly triggers "润色回答" / "Polish Answer".
+ * Contains zero raw notes, record bodies, `_id`, or 64-hex attachment IDs.
+ */
+data class TalkPolishPayload(
+    val metricSummary: String,
+    val timeWindowLabel: String,
+    val matchedCount: Int,
+    val primaryValue: Double?,
+    val unit: String?,
+    val breakdown: List<FfiQaBreakdownItem>,
+    val locale: String,
+) {
+    fun toJsonString(): String {
+        val sb = StringBuilder("{")
+        sb.append("\"breakdown\":[")
+        breakdown.forEachIndexed { idx, item ->
+            if (idx > 0) sb.append(',')
+            sb.append("{\"count\":").append(item.count)
+            sb.append(",\"label\":\"").append(escapeJson(item.label)).append('"')
+            sb.append(",\"value\":").append(item.value).append('}')
+        }
+        sb.append("],\"locale\":\"").append(escapeJson(locale)).append('"')
+        sb.append(",\"matched_count\":").append(matchedCount)
+        sb.append(",\"metric_summary\":\"").append(escapeJson(metricSummary)).append('"')
+        sb.append(",\"primary_value\":").append(primaryValue?.toString() ?: "null")
+        sb.append(",\"time_window_label\":\"").append(escapeJson(timeWindowLabel)).append('"')
+        if (unit != null) {
+            sb.append(",\"unit\":\"").append(escapeJson(unit)).append('"')
+        } else {
+            sb.append(",\"unit\":null")
+        }
+        sb.append('}')
+        return sb.toString()
+    }
+
+    companion object {
+        fun sanitized(answer: FfiLocalQaAnswer, isChinese: Boolean): TalkPolishPayload {
+            val safePrimary = answer.primaryValue?.takeIf { it.isFinite() }
+            val safeUnit = answer.unit?.let { sanitizeToken(it) }
+            val safeBreakdown = answer.breakdown.take(5).mapNotNull { item ->
+                if (!item.value.isFinite()) return@mapNotNull null
+                val label = sanitizeToken(item.label) ?: return@mapNotNull null
+                FfiQaBreakdownItem(label = label, value = item.value, count = item.count)
+            }
+            return TalkPolishPayload(
+                metricSummary = sanitizeToken(answer.sourceQuerySummary)
+                    ?: if (isChinese) "本机统计" else "Local summary",
+                timeWindowLabel = sanitizeToken(answer.timeWindowLabel)
+                    ?: if (isChinese) "全部时间" else "All time",
+                matchedCount = answer.matchedCount.toInt().coerceAtLeast(0),
+                primaryValue = safePrimary,
+                unit = safeUnit,
+                breakdown = safeBreakdown,
+                locale = if (isChinese) "zh-Hans" else "en",
+            )
+        }
+
+        internal fun sanitizeToken(raw: String): String? {
+            val cleaned = raw.replace('\n', ' ').replace('\r', ' ').trim()
+            if (cleaned.isEmpty()) return null
+            if ("_id" in cleaned || contains64HexToken(cleaned)) return null
+            return cleaned.take(24)
+        }
+
+        private fun contains64HexToken(text: String): Boolean {
+            var run = 0
+            for (ch in text) {
+                val isHex = (ch in '0'..'9') || (ch in 'a'..'f') || (ch in 'A'..'F')
+                if (isHex) {
+                    run += 1
+                    if (run >= 64) return true
+                } else {
+                    run = 0
+                }
+            }
+            return false
+        }
+
+        private fun escapeJson(s: String): String = buildString(s.length) {
+            for (ch in s) {
+                when (ch) {
+                    '\\' -> append("\\\\")
+                    '"' -> append("\\\"")
+                    '\n' -> append("\\n")
+                    '\r' -> append("\\r")
+                    '\t' -> append("\\t")
+                    else -> append(ch)
+                }
+            }
+        }
+    }
+}
+
+/** Pure guards for Talk mode locking and write safety (unit-testable). */
+object TalkIntentGuards {
+    fun blocksDirectWrite(result: FfiTalkIntentResult): Boolean {
+        if (result.mode != FfiTalkMode.LOG) return true
+        return !result.locked && result.confidence == FfiIntentConfidence.AMBIGUOUS
+    }
+
+    fun shouldShowAmbiguousChoices(result: FfiTalkIntentResult): Boolean =
+        !result.locked && (
+            result.confidence == FfiIntentConfidence.AMBIGUOUS ||
+                result.score < QuickCaptureConstants.AMBIGUOUS_INTENT_THRESHOLD
+            )
+
+    fun toggledLock(current: FfiTalkMode?, tapped: FfiTalkMode): FfiTalkMode? =
+        if (current == tapped) null else tapped
+}
+
+/** Plain-language bilingual UI copy for the unified Talk entry bar (zero technical jargon). */
+object TalkCopy {
+    fun chipTitle(mode: FfiTalkMode, isChinese: Boolean): String = when (mode) {
+        FfiTalkMode.LOG -> if (isChinese) "记" else "Log"
+        FfiTalkMode.ASK -> if (isChinese) "问" else "Ask"
+        FfiTalkMode.SHAPE -> if (isChinese) "塑" else "Shape"
+    }
+
+    fun placeholder(
+        lockedMode: FfiTalkMode?,
+        islandName: String?,
+        fieldKeys: Set<String>,
+        isChinese: Boolean,
+    ): String = when (lockedMode) {
+        FfiTalkMode.ASK -> if (isChinese) "问问小岛，如：这个月餐饮花了多少？" else "Ask your island, e.g. Total food spending this month"
+        FfiTalkMode.SHAPE -> if (isChinese) "调整小岛，如：加一个饼图或换成复古掌机主题" else "Shape this island, e.g. Add a pie chart"
+        FfiTalkMode.LOG -> QuickCaptureCopy.placeholder(islandName, fieldKeys, isChinese)
+        null -> if (isChinese) {
+            "输入一句话：如“午饭牛肉面 38” / “本月餐饮花了多少” / “加一个饼图”"
+        } else {
+            "Say anything: \"Lunch 38\" / \"How much this month?\" / \"Add a pie chart\""
+        }
+    }
+
+    fun submitTitle(mode: FfiTalkMode, isChinese: Boolean): String = when (mode) {
+        FfiTalkMode.LOG -> QuickCaptureCopy.saveButton(isChinese)
+        FfiTalkMode.ASK -> if (isChinese) "查统计" else "Ask"
+        FfiTalkMode.SHAPE -> if (isChinese) "实时预览" else "Preview"
+    }
+
+    fun saveAsRecordChoice(isChinese: Boolean): String =
+        if (isChinese) "作为记录保存" else "Save as Entry"
+
+    fun queryOnlyChoice(isChinese: Boolean): String =
+        if (isChinese) "仅查询统计" else "Query Only"
+
+    fun localOnlyBadge(isChinese: Boolean): String =
+        if (isChinese) "本机统计" else "Local Only"
+
+    fun polishAnswerButton(isChinese: Boolean): String =
+        if (isChinese) "润色回答" else "Polish Answer"
+
+    fun instantPreviewBadge(isChinese: Boolean): String =
+        if (isChinese) "0秒预览" else "Instant Preview"
+
+    fun formatCleanNumber(value: Double): String {
+        if (!value.isFinite()) return "0"
+        return if (value % 1.0 == 0.0) {
+            value.toLong().toString()
+        } else {
+            "%.1f".format(value)
+        }
     }
 }
