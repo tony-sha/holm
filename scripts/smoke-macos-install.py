@@ -58,7 +58,7 @@ def launch(executable, fixture, database):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("dmg", nargs="?", default="build/releases/0.1.0/Holm-0.1.0-macos-arm64.dmg")
+    parser.add_argument("dmg", nargs="?", default="build/releases/0.2.0/Holm-0.2.0-macos-arm64.dmg")
     args = parser.parse_args()
     image = pathlib.Path(args.dmg).resolve()
     assert shutil.which("sandbox-exec"), "This isolation rehearsal requires sandbox-exec on the build Mac"

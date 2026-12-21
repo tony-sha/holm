@@ -32,7 +32,7 @@
 | **Native Feel & OS Integration** | True SwiftUI & Compose primitives (`ViewNodeKind`), system HIG controls, Apple Keychain, native shortcuts (`⌘J`, `⌘⇧N`, `⌘⇧T`) | DOM / CSS emulation inside a browser shell | JS bridge or custom Skia/Impeller canvas rendering | Web wrapper or proprietary player |
 | **Real-Time Agent Malleability** | Live IR patching & creation via 4-gate validator, self-healing, real-data Ghost sandbox preview & lossless Time Machine rollback | Unconstrained runtime HTML/JS mutation risks breaking state | Requires JS bundle / Dart AOT rebuilds for native structural shifts | Locked to vendor components and cloud schemas |
 | **Offline Local-First Privacy & BYOK** | SQLite WAL on-device; model requests use your instructions, scoped structure and synthetic examples; credentials use Keychain in Team-signed builds or a restricted local file in ad hoc builds | Often relies on cloud backends or bundled Chromium storage | App-specific; requires manual local DB + privacy isolation | Data & logic hosted on vendor cloud |
-| **Cross-Platform Core Reuse** | **100% of core logic** (IR, expressions, SQLite, sync, queries, 4-gate validator, Shaper state machine, evals) shared across 10 Rust crates via UniFFI | Shares web bundle, duplicates OS glue | Shares UI layer, frequently duplicates native data/sync bridges | Vendor-controlled runtime |
+| **Cross-Platform Core Reuse** | **100% of core logic** (IR, expressions, SQLite, sync, queries, 4-gate validator, Shaper state machine, HTML codec, CLI/MCP, evals) shared across 12 Rust crates via UniFFI | Shares web bundle, duplicates OS glue | Shares UI layer, frequently duplicates native data/sync bridges | Vendor-controlled runtime |
 
 ---
 
@@ -89,7 +89,7 @@ Once open, explore the 3 seed islands in the dual-pane macOS shell (with aligned
 
 `./scripts/check.sh` verifies reproducible checks across the entire workspace:
 - **Seed parity**: byte-for-byte `diff -u` between `./seeds/` and `./apple/HolmKit/Sources/HolmKit/Resources/Seeds/` (**3 seed islands**)
-- **Rust lints & tests**: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace` across **10 crates** (including `holm-sync` and `holm-eval`), covering **10 deterministic eval cases** ([`./evals/core_deterministic_cases.json`](./evals/core_deterministic_cases.json)) and **20 Golden Eval v2 cases** ([`./evals/golden_cases_v2.json`](./evals/golden_cases_v2.json))
+- **Rust lints & tests**: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace` across **12 crates** (including `holm-sync`, `holm-html`, `holm-cli`, and `holm-eval`), covering **10 deterministic eval cases** ([`./evals/core_deterministic_cases.json`](./evals/core_deterministic_cases.json)) and **20 Golden Eval v2 cases** ([`./evals/golden_cases_v2.json`](./evals/golden_cases_v2.json))
 - **Swift 6 strict concurrency**: `swift test --package-path apple -Xswiftc -warnings-as-errors`, including live Swift ↔ Rust ↔ SQLite end-to-end tests; use command output for current counts
 - **Apple targets & Xcode project**: `HolmMacApp` (macOS 15), `HolmKit` (iOS 18 Simulator), `HolmApp` (iOS 18 Simulator) Swift 6 typecheck, `scripts/gen_xcodeproj.py --check`, and `xcodebuild` for `HolmMac` and `Holm` (iOS Simulator)
 
@@ -124,7 +124,7 @@ The [website walkthrough](./site/README.md#reproduce-the-native-media) uses real
 flowchart LR
     Shell["Thin Native Shells\nSwiftUI (iOS 18+ / macOS 15+) · Compose (Next)"]
     FFI["UniFFI Flat Arena\nHolmEngine · FlatResolvedNode · snapshot_seq"]
-    Core["holm-core (10 Synchronous Rust Crates)\nholm-ir · holm-expr · holm-runtime · holm-validator · holm-sync · holm-eval"]
+    Core["holm-core (12 Synchronous Rust Crates)\nholm-ir · holm-expr · holm-runtime · holm-validator · holm-sync · holm-html · holm-cli · holm-eval"]
     Store["Local Storage & Shaper Loop\nSQLite WAL (Backup) · Step-Loop BYOK Shaper"]
 
     Shell -- "Actions & 120ms Debounced State" --> FFI
@@ -135,13 +135,13 @@ flowchart LR
 ```
 
 <details>
-<summary>Repository Structure (10 Rust Crates + Apple Multiplatform Package & Xcode Project)</summary>
+<summary>Repository Structure (12 Rust Crates + Apple Multiplatform Package & Xcode Project)</summary>
 
 ```text
 holm/
 ├── LICENSE                           # MIT License (Copyright (c) 2026 tony-sha)
 ├── rust-toolchain.toml               # Tracks stable Rust toolchain and Apple targets
-├── Cargo.toml                        # Rust workspace (10 crates, MIT license)
+├── Cargo.toml                        # Rust workspace (12 crates, MIT license)
 ├── crates/
 │   ├── holm-ir/                      # IR v0.5, 20 ViewNodeKind primitives, HolmValue, Patch & Diff
 │   ├── holm-expr/                    # Two-tier expression sandbox, streak/month fns, RefreshPolicy
@@ -151,6 +151,8 @@ holm/
 │   ├── holm-validator/               # 4 deterministic validation gates + redacted DiagnosticError
 │   ├── holm-agent-bridge/            # IR pruning, deterministic repair, synthetic mocks, Step Loop & Eval runner
 │   ├── holm-model-hub/               # Explicit model selection, provider presets, codecs and diagnostics
+│   ├── holm-html/                    # Pure-Rust zero-network single-file offline HTML codec (export/import)
+│   ├── holm-cli/                     # Zero-network CLI + stdio MCP Server
 │   ├── holm-ffi/                     # Mozilla UniFFI flat boundary (HolmEngine) & built-in uniffi-bindgen
 │   └── holm-eval/                    # Offline-first Golden Eval v2 harness & multi-model runner (zero tokio)
 ├── apple/
@@ -200,6 +202,13 @@ Holm treats local privacy as an architectural invariant, not a policy toggle. Se
   - Checked-in multiplatform `apple/Holm.xcodeproj` (macOS + iOS 18+, zero `xcodegen` dependency)
   - Explicit model selection with no built-in default model (`holm-model-hub`), dual-pane macOS shell, aligned sidebar actions, Menu Bar micro-view, and `⌘K` command palette
   - True Point-to-Edit with breadcrumb ascent, deterministic IR normalization/repair, `holm-eval` crate, and 20-case Golden Eval v2 suite
+- **v0.2.0 — Multi-Model Shaper Resilience, Portability & Local AI Memory** *(Current)*
+  - **Shaper stability & Gate 3 form dry-run**: Deterministic `form.*` / `args.*` scoping, bare template expression wrapping, layout `u32` token coercion, non-destructive `state.*` defaults, and real Shadow Arena dry-runs for `Form(create)`, `Form(edit)`, and static quick-add actions
+  - **Background-persistent shaping & preview Point-to-Edit**: Independent per-scope sessions (`.newIsland` and `.island(id)`) keep generations and Ghost previews alive across island switches and panel close; Discard retains the prompt draft; direct Point-to-Edit works inside new-island previews
+  - **Live contextual suggestions & E2EE preference memory**: SQLite v3 preference memories (optional opt-in v2 sync, isolated from v0.1.0 peers) and contextual prompt chips
+  - **Single-file offline HTML & smart batch import**: Pure-Rust zero-network `holm-html` bidirectional export/import, plus model-assisted CSV/TSV/JSON/text batch record import
+  - **Full EN / `zh-Hans` Apple UI & safe island lifecycle**: Bilingual String Catalogs across macOS/iOS, atomic `delete_island` with v2 sync tombstones, 0-island empty state with one-click seed recovery, toast Undo/Rollback, form auto-focus, and non-silent error banners
+  - **Zero-network `holm-cli` + stdio MCP Server**: Local CLI and MCP integration reusing the synchronous Rust engine with zero network crates
 - **Phase 2 — Android Native Shell & Cross-Island Data Fabric** *(Planned)*
   - Kotlin + Jetpack Compose thin shell consuming the same `holm-core` via UniFFI
   - Read-only cross-island Data Fabric projections and CSV / structured exports

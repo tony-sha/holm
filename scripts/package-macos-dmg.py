@@ -57,7 +57,7 @@ def dependency_inventory(destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="0.1.0")
+    parser.add_argument("--version", default="0.2.0")
     parser.add_argument("--skip-app-build", action="store_true", help="Use an already packaged build/Holm.app")
     parser.add_argument("--output-dir", default=None, help="Output directory for DMG/checksums (defaults to build/releases/<version>)")
     args = parser.parse_args()
@@ -81,12 +81,13 @@ def main():
     shutil.copytree(app, stage / "Holm.app", symlinks=True)
     (stage / "Applications").symlink_to("/Applications")
     (stage / "INSTALL.txt").write_text(
-        "Holm packaging rehearsal — arm64 / macOS 15+\n"
-        "Ad hoc signed. Not Developer ID signed. Not notarized. Not a public release.\n"
+        f"Holm {args.version} — arm64 / macOS 15+\n"
+        "Ad hoc signed. Not Developer ID signed. Not notarized.\n"
         "Licensed under the MIT License (Copyright (c) 2026 tony-sha).\n"
-        "Copy Holm.app to a test installation directory. For public installation use the reviewed release notes.\n"
+        "Drag Holm.app into Applications. On first launch, review the release installation notes for Gatekeeper.\n"
         "Source build instructions: https://github.com/tony-sha/holm/blob/main/docs/launch/INSTALL.md\n"
-        "演练包：Apple 芯片 / macOS 15+；ad hoc 签名，未公证，MIT 许可证。\n"
+        f"Holm {args.version}（Apple 芯片 / macOS 15+）：ad hoc 签名，未公证，MIT 许可证。\n"
+        "将 Holm.app 拖入 Applications；首次打开如遇 Gatekeeper 提示，请参阅 Release 安装说明。\n"
     )
     dependency_inventory(stage)
     shutil.copyfile(ROOT / "Cargo.lock", stage / "Cargo.lock")

@@ -32,7 +32,7 @@
 | **原生手感与系统集成** | 直接映射平台原生原语（`ViewNodeKind`），原生 HIG 交互、Apple Keychain 与系统快捷键（`⌘J` / `⌘⇧N` / `⌘⇧T`） | 浏览器内核内用 DOM/CSS 模拟原生外观 | JS 桥接或自绘 Skia/Impeller 引擎 | 受限的 Web 容器或专有播放器 |
 | **Agent 实时可塑性** | 声明式 IR 在线微调与建岛，经四道确定性闸门校验与自愈，支持真实数据 Ghost 预览与 Time Machine 无损回滚 | 运行时直接改写 HTML/JS 易破坏状态一致性 | 结构级原生能力变更常需重新打包或热更受限 | 强绑定厂商预设组件与云端 Schema |
 | **离线本地隐私与 BYOK** | 本地 SQLite WAL；模型请求含用户指令、相关结构和合成样本；稳定 Team 签名构建用 Keychain，ad hoc 构建用权限受限的本地文件 | 常依赖云端后端或内嵌 Chromium 存储 | 需自行搭建本地数据库与隐私隔离边界 | 数据与业务逻辑托管在厂商云端 |
-| **跨平台内核复用率** | **核心逻辑 100% 沉淀在 10 个 Rust crates**（IR、公式、存储、E2EE 同步、Query、校验、Shaper 状态机、评测引擎），通过 UniFFI 跨端复用 | 复用 Web 产物，但 OS 胶水层分散 | 复用 UI 层，底层存储与同步仍常各自维护 | 依赖厂商黑盒运行时 |
+| **跨平台内核复用率** | **核心逻辑 100% 沉淀在 12 个 Rust crates**（IR、公式、存储、E2EE 同步、Query、校验、Shaper 状态机、离线 HTML 编解码、CLI/MCP、评测引擎），通过 UniFFI 跨端复用 | 复用 Web 产物，但 OS 胶水层分散 | 复用 UI 层，底层存储与同步仍常各自维护 | 依赖厂商黑盒运行时 |
 
 ---
 
@@ -88,7 +88,7 @@ cd holm
 
 `./scripts/check.sh` 会验证全部可复现指标：
 - **种子一致性**：逐字节 `diff -u` 校验 `./seeds/` 与 `./apple/HolmKit/Sources/HolmKit/Resources/Seeds/`（**3 个内置种子岛**）
-- **Rust 格式、静态检查与测试**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 与 `cargo test --workspace` —— 覆盖 **10 个 crates**（含 `holm-sync` 与 `holm-eval`），包含 **10 条核心确定性 Eval**（[`./evals/core_deterministic_cases.json`](./evals/core_deterministic_cases.json)）与 **20 条 Golden Eval v2**（[`./evals/golden_cases_v2.json`](./evals/golden_cases_v2.json)）；当前测试数量以命令输出为准
+- **Rust 格式、静态检查与测试**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 与 `cargo test --workspace` —— 覆盖 **12 个 crates**（含 `holm-sync`、`holm-html`、`holm-cli` 与 `holm-eval`），包含 **10 条核心确定性 Eval**（[`./evals/core_deterministic_cases.json`](./evals/core_deterministic_cases.json)）与 **20 条 Golden Eval v2**（[`./evals/golden_cases_v2.json`](./evals/golden_cases_v2.json)）；当前测试数量以命令输出为准
 - **Swift 6 严格并发测试**：`swift test --package-path apple -Xswiftc -warnings-as-errors`，包含 Swift ↔ Rust ↔ SQLite 真实端到端集成测试；当前数量以命令输出为准
 - **Apple 双端与 Xcode 工程校验**：`HolmMacApp`（macOS 15）、`HolmKit`（iOS 18 Simulator）、`HolmApp`（iOS 18 Simulator）Swift 6 编译/类型检查、`scripts/gen_xcodeproj.py --check` 及 `xcodebuild` 构建 `HolmMac` 与 `Holm`（iOS Simulator）
 
@@ -123,7 +123,7 @@ cd holm
 flowchart LR
     Shell["真原生薄壳\nSwiftUI (iOS 18+ / macOS 15+) · Compose (二期)"]
     FFI["UniFFI 扁平 Arena\nHolmEngine · FlatResolvedNode · snapshot_seq"]
-    Core["holm-core（10 个同步 Rust Crates）\nholm-ir · holm-expr · holm-runtime · holm-validator · holm-sync · holm-eval"]
+    Core["holm-core（12 个同步 Rust Crates）\nholm-ir · holm-expr · holm-runtime · holm-validator · holm-sync · holm-html · holm-cli · holm-eval"]
     Store["本地存储与 Shaper 状态机\nSQLite WAL (Backup) · Step-Loop BYOK Shaper"]
 
     Shell -- "Action 动作与 120ms 防抖状态" --> FFI
@@ -134,13 +134,13 @@ flowchart LR
 ```
 
 <details>
-<summary>仓库目录结构（10 个 Rust Crates + Apple 多平台工程）</summary>
+<summary>仓库目录结构（12 个 Rust Crates + Apple 多平台工程）</summary>
 
 ```text
 holm/
 ├── LICENSE                           # MIT 许可证（Copyright (c) 2026 tony-sha）
 ├── rust-toolchain.toml               # 跟随 stable 的 Rust 工具链与 Apple targets
-├── Cargo.toml                        # Rust workspace 根配置（10 个 crates，MIT 许可）
+├── Cargo.toml                        # Rust workspace 根配置（12 个 crates，MIT 许可）
 ├── crates/
 │   ├── holm-ir/                      # IR v0.5、20 个 ViewNodeKind 原语、HolmValue、Patch 与 Diff
 │   ├── holm-expr/                    # 两级公式沙箱、streak/月份函数、RefreshPolicy 分析
@@ -150,6 +150,8 @@ holm/
 │   ├── holm-validator/               # 四道确定性校验闸门 + 强脱敏 DiagnosticError
 │   ├── holm-agent-bridge/            # IR 裁剪、确定性修复、合成 Mock、Step Loop 自愈状态机与 Eval 运行器
 │   ├── holm-model-hub/               # 显式选模、提供方预设、多协议编解码与诊断
+│   ├── holm-html/                    # 纯 Rust 零网络单文件离线 HTML 编解码（双向导入导出）
+│   ├── holm-cli/                     # 零网络 CLI + stdio MCP Server
 │   ├── holm-ffi/                     # Mozilla UniFFI 扁平导出层（HolmEngine）与内置 uniffi-bindgen
 │   └── holm-eval/                    # 离线优先 Golden Eval v2 评测框架与多模型运行器（零 tokio）
 ├── apple/
@@ -199,6 +201,13 @@ Holm 将本地隐私视为不可妥协的架构不变量（详见 [`SECURITY.md`
   - 已入库的 `apple/Holm.xcodeproj` 多平台工程（macOS + iOS 18+，零 `xcodegen` 依赖）
   - 显式选模且无内置默认模型（`holm-model-hub`）、macOS 双栏外壳、对齐侧边栏操作、菜单栏微视图与 `⌘K` 命令面板
   - 真 Point-to-Edit 与面包屑上溯、确定性 IR 归一化/修复、`holm-eval` 评测引擎与 20 题 Golden Eval v2 套件
+- **v0.2.0：多模型稳态、离线 HTML 流转与本地偏好记忆** *（当前版本）*
+  - **Shaper 稳态与 Gate 3 表单干跑门禁**：确定性 `form.*` / `args.*` 命名空间修复、裸模板表达式自动包裹、布局 `u32` 字符串 token 归一、非破坏性 `state.*` 默认值处理，以及对 `Form(create)`、`Form(edit)` 与静态快记动作的 Shadow Arena 真实干跑校验
+  - **新建/修改后台保活塑形与预览期 Point-to-Edit**：按 `.newIsland` 与 `.island(id)` 隔离会话，切岛与关闭面板不丢后台生成进度与 Ghost 预览；放弃预览保留提示词草稿；新建小岛预览支持直接点选组件微调
+  - **实时上下文推荐与本地 SQLite v3 E2EE 偏好记忆**：上下文感知推荐芯片，以及默认不自动同步（可选 v2 批次、隔离 v0.1.0 对端）的端侧加密偏好记忆
+  - **纯 Rust 零网络单文件离线 HTML 双向导入导出与智能批量导入**：`holm-html` 单文件离线 HTML 导出/导入，以及模型辅助 CSV/TSV/JSON/自由文本批量录入
+  - **英中双语 Apple 界面与安全删岛闭环**：macOS/iOS 完整 EN/`zh-Hans` String Catalogs、事务级 `delete_island` + v2 同步 tombstone、0 岛空态一键恢复内置小岛、底部 Toast 精确撤回/回退、表单自动聚焦与显式错误横幅
+  - **零网络 `holm-cli` + stdio MCP Server**：复用同步 Rust 内核的本地 CLI 与 MCP 服务，零网络依赖
 - **Phase 2：Android 原生薄壳与跨岛 Data Fabric** *（规划中）*
   - 基于 UniFFI 复用同一套 `holm-core` 的 Kotlin + Jetpack Compose 真原生薄壳
   - 跨小岛只读 Data Fabric 投影与 CSV / 结构化导出
