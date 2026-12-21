@@ -20,6 +20,9 @@ public struct ShaperOverlayView: View {
     public let onApplyPreview: (() async throws -> Void)?
     public let onDismiss: (() -> Void)?
     public let isShortcutSuppressed: Bool
+    public let agentController: AgentTalkController?
+    public let onOpenHistoryRollback: (() -> Void)?
+    public let onNewConversation: (() -> Void)?
 
     @State private var followUpText: String = ""
     @State private var applyError: String?
@@ -59,6 +62,9 @@ public struct ShaperOverlayView: View {
         targetDisplayLabel: String? = nil,
         isSelectionMode: Bool = false,
         isShortcutSuppressed: Bool = false,
+        agentController: AgentTalkController? = nil,
+        onOpenHistoryRollback: (() -> Void)? = nil,
+        onNewConversation: (() -> Void)? = nil,
         onOpenModelSettings: (() -> Void)? = nil,
         onStartDemo: (() -> Void)? = nil,
         onApplyPreview: (() async throws -> Void)? = nil,
@@ -74,6 +80,9 @@ public struct ShaperOverlayView: View {
         self.targetDisplayLabel = targetDisplayLabel
         self.isSelectionMode = isSelectionMode
         self.isShortcutSuppressed = isShortcutSuppressed
+        self.agentController = agentController
+        self.onOpenHistoryRollback = onOpenHistoryRollback
+        self.onNewConversation = onNewConversation
         self.onOpenModelSettings = onOpenModelSettings
         self.onStartDemo = onStartDemo
         self.onApplyPreview = onApplyPreview
@@ -229,18 +238,18 @@ public struct ShaperOverlayView: View {
                     }
                 } else if !hasSelectedModel {
                     HStack(spacing: DesignTokens.Spacing.sm) {
-                        Image(systemName: "exclamationmark.circle.fill")
-                            .foregroundStyle(DesignTokens.toneColor(.warning))
+                        Image(systemName: "info.circle")
+                            .foregroundStyle(.secondary)
                         Text(
                             suggestionLanguage == .en
-                                ? "No model selected yet. Real Shaper runs require a model; the keyless demo still works."
-                                : "尚未选择模型。真实 Shaper 推理需先选择模型，免 Key 演示不受影响。"
+                                ? "Offline quick mode. Connect a model to unlock live shaping previews."
+                                : "离线快捷模式。连接模型后可体验完整对话与实时预览。"
                         )
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer(minLength: 4)
                         if let onOpenModelSettings {
-                            Button(suggestionLanguage == .en ? "Choose Model" : "选择模型") {
+                            Button(suggestionLanguage == .en ? "Choose Model" : "去选模型") {
                                 onOpenModelSettings()
                             }
                             .buttonStyle(.bordered)
@@ -249,26 +258,32 @@ public struct ShaperOverlayView: View {
                     }
                     .padding(DesignTokens.Spacing.sm)
                     .background(
-                        Color.orange.opacity(0.10),
+                        Color.secondary.opacity(0.08),
                         in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
                     )
                 }
 
-                if !coordinator.isPreviewReady {
-                    initialInputSection
-                    actionControls
+                if let agentController {
+                    agentSessionSection(agentController)
                 }
 
-                if !coordinator.isRunning && !coordinator.isPreviewReady, let onStartDemo {
-                    Button {
-                        applyError = nil
-                        onStartDemo()
-                    } label: {
-                        Label("试玩 AI 塑形演示（免 Key）", systemImage: "play.circle")
-                            .frame(maxWidth: .infinity)
+                if agentController == nil {
+                    if !coordinator.isPreviewReady {
+                        initialInputSection
+                        actionControls
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+
+                    if !coordinator.isRunning && !coordinator.isPreviewReady, let onStartDemo {
+                        Button {
+                            applyError = nil
+                            onStartDemo()
+                        } label: {
+                            Label("试玩免 Key 演示", systemImage: "play.circle")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
                 }
 
                 phaseStatusView
@@ -432,7 +447,7 @@ public struct ShaperOverlayView: View {
     @ViewBuilder
     private var initialInputSection: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
-            Text(islandId == nil ? "描述你想创造的新小岛" : "告诉 Shaper 如何调整")
+            Text(islandId == nil ? "描述你想创造的新小岛" : "想怎么调整")
                 .font(.subheadline.weight(.medium))
 
             ShaperMultilineEditor(
@@ -498,17 +513,147 @@ public struct ShaperOverlayView: View {
     }
 
     private var headerBar: some View {
-        HStack {
-            Label("Holm Shaper", systemImage: "sparkles")
+        HStack(spacing: DesignTokens.Spacing.sm) {
+            Label(suggestionLanguage == .en ? "Shape" : "塑岛", systemImage: "sparkles")
                 .font(.headline)
-            Spacer()
-            if let onDismiss {
-                Button("关闭") {
-                    onDismiss()
+            Spacer(minLength: 4)
+            if let onOpenHistoryRollback {
+                Button(suggestionLanguage == .en ? "History" : "历史回滚") {
+                    onOpenHistoryRollback()
                 }
                 .buttonStyle(.plain)
+                .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
             }
+            if onNewConversation != nil || agentController != nil {
+                Button(suggestionLanguage == .en ? "New Chat" : "新对话") {
+                    if let onNewConversation {
+                        onNewConversation()
+                    } else if let agentController {
+                        Task { await agentController.startNewConversation(for: islandId) }
+                    }
+                }
+                .buttonStyle(.plain)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            }
+            if let onDismiss {
+                Button {
+                    onDismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(suggestionLanguage == .en ? "Close" : "关闭")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func agentSessionSection(_ controller: AgentTalkController) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            if let preview = controller.activePreviewProposal {
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
+                    Label(
+                        suggestionLanguage == .en ? "Preview ready" : "实时预览已就绪",
+                        systemImage: "checkmark.seal.fill"
+                    )
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.green)
+
+                    Text(preview.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    HStack(spacing: DesignTokens.Spacing.sm) {
+                        Button {
+                            Task {
+                                await controller.applyActivePreview(legacyApply: onApplyPreview)
+                            }
+                        } label: {
+                            if controller.isApplyingPreview {
+                                ProgressView().controlSize(.small)
+                                    .frame(maxWidth: .infinity)
+                            } else {
+                                Text(suggestionLanguage == .en ? "Apply" : "应用")
+                                    .frame(maxWidth: .infinity)
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(controller.isApplyingPreview)
+
+                        Button(suggestionLanguage == .en ? "Discard" : "放弃") {
+                            controller.discardActivePreview()
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(controller.isApplyingPreview)
+                    }
+                }
+                .padding(DesignTokens.Spacing.md)
+                .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.md))
+                .overlay(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                        .strokeBorder(Color.green.opacity(0.28), lineWidth: 1)
+                )
+            }
+
+            if !controller.transcript.isEmpty {
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
+                    ForEach(controller.transcript.suffix(12)) { bubble in
+                        HStack {
+                            if bubble.role == .user || bubble.role == .steering {
+                                Spacer(minLength: 24)
+                            }
+                            Text(bubble.text)
+                                .font(.caption)
+                                .foregroundStyle(bubble.role == .user || bubble.role == .steering ? .white : .primary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(
+                                    bubble.role == .user || bubble.role == .steering
+                                        ? Color.accentColor
+                                        : DesignTokens.cardBackground,
+                                    in: RoundedRectangle(cornerRadius: 10)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .strokeBorder(
+                                            bubble.role == .user || bubble.role == .steering
+                                                ? Color.clear
+                                                : DesignTokens.subtleBorder,
+                                            lineWidth: 1
+                                        )
+                                )
+                            if bubble.role == .assistant || bubble.role == .notice {
+                                Spacer(minLength: 24)
+                            }
+                        }
+                    }
+                }
+            } else if !controller.isRunning && controller.activePreviewProposal == nil {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: DesignTokens.Spacing.xs) {
+                        ForEach(suggestions, id: \.self) { item in
+                            Button(item) {
+                                controller.submit(islandId: islandId, explicitPrompt: item)
+                            }
+                            .font(.caption)
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+                }
+            }
+
+            AgentTalkBarView(
+                controller: controller,
+                islandId: islandId,
+                islandName: islandId.flatMap { id in store.islands.first(where: { $0.islandId == id })?.name },
+                style: .compact
+            )
         }
     }
 
@@ -517,15 +662,15 @@ public struct ShaperOverlayView: View {
             Image(systemName: islandId == nil ? "plus.app.fill" : (targetIrNodeId == nil ? "wand.and.stars" : "scope"))
                 .font(.caption)
             if islandId == nil {
-                Text("新建小岛 (L3)")
-            } else if let targetIrNodeId {
+                Text("新建小岛")
+            } else if targetIrNodeId != nil {
                 if let targetDisplayLabel, !targetDisplayLabel.isEmpty {
-                    Text("局部定向修改 · \(targetDisplayLabel) (\(targetIrNodeId))")
+                    Text("局部调整 · \(targetDisplayLabel)")
                 } else {
-                    Text("局部定向修改 · \(targetIrNodeId)")
+                    Text("局部调整")
                 }
             } else {
-                Text("全岛结构演进")
+                Text("整岛调整")
             }
         }
         .font(.caption.weight(.medium))
@@ -562,7 +707,7 @@ public struct ShaperOverlayView: View {
                         instruction: trimmed
                     )
                 } label: {
-                    Label("生成 Ghost 预览", systemImage: "sparkles")
+                    Label("生成实时预览", systemImage: "sparkles")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
@@ -583,7 +728,7 @@ public struct ShaperOverlayView: View {
         case .idle:
             EmptyView()
 
-        case let .running(_, attempt, stageLabel):
+        case let .running(_, _, stageLabel):
             VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
                 ShaperStageProgressBar(currentStage: coordinator.currentStage)
                 HStack(spacing: DesignTokens.Spacing.sm) {
@@ -592,7 +737,7 @@ public struct ShaperOverlayView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(stageLabel)
                             .font(.subheadline.weight(.medium))
-                        Text("第 \(attempt)/6 轮 · 脱敏上下文与四道校验闸门保护中")
+                        Text("正在为你准备预览…")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -1047,7 +1192,7 @@ public struct ChangeSummaryRow: View {
         case .added: return "新增"
         case .modified: return "修改"
         case .removed: return "移除"
-        case .schemaChanged: return "Schema"
+        case .schemaChanged: return "结构"
         }
     }
 

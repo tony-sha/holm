@@ -50,12 +50,12 @@ public struct HolmMacRootView: View {
                                 Task { await appModel.toggleShaperForCurrentIsland() }
                             } label: {
                                 Label(
-                                    isEnglish ? "AI Shaper" : "AI 塑形",
+                                    isEnglish ? "Shape" : "塑岛",
                                     systemImage: "sparkles"
                                 )
                                 .labelStyle(.titleAndIcon)
                             }
-                            .help(isEnglish ? "Toggle AI Shaper panel (⌘J)" : "打开或收起 AI 塑形面板 (⌘J)")
+                            .help(isEnglish ? "Toggle Shape panel (⌘J)" : "打开或收起塑岛抽屉 (⌘J)")
 
                             Menu {
                                 Button {
@@ -288,6 +288,17 @@ public struct HolmMacRootView: View {
                     targetDisplayLabel: req?.targetDisplayLabel,
                     isSelectionMode: appModel.pointToEdit.isSelectionMode,
                     isShortcutSuppressed: appModel.isSyncOverlayPresented,
+                    agentController: appModel.agentController,
+                    onOpenHistoryRollback: {
+                        appModel.isTimeMachinePresented = true
+                    },
+                    onNewConversation: {
+                        Task {
+                            await appModel.agentController.startNewConversation(
+                                for: appModel.activeShaperScope.islandId
+                            )
+                        }
+                    },
                     onOpenModelSettings: {
                         appModel.shaper.returnToShaperAfterSettings = true
                         appModel.isSettingsPresented = true
@@ -340,6 +351,64 @@ public struct HolmMacRootView: View {
                 )
                 .transition(.opacity)
                 .zIndex(100)
+            }
+
+            if appModel.isQuickTalkOverlayPresented {
+                let currentName = appModel.store.currentIslandSummary.map {
+                    SeedLocalizationOverlay.localizedSummary($0, language: appModel.appLanguage).name
+                }
+                ZStack {
+                    Color.black.opacity(0.22)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            appModel.isQuickTalkOverlayPresented = false
+                        }
+
+                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+                        HStack {
+                            Label(
+                                appModel.appLanguage.isEnglish() ? "Quick Talk" : "快速对话",
+                                systemImage: "sparkles"
+                            )
+                            .font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Text("⌘⇧K")
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.tertiary)
+                            Button {
+                                appModel.isQuickTalkOverlayPresented = false
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .keyboardShortcut(.escape, modifiers: [])
+                        }
+
+                        AgentTalkBarView(
+                            controller: appModel.agentController,
+                            islandId: appModel.store.currentIslandId,
+                            islandName: currentName,
+                            style: .compact,
+                            onSubmitted: {
+                                appModel.isQuickTalkOverlayPresented = false
+                            }
+                        )
+                    }
+                    .padding(DesignTokens.Spacing.md)
+                    .frame(maxWidth: 520)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
+                    )
+                    .shadow(color: Color.black.opacity(0.18), radius: 22, x: 0, y: 10)
+                    .padding(.top, 72)
+                    .padding(.horizontal, DesignTokens.Spacing.lg)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
+                .transition(.opacity)
+                .zIndex(110)
             }
         }
         .background(WindowIdentifierSetter(identifier: HolmMacWindowController.mainWindowIdentifier))

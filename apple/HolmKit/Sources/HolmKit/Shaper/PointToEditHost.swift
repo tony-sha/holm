@@ -15,10 +15,13 @@ public struct PointToEditHost<Content: View>: View {
     public let accentColor: Color
     public let isShortcutSuppressed: Bool
     public let onRequestAiModify: (@MainActor (_ irNodeId: String, _ suggestedPrompt: String?) -> Void)?
+    public let onFocusBlock: (@MainActor (_ irNodeId: String, _ displayLabel: String) -> Void)?
     private let content: Content
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var resolvedBounds: [ResolvedNodeBounds] = []
     @State private var hoveredRenderId: String?
+    @State private var ambientHoveredNode: ResolvedNodeBounds?
 
     public init(
         viewId: String,
@@ -26,6 +29,7 @@ public struct PointToEditHost<Content: View>: View {
         accentColor: Color = .accentColor,
         isShortcutSuppressed: Bool = false,
         onRequestAiModify: (@MainActor (_ irNodeId: String, _ suggestedPrompt: String?) -> Void)? = nil,
+        onFocusBlock: (@MainActor (_ irNodeId: String, _ displayLabel: String) -> Void)? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.viewId = viewId
@@ -33,6 +37,7 @@ public struct PointToEditHost<Content: View>: View {
         self.accentColor = accentColor
         self.isShortcutSuppressed = isShortcutSuppressed
         self.onRequestAiModify = onRequestAiModify
+        self.onFocusBlock = onFocusBlock
         self.content = content()
     }
 
@@ -42,6 +47,10 @@ public struct PointToEditHost<Content: View>: View {
 
     private var selection: PointToEditSelection? {
         controller?.activeSelection(for: viewId)
+    }
+
+    private var canAmbientFocus: Bool {
+        onFocusBlock != nil || onRequestAiModify != nil
     }
 
     public var body: some View {
@@ -72,6 +81,43 @@ public struct PointToEditHost<Content: View>: View {
                 )
                 .allowsHitTesting(false)
             }
+            #if os(macOS)
+            .overlay(alignment: .topLeading) {
+                if !active, canAmbientFocus, let hovered = ambientHoveredNode {
+                    ambientSparkleButton(for: hovered)
+                        .offset(
+                            x: max(4, hovered.rect.maxX - 30),
+                            y: max(4, hovered.rect.minY + 6)
+                        )
+                        .transition(.opacity)
+                }
+            }
+            #endif
+            .contextMenu {
+                if canAmbientFocus {
+                    let target = ambientHoveredNode ?? selection.map {
+                        ResolvedNodeBounds(
+                            renderId: $0.renderId,
+                            irNodeId: $0.irNodeId,
+                            nodeType: $0.nodeType,
+                            displayLabel: $0.displayLabel,
+                            depth: 0,
+                            rect: .zero,
+                            ancestorPath: $0.ancestorPath
+                        )
+                    }
+                    Button {
+                        let nodeId = target?.irNodeId ?? viewId
+                        let label = target?.displayLabel ?? (HolmKitL10n.isEnglish() ? "This block" : "当前区块")
+                        triggerFocusOrModify(irNodeId: nodeId, displayLabel: label)
+                    } label: {
+                        Label(
+                            HolmKitL10n.isEnglish() ? "Ask / Edit this block" : "问/改此块",
+                            systemImage: "sparkles"
+                        )
+                    }
+                }
+            }
             .onPreferenceChange(ResolvedBoundsPreferenceKey.self) { newValue in
                 if resolvedBounds != newValue {
                     resolvedBounds = newValue
@@ -98,7 +144,7 @@ public struct PointToEditHost<Content: View>: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
-                .animation(.snappy(duration: 0.2), value: active)
+                .animation(HolmReducedMotion.animation(.snappy(duration: 0.2), reduceMotion: reduceMotion), value: active)
             }
     }
 
@@ -109,25 +155,64 @@ public struct PointToEditHost<Content: View>: View {
 
     #if os(macOS)
     private func handleHover(_ phase: HoverPhase) {
-        guard let controller, controller.isActiveHost(viewId: viewId) else {
-            if hoveredRenderId != nil { hoveredRenderId = nil }
+        if let controller, controller.isActiveHost(viewId: viewId) {
+            if ambientHoveredNode != nil { ambientHoveredNode = nil }
+            switch phase {
+            case let .active(point):
+                let hit = PointToEditHitTester.hitTest(point: point, candidates: resolvedBounds)
+                let next = hit?.renderId
+                if hoveredRenderId != next { hoveredRenderId = next }
+            case .ended:
+                if hoveredRenderId != nil { hoveredRenderId = nil }
+            }
+            return
+        }
+        if hoveredRenderId != nil { hoveredRenderId = nil }
+        guard canAmbientFocus else {
+            if ambientHoveredNode != nil { ambientHoveredNode = nil }
             return
         }
         switch phase {
         case let .active(point):
             let hit = PointToEditHitTester.hitTest(point: point, candidates: resolvedBounds)
-            let next = hit?.renderId
-            if hoveredRenderId != next { hoveredRenderId = next }
+            if ambientHoveredNode?.renderId != hit?.renderId {
+                ambientHoveredNode = hit
+            }
         case .ended:
-            if hoveredRenderId != nil { hoveredRenderId = nil }
+            if ambientHoveredNode != nil { ambientHoveredNode = nil }
         }
     }
+
+    private func ambientSparkleButton(for node: ResolvedNodeBounds) -> some View {
+        Button {
+            ambientHoveredNode = nil
+            triggerFocusOrModify(irNodeId: node.irNodeId, displayLabel: node.displayLabel)
+        } label: {
+            Text("✨")
+                .font(.caption2)
+                .frame(width: 24, height: 24)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(DesignTokens.subtleBorder, lineWidth: 0.8))
+        }
+        .buttonStyle(.plain)
+        .help(HolmKitL10n.isEnglish() ? "Ask / Edit this block" : "问/改此块")
+        .accessibilityLabel(HolmKitL10n.isEnglish() ? "Ask or edit \(node.displayLabel)" : "问或改 \(node.displayLabel)")
+    }
     #endif
+
+    private func triggerFocusOrModify(irNodeId: String, displayLabel: String) {
+        if let onFocusBlock {
+            onFocusBlock(irNodeId, displayLabel)
+        } else {
+            onRequestAiModify?(irNodeId, nil)
+        }
+    }
 
     private func requestAiModify(using controller: PointToEditController) {
         guard let committed = controller.commitForShaper(viewId: viewId) else { return }
         hoveredRenderId = nil
-        // Only the real `irNodeId` is ever forwarded to the Shaper, never the row-qualified `renderId`.
+        ambientHoveredNode = nil
+        // Only the real `irNodeId` is ever forwarded, never the row-qualified `renderId`.
         onRequestAiModify?(committed.irNodeId, nil)
     }
 }

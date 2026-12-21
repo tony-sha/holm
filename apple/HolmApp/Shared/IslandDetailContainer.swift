@@ -65,6 +65,8 @@ public struct IslandDetailContainer: View {
     /// Point-to-Edit breadcrumb. The selection was already persisted by `commitForShaper`.
     private func requestAiModify(irNodeId: String, suggestedPrompt: String?) {
         let displayLabel = appModel.pointToEdit.currentSelection?.displayLabel
+            ?? (appModel.appLanguage.isEnglish() ? "Selected block" : "已选区块")
+        appModel.agentController.setFocus(nodeId: irNodeId, displayLabel: displayLabel)
         if isNewIslandPreviewInteractive {
             appModel.pointToEdit.exitSelectionMode(clearSelection: true)
             appModel.shaper.setPreviewTarget(irNodeId: irNodeId, displayLabel: displayLabel)
@@ -116,6 +118,9 @@ public struct IslandDetailContainer: View {
             previewTheme = previewArena.theme
             let canCompareOriginal = (appModel.shaper.targetIslandId != nil && appModel.store.arena != nil)
             isComparingOriginal = canCompareOriginal && (isHoldComparingOriginal || isCompareLocked)
+        } else if let liveTheme = appModel.agentController.livePreviewTheme {
+            previewTheme = liveTheme
+            isComparingOriginal = false
         } else {
             previewTheme = nil
             isComparingOriginal = false
@@ -123,7 +128,7 @@ public struct IslandDetailContainer: View {
         return HolmThemePreviewPolicy.resolveDisplayTheme(
             activeTheme: appModel.activeThemeSpec,
             previewTheme: previewTheme,
-            isPreviewVisible: appModel.isShaperPreviewVisible,
+            isPreviewVisible: appModel.isShaperPreviewVisible || appModel.agentController.livePreviewTheme != nil,
             isComparingOriginal: isComparingOriginal
         )
     }
@@ -292,63 +297,29 @@ public struct IslandDetailContainer: View {
                     }
                 )
             } else if let arena = appModel.store.arena {
-                if let islandId = appModel.store.currentIslandId,
-                   let qc = quickCaptureTarget,
-                   !appModel.isShaperPreviewVisible {
-                    QuickCaptureBarView(
-                        islandId: islandId,
-                        entity: qc.entity,
-                        islandName: appModel.store.currentIslandSummary?.name,
-                        islandSummaries: appModel.store.islands,
-                        fieldHints: qc.hints,
-                        engine: appModel.engineService,
-                        aiProvider: makeQuickCaptureAiProvider(),
-                        isEnglish: appModel.appLanguage.isEnglish(),
-                        compact: true,
-                        onSave: { fields, toastReq in
-                            await appModel.saveQuickCaptureFields(
-                                fields,
-                                islandId: islandId,
-                                entity: qc.entity,
-                                toastRequest: toastReq
-                            )
-                        },
-                        onOpenForm: { fields in
-                            Task {
-                                if let createFormViewId = appModel.currentIslandCreateFormViewId {
-                                    await appModel.store.loadSheetView(
-                                        RouteDestination(viewId: createFormViewId, params: [:])
-                                    )
-                                    if let sheetArena = appModel.store.sheetArena {
-                                        for node in sheetArena.nodes {
-                                            if case .form = node.kind {
-                                                let key = FormDraftKey(viewId: createFormViewId, formNodeId: node.irNodeId)
-                                                for (field, value) in fields {
-                                                    appModel.store.formDraftStore.setValue(value, for: key, field: field)
-                                                }
-                                                break
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        onSwitchIsland: { targetId in
-                            Task { await appModel.selectIsland(targetId) }
-                        },
-                        onShape: { instruction in
-                            Task {
-                                await appModel.openShaperForCurrentIsland(
-                                    suggestedPrompt: instruction
-                                )
-                            }
-                        },
-                        onPolishAnswer: { payload in
-                            await polishTalkAnswer(payload)
-                        }
-                    )
+                let currentIslandName = appModel.store.currentIslandSummary.map {
+                    SeedLocalizationOverlay.localizedSummary($0, language: appModel.appLanguage).name
+                }
+                #if os(macOS)
+                if !appModel.isShaperPreviewVisible {
+                    HStack {
+                        Spacer(minLength: 0)
+                        AgentTalkBarView(
+                            controller: appModel.agentController,
+                            islandId: appModel.store.currentIslandId,
+                            islandName: currentIslandName,
+                            accentColor: accentColor,
+                            style: .topBar
+                        )
+                        Spacer(minLength: 0)
+                    }
                     .padding(.horizontal, DesignTokens.Spacing.md)
-
+                    .padding(.vertical, DesignTokens.Spacing.sm)
+                }
+                #endif
+                if let islandId = appModel.store.currentIslandId,
+                   appModel.layoutEditorState.isEditing,
+                   !appModel.isShaperPreviewVisible {
                     DirectLayoutToolbarBar(
                         state: appModel.layoutEditorState,
                         islandId: islandId,
@@ -356,7 +327,7 @@ public struct IslandDetailContainer: View {
                         engine: IslandDirectLayoutAdapter(appModel: appModel)
                     )
                     .padding(.horizontal, DesignTokens.Spacing.md)
-                    .padding(.top, DesignTokens.Spacing.sm)
+                    .padding(.bottom, DesignTokens.Spacing.xs)
                 }
                 ArenaRootView(
                     arena: arena,
@@ -373,6 +344,29 @@ public struct IslandDetailContainer: View {
                     },
                     pointToEdit: appModel.pointToEdit
                 )
+                .simultaneousGesture(
+                    TapGesture().onEnded {
+                        if appModel.agentController.isAnswerExpanded {
+                            appModel.agentController.collapseAnswerCard()
+                        }
+                    }
+                )
+                #if os(iOS)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if !appModel.isShaperPreviewVisible {
+                        AgentTalkBarView(
+                            controller: appModel.agentController,
+                            islandId: appModel.store.currentIslandId,
+                            islandName: currentIslandName,
+                            accentColor: accentColor,
+                            style: .floatingCapsule
+                        )
+                        .padding(.horizontal, DesignTokens.Spacing.md)
+                        .padding(.top, DesignTokens.Spacing.xs)
+                        .padding(.bottom, DesignTokens.Spacing.sm)
+                    }
+                }
+                #endif
                 .task(id: appModel.store.currentIslandId) {
                     if let islandId = appModel.store.currentIslandId {
                         quickCaptureTarget = await appModel.quickCaptureTarget(for: islandId)
@@ -392,8 +386,8 @@ public struct IslandDetailContainer: View {
                 } description: {
                     Text(
                         appModel.appLanguage.isEnglish()
-                            ? "Ask Shaper to create a custom island, or restore the 3 built-in starter islands."
-                            : "让 Shaper 为你新建一座专属小岛，或一键恢复 3 座内置小岛。"
+                            ? "Create a custom island with your own words, or restore the 3 built-in starter islands."
+                            : "说一句话新建一座专属小岛，或一键恢复 3 座内置小岛。"
                     )
                 } actions: {
                     HStack(spacing: DesignTokens.Spacing.sm) {
@@ -427,8 +421,8 @@ public struct IslandDetailContainer: View {
                     systemImage: "circle.hexagongrid",
                     description: Text(
                         appModel.appLanguage.isEnglish()
-                            ? "Pick a built-in seed island from the sidebar, or ask Shaper to build a new one."
-                            : "从列表选择一个内置种子岛，或让 Shaper 帮你新建一座。"
+                            ? "Pick a built-in starter island from the sidebar, or create a new one."
+                            : "从列表选择一个内置小岛，或新建一座。"
                     )
                 )
             }
@@ -992,7 +986,7 @@ public struct IslandDetailContainer: View {
         HStack(spacing: 5) {
             Image(systemName: isComparingOriginal ? "eye.fill" : "theatermasks.fill")
                 .font(.caption2)
-            Text(isComparingOriginal ? "原版对照 (v\(schemaRev ?? 1))" : "Ghost 预览")
+            Text(isComparingOriginal ? "原版对照 (v\(schemaRev ?? 1))" : "实时预览")
                 .font(.caption.weight(.semibold))
         }
         .padding(.horizontal, 10)
@@ -1066,7 +1060,7 @@ public struct PointToEditToggleButton: View {
         }
         .disabled(isDisabled)
         .accessibilityLabel(isOn ? "退出点选组件" : "点选组件")
-        .help(isOn ? "退出点选模式 (Esc)" : "点选任意组件并交给 Shaper 定向修改")
+        .help(isOn ? "退出点选模式 (Esc)" : "点选任意区块并问或改此块")
     }
 }
 
