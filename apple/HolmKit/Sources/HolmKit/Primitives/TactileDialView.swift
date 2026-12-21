@@ -111,6 +111,17 @@ public enum TactileDialMath {
         return String(format: "%.\(decimals)f", locale: Locale(identifier: "en_US_POSIX"), q)
     }
 
+    /// Formats a step/delta value without clamping it into `[min, max]` (Visual-P1-1).
+    public static func formatPlain(_ value: Double) -> String {
+        guard value.isFinite else { return "1" }
+        let normalized = value == 0.0 ? 0.0 : value
+        let decimals = decimalPlaces(for: normalized)
+        if decimals == 0 {
+            return String(format: "%.0f", locale: Locale(identifier: "en_US_POSIX"), normalized)
+        }
+        return String(format: "%.\(decimals)f", locale: Locale(identifier: "en_US_POSIX"), normalized)
+    }
+
     /// Humanizes a bare `snake_case` field name if a static label is absent (INV-11).
     public static func humanizeBareField(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "_")))
@@ -536,9 +547,9 @@ public struct HolmTactileDialView: View {
             Text(minString)
             Spacer()
             if let unit = props.unit {
-                Text("\(HolmKitL10n.isEnglish() ? "Step" : "步进") \(TactileDialMath.format(props.step, min: props.min, max: props.max, step: props.step)) \(unit)")
+                Text("\(HolmKitL10n.isEnglish() ? "Step" : "步进") \(TactileDialMath.formatPlain(props.step)) \(unit)")
             } else {
-                Text("\(HolmKitL10n.isEnglish() ? "Step" : "步进") \(TactileDialMath.format(props.step, min: props.min, max: props.max, step: props.step))")
+                Text("\(HolmKitL10n.isEnglish() ? "Step" : "步进") \(TactileDialMath.formatPlain(props.step))")
             }
             Spacer()
             Text(maxString)

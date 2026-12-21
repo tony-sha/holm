@@ -26,7 +26,9 @@ pub use package::{
     HtmlExportOptions, HtmlExportResult, HtmlLocale, ImportPreview, INCLUDED_RECORDS_NOTE,
     MAX_IMPORT_BYTES, MAX_RENAME_ATTEMPTS, PACKAGE_FORMAT, PACKAGE_VERSION,
 };
-pub use render::{export_island_html, export_island_html_from_ir};
+pub use render::{
+    export_island_html, export_island_html_from_ir, export_island_html_from_ir_with_media,
+};
 pub use security::{
     accent_class, base64_encode, build_csp_meta, build_pack_palette_style, csp_script_sha256,
     escape_html, escape_json_for_script, sanitize_finite, sha256_digest, tone_class,

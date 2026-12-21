@@ -460,13 +460,29 @@ fn open_options_nofollow(opts: &mut OpenOptions) {
         use std::os::unix::fs::OpenOptionsExt;
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
         const O_NOFOLLOW: i32 = 0x0100;
-        #[cfg(target_os = "linux")]
+        #[cfg(all(
+            any(target_os = "linux", target_os = "android"),
+            any(target_arch = "aarch64", target_arch = "arm")
+        ))]
+        const O_NOFOLLOW: i32 = 0x8000;
+        #[cfg(all(
+            any(target_os = "linux", target_os = "android"),
+            any(target_arch = "x86_64", target_arch = "x86")
+        ))]
         const O_NOFOLLOW: i32 = 0x20000;
         #[cfg(not(any(
             target_os = "macos",
             target_os = "ios",
             target_os = "freebsd",
-            target_os = "linux"
+            all(
+                any(target_os = "linux", target_os = "android"),
+                any(
+                    target_arch = "aarch64",
+                    target_arch = "arm",
+                    target_arch = "x86_64",
+                    target_arch = "x86"
+                )
+            )
         )))]
         const O_NOFOLLOW: i32 = 0;
         if O_NOFOLLOW != 0 {

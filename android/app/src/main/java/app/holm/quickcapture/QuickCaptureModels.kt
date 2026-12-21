@@ -369,6 +369,25 @@ object TalkIntentGuards {
 
     fun toggledLock(current: FfiTalkMode?, tapped: FfiTalkMode): FfiTalkMode? =
         if (current == tapped) null else tapped
+
+    /** Guards against committing a stale debounced LOG draft after input changed (e.g., to a question). */
+    fun canCommitLogDraft(
+        draftRawInput: String?,
+        submittedText: String,
+        latestIntent: FfiTalkIntentResult?,
+    ): Boolean {
+        val trimmed = submittedText.trim()
+        if (trimmed.isEmpty() || draftRawInput?.trim() != trimmed) return false
+        if (latestIntent != null && blocksDirectWrite(latestIntent)) return false
+        return true
+    }
+
+    /** Formats a numeric QA metric cleanly without redundant `.0` tails. */
+    fun formatCleanQaNumber(value: Double): String {
+        if (!value.isFinite()) return ""
+        val asLong = value.toLong()
+        return if (value == asLong.toDouble()) asLong.toString() else String.format(java.util.Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
+    }
 }
 
 /** Plain-language bilingual UI copy for the unified Talk entry bar (zero technical jargon). */

@@ -153,6 +153,18 @@ object TactileDialMath {
         }
     }
 
+    /** Formats a step/delta value without clamping it into `[min, max]` (Visual-P1-1). */
+    fun formatPlain(value: Double): String {
+        if (!value.isFinite()) return "1"
+        val normalized = if (value == 0.0) 0.0 else value
+        val decimals = decimalPlaces(normalized)
+        return if (decimals == 0) {
+            String.format(Locale.US, "%.0f", normalized)
+        } else {
+            String.format(Locale.US, "%.${decimals}f", normalized)
+        }
+    }
+
     fun humanizeBareField(raw: String): String {
         val trimmed = raw.trim().trim('_')
         if (trimmed.isEmpty()) return ""
@@ -279,7 +291,7 @@ fun HolmTactileDial(
     val valueString = TactileDialMath.format(currentValue, safeMin, safeMax, safeStep)
     val minString = TactileDialMath.format(safeMin, safeMin, safeMax, safeStep)
     val maxString = TactileDialMath.format(safeMax, safeMin, safeMax, safeStep)
-    val stepString = TactileDialMath.format(safeStep, safeMin, safeMax, safeStep)
+    val stepString = TactileDialMath.formatPlain(safeStep)
     val progress = TactileDialMath.fraction(currentValue, safeMin, safeMax)
     val unitSuffix = model.unit?.trim().orEmpty()
     val stateDesc = if (unitSuffix.isNotEmpty()) "$valueString $unitSuffix" else valueString

@@ -384,6 +384,8 @@ impl SyncTx<'_> {
                 orphan_paths: Vec::new(),
             });
         }
+        let ir_att_candidates =
+            crate::attachments_v5::collect_island_ir_attachment_ids_conn(self.conn(), island_id)?;
         self.conn().execute(
             "DELETE FROM revision_branches
              WHERE island_id = ?1
@@ -425,6 +427,7 @@ impl SyncTx<'_> {
         let orphan_paths = crate::attachments_v5::collect_and_delete_island_attachments_conn(
             self.conn(),
             island_id,
+            &ir_att_candidates,
         )?;
         self.conn().execute(
             "DELETE FROM islands WHERE island_id = ?1",

@@ -77,6 +77,13 @@ final class TactileSensoryTests: XCTestCase {
         XCTAssertEqual(props.resolvedLabel, "Daily Cups")
     }
 
+    func testTactileDialStepLabelIsNotClampedToMin() {
+        // Visual-P1-1 regression: min=2700, max=6500, step=100, unit="K" must show "100", never "2700".
+        XCTAssertEqual(TactileDialMath.formatPlain(100.0), "100")
+        XCTAssertEqual(TactileDialMath.formatPlain(0.5), "0.5")
+        XCTAssertNotEqual(TactileDialMath.formatPlain(100.0), "2700")
+    }
+
     @MainActor
     func testConfettiAndStampGridConstantsMatchDesignSpec() {
         let maxPieces = HolmConfettiBurstView.maxPieces

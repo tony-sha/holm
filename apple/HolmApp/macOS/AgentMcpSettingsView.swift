@@ -100,8 +100,8 @@ public struct AgentMcpSettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(
                             cliPath != nil
-                                ? (isEnglish ? "Command-line helper ready" : "本地连接工具已就绪")
-                                : (isEnglish ? "Command-line helper not found in PATH" : "未在 PATH 中检测到本地连接工具")
+                                ? (isEnglish ? "Local helper ready" : "本地连接工具已就绪")
+                                : (isEnglish ? "Local helper not installed yet" : "尚未安装本地命令行工具，可一键安装到当前用户目录")
                         )
                         .font(.headline)
                         Text(cliPath ?? (isEnglish ? "Install holm to ~/.local/bin without admin privileges." : "可选择已构建的 holm 文件并安装到 ~/.local/bin（无需管理员权限）。"))
@@ -206,7 +206,7 @@ public struct AgentMcpSettingsView: View {
             }
             .padding(6)
         } label: {
-            Label(isEnglish ? "Client Setup (MCP)" : "客户端配置（MCP）", systemImage: "curlybraces.square")
+            Label(isEnglish ? "External Assistant Setup" : "外部助手接入配置", systemImage: "curlybraces.square")
         }
     }
 
@@ -735,7 +735,9 @@ private enum McpClientPreset: String, CaseIterable, Identifiable {
     }
 
     private func jsonStringLiteral(_ value: String) -> String {
-        guard let data = try? JSONEncoder().encode(value),
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        guard let data = try? encoder.encode(value),
               let encoded = String(data: data, encoding: .utf8) else {
             return "\"\(value)\""
         }

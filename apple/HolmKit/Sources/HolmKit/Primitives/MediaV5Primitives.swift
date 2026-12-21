@@ -722,13 +722,6 @@ public struct HolmCompareSliderView: View {
                                 }
                                 .shadow(color: .black.opacity(0.25), radius: 4, y: 1)
                                 .position(x: splitX, y: geo.size.height / 2)
-
-                            HStack {
-                                pillTag(beforeLabel)
-                                Spacer()
-                                pillTag(afterLabel)
-                            }
-                            .padding(10)
                         }
                         .contentShape(Rectangle())
                         .gesture(
@@ -741,6 +734,21 @@ public struct HolmCompareSliderView: View {
                     }
                 }
                 .clipped()
+                .overlay(alignment: .top) {
+                    // Place corner badges on the outer unclipped container so right-side labels never clip (Visual-P1-2).
+                    GeometryReader { badgeGeo in
+                        let maxPillW = max(48, badgeGeo.size.width * 0.44)
+                        HStack(alignment: .top, spacing: 8) {
+                            pillTag(beforeLabel)
+                                .frame(maxWidth: maxPillW, alignment: .leading)
+                            Spacer(minLength: 8)
+                            pillTag(afterLabel)
+                                .frame(maxWidth: maxPillW, alignment: .trailing)
+                        }
+                        .padding(10)
+                    }
+                    .allowsHitTesting(false)
+                }
                 .clipShape(corner)
                 .overlay(corner.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
                 .accessibilityElement(children: .ignore)
@@ -794,6 +802,8 @@ public struct HolmCompareSliderView: View {
         Text(text)
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(.white)
+            .lineLimit(1)
+            .truncationMode(.tail)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(Capsule().fill(Color.black.opacity(0.62)))

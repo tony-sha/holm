@@ -84,6 +84,14 @@ class TactileSensoryTest {
     }
 
     @Test
+    fun tactileDialStepLabelIsNotClampedToMin() {
+        // Visual-P1-1 regression: min=2700, max=6500, step=100, unit="K" must show "100", never "2700".
+        assertEquals("100", TactileDialMath.formatPlain(100.0))
+        assertEquals("0.5", TactileDialMath.formatPlain(0.5))
+        assertTrue(TactileDialMath.formatPlain(100.0) != "2700")
+    }
+
+    @Test
     fun celebrationConstantsMatchDesignSpec() {
         assertTrue(HolmCelebrationConstants.MAX_CONFETTI_PIECES <= 28)
         assertEquals(1_200, HolmCelebrationConstants.CONFETTI_DURATION_MS)

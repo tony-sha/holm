@@ -533,6 +533,23 @@ public enum TalkIntentGuards {
     public static func toggledLock(current: TalkMode?, tapped: TalkMode) -> TalkMode? {
         current == tapped ? nil : tapped
     }
+
+    /// Guards against committing a stale debounced LOG draft after the input changed (Review-P1-1).
+    public static func canCommitLogDraft(
+        draftRawInput: String?,
+        submittedText: String,
+        latestIntent: TalkIntentResult?
+    ) -> Bool {
+        let trimmed = submittedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              draftRawInput?.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else {
+            return false
+        }
+        if let latestIntent, blocksDirectWrite(result: latestIntent) {
+            return false
+        }
+        return true
+    }
 }
 
 /// Plain-language bilingual UI copy for the unified Talk entry bar (zero technical jargon).

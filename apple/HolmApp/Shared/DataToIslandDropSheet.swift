@@ -411,7 +411,7 @@ public struct DataToIslandDropSheet: View {
                         HStack(spacing: DesignTokens.Spacing.xs) {
                             Text(field.displayLabel)
                                 .font(.caption.weight(.medium))
-                            Text(field.fieldTypeLabel)
+                            Text(Self.localizedFieldType(field.fieldTypeLabel, isEnglish: isEnglish))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -612,6 +612,17 @@ public struct DataToIslandDropSheet: View {
             } catch {
                 errorMessage = error.localizedDescription
             }
+        }
+    }
+
+    private static func localizedFieldType(_ raw: String, isEnglish: Bool) -> String {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "timestamp", "date", "datetime": return isEnglish ? "Date" : "日期"
+        case "enum": return isEnglish ? "Category" : "分类"
+        case "text", "string": return isEnglish ? "Text" : "文本"
+        case "number", "float", "int", "integer": return isEnglish ? "Number" : "数字"
+        case "bool", "boolean": return isEnglish ? "Toggle" : "开关"
+        default: return raw
         }
     }
 

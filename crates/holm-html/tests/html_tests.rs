@@ -1100,3 +1100,135 @@ fn daily_ledger_filter_chips_emit_resolved_values_and_all_resets() {
         .contains("data-filter-chip-value=\"income\""));
     assert!(res.html_content.contains("val.toLowerCase()==='all'"));
 }
+
+#[test]
+fn tc_v050_32_template_synthetic_strips_pinboard_base_attachment_id() {
+    let real_att_id = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let mut fields = BTreeMap::new();
+    fields.insert(
+        "title".to_string(),
+        FieldSpec {
+            field_type: FieldType::Text,
+            required: true,
+            default: None,
+            min: None,
+            max: None,
+            enum_values: None,
+            index_slot: None,
+            deprecated_at: None,
+        },
+    );
+    fields.insert(
+        "px".to_string(),
+        FieldSpec {
+            field_type: FieldType::Number,
+            required: true,
+            default: None,
+            min: Some(0.0),
+            max: Some(1.0),
+            enum_values: None,
+            index_slot: None,
+            deprecated_at: None,
+        },
+    );
+    fields.insert(
+        "py".to_string(),
+        FieldSpec {
+            field_type: FieldType::Number,
+            required: true,
+            default: None,
+            min: Some(0.0),
+            max: Some(1.0),
+            enum_values: None,
+            index_slot: None,
+            deprecated_at: None,
+        },
+    );
+    let mut entities = BTreeMap::new();
+    entities.insert(
+        "pins".to_string(),
+        EntitySpec {
+            label: None,
+            fields,
+        },
+    );
+    let mut queries = BTreeMap::new();
+    queries.insert(
+        "all_pins".to_string(),
+        QuerySpec {
+            source_island_id: None,
+            entity: "pins".to_string(),
+            filter: None,
+            group_by: None,
+            group_alias: None,
+            aggregate: BTreeMap::new(),
+            compute: BTreeMap::new(),
+            order_by: None,
+            limit: None,
+            fill_empty_buckets: None,
+            fallback_empty_label: None,
+        },
+    );
+    let mut views = BTreeMap::new();
+    views.insert(
+        "home".to_string(),
+        ViewNode {
+            id: "home_page".to_string(),
+            column: None,
+            kind: ViewNodeKind::Page {
+                title: "户型图".to_string(),
+                subtitle: None,
+                desktop_layout: None,
+                toolbar: Vec::new(),
+                children: vec![ViewNode {
+                    id: "pinboard_main".to_string(),
+                    column: None,
+                    kind: ViewNodeKind::ImagePinboard {
+                        data: "queries.all_pins".to_string(),
+                        base_media_field: None,
+                        base_attachment_id: Some(real_att_id.to_string()),
+                        x_field: "px".to_string(),
+                        y_field: "py".to_string(),
+                        label: "{{item.title}}".to_string(),
+                        note_field: None,
+                        tone_field: None,
+                        title: Some("客厅标注".to_string()),
+                        on_pin_tap: None,
+                        on_pin_add: None,
+                    },
+                }],
+            },
+        },
+    );
+    let ir = IslandIr {
+        ir_version: IR_VERSION_V0_5.to_string(),
+        meta: IslandMeta {
+            island_id: "floorplan_test".to_string(),
+            name: "户型标注".to_string(),
+            description: None,
+            icon: "house".to_string(),
+            accent: "blue".to_string(),
+            capabilities: Vec::new(),
+        },
+        theme: None,
+        integrations: None,
+        schema: SchemaSpec { entities },
+        state: BTreeMap::new(),
+        queries,
+        actions: BTreeMap::new(),
+        reminders: Vec::new(),
+        views,
+    };
+
+    let exported = export_island_html_from_ir(
+        &ir,
+        None,
+        HtmlExportOptions::template(HtmlLocale::ZhHans, TEST_NOW_MS, TEST_TZ_SECS),
+    )
+    .expect("export template html");
+    assert_eq!(
+        exported.html_content.matches(real_att_id).count(),
+        0,
+        "TemplateSynthetic HTML must contain zero occurrences of real 64-hex base_attachment_id"
+    );
+}

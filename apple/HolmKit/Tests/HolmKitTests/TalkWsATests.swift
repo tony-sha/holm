@@ -112,4 +112,39 @@ struct TalkWsATests {
             }
         }
     }
+
+    @Test("Stale LOG draft is rejected when input switches to a question")
+    func staleLogDraftBlockedOnQuestion() {
+        let askIntent = TalkIntentResult(
+            mode: .ask,
+            confidence: .high,
+            score: 0.95,
+            reasonZh: "检测为统计提问",
+            reasonEn: "Detected as local question",
+            locked: false
+        )
+        #expect(!TalkIntentGuards.canCommitLogDraft(
+            draftRawInput: "咖啡 28",
+            submittedText: "本月咖啡花了多少？",
+            latestIntent: askIntent
+        ))
+        #expect(!TalkIntentGuards.canCommitLogDraft(
+            draftRawInput: "咖啡 28",
+            submittedText: "拿铁 32",
+            latestIntent: nil
+        ))
+        let logIntent = TalkIntentResult(
+            mode: .log,
+            confidence: .high,
+            score: 0.93,
+            reasonZh: "记录",
+            reasonEn: "Log",
+            locked: false
+        )
+        #expect(TalkIntentGuards.canCommitLogDraft(
+            draftRawInput: "咖啡 28",
+            submittedText: "咖啡 28",
+            latestIntent: logIntent
+        ))
+    }
 }

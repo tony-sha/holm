@@ -143,10 +143,11 @@ fun QuickCaptureBar(
         qaAnswer = null
         polishedHeadline = null
         showAmbiguousChoices = false
+        // Clear stale draft, validation, and intent immediately before debounce delay (Review-P1-1).
+        draft = null
+        validation = null
+        intentResult = null
         if (trimmed.isEmpty()) {
-            draft = null
-            validation = null
-            intentResult = null
             return@LaunchedEffect
         }
         delay(QuickCaptureConstants.PREVIEW_DEBOUNCE_MS)
@@ -221,6 +222,9 @@ fun QuickCaptureBar(
 
     fun commitLogDraft(trimmed: String) {
         val currentDraft = draft ?: return
+        if (!TalkIntentGuards.canCommitLogDraft(currentDraft.rawInput, trimmed, intentResult)) {
+            return
+        }
         val currentValidation = validation
         if (!currentDraft.isReadyToSave || currentValidation?.valid == false) {
             onOpenForm?.invoke(currentValidation?.sanitizedFields ?: currentDraft.fields)
@@ -235,16 +239,32 @@ fun QuickCaptureBar(
     fun submitCurrent() {
         val trimmed = inputText.trim()
         if (trimmed.isEmpty()) return
-        val latestIntent = intentResult
+        // Re-classify synchronously against the exact submitted text before dispatching (Review-P1-1).
+        val latestIntent = if (activeTalkEngine != null) {
+            runCatching {
+                activeTalkEngine.classifyTalkIntent(islandId, trimmed, lockedMode)
+            }.getOrNull()?.also { intentResult = it }
+        } else {
+            intentResult
+        }
         if (latestIntent != null && TalkIntentGuards.shouldShowAmbiguousChoices(latestIntent)) {
+            draft = null
+            validation = null
             showAmbiguousChoices = true
             return
         }
-        when (effectiveMode) {
-            FfiTalkMode.ASK -> runLocalQa(trimmed)
+        val mode = lockedMode ?: latestIntent?.mode ?: effectiveMode
+        when (mode) {
+            FfiTalkMode.ASK -> {
+                draft = null
+                validation = null
+                runLocalQa(trimmed)
+            }
             FfiTalkMode.SHAPE -> onShape?.invoke(trimmed)
             FfiTalkMode.LOG -> {
                 if (latestIntent != null && TalkIntentGuards.blocksDirectWrite(latestIntent)) {
+                    draft = null
+                    validation = null
                     showAmbiguousChoices = true
                     return
                 }
@@ -343,9 +363,11 @@ fun QuickCaptureBar(
                 showAmbiguousChoices || isCurrentlyAmbiguous -> {
                     AmbiguousChoiceRow(
                         reason = if (isChinese) {
-                            intentResult?.reasonZh ?: "请选择操作"
+                            intentResult?.reasonZh?.takeIf { !it.contains("置信度") }
+                                ?: "不确定是记一笔还是提问，请选择（不会自动写入）："
                         } else {
-                            intentResult?.reasonEn ?: "Please choose"
+                            intentResult?.reasonEn?.takeIf { !it.contains("confidence", ignoreCase = true) }
+                                ?: "Not sure whether to log or ask — choose one (nothing saved yet):"
                         },
                         isChinese = isChinese,
                         onSaveAsRecord = {

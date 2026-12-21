@@ -1424,7 +1424,11 @@ pub fn tool_create_island(config: &ToolConfig, args: CreateIslandArgs) -> Result
         })?;
 
     // P0-4 hard security invariant: unconditionally lock new island to (1, 0, 0).
-    lock_new_island_permissions(&storage, &ir.meta.island_id, now_ms)?;
+    // Roll back the created island completely if persisting the permission lock fails.
+    if let Err(err) = lock_new_island_permissions(&storage, &ir.meta.island_id, now_ms) {
+        let _ = storage.delete_island_with_orphans(&ir.meta.island_id, now_ms);
+        return Err(err);
+    }
 
     log_audit(
         config,

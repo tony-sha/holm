@@ -370,7 +370,7 @@ fun DataToIslandSheet(
                             selected = false,
                             onClick = {},
                             label = {
-                                Text("${field.displayLabel} · ${field.fieldTypeLabel}")
+                                Text("${field.displayLabel} · ${localizeDropFieldType(field.fieldTypeLabel, isEnglish)}")
                             },
                         )
                     }
@@ -482,6 +482,16 @@ fun DataToIslandSheet(
         }
     }
 }
+
+private fun localizeDropFieldType(raw: String, isEnglish: Boolean): String =
+    when (raw.trim().lowercase(Locale.ROOT)) {
+        "timestamp", "date", "datetime" -> if (isEnglish) "Date" else "日期"
+        "enum" -> if (isEnglish) "Category" else "分类"
+        "text", "string" -> if (isEnglish) "Text" else "文本"
+        "number", "float", "int", "integer" -> if (isEnglish) "Number" else "数字"
+        "bool", "boolean" -> if (isEnglish) "Toggle" else "开关"
+        else -> raw
+    }
 
 @Composable
 private fun DropBannerCard(text: String, isError: Boolean) {

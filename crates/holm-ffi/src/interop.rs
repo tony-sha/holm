@@ -276,8 +276,8 @@ fn commit_plan_to_storage(
     ) {
         Ok(rows) => rows,
         Err(err) => {
-            // Best-effort cleanup so failed batch never leaves an empty orphan island.
-            let _ = storage.delete_island(&candidate_id, now_ms);
+            // Thoroughly remove half-created island rows & orphans so no tombstone remains.
+            let _ = storage.delete_island_with_orphans(&candidate_id, now_ms);
             return Err(err.into());
         }
     };

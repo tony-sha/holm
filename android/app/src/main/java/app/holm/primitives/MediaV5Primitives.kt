@@ -655,15 +655,20 @@ fun HolmCompareSlider(
                 }
             }
 
-            // Corner pills
+            // Corner pills placed unclipped at outer container top with 44% width guard (Visual-P1-2)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.Top,
             ) {
-                ComparePill(text = beforeLabel)
-                ComparePill(text = afterLabel)
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    ComparePill(text = beforeLabel)
+                }
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    ComparePill(text = afterLabel)
+                }
             }
         }
 
@@ -713,6 +718,8 @@ private fun ComparePill(text: String) {
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             color = Color.White,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }

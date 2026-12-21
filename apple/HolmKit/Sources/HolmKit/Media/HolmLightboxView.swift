@@ -138,13 +138,13 @@ public struct HolmLightboxView: View {
                        let image = decodeSwiftUIImage(data) {
                         image
                             .resizable()
-                            .scaledToFit()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: proxy.size.width, height: proxy.size.height)
                             .scaleEffect(scale)
                             .offset(
                                 x: offset.width + (scale <= 1.01 ? swipeDragX : 0),
                                 y: offset.height
                             )
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .clipped()
                             .contentShape(Rectangle())
                             .gesture(makeCombinedGesture(containerSize: proxy.size))

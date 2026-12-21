@@ -267,8 +267,8 @@ public struct QuickCaptureBarView: View {
         HStack(spacing: 8) {
             Text(
                 isEnglish
-                    ? (intentResult?.reasonEn ?? "Choose what to do:")
-                    : (intentResult?.reasonZh ?? "请选择操作：")
+                    ? ((intentResult.map { $0.reasonEn }.flatMap { $0.localizedCaseInsensitiveContains("confidence") ? nil : $0 }) ?? "Not sure whether to log or ask — choose one (nothing saved yet):")
+                    : ((intentResult.map { $0.reasonZh }.flatMap { $0.contains("置信度") ? nil : $0 }) ?? "不确定是记一笔还是提问，请选择（不会自动写入）：")
             )
             .font(.caption2)
             .foregroundStyle(.secondary)
@@ -593,28 +593,38 @@ public struct QuickCaptureBarView: View {
         let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
+        // Clear stale draft & intent before async re-classify so old LOG intent is never reused (Review-P1-1).
+        intentResult = nil
+        var activeMode = lockedMode ?? .log
         if let activeTalkEngine {
             let latest = try? await activeTalkEngine.classifyTalkIntent(
                 islandId: islandId,
                 rawInput: trimmed,
                 lockedMode: lockedMode
             )
+            guard inputText.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else {
+                return
+            }
             if let latest {
                 intentResult = latest
                 if TalkIntentGuards.shouldShowAmbiguousChoices(result: latest) {
+                    resolution = nil
                     showAmbiguousChoices = true
                     return
                 }
+                activeMode = lockedMode ?? latest.mode
             }
         }
 
-        switch effectiveMode {
+        switch activeMode {
         case .ask:
+            resolution = nil
             await runLocalQa(for: trimmed)
         case .shape:
             onShape?(trimmed)
         case .log:
             if let intentResult, TalkIntentGuards.blocksDirectWrite(result: intentResult) {
+                resolution = nil
                 showAmbiguousChoices = true
                 return
             }
@@ -785,10 +795,18 @@ public struct QuickCaptureBarView: View {
 
     @MainActor
     private func commitLogDraft(for trimmed: String) async {
-        if resolution == nil {
+        if resolution?.draft.rawInput.trimmingCharacters(in: .whitespacesAndNewlines) != trimmed {
+            resolution = nil
             await runParse(for: trimmed)
         }
-        guard let resolution else { return }
+        guard let resolution,
+              TalkIntentGuards.canCommitLogDraft(
+                  draftRawInput: resolution.draft.rawInput,
+                  submittedText: trimmed,
+                  latestIntent: intentResult
+              ) else {
+            return
+        }
         guard resolution.draft.isReadyToSave else {
             onOpenForm?(resolution.draft.fields)
             return

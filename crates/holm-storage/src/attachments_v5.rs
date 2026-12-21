@@ -312,24 +312,85 @@ pub fn unlink_safe_paths(root: &Path, rel_paths: &[String]) -> Vec<String> {
     skipped
 }
 
+/// Extracts every standalone 64-character hex attachment digest (lowercased) from `text`.
+pub(crate) fn extract_hex64_attachment_ids(
+    text: &str,
+    out: &mut std::collections::HashSet<String>,
+) {
+    for tok in text.split(|c: char| !c.is_ascii_hexdigit()) {
+        if tok.len() == 64 && tok.bytes().all(|b| b.is_ascii_hexdigit()) {
+            out.insert(tok.to_ascii_lowercase());
+        }
+    }
+}
+
+/// Collects all 64-hex attachment IDs referenced inside an island's stored `revisions.ir_json`.
+/// Must be called **before** `DELETE FROM revisions WHERE island_id = ?1`.
+pub(crate) fn collect_island_ir_attachment_ids_conn(
+    conn: &Connection,
+    island_id: &str,
+) -> Result<Vec<String>> {
+    let mut ids = std::collections::HashSet::new();
+    let mut stmt = conn.prepare(
+        "SELECT r.ir_json
+         FROM revisions r
+         WHERE r.island_id = ?1",
+    )?;
+    let rows = stmt.query_map(params![island_id], |row| row.get::<_, String>(0))?;
+    for row in rows {
+        let ir_json = row?;
+        extract_hex64_attachment_ids(&ir_json, &mut ids);
+    }
+    Ok(ids.into_iter().collect())
+}
+
+/// Collects all 64-hex attachment IDs referenced inside the current HEAD `revisions.ir_json`
+/// of every surviving island (optionally excluding `exclude_island_id`).
+pub(crate) fn collect_active_ir_attachment_ids_conn(
+    conn: &Connection,
+    exclude_island_id: Option<&str>,
+) -> Result<std::collections::HashSet<String>> {
+    let mut ids = std::collections::HashSet::new();
+    let mut stmt = conn.prepare(
+        "SELECT r.ir_json
+         FROM islands i
+         JOIN revisions r ON r.rev_id = i.head_rev_id
+         WHERE (?1 IS NULL OR i.island_id != ?1)",
+    )?;
+    let rows = stmt.query_map(params![exclude_island_id], |row| row.get::<_, String>(0))?;
+    for row in rows {
+        let ir_json = row?;
+        extract_hex64_attachment_ids(&ir_json, &mut ids);
+    }
+    Ok(ids)
+}
+
 /// Removes `attachment_refs` owned by `island_id` and deletes any `media_attachments` rows that
-/// become unreferenced. Must be executed inside the same SQLite transaction as `DELETE FROM islands`.
+/// become unreferenced (checking both `attachment_refs` AND surviving islands' `revisions.ir_json`).
+/// Must be executed inside the same SQLite transaction as `DELETE FROM islands`.
+///
+/// `ir_candidates` must be collected via [`collect_island_ir_attachment_ids_conn`] before
+/// `DELETE FROM revisions WHERE island_id = ?1`.
 ///
 /// Returns relative file paths to be unlinked **after** the transaction commits.
 pub(crate) fn collect_and_delete_island_attachments_conn(
     conn: &Connection,
     island_id: &str,
+    ir_candidates: &[String],
 ) -> Result<Vec<String>> {
-    let candidate_ids: Vec<String> = {
+    let mut candidate_set: std::collections::HashSet<String> = {
         let mut stmt = conn
             .prepare("SELECT DISTINCT attachment_id FROM attachment_refs WHERE island_id = ?1")?;
         let rows = stmt
             .query_map(params![island_id], |row| row.get::<_, String>(0))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        rows
+        rows.into_iter().collect()
     };
+    for id in ir_candidates {
+        candidate_set.insert(id.clone());
+    }
 
-    if candidate_ids.is_empty() {
+    if candidate_set.is_empty() {
         return Ok(Vec::new());
     }
 
@@ -338,9 +399,11 @@ pub(crate) fn collect_and_delete_island_attachments_conn(
         params![island_id],
     )?;
 
+    let surviving_ir_ids = collect_active_ir_attachment_ids_conn(conn, Some(island_id))?;
+
     let mut orphan_paths = Vec::new();
-    for att_id in candidate_ids {
-        let still_ref: bool = conn
+    for att_id in candidate_set {
+        let still_ref_in_records: bool = conn
             .query_row(
                 "SELECT 1 FROM attachment_refs WHERE attachment_id = ?1 LIMIT 1",
                 params![&att_id],
@@ -348,7 +411,8 @@ pub(crate) fn collect_and_delete_island_attachments_conn(
             )
             .optional()?
             .is_some();
-        if !still_ref {
+        let still_ref_in_ir = surviving_ir_ids.contains(&att_id.to_ascii_lowercase());
+        if !still_ref_in_records && !still_ref_in_ir {
             if let Some((rel_path, thumb_path)) = conn
                 .query_row(
                     "SELECT rel_path, thumb_path FROM media_attachments WHERE attachment_id = ?1",
@@ -665,7 +729,10 @@ impl HolmStorage {
                 params![cutoff_ms],
             )?;
 
-            // 2. Collect and delete unreferenced media_attachments older than cutoff_ms.
+            // 2. Collect and delete unreferenced media_attachments older than cutoff_ms,
+            //    preserving any attachment referenced by either `attachment_refs` OR any
+            //    surviving island's current HEAD `revisions.ir_json` (e.g. ImagePinboard base image).
+            let active_ir_ids = collect_active_ir_attachment_ids_conn(&tx, None)?;
             let orphans: Vec<(String, String, String)> = {
                 let mut stmt = tx.prepare(
                     "SELECT m.attachment_id, m.rel_path, m.thumb_path
@@ -685,7 +752,9 @@ impl HolmStorage {
                         ))
                     })?
                     .collect::<std::result::Result<Vec<_>, _>>()?;
-                rows
+                rows.into_iter()
+                    .filter(|(att_id, _, _)| !active_ir_ids.contains(&att_id.to_ascii_lowercase()))
+                    .collect()
             };
 
             let mut paths = Vec::with_capacity(orphans.len() * 2);
@@ -946,6 +1015,78 @@ mod tests {
         assert_eq!(report.removed_metadata, 1);
         assert_eq!(report.removed_files, 2);
         assert!(!root.join(&meta.rel_path).exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn gc_and_delete_respect_ir_only_base_attachment_id() {
+        let root = make_temp_root("ir_pinboard_gc");
+        let storage = HolmStorage::open_in_memory().unwrap();
+
+        let exclusive_meta = storage
+            .store_media_attachment_files(&root, SAMPLE_PNG, SAMPLE_JPEG, 800, 600, 1_000)
+            .unwrap();
+        let shared_meta = storage
+            .store_media_attachment_files(&root, SAMPLE_JPEG, SAMPLE_JPEG, 640, 480, 1_000)
+            .unwrap();
+
+        let ir_a = serde_json::json!({
+            "pinboard": {
+                "base_attachment_id": exclusive_meta.attachment_id,
+                "shared_base": shared_meta.attachment_id,
+            }
+        })
+        .to_string();
+        let ir_b = serde_json::json!({
+            "pinboard": {
+                "base_attachment_id": shared_meta.attachment_id,
+            }
+        })
+        .to_string();
+
+        storage
+            .create_island("isl_a", "Island A", &ir_a, "init", 1_000)
+            .unwrap();
+        storage
+            .create_island("isl_b", "Island B", &ir_b, "init", 1_000)
+            .unwrap();
+
+        // 1. GC past grace period must NOT delete either IR-referenced attachment.
+        let gc_report = storage
+            .gc_expired_attachments(
+                &root,
+                1_000 + ATTACHMENT_GC_GRACE_MS + 100,
+                ATTACHMENT_GC_GRACE_MS,
+            )
+            .unwrap();
+        assert_eq!(gc_report.removed_metadata, 0);
+        assert!(root.join(&exclusive_meta.rel_path).exists());
+        assert!(root.join(&shared_meta.rel_path).exists());
+
+        // 2. Deleting isl_a reclaims exclusive_meta while preserving shared_meta still in isl_b IR.
+        let del_outcome = storage.delete_island_with_orphans("isl_a", 2_000).unwrap();
+        assert!(del_outcome.deleted);
+        let _ = unlink_safe_paths(&root, &del_outcome.orphan_paths);
+        assert!(storage
+            .get_media_attachment(&exclusive_meta.attachment_id)
+            .unwrap()
+            .is_none());
+        assert!(!root.join(&exclusive_meta.rel_path).exists());
+        assert!(storage
+            .get_media_attachment(&shared_meta.attachment_id)
+            .unwrap()
+            .is_some());
+        assert!(root.join(&shared_meta.rel_path).exists());
+
+        // 3. Deleting isl_b finally reclaims shared_meta.
+        let del_b = storage.delete_island_with_orphans("isl_b", 3_000).unwrap();
+        let _ = unlink_safe_paths(&root, &del_b.orphan_paths);
+        assert!(storage
+            .get_media_attachment(&shared_meta.attachment_id)
+            .unwrap()
+            .is_none());
+        assert!(!root.join(&shared_meta.rel_path).exists());
 
         let _ = fs::remove_dir_all(&root);
     }

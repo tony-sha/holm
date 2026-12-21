@@ -121,8 +121,60 @@ pub fn export_island_html_from_ir(
     live_storage: Option<&HolmStorage>,
     opts: HtmlExportOptions,
 ) -> Result<HtmlExportResult, HtmlError> {
+    export_island_html_from_ir_with_media(ir, live_storage, opts, None)
+}
+
+/// Compiles an `IslandIr` into a standalone single-file offline HTML document with optional
+/// pre-loaded raw JPEG thumbnail bytes (keyed by 64-hex `attachment_id`).
+///
+/// In `FullArchive` mode, all media renderers (`MediaGallery`, `ImagePinboard`, `Filmstrip`,
+/// `CompareSlider`) share a single [`crate::primitives_gamify::ArchiveMediaBudget`] capped at
+/// [`crate::primitives_gamify::MAX_FULL_ARCHIVE_MEDIA_BASE64_BYTES`] (2 MiB).
+///
+/// In `TemplateSynthetic` mode, the IR is deterministically sanitized via
+/// [`crate::blueprint::sanitize_ir_for_blueprint`], `live_storage` and `raw_jpeg_thumbs` are
+/// completely ignored, and zero real 64-hex attachment IDs ever enter the output HTML or
+/// `#holm-spec` JSON.
+pub fn export_island_html_from_ir_with_media(
+    ir: &IslandIr,
+    live_storage: Option<&HolmStorage>,
+    opts: HtmlExportOptions,
+    raw_jpeg_thumbs: Option<&BTreeMap<String, Vec<u8>>>,
+) -> Result<HtmlExportResult, HtmlError> {
     let clock = EvalClock::new(opts.now_ms, opts.tz_offset_secs);
     let strings = RenderStrings::for_locale(opts.locale);
+    let is_en = opts.locale == HtmlLocale::En;
+
+    // E2E-P0-2: sanitize IR unconditionally in TemplateSynthetic mode so zero personal
+    // 64-hex attachment IDs (including ImagePinboard.base_attachment_id) leak into HTML or #holm-spec.
+    let sanitized_ir_owned = if opts.mode == HtmlExportMode::TemplateSynthetic {
+        Some(crate::blueprint::sanitize_ir_for_blueprint(ir, false).0)
+    } else {
+        None
+    };
+    let ir: &IslandIr = sanitized_ir_owned.as_ref().unwrap_or(ir);
+
+    // Review-P2-1: build shared 2 MiB ArchiveMediaBudget map in FullArchive mode only.
+    let (inlined_media_uris, media_budget_notice): (
+        Option<BTreeMap<String, String>>,
+        Option<String>,
+    ) = if opts.mode == HtmlExportMode::FullArchive {
+        if let Some(raw_map) = raw_jpeg_thumbs {
+            let mut budget = crate::primitives_gamify::ArchiveMediaBudget::new();
+            let mut uris = BTreeMap::new();
+            for (att_id, jpeg_bytes) in raw_map {
+                if let Some(uri) = budget.try_inline_jpeg(jpeg_bytes) {
+                    uris.insert(att_id.clone(), uri);
+                }
+            }
+            let notice = budget.downgrade_notice(is_en);
+            (Some(uris), notice)
+        } else {
+            (None, None)
+        }
+    } else {
+        (None, None)
+    };
 
     let (ephemeral_opt, included_record_count) = match opts.mode {
         HtmlExportMode::TemplateSynthetic => {
@@ -201,6 +253,8 @@ pub fn export_island_html_from_ir(
             &strings,
             theme_style,
             is_template_mode,
+            inlined_media_uris.as_ref(),
+            media_budget_notice.as_deref(),
             &chart_counter,
         );
     }
@@ -235,6 +289,8 @@ pub fn export_island_html_from_ir(
             &strings,
             theme_style,
             is_template_mode,
+            inlined_media_uris.as_ref(),
+            media_budget_notice.as_deref(),
             &chart_counter,
         ));
     }
@@ -817,6 +873,8 @@ struct NodeCtx<'a> {
     strings: &'a RenderStrings,
     theme_style: ThemeStyle,
     is_template_mode: bool,
+    inlined_uris: Option<&'a BTreeMap<String, String>>,
+    budget_notice: Option<&'a str>,
     chart_counter: &'a Cell<u32>,
 }
 
@@ -1550,8 +1608,8 @@ impl<'a> NodeCtx<'a> {
                 crate::primitives_gamify::render_media_gallery_html(
                     *columns,
                     items,
-                    None,
-                    None,
+                    self.inlined_uris,
+                    self.budget_notice,
                     self.theme_style,
                     self.locale == HtmlLocale::En,
                 )
@@ -1565,8 +1623,8 @@ impl<'a> NodeCtx<'a> {
                 title.as_deref(),
                 base_attachment_id.as_deref(),
                 pins,
-                None,
-                None,
+                self.inlined_uris,
+                self.budget_notice,
                 self.is_template_mode,
                 self.locale == HtmlLocale::En,
             ),
@@ -1576,8 +1634,8 @@ impl<'a> NodeCtx<'a> {
                 title.as_deref(),
                 *tone,
                 items,
-                None,
-                None,
+                self.inlined_uris,
+                self.budget_notice,
                 self.is_template_mode,
                 self.locale == HtmlLocale::En,
             ),
@@ -1594,8 +1652,8 @@ impl<'a> NodeCtx<'a> {
                 after_label.as_deref(),
                 *dual_record_mode,
                 pairs,
-                None,
-                None,
+                self.inlined_uris,
+                self.budget_notice,
                 self.theme_style,
                 self.is_template_mode,
                 self.locale == HtmlLocale::En,
@@ -1660,6 +1718,8 @@ fn render_arena_root(
     strings: &RenderStrings,
     theme_style: ThemeStyle,
     is_template_mode: bool,
+    inlined_uris: Option<&BTreeMap<String, String>>,
+    budget_notice: Option<&str>,
     chart_counter: &Cell<u32>,
 ) -> String {
     let ctx = NodeCtx {
@@ -1669,6 +1729,8 @@ fn render_arena_root(
         strings,
         theme_style,
         is_template_mode,
+        inlined_uris,
+        budget_notice,
         chart_counter,
     };
     ctx.render_node(arena.root_index, false)
@@ -1683,6 +1745,8 @@ fn render_secondary_view(
     strings: &RenderStrings,
     theme_style: ThemeStyle,
     is_template_mode: bool,
+    inlined_uris: Option<&BTreeMap<String, String>>,
+    budget_notice: Option<&str>,
     chart_counter: &Cell<u32>,
 ) -> String {
     let ctx = NodeCtx {
@@ -1692,6 +1756,8 @@ fn render_secondary_view(
         strings,
         theme_style,
         is_template_mode,
+        inlined_uris,
+        budget_notice,
         chart_counter,
     };
     let title = arena

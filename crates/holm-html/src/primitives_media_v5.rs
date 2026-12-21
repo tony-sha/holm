@@ -366,11 +366,13 @@ pub const MEDIA_V5_CSS: &str = r#"
 .holm-compare-layer { position:absolute; inset:0; }
 .holm-compare-layer.is-before-layer { clip-path:inset(0 calc(100% - var(--split,50%)) 0 0); }
 .holm-compare-img { width:100%; height:100%; object-fit:cover; display:block; }
-.holm-compare-placeholder { width:100%; height:100%; display:flex; align-items:center; justify-content:center; font-size:13px; color:var(--text-secondary); background:var(--bg-subtle); }
-.holm-compare-placeholder.is-before { background:var(--accent-soft); color:var(--accent); }
+.holm-compare-placeholder { width:100%; height:100%; display:flex; align-items:flex-end; font-size:12px; color:var(--text-secondary); background:var(--bg-subtle); padding:14px 12px; box-sizing:border-box; }
+.holm-compare-placeholder.is-before { background:var(--accent-soft); color:var(--accent); justify-content:flex-start; text-align:left; }
+.holm-compare-placeholder.is-after { justify-content:flex-end; text-align:right; }
+.holm-compare-placeholder span { max-width:44%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .holm-compare-divider { position:absolute; top:0; bottom:0; left:var(--split,50%); width:2px; background:var(--bg-card); transform:translateX(-1px); pointer-events:none; box-shadow:0 0 0 1px rgba(0,0,0,.18); }
 .holm-compare-knob { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:28px; height:28px; border-radius:999px; background:var(--bg-card); color:var(--text-primary); border:var(--border); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; box-shadow:0 2px 6px rgba(0,0,0,.2); }
-.holm-compare-tag { position:absolute; top:10px; padding:2px 8px; border-radius:var(--r-pill); font-size:11px; font-weight:600; background:rgba(15,23,42,.68); color:#fff; pointer-events:none; }
+.holm-compare-tag { position:absolute; top:10px; max-width:44%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:2px 8px; border-radius:var(--r-pill); font-size:11px; font-weight:600; background:rgba(15,23,42,.68); color:#fff; pointer-events:none; }
 .holm-compare-tag.is-left { left:10px; }
 .holm-compare-tag.is-right { right:10px; }
 .holm-compare-range { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:ew-resize; margin:0; }

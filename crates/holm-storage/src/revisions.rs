@@ -485,6 +485,8 @@ impl HolmStorage {
             return Err(StorageError::IslandNotFound(island_id.to_string()));
         }
 
+        let ir_att_candidates =
+            crate::attachments_v5::collect_island_ir_attachment_ids_conn(&tx, island_id)?;
         // Delete in FK-safe order (revision_branches -> revisions -> records -> sync_pending_ops -> attachment_refs/media -> islands).
         // Also match any branch referencing a revision belonging to this island for defensive safety.
         tx.execute(
@@ -525,8 +527,11 @@ impl HolmStorage {
             "DELETE FROM mcp_audit_log WHERE island_id = ?1",
             params![island_id],
         )?;
-        let orphan_paths =
-            crate::attachments_v5::collect_and_delete_island_attachments_conn(&tx, island_id)?;
+        let orphan_paths = crate::attachments_v5::collect_and_delete_island_attachments_conn(
+            &tx,
+            island_id,
+            &ir_att_candidates,
+        )?;
         tx.execute(
             "DELETE FROM islands WHERE island_id = ?1",
             params![island_id],

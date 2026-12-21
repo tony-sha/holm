@@ -92,4 +92,45 @@ class TalkWsATest {
             }
         }
     }
+
+    @Test
+    fun staleLogDraftIsBlockedWhenInputSwitchesToQuestion() {
+        val questionIntent = FfiTalkIntentResult(
+            mode = FfiTalkMode.ASK,
+            confidence = FfiIntentConfidence.HIGH,
+            score = 0.95,
+            reasonZh = "检测为统计提问",
+            reasonEn = "Detected as local question",
+            locked = false,
+        )
+        // Old draft ("咖啡 28") must NEVER commit when submitted text is now a question or differs.
+        assertFalse(
+            TalkIntentGuards.canCommitLogDraft(
+                draftRawInput = "咖啡 28",
+                submittedText = "本月咖啡花了多少？",
+                latestIntent = questionIntent,
+            ),
+        )
+        assertFalse(
+            TalkIntentGuards.canCommitLogDraft(
+                draftRawInput = "咖啡 28",
+                submittedText = "拿铁 32",
+                latestIntent = null,
+            ),
+        )
+        assertTrue(
+            TalkIntentGuards.canCommitLogDraft(
+                draftRawInput = "咖啡 28",
+                submittedText = "咖啡 28",
+                latestIntent = FfiTalkIntentResult(
+                    mode = FfiTalkMode.LOG,
+                    confidence = FfiIntentConfidence.HIGH,
+                    score = 0.92,
+                    reasonZh = "记录",
+                    reasonEn = "Log",
+                    locked = false,
+                ),
+            ),
+        )
+    }
 }
