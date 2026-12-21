@@ -3432,7 +3432,24 @@ fn normalize_view_node_json(
                 "string",
                 "action_binding",
             ) {
-                obj.insert(binding_key.to_string(), json!({ "action": action_id }));
+                let mut binding = json!({ "action": action_id });
+                if binding_key == "action"
+                    && matches!(node_type.as_str(), "button" | "icon_button" | "chip_item")
+                    && obj.get("params").is_some_and(Value::is_object)
+                    && log.apply(
+                        "fold_sibling_action_params",
+                        &join_key(path, "params"),
+                        "sibling_params",
+                        "action_binding_params",
+                    )
+                {
+                    if let Some(params) = obj.remove("params") {
+                        if let Some(map) = binding.as_object_mut() {
+                            map.insert("params".to_string(), params);
+                        }
+                    }
+                }
+                obj.insert(binding_key.to_string(), binding);
             }
         }
         if let Some(Value::Object(binding)) = obj.get_mut(binding_key) {
@@ -3461,15 +3478,49 @@ fn normalize_view_node_json(
             normalize_bare_expr_field(obj, "disabled", &join_key(path, "disabled"), log);
         }
         "list" => {
+            if let Some(Value::String(ref_id)) = obj.get("item_template").cloned() {
+                let matched_idx =
+                    obj.get("children")
+                        .and_then(Value::as_array)
+                        .and_then(|children| {
+                            children.iter().position(|child| {
+                                child.is_object()
+                                    && child.get("id").and_then(Value::as_str)
+                                        == Some(ref_id.as_str())
+                            })
+                        });
+                if let Some(idx) = matched_idx {
+                    if log.apply(
+                        "resolve_list_item_template_ref",
+                        &join_key(path, "item_template"),
+                        "string_ref",
+                        "node_object",
+                    ) {
+                        let lifted = obj.get_mut("children").and_then(|val| {
+                            let arr = val.as_array_mut()?;
+                            let node = arr.remove(idx);
+                            Some((node, arr.is_empty()))
+                        });
+                        if let Some((template_node, is_empty)) = lifted {
+                            obj.insert("item_template".to_string(), template_node);
+                            if is_empty {
+                                obj.remove("children");
+                            }
+                        }
+                    }
+                }
+            }
             if let Some(tmpl) = obj.get_mut("item_template") {
-                normalize_view_node_json(
-                    tmpl,
-                    Some("record_row"),
-                    &join_key(path, "item_template"),
-                    used_ids,
-                    counter,
-                    log,
-                );
+                if !tmpl.is_string() {
+                    normalize_view_node_json(
+                        tmpl,
+                        Some("record_row"),
+                        &join_key(path, "item_template"),
+                        used_ids,
+                        counter,
+                        log,
+                    );
+                }
             }
             let empty_path = join_key(path, "empty_state");
             if let Some(empty) = obj.get_mut("empty_state") {
@@ -6301,5 +6352,219 @@ fn repair_item_record_id_in_node(
             query_entities,
             log,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_item_template_string_ref_lifts_matching_sibling_child() {
+        let raw = json!({
+            "kind": "create_island",
+            "views": {
+                "home": {
+                    "id": "home",
+                    "type": "page",
+                    "children": [
+                        {
+                            "id": "tx_list",
+                            "type": "list",
+                            "data": "queries.recent_tx",
+                            "item_template": "tx_row",
+                            "children": [
+                                {
+                                    "id": "tx_row",
+                                    "type": "record_row",
+                                    "title": "{{item.title}}"
+                                }
+                            ],
+                            "empty_state": {
+                                "id": "tx_empty",
+                                "type": "empty_state",
+                                "title": "Empty"
+                            }
+                        }
+                    ]
+                }
+            }
+        });
+
+        let first = normalize_value(raw, &NormalizeContext::default());
+        let list = &first.value["views"]["home"]["children"][0];
+        assert_eq!(list["item_template"]["id"], "tx_row");
+        assert_eq!(list["item_template"]["type"], "record_row");
+        assert_eq!(list["item_template"]["title"], "{{item.title}}");
+        assert!(list.get("children").is_none());
+        assert!(first
+            .repairs
+            .iter()
+            .any(|r| r.code == "resolve_list_item_template_ref"));
+
+        // Idempotent on second pass.
+        let second = normalize_value(first.value.clone(), &NormalizeContext::default());
+        assert_eq!(second.value, first.value);
+        assert!(!second
+            .repairs
+            .iter()
+            .any(|r| r.code == "resolve_list_item_template_ref"));
+    }
+
+    #[test]
+    fn list_item_template_keeps_unmatched_string_ref_and_other_children() {
+        let raw = json!({
+            "kind": "create_island",
+            "views": {
+                "home": {
+                    "id": "home",
+                    "type": "page",
+                    "children": [
+                        {
+                            "id": "tx_list",
+                            "type": "list",
+                            "data": "queries.recent_tx",
+                            "item_template": "missing_row",
+                            "children": [
+                                {
+                                    "id": "other_row",
+                                    "type": "record_row",
+                                    "title": "{{item.title}}"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        });
+
+        let out = normalize_value(raw, &NormalizeContext::default());
+        let list = &out.value["views"]["home"]["children"][0];
+        assert_eq!(list["item_template"], "missing_row");
+        assert_eq!(list["children"].as_array().unwrap().len(), 1);
+        assert!(!out
+            .repairs
+            .iter()
+            .any(|r| r.code == "resolve_list_item_template_ref"));
+    }
+
+    #[test]
+    fn list_item_template_lift_removes_only_matching_child_and_normalizes_it() {
+        let raw = json!({
+            "kind": "create_island",
+            "views": {
+                "home": {
+                    "id": "home",
+                    "type": "page",
+                    "children": [
+                        {
+                            "id": "tx_list",
+                            "type": "list",
+                            "data": "queries.recent_tx",
+                            "item_template": "tx_row",
+                            "children": [
+                                {
+                                    "id": "extra_note",
+                                    "type": "text",
+                                    "content": "keep me"
+                                },
+                                {
+                                    "id": "tx_row",
+                                    "type": "record_row",
+                                    "title": "{{item.title}}",
+                                    "on_tap": "open_detail"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        });
+
+        let out = normalize_value(raw, &NormalizeContext::default());
+        let list = &out.value["views"]["home"]["children"][0];
+        assert_eq!(list["item_template"]["id"], "tx_row");
+        assert_eq!(list["item_template"]["on_tap"]["action"], "open_detail");
+        assert_eq!(list["children"].as_array().unwrap().len(), 1);
+        assert_eq!(list["children"][0]["id"], "extra_note");
+    }
+
+    #[test]
+    fn button_sibling_params_folds_into_string_action_and_normalizes_record_id() {
+        let raw = json!({
+            "kind": "create_island",
+            "views": {
+                "home": {
+                    "id": "home",
+                    "type": "page",
+                    "children": [
+                        {
+                            "id": "del_btn",
+                            "type": "button",
+                            "label": "Delete",
+                            "action": "delete_tx",
+                            "params": {
+                                "record_id": {"expr": "{{item.id}}"},
+                                "source": "detail"
+                            }
+                        }
+                    ]
+                }
+            }
+        });
+
+        let first = normalize_value(raw, &NormalizeContext::default());
+        let btn = &first.value["views"]["home"]["children"][0];
+        assert_eq!(btn["action"]["action"], "delete_tx");
+        assert_eq!(btn["action"]["params"]["record_id"], "{{item.id}}");
+        assert_eq!(btn["action"]["params"]["source"], "detail");
+        assert!(btn.get("params").is_none());
+        assert!(first
+            .repairs
+            .iter()
+            .any(|r| r.code == "fold_sibling_action_params"));
+        assert!(first
+            .repairs
+            .iter()
+            .any(|r| r.code == "normalize_string_wrapped_record_id"));
+
+        // Idempotent on second pass.
+        let second = normalize_value(first.value.clone(), &NormalizeContext::default());
+        assert_eq!(second.value, first.value);
+        assert!(!second
+            .repairs
+            .iter()
+            .any(|r| r.code == "fold_sibling_action_params"));
+    }
+
+    #[test]
+    fn button_sibling_params_counterexample_non_object_or_already_object_action() {
+        let non_object_params = json!({
+            "kind": "create_island",
+            "views": {
+                "home": {
+                    "id": "home",
+                    "type": "page",
+                    "children": [
+                        {
+                            "id": "b1",
+                            "type": "button",
+                            "label": "Run",
+                            "action": "run_cmd",
+                            "params": "not_an_object"
+                        }
+                    ]
+                }
+            }
+        });
+        let out = normalize_value(non_object_params, &NormalizeContext::default());
+        let btn = &out.value["views"]["home"]["children"][0];
+        assert_eq!(btn["action"]["action"], "run_cmd");
+        assert!(btn["action"].get("params").is_none());
+        assert_eq!(btn["params"], "not_an_object");
+        assert!(!out
+            .repairs
+            .iter()
+            .any(|r| r.code == "fold_sibling_action_params"));
     }
 }

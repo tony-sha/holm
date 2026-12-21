@@ -737,6 +737,18 @@ public struct FallbackModelHubCoreClient: ModelHubCoreClient, Sendable {
             defaultModelId: "",
             curatedModels: []
         ),
+        ProviderPresetInfo(
+            providerId: "mlx",
+            displayName: "MLX（本机）",
+            layer: .localDiscovered,
+            protocolFamily: .openAICompatible,
+            defaultBaseURL: "http://127.0.0.1:8080/v1",
+            requiresAPIKey: false,
+            envVarName: nil,
+            apiKeyHelpURL: nil,
+            defaultModelId: "",
+            curatedModels: []
+        ),
     ]
 
     // MARK: Key Sniff & Mask
@@ -1253,7 +1265,7 @@ public struct FallbackModelHubCoreClient: ModelHubCoreClient, Sendable {
         var seen = Set<String>()
 
         if let remoteModels {
-            let isLocal = providerId == "magpie" || providerId == "ollama" || providerId == "lm_studio"
+            let isLocal = providerId == "magpie" || providerId == "ollama" || providerId == "lm_studio" || providerId == "mlx"
             for remote in remoteModels {
                 guard seen.insert(remote.rawId).inserted else { continue }
                 if let curated = curatedById[remote.rawId] {

@@ -215,11 +215,63 @@ public final class ModelHubStore {
             syncAllReadinessAndSnapshot()
         }
 
-        let snapshot = await discoveryService.discoverAll()
+        let finalSnapshot = await discoveryService.discoverProgressively { [weak self] partial in
+            await MainActor.run {
+                self?.applyDiscoverySnapshot(partial)
+            }
+        }
+        applyDiscoverySnapshot(finalSnapshot)
+    }
+
+    private func applyDiscoverySnapshot(_ snapshot: LocalDiscoverySnapshot) {
         discoverySnapshot = snapshot
         for service in snapshot.localServices where !service.models.isEmpty {
             seedLocalDiscoveryModelCache(for: service)
         }
+        syncAllReadinessAndSnapshot()
+    }
+
+    /// Returns true if the user has already configured at least one cloud profile with a stored API key.
+    public var hasAnyConfiguredCloudAPIKey: Bool {
+        profiles.contains { profile in
+            profile.requiresAPIKey && hasStoredSecret(for: profile.secretAccount)
+        }
+    }
+
+    /// Candidate local engine & model for the zero-API-key icebreaker banner.
+    /// Shown only when no cloud API key is configured, no active model is ready, and a running local
+    /// engine (Ollama / LM Studio / MLX / Magpie) exposes at least one model.
+    public var preferredLocalIcebreakerCandidate: LocalIcebreakerCandidate? {
+        guard !hasAnyConfiguredCloudAPIKey else { return nil }
+        if let active = activeProfile,
+           !active.modelId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           activeReadiness.isReady {
+            return nil
+        }
+        let priority = ["ollama", "lm_studio", "mlx", "magpie"]
+        let candidates = discoverySnapshot.localServices
+            .filter { !$0.models.isEmpty }
+            .sorted { lhs, rhs in
+                let li = priority.firstIndex(of: lhs.providerId) ?? 99
+                let ri = priority.firstIndex(of: rhs.providerId) ?? 99
+                return li < ri
+            }
+        guard let best = candidates.first,
+              let firstModel = best.models.first else {
+            return nil
+        }
+        let cleanName = core.cleanModelName(rawId: firstModel.rawId, displayHint: firstModel.displayHint).displayName
+        return LocalIcebreakerCandidate(
+            service: best,
+            modelId: firstModel.rawId,
+            modelDisplayName: cleanName
+        )
+    }
+
+    /// One-click enablement for the zero-API-key local icebreaker banner.
+    @discardableResult
+    public func enableLocalIcebreaker(_ candidate: LocalIcebreakerCandidate) throws -> ModelProfile {
+        try importLocalServiceAsProfile(candidate.service, preferredModelId: candidate.modelId)
     }
 
     // MARK: - Profile Selection & Hot Switching
@@ -1023,7 +1075,7 @@ public final class ModelHubStore {
         let remoteModels: [DiscoveredModelRaw]?
         if let cached = modelsByCacheKey[key] {
             remoteModels = cached.models
-        } else if providerId == "magpie" || providerId == "ollama" || providerId == "lm_studio" {
+        } else if providerId == "magpie" || providerId == "ollama" || providerId == "lm_studio" || providerId == "mlx" {
             remoteModels = localDiscoveryModels(for: providerId, baseURL: baseURL)
         } else {
             remoteModels = nil
@@ -1196,7 +1248,7 @@ public final class ModelHubStore {
             protocolFamily: matchedPreset?.protocolFamily ?? .openAICompatible,
             baseURL: normalizedBaseURL,
             modelId: finalModelId,
-            requiresAPIKey: matchedPreset?.requiresAPIKey ?? (finalProviderId != "magpie" && finalProviderId != "ollama" && finalProviderId != "lm_studio"),
+            requiresAPIKey: matchedPreset?.requiresAPIKey ?? (finalProviderId != "magpie" && finalProviderId != "ollama" && finalProviderId != "lm_studio" && finalProviderId != "mlx"),
             secretAccount: OpenAICompatibleClient.defaultSecretAccount,
             sourceKind: .migratedLegacy
         )

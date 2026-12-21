@@ -9,7 +9,7 @@ use holm_model_hub::{
 use serde_json::Value;
 
 #[test]
-fn presets_integrity_six_official_and_three_local() {
+fn presets_integrity_six_official_and_four_local() {
     let presets = list_provider_presets();
     let official: Vec<_> = presets
         .iter()
@@ -21,7 +21,7 @@ fn presets_integrity_six_official_and_three_local() {
         .collect();
 
     assert_eq!(official.len(), 6);
-    assert_eq!(local.len(), 3);
+    assert_eq!(local.len(), 4);
 
     let magpie = get_provider_preset("magpie").expect("magpie preset");
     assert_eq!(magpie.display_name, "Magpie 本机网关");
@@ -31,6 +31,17 @@ fn presets_integrity_six_official_and_three_local() {
     assert!(!magpie.requires_api_key);
     assert_eq!(magpie.default_model_id, "");
     assert!(magpie.curated_models.is_empty());
+
+    let mlx = get_provider_preset("mlx").expect("mlx preset");
+    assert_eq!(mlx.display_name, "MLX（本机）");
+    assert_eq!(mlx.layer, ProviderLayer::LocalDiscovered);
+    assert_eq!(mlx.protocol_family, ProtocolFamily::OpenAiCompatible);
+    assert_eq!(mlx.default_base_url, "http://127.0.0.1:8080/v1");
+    assert!(!mlx.requires_api_key);
+    assert_eq!(mlx.default_model_id, "");
+    assert!(mlx.curated_models.is_empty());
+    assert!(mlx.env_var_name.is_none());
+    assert!(mlx.api_key_help_url.is_none());
 
     for p in &official {
         assert!(
@@ -341,6 +352,16 @@ fn magpie_openai_compatible_models_filtering_display_name_and_local_grouping() {
     assert_eq!(merged[0].raw_id, "codex/gpt-6.3-astra");
     assert_eq!(merged[0].source_group, ModelSourceGroup::LocalRunning);
     assert_eq!(merged[0].provider_tag.as_deref(), Some("codex"));
+
+    let mlx_models = vec![DiscoveredModelRaw {
+        raw_id: "mlx-community/Qwen2.5-Coder-7B-Instruct-4bit".to_string(),
+        display_hint: None,
+        owned_by: Some("mlx".to_string()),
+        parameter_size: None,
+    }];
+    let mlx_merged = merge_and_filter_models("mlx", Some(&mlx_models), None, "");
+    assert_eq!(mlx_merged.len(), 1);
+    assert_eq!(mlx_merged[0].source_group, ModelSourceGroup::LocalRunning);
 
     // Placeholder Bearer token flows through standard OpenAI-compatible chat/models endpoints
     let chat_req = build_chat_request(&ChatRequestParams {

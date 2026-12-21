@@ -193,16 +193,41 @@ public struct ShaperOverlayView: View {
                     }
                 )
 
-                if !hasSelectedModel {
+                if let candidate = modelHub?.preferredLocalIcebreakerCandidate {
+                    LocalIcebreakerBanner(
+                        candidate: candidate,
+                        isEnglish: suggestionLanguage == .en
+                    ) {
+                        guard let modelHub else { return }
+                        applyError = nil
+                        do {
+                            let profile = try modelHub.enableLocalIcebreaker(candidate)
+                            store.showToast(
+                                ToastMessage(
+                                    message: suggestionLanguage == .en
+                                        ? "Enabled local model: \(candidate.engineShortName) (\(modelHub.displayModelName(for: profile)))"
+                                        : "已启用本机模型：\(candidate.engineShortName)（\(modelHub.displayModelName(for: profile))）",
+                                    tone: .positive
+                                )
+                            )
+                        } catch {
+                            applyError = error.localizedDescription
+                        }
+                    }
+                } else if !hasSelectedModel {
                     HStack(spacing: DesignTokens.Spacing.sm) {
                         Image(systemName: "exclamationmark.circle.fill")
                             .foregroundStyle(DesignTokens.toneColor(.warning))
-                        Text("尚未选择模型。真实 Shaper 推理需先选择模型，免 Key 演示不受影响。")
+                        Text(
+                            suggestionLanguage == .en
+                                ? "No model selected yet. Real Shaper runs require a model; the keyless demo still works."
+                                : "尚未选择模型。真实 Shaper 推理需先选择模型，免 Key 演示不受影响。"
+                        )
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer(minLength: 4)
                         if let onOpenModelSettings {
-                            Button("选择模型") {
+                            Button(suggestionLanguage == .en ? "Choose Model" : "选择模型") {
                                 onOpenModelSettings()
                             }
                             .buttonStyle(.bordered)
@@ -248,6 +273,9 @@ public struct ShaperOverlayView: View {
             await coordinator.refreshMemories()
             if let islandId {
                 await coordinator.loadSuggestionContext(for: islandId)
+            }
+            if let modelHub, !hasSelectedModel, !modelHub.hasAnyConfiguredCloudAPIKey, !modelHub.isDiscovering {
+                await modelHub.refreshLocalDiscovery()
             }
         }
         .onAppear {

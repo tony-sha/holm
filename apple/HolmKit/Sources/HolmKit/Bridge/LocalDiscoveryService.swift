@@ -14,18 +14,38 @@ public struct ProcessEnvironmentProvider: EnvironmentProviding, Sendable {
 
 public protocol LocalDiscoveryProviding: Sendable {
     func discoverAll() async -> LocalDiscoverySnapshot
+    func discoverProgressively(
+        onPartial: @Sendable (LocalDiscoverySnapshot) async -> Void
+    ) async -> LocalDiscoverySnapshot
     func readEnvSecret(for envVarName: String) -> String?
 }
 
 public extension LocalDiscoveryProviding {
+    func discoverProgressively(
+        onPartial: @Sendable (LocalDiscoverySnapshot) async -> Void
+    ) async -> LocalDiscoverySnapshot {
+        await discoverAll()
+    }
+
     func readEnvSecret(for envVarName: String) -> String? { nil }
 }
 
-/// Discovers whitelisted environment API keys and local inference servers (Magpie / Ollama / LM Studio)
-/// within a bounded loopback budget using a proxy-isolated ephemeral `URLSession`.
+/// Discovers whitelisted environment API keys and local inference servers (Magpie / Ollama / LM Studio / MLX)
+/// within a bounded two-phase loopback budget (`<500ms` fast hit + `800ms` slow fallback) using a proxy-isolated
+/// ephemeral `URLSession`. Never sends probes to non-loopback hosts.
 public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
     public static let defaultMagpieBaseURL = "http://127.0.0.1:3425/v1"
-    public static let defaultLoopbackTimeout: TimeInterval = 2.0
+    public static let defaultMLXModelsURL = URL(string: "http://127.0.0.1:8080/v1/models")!
+    public static let defaultLoopbackTimeout: TimeInterval = 0.8
+    public static let defaultFastBudget: Duration = .milliseconds(450)
+    public static let defaultTotalBudget: Duration = .milliseconds(800)
+
+    public static let localServiceOrder: [String: Int] = [
+        "magpie": 0,
+        "ollama": 1,
+        "lm_studio": 2,
+        "mlx": 3,
+    ]
 
     public static let whitelistedEnvVars: [(envVarName: String, providerId: String)] = [
         ("OPENAI_API_KEY", "openai"),
@@ -43,6 +63,8 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
     public let magpieBaseURLOverride: URL?
     public let ollamaTagsURL: URL
     public let lmStudioModelsURL: URL
+    public let mlxModelsURL: URL
+    public let fastBudget: Duration
     public let totalBudget: Duration
 
     public static func makeProbeSessionConfiguration(
@@ -76,7 +98,9 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
         magpieBaseURL: URL? = nil,
         ollamaTagsURL: URL = URL(string: "http://127.0.0.1:11434/api/tags")!,
         lmStudioModelsURL: URL = URL(string: "http://127.0.0.1:1234/v1/models")!,
-        totalBudget: Duration = .seconds(2)
+        mlxModelsURL: URL = LocalDiscoveryService.defaultMLXModelsURL,
+        fastBudget: Duration = LocalDiscoveryService.defaultFastBudget,
+        totalBudget: Duration = LocalDiscoveryService.defaultTotalBudget
     ) {
         self.environmentProvider = environmentProvider
         self.core = core
@@ -85,7 +109,20 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
         self.magpieBaseURLOverride = magpieBaseURL
         self.ollamaTagsURL = ollamaTagsURL
         self.lmStudioModelsURL = lmStudioModelsURL
+        self.mlxModelsURL = mlxModelsURL
+        self.fastBudget = min(fastBudget, totalBudget)
         self.totalBudget = totalBudget
+    }
+
+    /// Ensures probe requests stay strictly on local loopback (`127.0.0.1` / `localhost` / `::1`).
+    public static func isLoopbackURL(_ url: URL) -> Bool {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = components.host?.lowercased() else {
+            return false
+        }
+        return host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
     }
 
     /// Resolves Magpie gateway base URL with priority:
@@ -174,11 +211,21 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
     }
 
     public func discoverAll() async -> LocalDiscoverySnapshot {
+        await discoverProgressively(onPartial: { _ in })
+    }
+
+    public func discoverProgressively(
+        onPartial: @Sendable (LocalDiscoverySnapshot) async -> Void
+    ) async -> LocalDiscoverySnapshot {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
 
         #if os(macOS)
         let envDiscoveries = scanEnvironmentKeys()
-        let localServices = await probeLocalServicesWithBudget()
+        let localServices = await probeLocalServicesWithBudget(
+            envKeys: envDiscoveries,
+            discoveredAtMs: nowMs,
+            onPartial: onPartial
+        )
         return LocalDiscoverySnapshot(
             envKeys: envDiscoveries,
             localServices: localServices,
@@ -231,9 +278,14 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
         return "magpie"
     }
 
-    private func probeLocalServicesWithBudget() async -> [LocalServiceDiscovery] {
+    private func probeLocalServicesWithBudget(
+        envKeys: [EnvKeyDiscovery],
+        discoveredAtMs: Int64,
+        onPartial: @Sendable (LocalDiscoverySnapshot) async -> Void
+    ) async -> [LocalServiceDiscovery] {
         enum ProbeOutcome: Sendable {
             case service(LocalServiceDiscovery?)
+            case fastBudgetReached
             case budgetExpired
         }
 
@@ -241,9 +293,12 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
         let magpieToken = resolveMagpieBearerToken()
         let ollamaURL = ollamaTagsURL
         let lmURL = lmStudioModelsURL
+        let mlxURL = mlxModelsURL
         let sessionRef = session
         let coreRef = core
+        let fast = fastBudget
         let budget = totalBudget
+        let totalProbeCount = 4
 
         let collected = await withTaskGroup(of: ProbeOutcome.self, returning: [LocalServiceDiscovery].self) { group in
             group.addTask {
@@ -260,8 +315,28 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
                 return .service(result)
             }
             group.addTask {
-                let result = await Self.probeLMStudio(url: lmURL, session: sessionRef, core: coreRef)
+                let result = await Self.probeOpenAICompatLocal(
+                    providerId: "lm_studio",
+                    displayName: "LM Studio（本机）",
+                    url: lmURL,
+                    session: sessionRef,
+                    core: coreRef
+                )
                 return .service(result)
+            }
+            group.addTask {
+                let result = await Self.probeOpenAICompatLocal(
+                    providerId: "mlx",
+                    displayName: "MLX（本机）",
+                    url: mlxURL,
+                    session: sessionRef,
+                    core: coreRef
+                )
+                return .service(result)
+            }
+            group.addTask {
+                try? await Task.sleep(for: fast)
+                return .fastBudgetReached
             }
             group.addTask {
                 try? await Task.sleep(for: budget)
@@ -270,6 +345,7 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
 
             var services: [LocalServiceDiscovery] = []
             var completedProbes = 0
+            var lastEmittedCount = 0
 
             for await outcome in group {
                 switch outcome {
@@ -277,10 +353,33 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
                     completedProbes += 1
                     if let discovery {
                         services.append(discovery)
+                        if completedProbes < totalProbeCount {
+                            let sorted = Self.sortedServices(services)
+                            lastEmittedCount = sorted.count
+                            await onPartial(
+                                LocalDiscoverySnapshot(
+                                    envKeys: envKeys,
+                                    localServices: sorted,
+                                    discoveredAtMs: discoveredAtMs
+                                )
+                            )
+                        }
                     }
-                    if completedProbes >= 3 {
+                    if completedProbes >= totalProbeCount {
                         group.cancelAll()
                         return services
+                    }
+                case .fastBudgetReached:
+                    if !services.isEmpty && services.count > lastEmittedCount {
+                        let sorted = Self.sortedServices(services)
+                        lastEmittedCount = sorted.count
+                        await onPartial(
+                            LocalDiscoverySnapshot(
+                                envKeys: envKeys,
+                                localServices: sorted,
+                                discoveredAtMs: discoveredAtMs
+                            )
+                        )
                     }
                 case .budgetExpired:
                     group.cancelAll()
@@ -290,8 +389,11 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
             return services
         }
 
-        let order: [String: Int] = ["magpie": 0, "ollama": 1, "lm_studio": 2]
-        return collected.sorted { (order[$0.providerId] ?? 99) < (order[$1.providerId] ?? 99) }
+        return Self.sortedServices(collected)
+    }
+
+    private static func sortedServices(_ services: [LocalServiceDiscovery]) -> [LocalServiceDiscovery] {
+        services.sorted { (localServiceOrder[$0.providerId] ?? 99) < (localServiceOrder[$1.providerId] ?? 99) }
     }
 
     private static func probeMagpie(
@@ -300,7 +402,7 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
         session: URLSession,
         core: any ModelHubCoreClient
     ) async -> LocalServiceDiscovery? {
-        guard let url = URL(string: "\(baseURL)/models") else {
+        guard let url = URL(string: "\(baseURL)/models"), isLoopbackURL(url) else {
             return nil
         }
         var request = URLRequest(url: url)
@@ -342,6 +444,9 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
         session: URLSession,
         core: any ModelHubCoreClient
     ) async -> LocalServiceDiscovery? {
+        guard isLoopbackURL(url) else {
+            return nil
+        }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = defaultLoopbackTimeout
@@ -373,11 +478,16 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
         }
     }
 
-    private static func probeLMStudio(
+    private static func probeOpenAICompatLocal(
+        providerId: String,
+        displayName: String,
         url: URL,
         session: URLSession,
         core: any ModelHubCoreClient
     ) async -> LocalServiceDiscovery? {
+        guard isLoopbackURL(url) else {
+            return nil
+        }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = defaultLoopbackTimeout
@@ -400,8 +510,8 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
             let latencyMs = durationMilliseconds(start.duration(to: clock.now))
             let chatBaseURL = deriveBaseURL(fromProbeURL: url, strippingSuffix: "/models")
             return LocalServiceDiscovery(
-                providerId: "lm_studio",
-                displayName: "LM Studio（本机）",
+                providerId: providerId,
+                displayName: displayName,
                 protocolFamily: .openAICompatible,
                 baseURL: chatBaseURL,
                 models: models,

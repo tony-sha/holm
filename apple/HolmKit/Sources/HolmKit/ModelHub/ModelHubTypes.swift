@@ -71,7 +71,7 @@ public struct ModelProfile: Identifiable, Codable, Sendable, Equatable {
     }
 
     public var isLocalProvider: Bool {
-        providerId == "magpie" || providerId == "ollama" || providerId == "lm_studio"
+        providerId == "magpie" || providerId == "ollama" || providerId == "lm_studio" || providerId == "mlx"
     }
 
     public func toSnapshot() -> ActiveProfileSnapshotBox.Snapshot {
