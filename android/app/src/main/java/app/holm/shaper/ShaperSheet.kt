@@ -29,6 +29,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -63,6 +64,9 @@ fun ShaperSheet(
     activeIslandId: String?,
     initialPrompt: String = "",
     engine: app.holm.core.HolmAndroidEngine? = null,
+    agentPreview: app.holm.agent.AgentSandboxPreview? = null,
+    onOpenHistory: (() -> Unit)? = null,
+    onNewConversation: (() -> Unit)? = null,
     onOpenModelSettings: () -> Unit,
     onCommitApplied: (newIslandId: String) -> Unit,
     onDismiss: () -> Unit,
@@ -70,11 +74,16 @@ fun ShaperSheet(
 ) {
     val uiState by controller.state.collectAsState()
     val theme = LocalHolmTheme.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    val isChinese = remember { java.util.Locale.getDefault().language.startsWith("zh") }
 
     var createMode by remember(activeIslandId) { mutableStateOf(activeIslandId == null) }
     var prompt by remember(initialPrompt) { mutableStateOf(initialPrompt) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -83,10 +92,66 @@ fun ShaperSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = theme.accent)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.shaper_title), style = MaterialTheme.typography.titleLarge)
+            // Clean title bar strictly keeping ONLY: ✨ 塑岛, 历史回滚, 新对话 (Design v3 §1.2)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = theme.accent)
+                    Text(
+                        text = if (isChinese) "✨ 塑岛" else "✨ Reshape",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (onOpenHistory != null && activeIslandId != null) {
+                        TextButton(onClick = onOpenHistory) {
+                            Text(if (isChinese) "历史回滚" else "History")
+                        }
+                    }
+                    if (onNewConversation != null) {
+                        TextButton(onClick = {
+                            prompt = ""
+                            onNewConversation()
+                        }) {
+                            Text(if (isChinese) "新对话" else "New Chat")
+                        }
+                    }
+                }
+            }
+
+            if (agentPreview != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(theme.cornerRadius))
+                        .background(theme.accent.copy(alpha = 0.08f))
+                        .border(1.dp, theme.accent.copy(alpha = 0.35f), RoundedCornerShape(theme.cornerRadius))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "[${agentPreview.scopeLabel}] ${agentPreview.summary}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = theme.textPrimary,
+                    )
+                    Text(
+                        text = if (agentPreview.dryRunPassed) {
+                            if (isChinese) "检查完成，确认后即可应用。" else "Checks passed — ready to apply."
+                        } else {
+                            if (isChinese) "建议核对预览后再应用。" else "Please review preview before applying."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = theme.textSecondary,
+                    )
+                }
             }
 
             if (activeIslandId != null) {

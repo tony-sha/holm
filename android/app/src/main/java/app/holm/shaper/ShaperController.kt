@@ -83,11 +83,31 @@ class ShaperController(
                     engine.beginShape(mode = mode, instruction = trimmed, injectMemories = true)
                 }
             }.getOrElse { err ->
-                _state.value = ShaperUiState.Failed(err.message ?: "Failed to start Shaper", emptyList())
+                _state.value = ShaperUiState.Failed(err.message ?: "未能开始生成预览，请稍后重试", emptyList())
                 return@launch
             }
             driveLoop(initialStep)
         }
+    }
+
+    /**
+     * Shows a sandbox preview produced directly by `HolmAgentSession` inside the draggable sheet.
+     */
+    fun showAgentSandboxPreview(
+        previewId: String,
+        summary: String,
+        previewArena: FfiResolvedArena,
+        changeItems: List<FfiChangeSummaryItem> = emptyList(),
+        degradationNote: String? = null,
+    ) {
+        activeSessionId = previewId
+        _state.value = ShaperUiState.PreviewReady(
+            sessionId = previewId,
+            summary = summary,
+            changeItems = changeItems,
+            previewArena = previewArena,
+            degradationNote = degradationNote,
+        )
     }
 
     private suspend fun driveLoop(initial: FfiShapeStep) {
@@ -123,7 +143,7 @@ class ShaperController(
                                     engine.stepShape(step.sessionId, call.content)
                                 }
                             }.getOrElse { err ->
-                                _state.value = ShaperUiState.Failed(err.message ?: "Shaper step error", emptyList())
+                                _state.value = ShaperUiState.Failed(err.message ?: "生成预览时遇到问题，请重试", emptyList())
                                 return
                             }
                         }

@@ -1,8 +1,13 @@
 package app.holm.primitives
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Search
@@ -36,10 +42,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,7 +65,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.holm.R
+import app.holm.agent.AgentPendingImage
+import app.holm.agent.SmartFormBarSummary
+import app.holm.agent.SmartFormFillBar
+import app.holm.agent.SmartFormFillProvider
 import app.holm.theme.LocalHolmTheme
+import app.holm.ui.HolmReducedMotion
+import app.holm.ui.rememberHolmReducedMotion
+import kotlinx.coroutines.delay
 import uniffi.holm_ffi.FfiActionBinding
 import uniffi.holm_ffi.FfiButtonStyle
 import uniffi.holm_ffi.FfiFieldType
@@ -80,6 +95,8 @@ data class ArenaCallbacks(
     val onFixInShaper: (suggestedPrompt: String) -> Unit = {},
     val thumbnailLoader: (String) -> androidx.compose.ui.graphics.ImageBitmap? = { null },
     val fullImageLoader: (String) -> androidx.compose.ui.graphics.ImageBitmap? = thumbnailLoader,
+    val onFocusNode: ((nodeId: String, recordId: String?, label: String) -> Unit)? = null,
+    val smartFormFillProvider: SmartFormFillProvider? = null,
 )
 
 /**
@@ -102,6 +119,7 @@ fun ArenaRenderer(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RenderNode(
     nodes: List<FfiFlatResolvedNode>,
@@ -234,12 +252,23 @@ private fun RenderNode(
         is FfiFlatNodeKind.MetricCard -> {
             val shape = RoundedCornerShape(theme.cornerRadius)
             val valColor = toneToColor(kind.tone, theme.textPrimary, theme.accent, theme.positive, theme.warning, theme.danger)
+            var focusMenuOpen by remember(node.renderId) { mutableStateOf(false) }
             Box(
                 modifier = modifier
                     .fillMaxWidth()
                     .clip(shape)
                     .background(theme.bgCard)
                     .border(theme.borderWidth, theme.border, shape)
+                    .then(
+                        if (callbacks.onFocusNode != null) {
+                            Modifier.combinedClickable(
+                                onClick = {},
+                                onLongClick = { focusMenuOpen = true },
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
                     .padding(theme.cardPadding),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -268,19 +297,65 @@ private fun RenderNode(
                         )
                     }
                 }
+                if (callbacks.onFocusNode != null) {
+                    DropdownMenu(
+                        expanded = focusMenuOpen,
+                        onDismissRequest = { focusMenuOpen = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(if (Locale.getDefault().language.startsWith("zh")) "问/改此块" else "Ask or edit") },
+                            leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+                            onClick = {
+                                focusMenuOpen = false
+                                callbacks.onFocusNode.invoke(node.irNodeId, null, kind.label)
+                            },
+                        )
+                    }
+                }
             }
         }
 
         is FfiFlatNodeKind.Chart -> {
-            HolmChartCard(
-                chartType = kind.chartType,
-                title = kind.title,
-                yLabel = kind.yLabel,
-                thresholdLine = kind.thresholdLine,
-                tone = kind.tone,
-                points = kind.points,
-                modifier = modifier,
-            )
+            var focusMenuOpen by remember(node.renderId) { mutableStateOf(false) }
+            Box(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (callbacks.onFocusNode != null) {
+                            Modifier.combinedClickable(
+                                onClick = {},
+                                onLongClick = { focusMenuOpen = true },
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                HolmChartCard(
+                    chartType = kind.chartType,
+                    title = kind.title,
+                    yLabel = kind.yLabel,
+                    thresholdLine = kind.thresholdLine,
+                    tone = kind.tone,
+                    points = kind.points,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (callbacks.onFocusNode != null) {
+                    DropdownMenu(
+                        expanded = focusMenuOpen,
+                        onDismissRequest = { focusMenuOpen = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(if (Locale.getDefault().language.startsWith("zh")) "问/改此块" else "Ask or edit") },
+                            leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+                            onClick = {
+                                focusMenuOpen = false
+                                callbacks.onFocusNode.invoke(node.irNodeId, null, kind.title.orEmpty())
+                            },
+                        )
+                    }
+                }
+            }
         }
 
         is FfiFlatNodeKind.List -> {
@@ -322,16 +397,27 @@ private fun RenderNode(
 
         is FfiFlatNodeKind.RecordRow -> {
             val badgeColor = toneToColor(kind.tone, theme.textSecondary, theme.accent, theme.positive, theme.warning, theme.danger)
-            Column(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (kind.onTap != null) Modifier.clickable { callbacks.onAction(kind.onTap, emptyMap()) }
-                        else Modifier,
-                    )
-                    .padding(horizontal = theme.cardPadding, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            var focusMenuOpen by remember(node.renderId) { mutableStateOf(false) }
+            val recordId = (kind.onTap?.params?.get("record_id") as? FfiHolmValue.Text)?.value
+            Box(modifier = modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (callbacks.onFocusNode != null) {
+                                Modifier.combinedClickable(
+                                    onClick = { kind.onTap?.let { callbacks.onAction(it, emptyMap()) } },
+                                    onLongClick = { focusMenuOpen = true },
+                                )
+                            } else if (kind.onTap != null) {
+                                Modifier.clickable { callbacks.onAction(kind.onTap, emptyMap()) }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(horizontal = theme.cardPadding, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -394,6 +480,22 @@ private fun RenderNode(
                         color = badgeColor,
                         trackColor = theme.border.copy(alpha = 0.35f),
                     )
+                }
+            }
+                if (callbacks.onFocusNode != null) {
+                    DropdownMenu(
+                        expanded = focusMenuOpen,
+                        onDismissRequest = { focusMenuOpen = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(if (Locale.getDefault().language.startsWith("zh")) "问/改此块" else "Ask or edit") },
+                            leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+                            onClick = {
+                                focusMenuOpen = false
+                                callbacks.onFocusNode.invoke(node.irNodeId, recordId, kind.title)
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -633,6 +735,29 @@ private fun RenderNode(
             }
             val localErrors = remember(node.renderId) { mutableStateMapOf<String, String>() }
             val mergedErrors = localErrors + serverFieldErrors
+            val fieldSources = remember(node.renderId) { mutableStateMapOf<String, FormFieldProvenance>() }
+            val estimationNotes = remember(node.renderId) { mutableStateMapOf<String, String>() }
+            var quickAdjustments by remember(node.renderId) { mutableStateOf<List<SmartFormQuickAdjustment>>(emptyList()) }
+            var undoSnapshot by remember(node.renderId) { mutableStateOf<SmartFormUndoSnapshot?>(null) }
+            var lastBarSummary by remember(node.renderId) { mutableStateOf<SmartFormBarSummary?>(null) }
+            var pendingAttachedImage by remember(node.renderId) { mutableStateOf<AgentPendingImage?>(null) }
+            var shimmerFields by remember(node.renderId) { mutableStateOf<Set<String>>(emptySet()) }
+            val reduceMotion = rememberHolmReducedMotion()
+
+            LaunchedEffect(shimmerFields) {
+                if (shimmerFields.isNotEmpty()) {
+                    delay(HolmReducedMotion.durationMillis(600, reduceMotion).toLong())
+                    shimmerFields = emptySet()
+                }
+            }
+
+            val hasManualValue = fieldSpecs.any { spec ->
+                HolmFormHelpers.isNonEmptyValue(draftMap[spec.field]) &&
+                    (fieldSources[spec.field] == null || fieldSources[spec.field] == FormFieldProvenance.MANUAL)
+            }
+            val hasEmptyField = fieldSpecs.any { spec ->
+                !HolmFormHelpers.isNonEmptyValue(draftMap[spec.field])
+            }
 
             val shape = RoundedCornerShape(theme.cornerRadius)
             Column(
@@ -644,6 +769,64 @@ private fun RenderNode(
                     .padding(theme.cardPadding),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                callbacks.smartFormFillProvider?.let { fillProvider ->
+                    SmartFormFillBar(
+                        entity = kind.entity,
+                        hasManualValue = hasManualValue,
+                        hasEmptyField = hasEmptyField,
+                        currentValues = draftMap.toMap(),
+                        provider = fillProvider,
+                        lastSummary = lastBarSummary,
+                        onResult = { outcome, attachedImage ->
+                            val (nextDraft, nextSources, newlyFilled, snapshot) =
+                                HolmFormHelpers.applySmartFormFill(
+                                    currentDraft = draftMap,
+                                    currentSources = fieldSources,
+                                    currentNotes = estimationNotes,
+                                    currentAdjustments = quickAdjustments,
+                                    outcome = outcome,
+                                )
+                            draftMap.clear()
+                            draftMap.putAll(nextDraft)
+                            fieldSources.clear()
+                            fieldSources.putAll(nextSources)
+                            estimationNotes.putAll(outcome.estimationNotes)
+                            if (outcome.quickAdjustments.isNotEmpty()) {
+                                quickAdjustments = outcome.quickAdjustments
+                            }
+                            undoSnapshot = snapshot
+                            if (attachedImage != null) {
+                                pendingAttachedImage = attachedImage
+                            }
+                            shimmerFields = newlyFilled.filter { fieldSources[it] == FormFieldProvenance.EXTRACTED }.toSet()
+                            val estimatedCount = newlyFilled.count { fieldSources[it] == FormFieldProvenance.ESTIMATED }
+                            lastBarSummary = if (newlyFilled.isNotEmpty()) {
+                                SmartFormBarSummary(
+                                    filledCount = newlyFilled.size,
+                                    estimatedCount = estimatedCount,
+                                    isOfflineFallback = outcome.isOfflineFallback,
+                                )
+                            } else {
+                                null
+                            }
+                            newlyFilled.forEach { localErrors.remove(it) }
+                        },
+                        onUndo = {
+                            val snap = undoSnapshot ?: return@SmartFormFillBar
+                            draftMap.clear()
+                            draftMap.putAll(snap.previousDraft)
+                            fieldSources.clear()
+                            fieldSources.putAll(snap.previousSources)
+                            estimationNotes.clear()
+                            estimationNotes.putAll(snap.previousNotes)
+                            quickAdjustments = snap.previousAdjustments
+                            undoSnapshot = null
+                            lastBarSummary = null
+                            shimmerFields = emptySet()
+                        },
+                    )
+                }
+
                 children.forEach { child ->
                     val fi = child.kind as? FfiFlatNodeKind.FieldInput
                     val dial = child.kind as? FfiFlatNodeKind.TactileDial
@@ -652,8 +835,14 @@ private fun RenderNode(
                             spec = fi,
                             value = draftMap[fi.field],
                             error = mergedErrors[fi.field],
+                            provenance = fieldSources[fi.field],
+                            showShimmer = fi.field in shimmerFields,
+                            estimationNote = estimationNotes[fi.field],
+                            quickAdjustments = quickAdjustments.filter { it.field == fi.field },
                             onValueChange = { updated ->
                                 draftMap[fi.field] = updated
+                                fieldSources[fi.field] = FormFieldProvenance.MANUAL
+                                estimationNotes.remove(fi.field)
                                 localErrors.remove(fi.field)
                             },
                         )
@@ -1143,9 +1332,55 @@ private fun FormFieldInputRow(
     value: FfiHolmValue?,
     error: String?,
     onValueChange: (FfiHolmValue) -> Unit,
+    provenance: FormFieldProvenance? = null,
+    showShimmer: Boolean = false,
+    estimationNote: String? = null,
+    quickAdjustments: List<SmartFormQuickAdjustment> = emptyList(),
 ) {
+    val theme = LocalHolmTheme.current
+    val reduceMotion = rememberHolmReducedMotion()
+    val isChinese = remember { Locale.getDefault().language.startsWith("zh") }
+    var showEstimateDetails by remember(spec.field) { mutableStateOf(false) }
+
+    // 0.6s gentle shimmer for newly extracted fields; zero highlight for MANUAL (silent protection).
+    val shimmerBg by animateColorAsState(
+        targetValue = if (showShimmer) theme.accent.copy(alpha = 0.14f) else Color.Transparent,
+        animationSpec = tween(HolmReducedMotion.durationMillis(600, reduceMotion)),
+        label = "extract_shimmer",
+    )
     val labelText = if (spec.required) "${spec.label} *" else spec.label
-    when (spec.fieldType) {
+    val isEstimated = provenance == FormFieldProvenance.ESTIMATED
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(shimmerBg),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        // ONLY "✦ 估算" fields show a lightweight amber micro-badge (Design v3 §1.3 UE-5).
+        if (isEstimated) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = theme.warning.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, theme.warning.copy(alpha = 0.45f)),
+                    modifier = Modifier.clickable { showEstimateDetails = !showEstimateDetails },
+                ) {
+                    Text(
+                        text = if (isChinese) "✦ 估算" else "✦ Est.",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = theme.warning,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
+
+        when (spec.fieldType) {
         FfiFieldType.BOOL -> {
             val checked = (value as? FfiHolmValue.Bool)?.value ?: false
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1260,6 +1495,45 @@ private fun FormFieldInputRow(
                 supportingText = error?.let { { Text(it) } },
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+        }
+
+        if (isEstimated && showEstimateDetails && (!estimationNote.isNullOrBlank() || quickAdjustments.isNotEmpty())) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(theme.warning.copy(alpha = 0.08f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (!estimationNote.isNullOrBlank()) {
+                    Text(
+                        text = estimationNote,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = theme.textSecondary,
+                    )
+                }
+                if (quickAdjustments.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        quickAdjustments.forEach { adj ->
+                            FilterChip(
+                                selected = HolmFormHelpers.valueAsText(value) == HolmFormHelpers.valueAsText(adj.value),
+                                onClick = {
+                                    onValueChange(adj.value)
+                                    showEstimateDetails = false
+                                },
+                                label = { Text(adj.label, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
