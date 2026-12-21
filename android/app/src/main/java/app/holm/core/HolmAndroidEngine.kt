@@ -1078,9 +1078,8 @@ class HolmAndroidEngine private constructor(
         engine.dispatchReadonlyRoutineToolCall(ctx, toolName, argsJson)
 
     /**
-     * Deterministically prepares a `PatchOp::UiInsertNode` pin preview for `payload` and stages it
-     * through Rust `patch_island` Gate 1–4 validation when available. Never silently mutates the
-     * live island HEAD revision.
+     * Stages a Gate 1–4 + `dry_run_preview` validated `pin_mini_widget` sandbox preview directly
+     * through Rust FFI `prepare_pin_mini_widget`. Never silently mutates the live island HEAD revision.
      */
     fun preparePinMiniWidget(
         islandId: String,
@@ -1088,44 +1087,31 @@ class HolmAndroidEngine private constructor(
         nowMs: Long = System.currentTimeMillis(),
     ): app.holm.agent.PinMiniWidgetPreview {
         val targetId = islandId.ifBlank { payload.targetIslandId }
-        val safeBundle = payload.toPatchBundleJson()
         require(payload.isSafeForUiMeta()) {
             "Mini-widget payload rejected by safety checks (size or forbidden content)"
         }
+        val payloadJson = payload.toRustMiniWidgetPayloadJson(targetId)
         val tz = currentTzOffsetSecs()
-        val ctx = uniffi.holm_ffi.FfiAgentToolContext(
-            activeIslandId = targetId,
-            focusedNodeId = null,
-            focusedRecordId = null,
-            attachedImageRef = null,
-            allowedExportRoots = emptyList(),
-            sessionId = null,
-            nowMs = nowMs,
-            tzOffsetSecs = tz,
-            locale = java.util.Locale.getDefault().toLanguageTag(),
-            runMutationCount = 0u,
-            platformUsesFilePicker = true,
-        )
-        val stagedArgs = org.json.JSONObject()
-            .put("island_id", targetId)
-            .put("patch", org.json.JSONObject(safeBundle))
-            .put("summary", payload.title)
-            .toString()
         val out = runCatching {
-            engine.dispatchAgentTool(ctx, "patch_island", stagedArgs)
+            engine.preparePinMiniWidget(
+                islandId = targetId,
+                payloadJson = payloadJson,
+                nowMs = nowMs,
+                tzOffsetSecs = tz,
+            )
         }.getOrNull()
         val isZh = java.util.Locale.getDefault().language.startsWith("zh")
-        val passed = out?.ok == true && out.previewId != null
+        val passed = out?.ok == true && !out.previewId.isNullOrBlank()
         val summary = if (passed) {
             if (isZh) "将「${payload.title}」钉到首页" else "Pin \"${payload.title}\" to home"
         } else {
-            if (isZh) "「${payload.title}」预览待确认" else "Preview ready for \"${payload.title}\""
+            if (isZh) "「${payload.title}」暂无法钉到首页" else "Could not prepare preview for \"${payload.title}\""
         }
         return app.holm.agent.PinMiniWidgetPreview(
-            previewId = out?.previewId?.takeIf { out.ok },
+            previewId = out?.previewId?.takeIf { passed },
             islandId = targetId,
             title = payload.title,
-            patchBundleJson = safeBundle,
+            patchBundleJson = out?.payloadJson ?: "{}",
             summary = summary,
             dryRunPassed = passed,
         )
@@ -1168,18 +1154,14 @@ class HolmAndroidEngine private constructor(
         if (attachmentId.length != 64 || !attachmentId.all { it in '0'..'9' || it in 'a'..'f' }) {
             return false
         }
-        val patchObj = org.json.JSONObject()
-            .put("version", 1)
-            .put("summary", "Update island cover")
-            .put(
-                "ops",
-                org.json.JSONArray().put(
-                    org.json.JSONObject()
-                        .put("op", "meta.update")
-                        .put("field", "cover_attachment_id")
-                        .put("value", attachmentId),
+        val ops = org.json.JSONArray().put(
+            org.json.JSONObject()
+                .put("op", "meta.update")
+                .put(
+                    "patch",
+                    org.json.JSONObject().put("cover_attachment_id", attachmentId),
                 ),
-            )
+        )
         val ctx = uniffi.holm_ffi.FfiAgentToolContext(
             activeIslandId = islandId,
             focusedNodeId = null,
@@ -1195,7 +1177,8 @@ class HolmAndroidEngine private constructor(
         )
         val stagedArgs = org.json.JSONObject()
             .put("island_id", islandId)
-            .put("patch", patchObj)
+            .put("summary", "Update island cover")
+            .put("ops", ops)
             .toString()
         val staged = runCatching {
             engine.dispatchAgentTool(ctx, "patch_island", stagedArgs)

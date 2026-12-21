@@ -569,4 +569,23 @@ extension LiveHolmEngineClient {
             throw Self.mapError(error)
         }
     }
+
+    public func preparePinMiniWidget(
+        islandId: String,
+        payloadJson: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> AgentToolOutputModel {
+        do {
+            let output = try engine.preparePinMiniWidget(
+                islandId: islandId,
+                payloadJson: payloadJson,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs
+            )
+            return Self.mapAgentToolOutput(output)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
 }

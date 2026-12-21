@@ -381,7 +381,10 @@ pub fn compute_reminder_schedule(
             &mut routine_batch,
         )?;
         for mut item in routine_batch {
-            item.identifier = format!("{ROUTINE_REMINDER_IDENTIFIER_PREFIX}{}", routine.routine_id);
+            item.identifier = format!(
+                "{ROUTINE_REMINDER_IDENTIFIER_PREFIX}{}.{}",
+                routine.routine_id, item.window_bucket
+            );
             item.dedup_key = format!("routine_{}_{}", routine.routine_id, item.window_bucket);
             if routine.island_id.is_none() {
                 item.deep_link_url = "holm://routines".to_string();

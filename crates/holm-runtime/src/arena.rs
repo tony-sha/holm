@@ -2700,6 +2700,9 @@ impl<'a> ArenaBuilder<'a> {
             ViewNodeKind::LivingScene {
                 scene_kind,
                 vector_preset,
+                value_expr,
+                max_expr,
+                diorama_rules,
                 title,
                 caption,
                 tone,
@@ -2707,8 +2710,30 @@ impl<'a> ArenaBuilder<'a> {
             } => {
                 let vector_frame = match (scene_kind, vector_preset) {
                     (holm_ir::LivingSceneKind::LiveVector, Some(preset)) => {
+                        let default_max = match preset {
+                            holm_ir::LiveVectorPreset::SproutPot => 21.0,
+                            holm_ir::LiveVectorPreset::LiquidCup
+                            | holm_ir::LiveVectorPreset::BudgetOrb => 100.0,
+                        };
+                        let value = value_expr
+                            .as_deref()
+                            .filter(|s| !s.trim().is_empty())
+                            .and_then(|raw| {
+                                self.eval_numeric_spec(raw, ctx, "living_scene.value_expr")
+                                    .ok()
+                            })
+                            .unwrap_or(0.0);
+                        let max_value = max_expr
+                            .as_deref()
+                            .filter(|s| !s.trim().is_empty())
+                            .and_then(|raw| {
+                                self.eval_numeric_spec(raw, ctx, "living_scene.max_expr")
+                                    .ok()
+                            })
+                            .filter(|v| v.is_finite() && *v > 0.0)
+                            .unwrap_or(default_max);
                         Some(crate::primitives_v10::resolve_live_vector_frame(
-                            *preset, 0.0, 100.0, *tone,
+                            *preset, value, max_value, *tone,
                         ))
                     }
                     _ => None,
@@ -2719,12 +2744,73 @@ impl<'a> ArenaBuilder<'a> {
                             + i64::from(ctx.clock.tz_offset_secs))
                         .div_euclid(3600)
                         .rem_euclid(24)) as u32;
+                        let mut weather = "sunny".to_string();
+                        let mut flourish_level: u8 = 1;
+                        let mut beacon_lit = false;
+                        for rule in diorama_rules {
+                            let raw_expr = rule.expr.trim();
+                            if raw_expr.is_empty() {
+                                continue;
+                            }
+                            match rule.aspect {
+                                holm_ir::DioramaAspect::Flourish => {
+                                    if let Ok(num) = self.eval_numeric_spec(
+                                        raw_expr,
+                                        ctx,
+                                        "living_scene.diorama_rules.flourish",
+                                    ) {
+                                        flourish_level = num.round().clamp(0.0, 4.0) as u8;
+                                    } else if let Ok(hit) = self.eval_bool_expr(raw_expr, ctx) {
+                                        flourish_level = if hit { 3 } else { 1 };
+                                    }
+                                }
+                                holm_ir::DioramaAspect::Weather => {
+                                    if let Some(target) = rule
+                                        .target_state
+                                        .as_deref()
+                                        .map(|s| s.trim().to_ascii_lowercase())
+                                        .filter(|s| {
+                                            matches!(
+                                                s.as_str(),
+                                                "sunny" | "cloudy" | "rainy" | "breezy"
+                                            )
+                                        })
+                                    {
+                                        if self.eval_bool_expr(raw_expr, ctx).unwrap_or(false) {
+                                            weather = target;
+                                        }
+                                    } else if let Ok(text) = self.eval_tmpl(raw_expr, ctx) {
+                                        let norm = text.trim().to_ascii_lowercase();
+                                        if matches!(
+                                            norm.as_str(),
+                                            "sunny" | "cloudy" | "rainy" | "breezy"
+                                        ) {
+                                            weather = norm;
+                                        }
+                                    }
+                                }
+                                holm_ir::DioramaAspect::Warmth
+                                | holm_ir::DioramaAspect::Activity => {
+                                    if self.eval_bool_expr(raw_expr, ctx).unwrap_or(false)
+                                        || self
+                                            .eval_numeric_spec(
+                                                raw_expr,
+                                                ctx,
+                                                "living_scene.diorama_rules.activity",
+                                            )
+                                            .is_ok_and(|v| v > 0.0)
+                                    {
+                                        beacon_lit = true;
+                                    }
+                                }
+                            }
+                        }
                         Some(crate::primitives_v10::ResolvedDioramaState {
                             day_phase: crate::primitives_v10::resolve_day_phase(local_hour)
                                 .to_string(),
-                            weather: "sunny".to_string(),
-                            flourish_level: 1,
-                            beacon_lit: false,
+                            weather,
+                            flourish_level,
+                            beacon_lit,
                         })
                     }
                     _ => None,

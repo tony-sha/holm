@@ -123,6 +123,50 @@ public actor HolmAgentSession {
         pendingAttachmentId = nil
     }
 
+    /// Validates and stages an inline mini-widget pin preview directly through Rust FFI
+    /// `prepare_pin_mini_widget` (Gate 1–4 + `dry_run_preview`), returning the real `previewId`
+    /// ready for `confirm_agent_sandbox_preview`. Zero silent writes.
+    public func preparePinMiniWidgetViaEngine(
+        islandId: String,
+        payload: MiniWidgetPayload,
+        locale: String = "zh-Hans"
+    ) async throws -> PinMiniWidgetSandboxPreview {
+        let trimmedIsland = islandId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedIsland.isEmpty, payload.isSafe() else {
+            throw MiniWidgetPinError.unsafePayload
+        }
+        guard payload.targetIslandId == trimmedIsland else {
+            throw MiniWidgetPinError.islandMismatch(
+                expected: payload.targetIslandId,
+                actual: trimmedIsland
+            )
+        }
+        guard let payloadJson = payload.canonicalJson() else {
+            throw MiniWidgetPinError.encodingFailed
+        }
+        let output = try await engine.preparePinMiniWidget(
+            islandId: trimmedIsland,
+            payloadJson: payloadJson,
+            nowMs: nowMsProvider(),
+            tzOffsetSecs: tzOffsetProvider()
+        )
+        guard output.ok, let previewId = output.previewId, !previewId.isEmpty else {
+            throw HolmEngineError.coreFailure(
+                output.errorCode ?? "pin_mini_widget_rejected"
+            )
+        }
+        let summary = locale.lowercased().hasPrefix("en")
+            ? "Pin \"\(payload.title)\" to home"
+            : "钉到首页：\(payload.title)"
+        return PinMiniWidgetSandboxPreview(
+            previewId: previewId,
+            islandId: trimmedIsland,
+            summary: summary,
+            patchBundleJson: output.payloadJson,
+            operationNames: payload.suggestedQueryId != nil ? ["query.upsert", "ui.insert_node"] : ["ui.insert_node"]
+        )
+    }
+
     /// Builds a deterministic `PatchOp::UiInsertNode` sandbox preview to pin an inline mini-widget
     /// onto an island's home view. Zero silent writes — human confirmation applies it in `✨ 塑岛`.
     public nonisolated func preparePinMiniWidget(

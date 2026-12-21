@@ -70,6 +70,10 @@ UI_PATHS = [
     ROOT / "apple/HolmKit/Sources/HolmKit/Primitives/ViewLensView.swift",
     ROOT / "apple/HolmKit/Sources/HolmKit/Primitives/VisualPlotView.swift",
     ROOT / "apple/HolmKit/Sources/HolmKit/Primitives/ArchetypeLayoutView.swift",
+    ROOT / "apple/HolmKit/Sources/HolmKit/Media/LocalVisualGenerator.swift",
+    ROOT / "apple/HolmKit/Sources/HolmKit/Agent/AgentTalkBarView.swift",
+    ROOT / "apple/HolmApp/Shared/HolmHubView.swift",
+    ROOT / "apple/HolmKit/Sources/HolmKit/ThemeStudio/ThemeStudioView.swift",
     ROOT / "android/app/src/main/java/app/holm/agent/MiniWidgetBubble.kt",
     ROOT / "android/app/src/main/java/app/holm/agent/RoutineInbox.kt",
     ROOT / "android/app/src/main/java/app/holm/today/TodaySpaceScreen.kt",
@@ -81,6 +85,8 @@ UI_PATHS = [
     ROOT / "android/app/src/main/java/app/holm/primitives/ViewLens.kt",
     ROOT / "android/app/src/main/java/app/holm/primitives/VisualPlot.kt",
     ROOT / "android/app/src/main/java/app/holm/primitives/ArchetypeLayout.kt",
+    ROOT / "android/app/src/main/java/app/holm/media/LocalVisualGenerator.kt",
+    ROOT / "android/app/src/main/java/app/holm/agent/AgentTalkBar.kt",
 ]
 
 UI_CALL_STRING_RE = re.compile(

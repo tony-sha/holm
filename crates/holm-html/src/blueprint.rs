@@ -868,6 +868,7 @@ fn strip_literal_media_ref_opt(field: &mut Option<String>) {
 fn redact_media_and_text(target: &mut String, counter: &mut u32) {
     if contains_sha256_or_local_media_path(target) {
         *target = String::new();
+        *counter += 1;
     } else {
         redact_in_place(target, counter);
     }
@@ -877,6 +878,7 @@ fn redact_opt_media_and_text(target: &mut Option<String>, counter: &mut u32) {
     if let Some(text) = target.as_mut() {
         if contains_sha256_or_local_media_path(text) {
             *target = None;
+            *counter += 1;
         } else {
             redact_in_place(text, counter);
         }

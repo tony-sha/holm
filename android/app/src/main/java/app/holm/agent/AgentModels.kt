@@ -294,8 +294,58 @@ data class MiniWidgetPayload(
     }
 
     /**
+     * Builds the canonical Rust `holm_agent_bridge::pin_widget::MiniWidgetPayload` JSON consumed
+     * directly by `HolmEngine.preparePinMiniWidget`.
+     */
+    fun toRustMiniWidgetPayloadJson(
+        targetIslandIdOverride: String = targetIslandId,
+        nodeId: String = "pinned_${UUID.randomUUID().toString().take(8)}",
+    ): String {
+        val qId = suggestedQueryId?.takeIf { it.isNotBlank() }
+        val qObj = suggestedQueryJson?.takeIf { it.isNotBlank() }?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val pinNodeObj = pinNodeJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+            ?: JSONObject().apply {
+                put("id", nodeId)
+                when (widgetKind) {
+                    MiniWidgetKind.METRIC_CARD -> {
+                        put("type", "metric_card")
+                        put("label", title)
+                        put("value", valueText.ifBlank { "—" })
+                        subtitle?.let { put("subtitle", it) }
+                    }
+                    MiniWidgetKind.VISUAL_PLOT -> {
+                        put("type", "visual_plot")
+                        put("mark", "bar")
+                        put("title", title)
+                        if (qId != null) put("data", "queries.$qId")
+                        put("x", "label")
+                        put("y", "value")
+                    }
+                    MiniWidgetKind.PROGRESS_BAR -> {
+                        put("type", "progress_bar")
+                        put("label", title)
+                        put("current", (progress ?: 0.0).coerceIn(0.0, 1.0).toString())
+                        put("target", "1")
+                    }
+                }
+            }
+        val previewNodeObj = JSONObject(pinNodeObj.toString()).put("id", "${nodeId}_preview")
+        val root = JSONObject()
+            .put("widget_kind", widgetKind.wireName)
+            .put("target_island_id", targetIslandIdOverride)
+            .put("title", title)
+            .put("preview_node", previewNodeObj)
+            .put("pin_node", pinNodeObj)
+        if (qId != null && qObj != null) {
+            root.put("suggested_query_id", qId)
+            root.put("suggested_query", qObj)
+        }
+        return root.toString()
+    }
+
+    /**
      * Builds a deterministic `PatchBundle` JSON targeting `targetIslandId`'s home view.
-     * Strictly emits `ui.insert_node` (matching Rust `PatchOp::UiInsertNode`).
+     * Strictly emits `query.upsert` (`query_id`) and `ui.insert_node` (`view_id` + `anchor: "append"`).
      */
     fun toPatchBundleJson(
         nodeId: String = "pinned_${UUID.randomUUID().toString().take(8)}",
@@ -309,7 +359,7 @@ data class MiniWidgetPayload(
                 ops.put(
                     JSONObject()
                         .put("op", "query.upsert")
-                        .put("id", qId)
+                        .put("query_id", qId)
                         .put("spec", queryObj),
                 )
             }
@@ -335,16 +385,17 @@ data class MiniWidgetPayload(
                     MiniWidgetKind.PROGRESS_BAR -> {
                         put("type", "progress_bar")
                         put("label", title)
-                        put("value", (progress ?: 0.0).coerceIn(0.0, 1.0))
-                        put("max", 1.0)
+                        put("current", (progress ?: 0.0).coerceIn(0.0, 1.0).toString())
+                        put("target", "1")
                     }
                 }
             }
         ops.put(
             JSONObject()
                 .put("op", "ui.insert_node")
+                .put("view_id", targetViewId)
                 .put("parent_id", targetViewId)
-                .put("slot", "children")
+                .put("anchor", "append")
                 .put("node", pinNodeObj),
         )
         return JSONObject()

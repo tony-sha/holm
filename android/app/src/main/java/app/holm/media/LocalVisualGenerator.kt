@@ -210,7 +210,10 @@ object LocalVisualGenerator {
             height = cover.height,
             nowMs = nowMs,
         ) ?: error("Could not persist cover attachment locally")
-        engine.updateIslandCoverAttachmentId(islandId, meta.attachmentId, nowMs)
+        val updated = engine.updateIslandCoverAttachmentId(islandId, meta.attachmentId, nowMs)
+        if (!updated) {
+            error("Could not persist cover_attachment_id on island HEAD revision")
+        }
         meta.attachmentId
     }
 

@@ -640,6 +640,44 @@ public protocol HolmEngineClient: Sendable {
         nowMs: Int64,
         tzOffsetSecs: Int32
     ) async throws -> SmartFormFillResultModel
+
+    // MARK: - v0.6.0 Routines, Today Space & Pin Mini-Widget (explicit requirements for dynamic dispatch over `any HolmEngineClient`)
+
+    func listAgentRoutines(islandId: String?, enabledOnly: Bool) async throws -> [AgentRoutineModel]
+
+    func upsertAgentRoutine(_ input: UpsertAgentRoutineInput) async throws -> AgentRoutineModel
+
+    func setAgentRoutineEnabled(routineId: String, enabled: Bool) async throws -> Bool
+
+    func deleteAgentRoutine(routineId: String) async throws -> Bool
+
+    func listAgentRoutineRuns(status: String?, limit: UInt32) async throws -> [AgentRoutineRunModel]
+
+    func updateAgentRoutineRunStatus(runId: String, status: String) async throws -> Bool
+
+    func listTodaySpacePins() async throws -> [TodaySpacePinModel]
+
+    func upsertTodaySpacePin(
+        islandId: String,
+        sortOrder: Int64,
+        tileSpan: String,
+        showLiveVector: Bool
+    ) async throws -> TodaySpacePinModel
+
+    func removeTodaySpacePin(islandId: String) async throws -> Bool
+
+    func dispatchReadonlyRoutineToolCall(
+        context: AgentToolContextModel,
+        toolName: String,
+        argsJson: String
+    ) async throws -> AgentToolOutputModel
+
+    func preparePinMiniWidget(
+        islandId: String,
+        payloadJson: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> AgentToolOutputModel
 }
 
 // MARK: - v0.5.0 Agent Loop Phase-0 Mirror Models
@@ -1295,6 +1333,23 @@ public extension HolmEngineClient {
             undoToken: nil,
             previewId: nil,
             errorCode: "routines_readonly_not_supported"
+        )
+    }
+
+    func preparePinMiniWidget(
+        islandId: String,
+        payloadJson: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> AgentToolOutputModel {
+        AgentToolOutputModel(
+            ok: false,
+            toolName: "pin_mini_widget",
+            sideEffect: .sandboxPreview,
+            payloadJson: "{}",
+            undoToken: nil,
+            previewId: nil,
+            errorCode: "pin_mini_widget_not_supported"
         )
     }
 

@@ -2309,7 +2309,9 @@ html, body {
 .sec-notebook { background-image: repeating-linear-gradient(to bottom, transparent 0 27px, var(--grid-line) 27px 28px); }
 .sec-terminal { font-family: var(--font-mono); border-left: 3px solid var(--accent); }
 
-.holm-bento-grid { display: grid; gap: var(--sp-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.holm-bento-grid { display: grid; gap: var(--sp-4); grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+.holm-bento-grid > * { min-width: 0; border-right: none; }
+.holm-bento-grid > .holm-section, .holm-bento-grid > .holm-metric-card { border: 1px solid var(--grid-line); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04); }
 .holm-bento-grid.bento-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .holm-bento-grid.bento-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 640px) {

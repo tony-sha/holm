@@ -331,33 +331,33 @@ public final class AgentTalkController {
         isAnswerExpanded = true
     }
 
-    /// Deterministically prepares a `PatchOp::UiInsertNode` sandbox preview for `payload`
+    /// Stages a Gate 1–4 validated `pin_mini_widget` sandbox preview directly via Rust FFI
     /// and smoothly opens the `✨ 塑岛` drawer/sheet for human confirmation (reversible anytime).
-    @discardableResult
-    public func pinMiniWidget(_ payload: MiniWidgetPayload) -> PinMiniWidgetSandboxPreview? {
-        guard !isPinningMiniWidget else { return nil }
+    public func pinMiniWidget(_ payload: MiniWidgetPayload) {
+        guard !isPinningMiniWidget else { return }
         isPinningMiniWidget = true
-        defer { isPinningMiniWidget = false }
 
-        do {
-            let preview = try session.preparePinMiniWidget(
-                islandId: payload.targetIslandId,
-                payload: payload,
-                locale: currentLocaleTag
-            )
-            let proposal = preview.asAgentPreviewProposal()
-            lastPinnedPreview = preview
-            activePreviewProposal = proposal
-            noticeBanner = HolmKitL10n.isEnglish()
-                ? "Preview ready — confirm in Shape to pin it."
-                : "预览已准备好，请在「塑岛」里确认应用，可随时撤回。"
-            isOfflineNotice = false
-            onOpenShaperDrawer?(proposal)
-            return preview
-        } catch {
-            noticeBanner = error.localizedDescription
-            isOfflineNotice = false
-            return nil
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.isPinningMiniWidget = false }
+            do {
+                let preview = try await self.session.preparePinMiniWidgetViaEngine(
+                    islandId: payload.targetIslandId,
+                    payload: payload,
+                    locale: self.currentLocaleTag
+                )
+                let proposal = preview.asAgentPreviewProposal()
+                self.lastPinnedPreview = preview
+                self.activePreviewProposal = proposal
+                self.noticeBanner = HolmKitL10n.isEnglish()
+                    ? "Preview ready — confirm in Shape to pin it."
+                    : "预览已准备好，请在「塑岛」里确认应用，可随时撤回。"
+                self.isOfflineNotice = false
+                self.onOpenShaperDrawer?(proposal)
+            } catch {
+                self.noticeBanner = error.localizedDescription
+                self.isOfflineNotice = false
+            }
         }
     }
 

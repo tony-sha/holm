@@ -408,13 +408,14 @@ public enum LocalVisualGenerator {
         return meta.attachmentId
     }
 
-    /// Produces a deterministic `meta.set` patch operation writing `IslandMeta.cover_attachment_id`.
+    /// Produces a deterministic `meta.update` patch operation writing `IslandMeta.cover_attachment_id`.
     public static func makeCoverAttachmentMetaPatchJson(attachmentId: String) -> String? {
         guard LocalMediaProcessor.isValidAttachmentId(attachmentId) else { return nil }
         let op: [String: Any] = [
-            "op": "meta.set",
-            "field": "cover_attachment_id",
-            "value": attachmentId,
+            "op": "meta.update",
+            "patch": [
+                "cover_attachment_id": attachmentId,
+            ],
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: op, options: [.sortedKeys]),
               let str = String(data: data, encoding: .utf8)

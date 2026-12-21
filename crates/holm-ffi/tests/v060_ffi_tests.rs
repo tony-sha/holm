@@ -328,3 +328,95 @@ fn today_space_aggregation_and_morphology_theme_roundtrip() {
         1
     );
 }
+
+#[test]
+fn live_vector_evaluates_real_expressions_and_routine_reminders_have_unique_ids() {
+    use holm_runtime::reminders::compute_reminder_schedule;
+    use holm_storage::{HolmStorage, UpsertAgentRoutine};
+
+    let dir = std::env::temp_dir().join(format!("holm-v060-ffi-rem-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let db_path = dir.join("holm.db");
+    let storage = HolmStorage::open(&db_path).expect("open storage");
+    storage
+        .upsert_agent_routine(&UpsertAgentRoutine {
+            routine_id: "r_daily_check",
+            island_id: None,
+            title: "每日盘点",
+            prompt_text: "盘点今日状态",
+            trigger_kind: "schedule",
+            trigger_json: r#"{"hour":9,"minute":0}"#,
+            cooldown_bucket: "day",
+            enabled: true,
+            now_ms: NOW_MS,
+        })
+        .expect("upsert routine");
+    let scheduled = compute_reminder_schedule(&storage, NOW_MS, TZ_OFFSET_SECS, 3)
+        .expect("compute scheduled notifications");
+    let routine_ids: Vec<&str> = scheduled
+        .iter()
+        .filter(|n| n.identifier.starts_with("holm.rem.routine.r_daily_check."))
+        .map(|n| n.identifier.as_str())
+        .collect();
+    assert!(
+        routine_ids.len() >= 2,
+        "expected multiple daily occurrences, got {routine_ids:?}"
+    );
+    let unique: std::collections::BTreeSet<&str> = routine_ids.iter().copied().collect();
+    assert_eq!(
+        unique.len(),
+        routine_ids.len(),
+        "routine reminder identifiers must be unique per occurrence bucket"
+    );
+
+    // Verify LiveVector evaluates real expressions instead of hardcoded 0.0 / 100.0.
+    let engine = HolmEngine::open_in_memory().expect("open engine");
+    let mut ir: serde_json::Value =
+        serde_json::from_str(CAFFEINE_SEED).expect("parse caffeine seed");
+    ir["views"]["home"]["children"]
+        .as_array_mut()
+        .expect("children array")
+        .push(serde_json::json!({
+            "id": "live_orb_test",
+            "type": "living_scene",
+            "scene_kind": "live_vector",
+            "vector_preset": "budget_orb",
+            "value_expr": "300",
+            "max_expr": "400",
+            "title": "今日预算球"
+        }));
+    let island_id = engine
+        .install_seed_if_empty(ir.to_string())
+        .expect("install seed with live_vector");
+    let snap = engine
+        .load_island_snapshot(
+            island_id,
+            "home".to_string(),
+            HashMap::new(),
+            HashMap::new(),
+            1,
+            NOW_MS,
+            TZ_OFFSET_SECS,
+        )
+        .expect("load snapshot");
+    let node = snap
+        .arena
+        .nodes
+        .iter()
+        .find(|n| n.ir_node_id == "live_orb_test")
+        .expect("live_orb_test node present");
+    match &node.kind {
+        holm_ffi::FfiFlatNodeKind::LivingScene { vector_frame, .. } => {
+            let vf = vector_frame.as_ref().expect("vector_frame computed");
+            assert!(
+                (vf.ratio - 0.75).abs() < 1e-6,
+                "expected ratio 0.75, got {}",
+                vf.ratio
+            );
+        }
+        other => panic!("expected LivingScene, got {other:?}"),
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -141,6 +141,7 @@ public struct PebbleJarView: View {
                 .frame(maxWidth: .infinity)
                 .aspectRatio(0.88, contentMode: .fit)
                 .frame(minHeight: 220, maxHeight: 380)
+                .frame(maxWidth: .infinity, alignment: .center)
                 .overlay {
                     GeometryReader { proxy in
                         let size = proxy.size

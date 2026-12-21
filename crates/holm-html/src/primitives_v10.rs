@@ -758,7 +758,8 @@ pub fn render_visual_plot_html(input: &VisualPlotHtmlInput<'_>) -> String {
         );
     }
 
-    // Reference lines
+    // Reference lines (track Y positions so peak/anomaly annotation labels never collide)
+    let mut ref_label_ys: Vec<f64> = Vec::new();
     for rl in input.reference_lines {
         let ry = y_at(rl.value);
         let dash = if rl.dashed {
@@ -773,11 +774,12 @@ pub fn render_visual_plot_html(input: &VisualPlotHtmlInput<'_>) -> String {
             w - pad_r
         );
         if let Some(lbl) = rl.label.as_deref().filter(|s| !s.is_empty()) {
+            let ly = (ry - 4.0).max(11.0);
+            ref_label_ys.push(ly);
             let _ = write!(
                 svg,
-                "<text class=\"holm-plot-ref-lbl {rt_cls}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\">{}</text>",
+                "<text class=\"holm-plot-ref-lbl {rt_cls}\" x=\"{:.1}\" y=\"{ly:.1}\" text-anchor=\"end\">{}</text>",
                 w - pad_r,
-                (ry - 4.0).max(11.0),
                 escape_html(lbl)
             );
         }
@@ -892,6 +894,7 @@ pub fn render_visual_plot_html(input: &VisualPlotHtmlInput<'_>) -> String {
     }
 
     // Annotations (Peak / Trough / Anomaly guarded for <4 samples / PointIndex)
+    // Shift labels clear of reference-line labels so e.g. "峰值" never overlaps "上限 300m".
     let resolved_anns = compute_plot_annotations(&ys, input.annotations);
     for ann in resolved_anns {
         if ann.index >= n {
@@ -900,10 +903,23 @@ pub fn render_visual_plot_html(input: &VisualPlotHtmlInput<'_>) -> String {
         let ax = x_at(ann.index);
         let ay = y_at(ys[ann.index]);
         let at_cls = tone_class(Some(ann.tone));
+        let mut lbl_x = ax;
+        let mut lbl_y = (ay - 10.0).max(12.0);
+        let anchor = if ax > w - pad_r - 92.0 {
+            lbl_x = (ax - 10.0).max(pad_l + 18.0);
+            "end"
+        } else {
+            "middle"
+        };
+        if ref_label_ys
+            .iter()
+            .any(|&ry| (lbl_y - ry).abs() < 13.0 && ax > w - pad_r - 120.0)
+        {
+            lbl_y = (ay + 18.0).min(h - pad_b - 4.0);
+        }
         let _ = write!(
             svg,
-            "<g class=\"holm-plot-ann {at_cls}\"><circle cx=\"{ax:.1}\" cy=\"{ay:.1}\" r=\"5.5\" fill=\"none\" stroke=\"var(--tone-fg,var(--accent))\" stroke-width=\"2\"/><text x=\"{ax:.1}\" y=\"{:.1}\" text-anchor=\"middle\">{}</text></g>",
-            (ay - 9.0).max(12.0),
+            "<g class=\"holm-plot-ann {at_cls}\"><circle cx=\"{ax:.1}\" cy=\"{ay:.1}\" r=\"5.5\" fill=\"none\" stroke=\"var(--tone-fg,var(--accent))\" stroke-width=\"2\"/><text x=\"{lbl_x:.1}\" y=\"{lbl_y:.1}\" text-anchor=\"{anchor}\">{}</text></g>",
             escape_html(&ann.label)
         );
     }
@@ -1049,12 +1065,12 @@ pub fn render_pebble_jar_html(
         let cy = sanitize_finite(46.0 + p.y * 190.0);
         let r = sanitize_finite(p.radius * 156.0).clamp(8.0, 18.0);
         let tc = tone_class(Some(p.tone));
-        let short: String = p.label.chars().take(4).collect();
+        let short = truncate_pebble_label(&p.label);
+        let font_sz = (r * 0.56).clamp(6.0, 9.5);
         let _ = write!(
             svg,
-            "<g class=\"holm-pebble {tc}\" data-record-id=\"{}\"><circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{r:.1}\" fill=\"var(--tone-fg,var(--accent))\" opacity=\"0.88\"/><text x=\"{cx:.1}\" y=\"{:.1}\" text-anchor=\"middle\" class=\"holm-pebble-lbl\">{}</text><title>{}</title></g>",
+            "<g class=\"holm-pebble {tc}\" data-record-id=\"{}\"><circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{r:.1}\" fill=\"var(--tone-fg,var(--accent))\" opacity=\"0.88\"/><text x=\"{cx:.1}\" y=\"{cy:.1}\" dy=\"0.35em\" font-size=\"{font_sz:.1}\" text-anchor=\"middle\" class=\"holm-pebble-lbl\">{}</text><title>{}</title></g>",
             escape_html(&p.record_id),
-            cy + 3.0,
             escape_html(&short),
             escape_html(&p.label)
         );
@@ -1097,7 +1113,7 @@ pub fn render_living_scene_html(
                 .unwrap_or(LiveVectorPreset::LiquidCup);
             let frame = vector_frame
                 .cloned()
-                .unwrap_or_else(|| resolve_live_vector_frame(preset, 50.0, 100.0, tone));
+                .unwrap_or_else(|| resolve_live_vector_frame(preset, 0.0, 100.0, tone));
             let svg = render_live_vector_svg(&frame);
             let cap = caption
                 .filter(|s| !s.is_empty())
@@ -1144,6 +1160,14 @@ pub fn render_living_scene_html(
     }
 }
 
+/// Truncates a pebble label cleanly so text fits strictly inside the circular badge (max 2 wide CJK or 3 ASCII chars).
+fn truncate_pebble_label(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let has_wide = trimmed.chars().any(|c| c as u32 > 0x2E7F);
+    let max_chars = if has_wide { 2 } else { 3 };
+    trimmed.chars().take(max_chars).collect()
+}
+
 const fn live_vector_preset_str(p: LiveVectorPreset) -> &'static str {
     match p {
         LiveVectorPreset::LiquidCup => "liquid_cup",
@@ -1178,9 +1202,16 @@ fn render_live_vector_svg(frame: &ResolvedLiveVectorFrame) -> String {
             )
         }
         LiveVectorPreset::BudgetOrb => {
-            let level = 112.0 - ratio * 84.0;
+            let level = 116.5 - ratio * 93.0;
+            let seed = format!("orb:{:.4}:{:?}", ratio, frame.tone);
+            let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+            for b in seed.bytes() {
+                hash ^= u64::from(b);
+                hash = hash.wrapping_mul(0x0100_0000_01b3);
+            }
+            let clip_id = format!("holm-orb-clip-{hash:08x}");
             format!(
-                "<svg class=\"holm-lv-svg {tc}\" viewBox=\"0 0 140 140\" width=\"140\" height=\"140\" role=\"img\" aria-label=\"budget orb\"><circle cx=\"70\" cy=\"70\" r=\"48\" fill=\"var(--bg-subtle)\" stroke=\"var(--text-tertiary)\" stroke-width=\"2.5\"/><path d=\"M28 {level:.1} Q50 {:.1} 70 {level:.1} T112 {level:.1} A48 48 0 0 1 28 {level:.1} Z\" fill=\"var(--tone-fg,var(--accent))\" opacity=\"0.82\"/><text x=\"70\" y=\"75\" text-anchor=\"middle\" class=\"holm-lv-pct\">{:.0}%</text></svg>",
+                "<svg class=\"holm-lv-svg {tc}\" viewBox=\"0 0 140 140\" width=\"140\" height=\"140\" role=\"img\" aria-label=\"budget orb\"><defs><clipPath id=\"{clip_id}\"><circle cx=\"70\" cy=\"70\" r=\"46.5\"/></clipPath></defs><circle cx=\"70\" cy=\"70\" r=\"48\" fill=\"var(--bg-subtle)\" stroke=\"var(--text-tertiary)\" stroke-width=\"2.5\"/><g clip-path=\"url(#{clip_id})\"><path d=\"M20 {level:.1} Q45 {:.1} 70 {level:.1} T120 {level:.1} V125 H20 Z\" fill=\"var(--tone-fg,var(--accent))\" opacity=\"0.82\"/></g><text x=\"70\" y=\"75\" text-anchor=\"middle\" class=\"holm-lv-pct\">{:.0}%</text></svg>",
                 level - 4.0,
                 ratio * 100.0
             )
