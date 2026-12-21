@@ -69,12 +69,31 @@ swiftc -typecheck -swift-version 6 -warnings-as-errors \
   "$ROOT_DIR/apple/HolmApp/Shared/"*.swift \
   "$ROOT_DIR/apple/HolmApp/iOS/"*.swift
 
-echo "==> Verifying holm-ffi dependency isolation (zero tokio/reqwest/hyper/ureq/holm-eval)..."
-HOLM_FFI_TREE="$(cargo tree -p holm-ffi -e normal --prefix none)"
-if printf '%s\n' "$HOLM_FFI_TREE" | grep -E '^(tokio|reqwest|hyper|ureq|holm-eval) '; then
-  echo "ERROR: holm-ffi must not depend on tokio/reqwest/hyper/ureq/holm-eval (network deps would leak into HolmCore.xcframework)" >&2
-  exit 1
-fi
+echo "==> Verifying zero-network dependency isolation across all 11 core Rust crates..."
+CORE_CRATES=(
+  holm-ir
+  holm-expr
+  holm-storage
+  holm-sync
+  holm-runtime
+  holm-validator
+  holm-agent-bridge
+  holm-model-hub
+  holm-html
+  holm-cli
+  holm-ffi
+)
+for crate in "${CORE_CRATES[@]}"; do
+  TREE_OUT="$(cargo tree -p "$crate" -e normal --prefix none)"
+  if printf '%s\n' "$TREE_OUT" | grep -E '^(tokio|reqwest|hyper|ureq|holm-eval) '; then
+    echo "ERROR: $crate must not depend on tokio/reqwest/hyper/ureq/holm-eval (zero-network invariant)" >&2
+    exit 1
+  fi
+done
+
+echo "==> Running localization and anti-jargon gates..."
+python3 "$ROOT_DIR/scripts/check-l10n.py"
+python3 "$ROOT_DIR/scripts/check-jargon.py"
 
 echo "==> Checking personal signing isolation..."
 if git ls-files --error-unmatch apple/Config/LocalSigning.xcconfig >/dev/null 2>&1; then

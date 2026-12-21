@@ -190,4 +190,17 @@
     <string name="layout_undo_action">Undo</string>
     <string name="external_assistant_title">External Assistant Access</string>
     <string name="external_assistant_subtitle">Connect external AI assistants locally via MCP</string>
+
+    <!-- v0.6.0 Integrations -->
+    <string name="today_space_title">Today</string>
+    <string name="today_space_empty_hint">Pin your favorite islands to see today at a glance.</string>
+    <string name="routine_inbox_title">Briefings</string>
+    <string name="routine_inbox_empty">No briefings yet</string>
+    <string name="routine_readonly_badge">Read-only</string>
+    <string name="mini_widget_pin_button">Pin to Home</string>
+    <string name="cover_generator_title">Island Cover</string>
+    <string name="cover_generator_offline">Create Offline Cover</string>
+    <string name="pebble_jar_shake_hint">Tap or shake to tumble</string>
+    <string name="sketch_save_button">Save Sketch</string>
+    <string name="moodboard_drag_hint">Drag to arrange</string>
 </resources>

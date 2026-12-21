@@ -149,6 +149,38 @@ internal fun FfiThemeSpec.toKotlin(): HolmThemeSpec = HolmThemeSpec(
         FfiThemeBanner.DOTS -> BannerStyle.DOTS
         FfiThemeBanner.WASH -> BannerStyle.WASH
     },
+    progressStyle = when (progressStyle) {
+        uniffi.holm_ffi.FfiThemeProgressStyle.AUTO -> app.holm.theme.ThemeProgressStyle.AUTO
+        uniffi.holm_ffi.FfiThemeProgressStyle.BAR_ROUNDED -> app.holm.theme.ThemeProgressStyle.BAR_ROUNDED
+        uniffi.holm_ffi.FfiThemeProgressStyle.BAR_SHARP -> app.holm.theme.ThemeProgressStyle.BAR_SHARP
+        uniffi.holm_ffi.FfiThemeProgressStyle.SEGMENTED -> app.holm.theme.ThemeProgressStyle.SEGMENTED
+        uniffi.holm_ffi.FfiThemeProgressStyle.TICKS -> app.holm.theme.ThemeProgressStyle.TICKS
+        uniffi.holm_ffi.FfiThemeProgressStyle.INK_BRUSH -> app.holm.theme.ThemeProgressStyle.INK_BRUSH
+    },
+    dividerStyle = when (dividerStyle) {
+        uniffi.holm_ffi.FfiThemeDividerStyle.AUTO -> app.holm.theme.ThemeDividerStyle.AUTO
+        uniffi.holm_ffi.FfiThemeDividerStyle.HAIRLINE -> app.holm.theme.ThemeDividerStyle.HAIRLINE
+        uniffi.holm_ffi.FfiThemeDividerStyle.DASHED -> app.holm.theme.ThemeDividerStyle.DASHED
+        uniffi.holm_ffi.FfiThemeDividerStyle.DOUBLE_RULE -> app.holm.theme.ThemeDividerStyle.DOUBLE_RULE
+        uniffi.holm_ffi.FfiThemeDividerStyle.DOTTED -> app.holm.theme.ThemeDividerStyle.DOTTED
+        uniffi.holm_ffi.FfiThemeDividerStyle.SPACER -> app.holm.theme.ThemeDividerStyle.SPACER
+    },
+    chartGeometry = when (chartGeometry) {
+        uniffi.holm_ffi.FfiThemeChartGeometry.AUTO -> app.holm.theme.ThemeChartGeometry.AUTO
+        uniffi.holm_ffi.FfiThemeChartGeometry.SMOOTH -> app.holm.theme.ThemeChartGeometry.SMOOTH
+        uniffi.holm_ffi.FfiThemeChartGeometry.CRISP -> app.holm.theme.ThemeChartGeometry.CRISP
+        uniffi.holm_ffi.FfiThemeChartGeometry.STEPPED -> app.holm.theme.ThemeChartGeometry.STEPPED
+        uniffi.holm_ffi.FfiThemeChartGeometry.CAPSULE -> app.holm.theme.ThemeChartGeometry.CAPSULE
+        uniffi.holm_ffi.FfiThemeChartGeometry.HATCHED -> app.holm.theme.ThemeChartGeometry.HATCHED
+    },
+    elevationModel = when (elevationModel) {
+        uniffi.holm_ffi.FfiThemeElevationModel.AUTO -> app.holm.theme.ThemeElevationModel.AUTO
+        uniffi.holm_ffi.FfiThemeElevationModel.FLAT -> app.holm.theme.ThemeElevationModel.FLAT
+        uniffi.holm_ffi.FfiThemeElevationModel.SOFT_SHADOW -> app.holm.theme.ThemeElevationModel.SOFT_SHADOW
+        uniffi.holm_ffi.FfiThemeElevationModel.HARD_OFFSET -> app.holm.theme.ThemeElevationModel.HARD_OFFSET
+        uniffi.holm_ffi.FfiThemeElevationModel.FROSTED -> app.holm.theme.ThemeElevationModel.FROSTED
+        uniffi.holm_ffi.FfiThemeElevationModel.RECESSED -> app.holm.theme.ThemeElevationModel.RECESSED
+    },
 )
 
 private fun HolmThemeSpec.toFfi(): FfiThemeSpec = FfiThemeSpec(
@@ -191,6 +223,38 @@ private fun HolmThemeSpec.toFfi(): FfiThemeSpec = FfiThemeSpec(
         BannerStyle.GRID -> FfiThemeBanner.GRID
         BannerStyle.DOTS -> FfiThemeBanner.DOTS
         BannerStyle.WASH -> FfiThemeBanner.WASH
+    },
+    progressStyle = when (progressStyle) {
+        app.holm.theme.ThemeProgressStyle.AUTO -> uniffi.holm_ffi.FfiThemeProgressStyle.AUTO
+        app.holm.theme.ThemeProgressStyle.BAR_ROUNDED -> uniffi.holm_ffi.FfiThemeProgressStyle.BAR_ROUNDED
+        app.holm.theme.ThemeProgressStyle.BAR_SHARP -> uniffi.holm_ffi.FfiThemeProgressStyle.BAR_SHARP
+        app.holm.theme.ThemeProgressStyle.SEGMENTED -> uniffi.holm_ffi.FfiThemeProgressStyle.SEGMENTED
+        app.holm.theme.ThemeProgressStyle.TICKS -> uniffi.holm_ffi.FfiThemeProgressStyle.TICKS
+        app.holm.theme.ThemeProgressStyle.INK_BRUSH -> uniffi.holm_ffi.FfiThemeProgressStyle.INK_BRUSH
+    },
+    dividerStyle = when (dividerStyle) {
+        app.holm.theme.ThemeDividerStyle.AUTO -> uniffi.holm_ffi.FfiThemeDividerStyle.AUTO
+        app.holm.theme.ThemeDividerStyle.HAIRLINE -> uniffi.holm_ffi.FfiThemeDividerStyle.HAIRLINE
+        app.holm.theme.ThemeDividerStyle.DASHED -> uniffi.holm_ffi.FfiThemeDividerStyle.DASHED
+        app.holm.theme.ThemeDividerStyle.DOUBLE_RULE -> uniffi.holm_ffi.FfiThemeDividerStyle.DOUBLE_RULE
+        app.holm.theme.ThemeDividerStyle.DOTTED -> uniffi.holm_ffi.FfiThemeDividerStyle.DOTTED
+        app.holm.theme.ThemeDividerStyle.SPACER -> uniffi.holm_ffi.FfiThemeDividerStyle.SPACER
+    },
+    chartGeometry = when (chartGeometry) {
+        app.holm.theme.ThemeChartGeometry.AUTO -> uniffi.holm_ffi.FfiThemeChartGeometry.AUTO
+        app.holm.theme.ThemeChartGeometry.SMOOTH -> uniffi.holm_ffi.FfiThemeChartGeometry.SMOOTH
+        app.holm.theme.ThemeChartGeometry.CRISP -> uniffi.holm_ffi.FfiThemeChartGeometry.CRISP
+        app.holm.theme.ThemeChartGeometry.STEPPED -> uniffi.holm_ffi.FfiThemeChartGeometry.STEPPED
+        app.holm.theme.ThemeChartGeometry.CAPSULE -> uniffi.holm_ffi.FfiThemeChartGeometry.CAPSULE
+        app.holm.theme.ThemeChartGeometry.HATCHED -> uniffi.holm_ffi.FfiThemeChartGeometry.HATCHED
+    },
+    elevationModel = when (elevationModel) {
+        app.holm.theme.ThemeElevationModel.AUTO -> uniffi.holm_ffi.FfiThemeElevationModel.AUTO
+        app.holm.theme.ThemeElevationModel.FLAT -> uniffi.holm_ffi.FfiThemeElevationModel.FLAT
+        app.holm.theme.ThemeElevationModel.SOFT_SHADOW -> uniffi.holm_ffi.FfiThemeElevationModel.SOFT_SHADOW
+        app.holm.theme.ThemeElevationModel.HARD_OFFSET -> uniffi.holm_ffi.FfiThemeElevationModel.HARD_OFFSET
+        app.holm.theme.ThemeElevationModel.FROSTED -> uniffi.holm_ffi.FfiThemeElevationModel.FROSTED
+        app.holm.theme.ThemeElevationModel.RECESSED -> uniffi.holm_ffi.FfiThemeElevationModel.RECESSED
     },
 )
 

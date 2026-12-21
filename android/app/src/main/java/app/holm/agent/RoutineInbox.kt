@@ -23,7 +23,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.PlaylistAddCheck
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -332,7 +332,7 @@ fun RoutineInboxSheet(
                                             onClick = { onConvertToTodo(run) },
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Outlined.PlaylistAddCheck,
+                                                imageVector = Icons.AutoMirrored.Outlined.FactCheck,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(15.dp),
                                             )

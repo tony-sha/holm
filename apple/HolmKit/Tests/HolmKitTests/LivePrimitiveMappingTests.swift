@@ -34,7 +34,8 @@ struct LivePrimitiveMappingTests {
                 tone: .positive
             ),
             childrenIndices: [],
-            diffStatus: nil
+            diffStatus: nil,
+            nodeStyle: nil
         )
 
         let mapped = LiveHolmEngineClient.mapFlatNode(ffi)
@@ -62,7 +63,7 @@ struct LivePrimitiveMappingTests {
                     label: nil, current: 9, target: 1, ratio: 9,
                     subtitle: nil, showPercentage: false, tone: nil
                 ),
-                childrenIndices: [], diffStatus: nil
+                childrenIndices: [], diffStatus: nil, nodeStyle: nil
             )
         )
         guard case let .progressBar(props) = overflow.kind else {
@@ -91,7 +92,8 @@ struct LivePrimitiveMappingTests {
                 ]
             ),
             childrenIndices: [],
-            diffStatus: nil
+            diffStatus: nil,
+            nodeStyle: nil
         )
 
         let mapped = LiveHolmEngineClient.mapFlatNode(ffi)
@@ -128,7 +130,8 @@ struct LivePrimitiveMappingTests {
                     points: []
                 ),
                 childrenIndices: [],
-                diffStatus: nil
+                diffStatus: nil,
+                nodeStyle: nil
             )
             let mapped = LiveHolmEngineClient.mapFlatNode(node)
             guard case let .chart(props) = mapped.kind else {

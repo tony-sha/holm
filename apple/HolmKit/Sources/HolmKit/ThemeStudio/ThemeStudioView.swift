@@ -10,6 +10,10 @@ public struct ThemeStudioView: View {
     private let onSave: @MainActor (HolmThemeSpec) async throws -> Void
     private let onCancel: @MainActor () -> Void
     private let onOpenThemePacks: (() -> Void)?
+    private let onSaveCover: (@MainActor (GeneratedIslandCover) async throws -> Void)?
+
+    @State private var generatedCover: GeneratedIslandCover?
+    @State private var coverStatusMessage: String?
 
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.dismiss) private var dismiss
@@ -18,12 +22,14 @@ public struct ThemeStudioView: View {
         islandName: String,
         initialTheme: HolmThemeSpec = .default,
         onOpenThemePacks: (() -> Void)? = nil,
+        onSaveCover: (@MainActor (GeneratedIslandCover) async throws -> Void)? = nil,
         onSave: @escaping @MainActor (HolmThemeSpec) async throws -> Void,
         onCancel: @escaping @MainActor () -> Void = {}
     ) {
         self.islandName = islandName
         self._store = State(initialValue: ThemeStudioStore(initial: initialTheme))
         self.onOpenThemePacks = onOpenThemePacks
+        self.onSaveCover = onSaveCover
         self.onSave = onSave
         self.onCancel = onCancel
     }
@@ -51,6 +57,7 @@ public struct ThemeStudioView: View {
                     livePreviewSection
                     styleGallerySection
                     tuningKnobsSection
+                    coverGeneratorSection
                     if let error = store.lastError {
                         Text(error)
                             .font(.caption)
@@ -481,6 +488,83 @@ public struct ThemeStudioView: View {
             .disabled(store.draft.style == .einkMono)
             .opacity(store.draft.style == .einkMono ? 0.45 : 1.0)
         }
+    }
+
+    private var coverGeneratorSection: some View {
+        let request = IslandCoverRequest(
+            title: islandName,
+            themeStyle: store.draft.style,
+            accentName: store.draft.accent ?? "blue"
+        )
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(isEnglish ? "Island Cover" : "小岛封面")
+                .font(.headline)
+            Text(
+                isEnglish
+                    ? "Create a clean, metadata-free cover locally. No records are ever shared."
+                    : "在本地生成干净无元数据的专属封面，绝不会上传任何记录内容。"
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            if let cover = generatedCover {
+                #if canImport(UIKit)
+                if let previewImg = UIImage(data: cover.thumbJpegBytes) {
+                    Image(uiImage: previewImg)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(height: 110)
+                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                #elseif canImport(AppKit)
+                if let previewImg = NSImage(data: cover.thumbJpegBytes) {
+                    Image(nsImage: previewImg)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(height: 110)
+                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                #endif
+            }
+
+            IslandCoverGeneratorControls(
+                request: request,
+                hasTier2ImageApi: false,
+                onGenerateProcedural: {
+                    let cover = LocalVisualGenerator.generateProceduralCover(request: request)
+                    generatedCover = cover
+                    coverStatusMessage = isEnglish ? "Offline cover ready." : "已生成离线专属封面。"
+                    if let onSaveCover {
+                        Task {
+                            try? await onSaveCover(cover)
+                        }
+                    }
+                },
+                onTier1ImageReady: { data in
+                    Task {
+                        let cover = await LocalVisualGenerator.generateCover(
+                            request: request,
+                            tier1ImageData: data
+                        )
+                        generatedCover = cover
+                        coverStatusMessage = isEnglish ? "Cover ready." : "封面已生成。"
+                        if let onSaveCover {
+                            try? await onSaveCover(cover)
+                        }
+                    }
+                }
+            )
+
+            if let coverStatusMessage {
+                Text(coverStatusMessage)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private func knobPickerRow<Content: View>(

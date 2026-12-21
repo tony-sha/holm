@@ -510,73 +510,93 @@ public struct ArenaNodeView: View {
             if let builder = HolmLivingPrimitiveDelegates.pebbleJarBuilder {
                 builder(props, onPebbleTap, context)
             } else {
-                HolmLivingPlaceholderCard(
-                    icon: "circle.hexagongrid.fill",
-                    title: props.title ?? (HolmKitL10n.isEnglish() ? "Pebble Jar" : "弹珠罐"),
-                    subtitle: props.overflowCount > 0 ? "+\(props.overflowCount)" : props.jarShape
+                PebbleJarView(
+                    props: props,
+                    accentColor: context.accentColor,
+                    onPebbleTap: onPebbleTap.map { binding in
+                        { @MainActor pebble in
+                            guard !context.isPreviewMode else { return }
+                            var args = binding.args
+                            args["record_id"] = .text(pebble.recordId)
+                            Task {
+                                await context.store.triggerAction(
+                                    ActionInvocation(actionId: binding.actionId, args: args, confirm: binding.confirm),
+                                    overrideViewId: context.viewId
+                                )
+                            }
+                        }
+                    }
                 )
             }
         case let .livingScene(props):
             if let builder = HolmLivingPrimitiveDelegates.livingSceneBuilder {
                 builder(props, context)
+            } else if props.sceneKind == "living_diorama" {
+                LivingDioramaView(
+                    props: props,
+                    state: LivingDioramaState(),
+                    accentColor: context.accentColor
+                )
             } else {
-                HolmLivingPlaceholderCard(
-                    icon: props.sceneKind == "living_diorama" ? "leaf.fill" : "drop.fill",
-                    title: props.title ?? (HolmKitL10n.isEnglish() ? "Living Scene" : "灵动场景"),
-                    subtitle: props.caption
+                LiveVectorView(
+                    props: props,
+                    preset: .liquidCup,
+                    value: 0.0,
+                    maxValue: 100.0,
+                    accentColor: context.accentColor
                 )
             }
         case let .creativeCanvas(props, onSaveSketch, onMoveItem):
             if let builder = HolmLivingPrimitiveDelegates.creativeCanvasBuilder {
                 builder(props, onSaveSketch, onMoveItem, context)
+            } else if props.canvasKind == "native_sketch" {
+                let cache = context.store.localMediaCache
+                let baseImage = props.baseAttachmentId.flatMap { cache?.loadFullImageData(attachmentId: $0) }
+                NativeSketchView(
+                    props: props,
+                    baseImageData: baseImage,
+                    accentColor: context.accentColor,
+                    onSave: onSaveSketch.map { binding in
+                        { @MainActor _ in
+                            guard !context.isPreviewMode else { return }
+                            Task {
+                                await context.store.triggerAction(
+                                    ActionInvocation(actionId: binding.actionId, args: binding.args, confirm: binding.confirm),
+                                    overrideViewId: context.viewId
+                                )
+                            }
+                        }
+                    }
+                )
             } else {
-                HolmLivingPlaceholderCard(
-                    icon: props.canvasKind == "native_sketch" ? "scribble.variable" : "rectangle.on.rectangle.angled",
-                    title: props.title ?? (HolmKitL10n.isEnglish() ? "Creative Canvas" : "创意画布"),
-                    subtitle: props.canvasKind
+                MoodboardView(
+                    props: props,
+                    accentColor: context.accentColor,
+                    onMoveItem: onMoveItem.map { binding in
+                        { @MainActor recordId, xNorm, yNorm in
+                            guard !context.isPreviewMode else { return }
+                            var args = binding.args
+                            args["record_id"] = .text(recordId)
+                            args["x"] = .float(xNorm)
+                            args["y"] = .float(yNorm)
+                            Task {
+                                await context.store.triggerAction(
+                                    ActionInvocation(actionId: binding.actionId, args: args, confirm: binding.confirm),
+                                    overrideViewId: context.viewId
+                                )
+                            }
+                        }
+                    }
                 )
             }
         }
     }
 }
 
-/// Clean delegation seam allowing the Integrator to wire WS-C's living primitive views
-/// (`PebbleJarView`, `LivingSceneView`, `CreativeCanvasView`) into `ArenaRenderer` in one step.
+/// Optional delegation seam allowing tests or host overrides to replace WS-C's default wired
+/// living primitive views (`PebbleJarView`, `LiveVectorView`, `LivingDioramaView`, `MoodboardView`, `NativeSketchView`).
 public enum HolmLivingPrimitiveDelegates {
     @MainActor public static var pebbleJarBuilder: ((PebbleJarProps, ActionInvocation?, RenderContext) -> AnyView)?
     @MainActor public static var livingSceneBuilder: ((LivingSceneProps, RenderContext) -> AnyView)?
     @MainActor public static var creativeCanvasBuilder: ((CreativeCanvasProps, ActionInvocation?, ActionInvocation?, RenderContext) -> AnyView)?
-}
-
-private struct HolmLivingPlaceholderCard: View {
-    let icon: String
-    let title: String
-    let subtitle: String?
-
-    @Environment(\.holmThemeSpec) private var themeSpec
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
-        HStack(spacing: DesignTokens.Spacing.sm) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(theme.accentColor)
-                .frame(width: 36, height: 36)
-                .background(theme.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: theme.radiusSM))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(.subheadline, design: theme.headingFontDesign, weight: .semibold))
-                    .foregroundStyle(theme.textPrimaryColor)
-                if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.system(.caption, design: theme.bodyFontDesign))
-                        .foregroundStyle(theme.textSecondaryColor)
-                }
-            }
-            Spacer()
-        }
-        .padding(theme.cardPadding)
-        .holmThemedCard(theme: theme, radius: theme.radiusMD)
-    }
 }

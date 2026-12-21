@@ -1674,8 +1674,14 @@ const PRIMITIVE_TYPES: &[&str] = &[
     "creative_canvas",
 ];
 
-/// Fixed alias table `(collapsed spelling, canonical type, implied chart_type)`.
-const PRIMITIVE_ALIASES: &[(&str, &str, Option<&str>)] = &[
+type PrimitiveAliasEntry = (
+    &'static str,
+    &'static str,
+    Option<(&'static str, &'static str)>,
+);
+
+/// Fixed alias table `(collapsed spelling, canonical type, implied field (key, value))`.
+const PRIMITIVE_ALIASES: &[PrimitiveAliasEntry] = &[
     ("progress", "progress_bar", None),
     ("progressindicator", "progress_bar", None),
     ("progressview", "progress_bar", None),
@@ -1683,11 +1689,15 @@ const PRIMITIVE_ALIASES: &[(&str, &str, Option<&str>)] = &[
     ("segmentedpicker", "segmented_control", None),
     ("segmentedtabs", "segmented_control", None),
     ("segment", "segmented_control", None),
-    ("barchart", "chart", Some("bar")),
-    ("linechart", "chart", Some("line")),
-    ("areachart", "chart", Some("area")),
-    ("piechart", "chart", Some("pie")),
-    ("horizontalbarchart", "chart", Some("horizontal_bar")),
+    ("barchart", "chart", Some(("chart_type", "bar"))),
+    ("linechart", "chart", Some(("chart_type", "line"))),
+    ("areachart", "chart", Some(("chart_type", "area"))),
+    ("piechart", "chart", Some(("chart_type", "pie"))),
+    (
+        "horizontalbarchart",
+        "chart",
+        Some(("chart_type", "horizontal_bar")),
+    ),
     ("stack", "v_stack", None),
     ("row", "h_stack", None),
     ("column", "v_stack", None),
@@ -1713,17 +1723,41 @@ const PRIMITIVE_ALIASES: &[(&str, &str, Option<&str>)] = &[
     ("gallery", "media_gallery", None),
     ("photogallery", "media_gallery", None),
     ("photos", "media_gallery", None),
-    ("bentogrid", "layout_frame", None),
-    ("tabs", "layout_frame", None),
-    ("carousel", "layout_frame", None),
-    ("viewlens", "layout_frame", None),
-    ("lollipopchart", "visual_plot", None),
-    ("bandchart", "visual_plot", None),
+    (
+        "bentogrid",
+        "layout_frame",
+        Some(("frame_kind", "bento_grid")),
+    ),
+    ("tabs", "layout_frame", Some(("frame_kind", "tabs"))),
+    ("carousel", "layout_frame", Some(("frame_kind", "carousel"))),
+    (
+        "viewlens",
+        "layout_frame",
+        Some(("frame_kind", "view_lens")),
+    ),
+    ("lollipopchart", "visual_plot", Some(("mark", "lollipop"))),
+    ("bandchart", "visual_plot", Some(("mark", "band"))),
     ("achievementjar", "pebble_jar", None),
-    ("livevector", "living_scene", None),
-    ("livingdiorama", "living_scene", None),
-    ("moodboard", "creative_canvas", None),
-    ("nativesketch", "creative_canvas", None),
+    (
+        "livevector",
+        "living_scene",
+        Some(("scene_kind", "live_vector")),
+    ),
+    (
+        "livingdiorama",
+        "living_scene",
+        Some(("scene_kind", "living_diorama")),
+    ),
+    (
+        "moodboard",
+        "creative_canvas",
+        Some(("canvas_kind", "moodboard")),
+    ),
+    (
+        "nativesketch",
+        "creative_canvas",
+        Some(("canvas_kind", "native_sketch")),
+    ),
 ];
 
 fn collapse(s: &str) -> String {
@@ -3516,7 +3550,9 @@ fn normalize_root_view_node(
     normalize_view_node_json(root_node, Some("page"), path, used_ids, counter, log);
 }
 
-fn canonical_primitive_type(raw: &str) -> Option<(&'static str, Option<&'static str>)> {
+fn canonical_primitive_type(
+    raw: &str,
+) -> Option<(&'static str, Option<(&'static str, &'static str)>)> {
     let collapsed = collapse(raw);
     if collapsed.is_empty() {
         return None;
@@ -3530,7 +3566,7 @@ fn canonical_primitive_type(raw: &str) -> Option<(&'static str, Option<&'static 
     PRIMITIVE_ALIASES
         .iter()
         .find(|(alias, _, _)| *alias == collapsed)
-        .map(|(_, canon, chart)| (*canon, *chart))
+        .map(|(_, canon, implied)| (*canon, *implied))
 }
 
 fn promote_segmented_options(map: &mut Map<String, Value>, path: &str, log: &mut RepairLog) {
@@ -3666,7 +3702,7 @@ fn normalize_view_node_json(
     };
 
     if let Some(type_str) = obj.get("type").and_then(Value::as_str).map(str::to_owned) {
-        if let Some((canon, implied_chart)) = canonical_primitive_type(&type_str) {
+        if let Some((canon, implied_field)) = canonical_primitive_type(&type_str) {
             if canon != type_str
                 && log.apply(
                     "alias_primitive_type",
@@ -3676,19 +3712,16 @@ fn normalize_view_node_json(
                 )
             {
                 obj.insert("type".to_string(), Value::String(canon.to_string()));
-                if let Some(chart_type) = implied_chart {
-                    if !obj.contains_key("chart_type")
+                if let Some((field_key, field_val)) = implied_field {
+                    if !obj.contains_key(field_key)
                         && log.apply(
                             "alias_primitive_type",
-                            &join_key(path, "chart_type"),
+                            &join_key(path, field_key),
                             "missing",
                             "canonical_enum_variant",
                         )
                     {
-                        obj.insert(
-                            "chart_type".to_string(),
-                            Value::String(chart_type.to_string()),
-                        );
+                        obj.insert(field_key.to_string(), Value::String(field_val.to_string()));
                     }
                 }
             }

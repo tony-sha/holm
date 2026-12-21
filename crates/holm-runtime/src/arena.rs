@@ -189,6 +189,8 @@ pub enum FlatNodeKind {
         subtitle: Option<String>,
         desktop_layout: Option<DesktopLayout>,
         toolbar_indices: Vec<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        archetype: Option<holm_ir::PageArchetype>,
     },
     Section {
         title: Option<String>,
@@ -467,6 +469,8 @@ pub struct FlatResolvedNode {
     pub children_indices: Vec<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diff_status: Option<DiffStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_style: Option<holm_ir::NodeStyle>,
 }
 
 /// Flat arena representation of a resolved view tree ready for UniFFI and SwiftUI/Compose rendering.
@@ -715,6 +719,7 @@ impl<'a> ArenaBuilder<'a> {
             },
             children_indices: Vec::new(),
             diff_status: self.diff_for(ir_node_id),
+            node_style: None,
         });
         idx
     }
@@ -843,6 +848,7 @@ impl<'a> ArenaBuilder<'a> {
         if let Some(placed) = self.nodes.get_mut(idx as usize) {
             if !matches!(placed.kind, FlatNodeKind::ErrorPlaceholder { .. }) {
                 placed.desktop_column = node.column;
+                placed.node_style = node.node_style.clone();
             }
         }
         idx
@@ -863,6 +869,7 @@ impl<'a> ArenaBuilder<'a> {
                 desktop_layout,
                 toolbar,
                 children,
+                archetype,
                 ..
             } => {
                 let Ok(res_title) = self.eval_tmpl(title, ctx) else {
@@ -901,6 +908,7 @@ impl<'a> ArenaBuilder<'a> {
                         subtitle: res_subtitle,
                         desktop_layout: *desktop_layout,
                         toolbar_indices,
+                        archetype: *archetype,
                     },
                     children_indices,
                 );
@@ -2837,6 +2845,7 @@ impl<'a> ArenaBuilder<'a> {
             kind,
             children_indices,
             diff_status: self.diff_for(ir_node_id),
+            node_style: None,
         });
         idx
     }

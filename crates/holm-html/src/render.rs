@@ -975,12 +975,14 @@ impl<'a> NodeCtx<'a> {
                 subtitle,
                 desktop_layout,
                 toolbar_indices,
+                archetype,
             } => {
-                let arch_cls = self
-                    .ir_node(&node.ir_node_id)
-                    .and_then(|n| match &n.kind {
-                        ViewNodeKind::Page { archetype, .. } => *archetype,
-                        _ => None,
+                let arch_cls = archetype
+                    .or_else(|| {
+                        self.ir_node(&node.ir_node_id).and_then(|n| match &n.kind {
+                            ViewNodeKind::Page { archetype, .. } => *archetype,
+                            _ => None,
+                        })
                     })
                     .map(|a| format!(" {}", crate::primitives_v10::page_archetype_class(a)))
                     .unwrap_or_default();

@@ -190,4 +190,17 @@
     <string name="layout_undo_action">撤回</string>
     <string name="external_assistant_title">外部助手接入</string>
     <string name="external_assistant_subtitle">通过本地 MCP 协议接入外部 AI 助手</string>
+
+    <!-- v0.6.0 Integrations -->
+    <string name="today_space_title">今日</string>
+    <string name="today_space_empty_hint">把常用小岛置顶到这里，一屏看完今天的动态。</string>
+    <string name="routine_inbox_title">简报箱</string>
+    <string name="routine_inbox_empty">暂时没有新简报</string>
+    <string name="routine_readonly_badge">只读安全</string>
+    <string name="mini_widget_pin_button">钉到首页</string>
+    <string name="cover_generator_title">小岛封面</string>
+    <string name="cover_generator_offline">生成离线专属封面</string>
+    <string name="pebble_jar_shake_hint">点按或摇一摇滚动弹珠</string>
+    <string name="sketch_save_button">保存涂鸦</string>
+    <string name="moodboard_drag_hint">拖动可微调</string>
 </resources>

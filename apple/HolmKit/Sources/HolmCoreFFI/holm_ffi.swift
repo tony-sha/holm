@@ -1043,6 +1043,13 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func parseSmartColumnMappingResponse(islandId: String, entity: String, llmRawResponse: String) throws  -> [String: String]
     
     /**
+     * Builds and Gate 1-4 validates a `pin_mini_widget` sandbox preview against live storage.
+     * Stores the pending `SandboxPreview` under the returned `preview_id` so the host can commit
+     * it via `confirm_agent_sandbox_preview(preview_id, now_ms)` or discard it.
+     */
+    func preparePinMiniWidget(islandId: String, payloadJson: String, nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiAgentToolOutput
+    
+    /**
      * Deterministically infer schema and return a Gate 1–4 validated preview (0 DB writes).
      */
     func previewDataToIsland(rawBytes: Data, format: FfiDropDataFormat, titleHint: String?, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiDataToIslandPreview
@@ -2495,6 +2502,22 @@ open func parseSmartColumnMappingResponse(islandId: String, entity: String, llmR
         FfiConverterString.lower(islandId),
         FfiConverterString.lower(entity),
         FfiConverterString.lower(llmRawResponse),$0
+    )
+})
+}
+    
+    /**
+     * Builds and Gate 1-4 validates a `pin_mini_widget` sandbox preview against live storage.
+     * Stores the pending `SandboxPreview` under the returned `preview_id` so the host can commit
+     * it via `confirm_agent_sandbox_preview(preview_id, now_ms)` or discard it.
+     */
+open func preparePinMiniWidget(islandId: String, payloadJson: String, nowMs: Int64, tzOffsetSecs: Int32)throws  -> FfiAgentToolOutput  {
+    return try  FfiConverterTypeFfiAgentToolOutput_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_prepare_pin_mini_widget(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterString.lower(payloadJson),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterInt32.lower(tzOffsetSecs),$0
     )
 })
 }
@@ -7973,16 +7996,18 @@ public struct FfiFlatResolvedNode {
     public var kind: FfiFlatNodeKind
     public var childrenIndices: [UInt32]
     public var diffStatus: FfiDiffStatus?
+    public var nodeStyle: FfiNodeStyle?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(irNodeId: String, renderId: String, desktopColumn: FfiDesktopColumn?, kind: FfiFlatNodeKind, childrenIndices: [UInt32], diffStatus: FfiDiffStatus?) {
+    public init(irNodeId: String, renderId: String, desktopColumn: FfiDesktopColumn?, kind: FfiFlatNodeKind, childrenIndices: [UInt32], diffStatus: FfiDiffStatus?, nodeStyle: FfiNodeStyle?) {
         self.irNodeId = irNodeId
         self.renderId = renderId
         self.desktopColumn = desktopColumn
         self.kind = kind
         self.childrenIndices = childrenIndices
         self.diffStatus = diffStatus
+        self.nodeStyle = nodeStyle
     }
 }
 
@@ -8011,6 +8036,9 @@ extension FfiFlatResolvedNode: Equatable, Hashable {
         if lhs.diffStatus != rhs.diffStatus {
             return false
         }
+        if lhs.nodeStyle != rhs.nodeStyle {
+            return false
+        }
         return true
     }
 
@@ -8021,6 +8049,7 @@ extension FfiFlatResolvedNode: Equatable, Hashable {
         hasher.combine(kind)
         hasher.combine(childrenIndices)
         hasher.combine(diffStatus)
+        hasher.combine(nodeStyle)
     }
 }
 
@@ -8038,7 +8067,8 @@ public struct FfiConverterTypeFfiFlatResolvedNode: FfiConverterRustBuffer {
                 desktopColumn: FfiConverterOptionTypeFfiDesktopColumn.read(from: &buf), 
                 kind: FfiConverterTypeFfiFlatNodeKind.read(from: &buf), 
                 childrenIndices: FfiConverterSequenceUInt32.read(from: &buf), 
-                diffStatus: FfiConverterOptionTypeFfiDiffStatus.read(from: &buf)
+                diffStatus: FfiConverterOptionTypeFfiDiffStatus.read(from: &buf), 
+                nodeStyle: FfiConverterOptionTypeFfiNodeStyle.read(from: &buf)
         )
     }
 
@@ -8049,6 +8079,7 @@ public struct FfiConverterTypeFfiFlatResolvedNode: FfiConverterRustBuffer {
         FfiConverterTypeFfiFlatNodeKind.write(value.kind, into: &buf)
         FfiConverterSequenceUInt32.write(value.childrenIndices, into: &buf)
         FfiConverterOptionTypeFfiDiffStatus.write(value.diffStatus, into: &buf)
+        FfiConverterOptionTypeFfiNodeStyle.write(value.nodeStyle, into: &buf)
     }
 }
 
@@ -8251,6 +8282,84 @@ public func FfiConverterTypeFfiForkIslandResult_lift(_ buf: RustBuffer) throws -
 #endif
 public func FfiConverterTypeFfiForkIslandResult_lower(_ value: FfiForkIslandResult) -> RustBuffer {
     return FfiConverterTypeFfiForkIslandResult.lower(value)
+}
+
+
+public struct FfiFrameTabSpec {
+    public var id: String
+    public var label: String
+    public var icon: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, label: String, icon: String?) {
+        self.id = id
+        self.label = label
+        self.icon = icon
+    }
+}
+
+#if compiler(>=6)
+extension FfiFrameTabSpec: Sendable {}
+#endif
+
+
+extension FfiFrameTabSpec: Equatable, Hashable {
+    public static func ==(lhs: FfiFrameTabSpec, rhs: FfiFrameTabSpec) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.label != rhs.label {
+            return false
+        }
+        if lhs.icon != rhs.icon {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(label)
+        hasher.combine(icon)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiFrameTabSpec: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiFrameTabSpec {
+        return
+            try FfiFrameTabSpec(
+                id: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                icon: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiFrameTabSpec, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterOptionString.write(value.icon, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiFrameTabSpec_lift(_ buf: RustBuffer) throws -> FfiFrameTabSpec {
+    return try FfiConverterTypeFfiFrameTabSpec.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiFrameTabSpec_lower(_ value: FfiFrameTabSpec) -> RustBuffer {
+    return FfiConverterTypeFfiFrameTabSpec.lower(value)
 }
 
 
@@ -11271,6 +11380,116 @@ public func FfiConverterTypeFfiMenuBarSnapshot_lower(_ value: FfiMenuBarSnapshot
 }
 
 
+public struct FfiNodeStyle {
+    public var surface: FfiNodeSurface
+    public var emphasis: FfiNodeEmphasis
+    public var shape: FfiNodeShape
+    public var span: FfiNodeSpan
+    public var rowSpan: UInt8?
+    public var pattern: FfiNodePattern
+    public var motion: FfiNodeMotion
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(surface: FfiNodeSurface, emphasis: FfiNodeEmphasis, shape: FfiNodeShape, span: FfiNodeSpan, rowSpan: UInt8?, pattern: FfiNodePattern, motion: FfiNodeMotion) {
+        self.surface = surface
+        self.emphasis = emphasis
+        self.shape = shape
+        self.span = span
+        self.rowSpan = rowSpan
+        self.pattern = pattern
+        self.motion = motion
+    }
+}
+
+#if compiler(>=6)
+extension FfiNodeStyle: Sendable {}
+#endif
+
+
+extension FfiNodeStyle: Equatable, Hashable {
+    public static func ==(lhs: FfiNodeStyle, rhs: FfiNodeStyle) -> Bool {
+        if lhs.surface != rhs.surface {
+            return false
+        }
+        if lhs.emphasis != rhs.emphasis {
+            return false
+        }
+        if lhs.shape != rhs.shape {
+            return false
+        }
+        if lhs.span != rhs.span {
+            return false
+        }
+        if lhs.rowSpan != rhs.rowSpan {
+            return false
+        }
+        if lhs.pattern != rhs.pattern {
+            return false
+        }
+        if lhs.motion != rhs.motion {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(surface)
+        hasher.combine(emphasis)
+        hasher.combine(shape)
+        hasher.combine(span)
+        hasher.combine(rowSpan)
+        hasher.combine(pattern)
+        hasher.combine(motion)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiNodeStyle: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiNodeStyle {
+        return
+            try FfiNodeStyle(
+                surface: FfiConverterTypeFfiNodeSurface.read(from: &buf), 
+                emphasis: FfiConverterTypeFfiNodeEmphasis.read(from: &buf), 
+                shape: FfiConverterTypeFfiNodeShape.read(from: &buf), 
+                span: FfiConverterTypeFfiNodeSpan.read(from: &buf), 
+                rowSpan: FfiConverterOptionUInt8.read(from: &buf), 
+                pattern: FfiConverterTypeFfiNodePattern.read(from: &buf), 
+                motion: FfiConverterTypeFfiNodeMotion.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiNodeStyle, into buf: inout [UInt8]) {
+        FfiConverterTypeFfiNodeSurface.write(value.surface, into: &buf)
+        FfiConverterTypeFfiNodeEmphasis.write(value.emphasis, into: &buf)
+        FfiConverterTypeFfiNodeShape.write(value.shape, into: &buf)
+        FfiConverterTypeFfiNodeSpan.write(value.span, into: &buf)
+        FfiConverterOptionUInt8.write(value.rowSpan, into: &buf)
+        FfiConverterTypeFfiNodePattern.write(value.pattern, into: &buf)
+        FfiConverterTypeFfiNodeMotion.write(value.motion, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodeStyle_lift(_ buf: RustBuffer) throws -> FfiNodeStyle {
+    return try FfiConverterTypeFfiNodeStyle.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodeStyle_lower(_ value: FfiNodeStyle) -> RustBuffer {
+    return FfiConverterTypeFfiNodeStyle.lower(value)
+}
+
+
 public struct FfiNormalizedModelItem {
     public var rawId: String
     public var displayName: String
@@ -12756,6 +12975,256 @@ public func FfiConverterTypeFfiResolvedArena_lower(_ value: FfiResolvedArena) ->
 }
 
 
+public struct FfiResolvedDioramaState {
+    public var dayPhase: String
+    public var weather: String
+    public var flourishLevel: UInt8
+    public var beaconLit: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(dayPhase: String, weather: String, flourishLevel: UInt8, beaconLit: Bool) {
+        self.dayPhase = dayPhase
+        self.weather = weather
+        self.flourishLevel = flourishLevel
+        self.beaconLit = beaconLit
+    }
+}
+
+#if compiler(>=6)
+extension FfiResolvedDioramaState: Sendable {}
+#endif
+
+
+extension FfiResolvedDioramaState: Equatable, Hashable {
+    public static func ==(lhs: FfiResolvedDioramaState, rhs: FfiResolvedDioramaState) -> Bool {
+        if lhs.dayPhase != rhs.dayPhase {
+            return false
+        }
+        if lhs.weather != rhs.weather {
+            return false
+        }
+        if lhs.flourishLevel != rhs.flourishLevel {
+            return false
+        }
+        if lhs.beaconLit != rhs.beaconLit {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(dayPhase)
+        hasher.combine(weather)
+        hasher.combine(flourishLevel)
+        hasher.combine(beaconLit)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiResolvedDioramaState: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiResolvedDioramaState {
+        return
+            try FfiResolvedDioramaState(
+                dayPhase: FfiConverterString.read(from: &buf), 
+                weather: FfiConverterString.read(from: &buf), 
+                flourishLevel: FfiConverterUInt8.read(from: &buf), 
+                beaconLit: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiResolvedDioramaState, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.dayPhase, into: &buf)
+        FfiConverterString.write(value.weather, into: &buf)
+        FfiConverterUInt8.write(value.flourishLevel, into: &buf)
+        FfiConverterBool.write(value.beaconLit, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiResolvedDioramaState_lift(_ buf: RustBuffer) throws -> FfiResolvedDioramaState {
+    return try FfiConverterTypeFfiResolvedDioramaState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiResolvedDioramaState_lower(_ value: FfiResolvedDioramaState) -> RustBuffer {
+    return FfiConverterTypeFfiResolvedDioramaState.lower(value)
+}
+
+
+public struct FfiResolvedLiveVectorFrame {
+    public var preset: FfiLiveVectorPreset
+    public var ratio: Double
+    public var stage: UInt8
+    public var tone: FfiTone
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(preset: FfiLiveVectorPreset, ratio: Double, stage: UInt8, tone: FfiTone) {
+        self.preset = preset
+        self.ratio = ratio
+        self.stage = stage
+        self.tone = tone
+    }
+}
+
+#if compiler(>=6)
+extension FfiResolvedLiveVectorFrame: Sendable {}
+#endif
+
+
+extension FfiResolvedLiveVectorFrame: Equatable, Hashable {
+    public static func ==(lhs: FfiResolvedLiveVectorFrame, rhs: FfiResolvedLiveVectorFrame) -> Bool {
+        if lhs.preset != rhs.preset {
+            return false
+        }
+        if lhs.ratio != rhs.ratio {
+            return false
+        }
+        if lhs.stage != rhs.stage {
+            return false
+        }
+        if lhs.tone != rhs.tone {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(preset)
+        hasher.combine(ratio)
+        hasher.combine(stage)
+        hasher.combine(tone)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiResolvedLiveVectorFrame: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiResolvedLiveVectorFrame {
+        return
+            try FfiResolvedLiveVectorFrame(
+                preset: FfiConverterTypeFfiLiveVectorPreset.read(from: &buf), 
+                ratio: FfiConverterDouble.read(from: &buf), 
+                stage: FfiConverterUInt8.read(from: &buf), 
+                tone: FfiConverterTypeFfiTone.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiResolvedLiveVectorFrame, into buf: inout [UInt8]) {
+        FfiConverterTypeFfiLiveVectorPreset.write(value.preset, into: &buf)
+        FfiConverterDouble.write(value.ratio, into: &buf)
+        FfiConverterUInt8.write(value.stage, into: &buf)
+        FfiConverterTypeFfiTone.write(value.tone, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiResolvedLiveVectorFrame_lift(_ buf: RustBuffer) throws -> FfiResolvedLiveVectorFrame {
+    return try FfiConverterTypeFfiResolvedLiveVectorFrame.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiResolvedLiveVectorFrame_lower(_ value: FfiResolvedLiveVectorFrame) -> RustBuffer {
+    return FfiConverterTypeFfiResolvedLiveVectorFrame.lower(value)
+}
+
+
+public struct FfiResolvedPlotAnnotation {
+    public var index: UInt32
+    public var label: String
+    public var tone: FfiTone
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(index: UInt32, label: String, tone: FfiTone) {
+        self.index = index
+        self.label = label
+        self.tone = tone
+    }
+}
+
+#if compiler(>=6)
+extension FfiResolvedPlotAnnotation: Sendable {}
+#endif
+
+
+extension FfiResolvedPlotAnnotation: Equatable, Hashable {
+    public static func ==(lhs: FfiResolvedPlotAnnotation, rhs: FfiResolvedPlotAnnotation) -> Bool {
+        if lhs.index != rhs.index {
+            return false
+        }
+        if lhs.label != rhs.label {
+            return false
+        }
+        if lhs.tone != rhs.tone {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(index)
+        hasher.combine(label)
+        hasher.combine(tone)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiResolvedPlotAnnotation: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiResolvedPlotAnnotation {
+        return
+            try FfiResolvedPlotAnnotation(
+                index: FfiConverterUInt32.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                tone: FfiConverterTypeFfiTone.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiResolvedPlotAnnotation, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.index, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterTypeFfiTone.write(value.tone, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiResolvedPlotAnnotation_lift(_ buf: RustBuffer) throws -> FfiResolvedPlotAnnotation {
+    return try FfiConverterTypeFfiResolvedPlotAnnotation.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiResolvedPlotAnnotation_lower(_ value: FfiResolvedPlotAnnotation) -> RustBuffer {
+    return FfiConverterTypeFfiResolvedPlotAnnotation.lower(value)
+}
+
+
 public struct FfiRevisionBranchInfo {
     public var branchRevId: String
     public var islandId: String
@@ -13309,6 +13778,116 @@ public func FfiConverterTypeFfiSegmentedOption_lift(_ buf: RustBuffer) throws ->
 #endif
 public func FfiConverterTypeFfiSegmentedOption_lower(_ value: FfiSegmentedOption) -> RustBuffer {
     return FfiConverterTypeFfiSegmentedOption.lower(value)
+}
+
+
+public struct FfiSettledPebble {
+    public var recordId: String
+    public var label: String
+    public var x: Double
+    public var y: Double
+    public var radius: Double
+    public var rotation: Double
+    public var tone: FfiTone
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(recordId: String, label: String, x: Double, y: Double, radius: Double, rotation: Double, tone: FfiTone) {
+        self.recordId = recordId
+        self.label = label
+        self.x = x
+        self.y = y
+        self.radius = radius
+        self.rotation = rotation
+        self.tone = tone
+    }
+}
+
+#if compiler(>=6)
+extension FfiSettledPebble: Sendable {}
+#endif
+
+
+extension FfiSettledPebble: Equatable, Hashable {
+    public static func ==(lhs: FfiSettledPebble, rhs: FfiSettledPebble) -> Bool {
+        if lhs.recordId != rhs.recordId {
+            return false
+        }
+        if lhs.label != rhs.label {
+            return false
+        }
+        if lhs.x != rhs.x {
+            return false
+        }
+        if lhs.y != rhs.y {
+            return false
+        }
+        if lhs.radius != rhs.radius {
+            return false
+        }
+        if lhs.rotation != rhs.rotation {
+            return false
+        }
+        if lhs.tone != rhs.tone {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(recordId)
+        hasher.combine(label)
+        hasher.combine(x)
+        hasher.combine(y)
+        hasher.combine(radius)
+        hasher.combine(rotation)
+        hasher.combine(tone)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiSettledPebble: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiSettledPebble {
+        return
+            try FfiSettledPebble(
+                recordId: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                x: FfiConverterDouble.read(from: &buf), 
+                y: FfiConverterDouble.read(from: &buf), 
+                radius: FfiConverterDouble.read(from: &buf), 
+                rotation: FfiConverterDouble.read(from: &buf), 
+                tone: FfiConverterTypeFfiTone.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiSettledPebble, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.recordId, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterDouble.write(value.x, into: &buf)
+        FfiConverterDouble.write(value.y, into: &buf)
+        FfiConverterDouble.write(value.radius, into: &buf)
+        FfiConverterDouble.write(value.rotation, into: &buf)
+        FfiConverterTypeFfiTone.write(value.tone, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiSettledPebble_lift(_ buf: RustBuffer) throws -> FfiSettledPebble {
+    return try FfiConverterTypeFfiSettledPebble.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiSettledPebble_lower(_ value: FfiSettledPebble) -> RustBuffer {
+    return FfiConverterTypeFfiSettledPebble.lower(value)
 }
 
 
@@ -14410,7 +14989,7 @@ public func FfiConverterTypeFfiThemePackValidationResult_lower(_ value: FfiTheme
 
 
 /**
- * Flat declarative ThemeSpec exported over UniFFI.
+ * Flat declarative ThemeSpec exported over UniFFI (including 4 v0.6.0 morphological tokens).
  */
 public struct FfiThemeSpec {
     public var style: FfiThemeStyle
@@ -14419,16 +14998,24 @@ public struct FfiThemeSpec {
     public var typography: FfiThemeTypography
     public var density: FfiThemeDensity
     public var banner: FfiThemeBanner
+    public var progressStyle: FfiThemeProgressStyle
+    public var dividerStyle: FfiThemeDividerStyle
+    public var chartGeometry: FfiThemeChartGeometry
+    public var elevationModel: FfiThemeElevationModel
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(style: FfiThemeStyle, accent: String?, surface: FfiThemeSurface, typography: FfiThemeTypography, density: FfiThemeDensity, banner: FfiThemeBanner) {
+    public init(style: FfiThemeStyle, accent: String?, surface: FfiThemeSurface, typography: FfiThemeTypography, density: FfiThemeDensity, banner: FfiThemeBanner, progressStyle: FfiThemeProgressStyle, dividerStyle: FfiThemeDividerStyle, chartGeometry: FfiThemeChartGeometry, elevationModel: FfiThemeElevationModel) {
         self.style = style
         self.accent = accent
         self.surface = surface
         self.typography = typography
         self.density = density
         self.banner = banner
+        self.progressStyle = progressStyle
+        self.dividerStyle = dividerStyle
+        self.chartGeometry = chartGeometry
+        self.elevationModel = elevationModel
     }
 }
 
@@ -14457,6 +15044,18 @@ extension FfiThemeSpec: Equatable, Hashable {
         if lhs.banner != rhs.banner {
             return false
         }
+        if lhs.progressStyle != rhs.progressStyle {
+            return false
+        }
+        if lhs.dividerStyle != rhs.dividerStyle {
+            return false
+        }
+        if lhs.chartGeometry != rhs.chartGeometry {
+            return false
+        }
+        if lhs.elevationModel != rhs.elevationModel {
+            return false
+        }
         return true
     }
 
@@ -14467,6 +15066,10 @@ extension FfiThemeSpec: Equatable, Hashable {
         hasher.combine(typography)
         hasher.combine(density)
         hasher.combine(banner)
+        hasher.combine(progressStyle)
+        hasher.combine(dividerStyle)
+        hasher.combine(chartGeometry)
+        hasher.combine(elevationModel)
     }
 }
 
@@ -14484,7 +15087,11 @@ public struct FfiConverterTypeFfiThemeSpec: FfiConverterRustBuffer {
                 surface: FfiConverterTypeFfiThemeSurface.read(from: &buf), 
                 typography: FfiConverterTypeFfiThemeTypography.read(from: &buf), 
                 density: FfiConverterTypeFfiThemeDensity.read(from: &buf), 
-                banner: FfiConverterTypeFfiThemeBanner.read(from: &buf)
+                banner: FfiConverterTypeFfiThemeBanner.read(from: &buf), 
+                progressStyle: FfiConverterTypeFfiThemeProgressStyle.read(from: &buf), 
+                dividerStyle: FfiConverterTypeFfiThemeDividerStyle.read(from: &buf), 
+                chartGeometry: FfiConverterTypeFfiThemeChartGeometry.read(from: &buf), 
+                elevationModel: FfiConverterTypeFfiThemeElevationModel.read(from: &buf)
         )
     }
 
@@ -14495,6 +15102,10 @@ public struct FfiConverterTypeFfiThemeSpec: FfiConverterRustBuffer {
         FfiConverterTypeFfiThemeTypography.write(value.typography, into: &buf)
         FfiConverterTypeFfiThemeDensity.write(value.density, into: &buf)
         FfiConverterTypeFfiThemeBanner.write(value.banner, into: &buf)
+        FfiConverterTypeFfiThemeProgressStyle.write(value.progressStyle, into: &buf)
+        FfiConverterTypeFfiThemeDividerStyle.write(value.dividerStyle, into: &buf)
+        FfiConverterTypeFfiThemeChartGeometry.write(value.chartGeometry, into: &buf)
+        FfiConverterTypeFfiThemeElevationModel.write(value.elevationModel, into: &buf)
     }
 }
 
@@ -15234,6 +15845,156 @@ public func FfiConverterTypeFfiUpsertAgentRoutineInput_lift(_ buf: RustBuffer) t
 #endif
 public func FfiConverterTypeFfiUpsertAgentRoutineInput_lower(_ value: FfiUpsertAgentRoutineInput) -> RustBuffer {
     return FfiConverterTypeFfiUpsertAgentRoutineInput.lower(value)
+}
+
+
+public struct FfiViewLensSpec {
+    public var id: String
+    public var label: String
+    public var icon: String?
+    public var mode: FfiViewLensMode
+    public var groupField: String?
+    public var xField: String?
+    public var yField: String?
+    public var coverField: String?
+    public var dateField: String?
+    public var title: String?
+    public var subtitle: String?
+    public var badge: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, label: String, icon: String?, mode: FfiViewLensMode, groupField: String?, xField: String?, yField: String?, coverField: String?, dateField: String?, title: String?, subtitle: String?, badge: String?) {
+        self.id = id
+        self.label = label
+        self.icon = icon
+        self.mode = mode
+        self.groupField = groupField
+        self.xField = xField
+        self.yField = yField
+        self.coverField = coverField
+        self.dateField = dateField
+        self.title = title
+        self.subtitle = subtitle
+        self.badge = badge
+    }
+}
+
+#if compiler(>=6)
+extension FfiViewLensSpec: Sendable {}
+#endif
+
+
+extension FfiViewLensSpec: Equatable, Hashable {
+    public static func ==(lhs: FfiViewLensSpec, rhs: FfiViewLensSpec) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.label != rhs.label {
+            return false
+        }
+        if lhs.icon != rhs.icon {
+            return false
+        }
+        if lhs.mode != rhs.mode {
+            return false
+        }
+        if lhs.groupField != rhs.groupField {
+            return false
+        }
+        if lhs.xField != rhs.xField {
+            return false
+        }
+        if lhs.yField != rhs.yField {
+            return false
+        }
+        if lhs.coverField != rhs.coverField {
+            return false
+        }
+        if lhs.dateField != rhs.dateField {
+            return false
+        }
+        if lhs.title != rhs.title {
+            return false
+        }
+        if lhs.subtitle != rhs.subtitle {
+            return false
+        }
+        if lhs.badge != rhs.badge {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(label)
+        hasher.combine(icon)
+        hasher.combine(mode)
+        hasher.combine(groupField)
+        hasher.combine(xField)
+        hasher.combine(yField)
+        hasher.combine(coverField)
+        hasher.combine(dateField)
+        hasher.combine(title)
+        hasher.combine(subtitle)
+        hasher.combine(badge)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiViewLensSpec: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiViewLensSpec {
+        return
+            try FfiViewLensSpec(
+                id: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                icon: FfiConverterOptionString.read(from: &buf), 
+                mode: FfiConverterTypeFfiViewLensMode.read(from: &buf), 
+                groupField: FfiConverterOptionString.read(from: &buf), 
+                xField: FfiConverterOptionString.read(from: &buf), 
+                yField: FfiConverterOptionString.read(from: &buf), 
+                coverField: FfiConverterOptionString.read(from: &buf), 
+                dateField: FfiConverterOptionString.read(from: &buf), 
+                title: FfiConverterOptionString.read(from: &buf), 
+                subtitle: FfiConverterOptionString.read(from: &buf), 
+                badge: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiViewLensSpec, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterOptionString.write(value.icon, into: &buf)
+        FfiConverterTypeFfiViewLensMode.write(value.mode, into: &buf)
+        FfiConverterOptionString.write(value.groupField, into: &buf)
+        FfiConverterOptionString.write(value.xField, into: &buf)
+        FfiConverterOptionString.write(value.yField, into: &buf)
+        FfiConverterOptionString.write(value.coverField, into: &buf)
+        FfiConverterOptionString.write(value.dateField, into: &buf)
+        FfiConverterOptionString.write(value.title, into: &buf)
+        FfiConverterOptionString.write(value.subtitle, into: &buf)
+        FfiConverterOptionString.write(value.badge, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiViewLensSpec_lift(_ buf: RustBuffer) throws -> FfiViewLensSpec {
+    return try FfiConverterTypeFfiViewLensSpec.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiViewLensSpec_lower(_ value: FfiViewLensSpec) -> RustBuffer {
+    return FfiConverterTypeFfiViewLensSpec.lower(value)
 }
 
 // Note that we don't yet support `indirect` for enums.
@@ -17210,7 +17971,7 @@ extension FfiFieldType: Equatable, Hashable {}
 
 public enum FfiFlatNodeKind {
     
-    case page(title: String, subtitle: String?, desktopLayout: FfiDesktopLayout?, toolbarIndices: [UInt32]
+    case page(title: String, subtitle: String?, desktopLayout: FfiDesktopLayout?, toolbarIndices: [UInt32], archetype: FfiPageArchetype?
     )
     case section(title: String?, subtitle: String?
     )
@@ -17275,13 +18036,13 @@ public enum FfiFlatNodeKind {
     )
     case tactileDial(field: String?, stateKey: String?, label: String, value: Double, min: Double, max: Double, step: Double, unit: String?, tone: FfiTone?, onChange: FfiActionBinding?
     )
-    case layoutFrame(frameKind: String, columns: UInt8?, stateKey: String?, data: String?, snap: Bool?
+    case layoutFrame(frameKind: String, columns: UInt8?, stateKey: String?, data: String?, tabs: [FfiFrameTabSpec], lenses: [FfiViewLensSpec], snap: Bool?
     )
-    case visualPlot(mark: String, title: String?, yLabel: String?, tone: FfiTone?, crossFilterKey: String?, points: [FfiChartPoint], onSelect: FfiActionBinding?
+    case visualPlot(mark: String, title: String?, yLabel: String?, tone: FfiTone?, crossFilterKey: String?, points: [FfiChartPoint], annotations: [FfiResolvedPlotAnnotation], onSelect: FfiActionBinding?
     )
-    case pebbleJar(title: String?, jarShape: String, shakeEnabled: Bool, overflowCount: UInt32, onPebbleTap: FfiActionBinding?
+    case pebbleJar(title: String?, jarShape: String, shakeEnabled: Bool, pebbles: [FfiSettledPebble], overflowCount: UInt32, onPebbleTap: FfiActionBinding?
     )
-    case livingScene(sceneKind: String, title: String?, caption: String?, tone: FfiTone?
+    case livingScene(sceneKind: String, vectorFrame: FfiResolvedLiveVectorFrame?, dioramaState: FfiResolvedDioramaState?, title: String?, caption: String?, tone: FfiTone?
     )
     case creativeCanvas(canvasKind: String, title: String?, baseAttachmentId: String?, onSaveSketch: FfiActionBinding?, onMoveItem: FfiActionBinding?
     )
@@ -17304,7 +18065,7 @@ public struct FfiConverterTypeFfiFlatNodeKind: FfiConverterRustBuffer {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
-        case 1: return .page(title: try FfiConverterString.read(from: &buf), subtitle: try FfiConverterOptionString.read(from: &buf), desktopLayout: try FfiConverterOptionTypeFfiDesktopLayout.read(from: &buf), toolbarIndices: try FfiConverterSequenceUInt32.read(from: &buf)
+        case 1: return .page(title: try FfiConverterString.read(from: &buf), subtitle: try FfiConverterOptionString.read(from: &buf), desktopLayout: try FfiConverterOptionTypeFfiDesktopLayout.read(from: &buf), toolbarIndices: try FfiConverterSequenceUInt32.read(from: &buf), archetype: try FfiConverterOptionTypeFfiPageArchetype.read(from: &buf)
         )
         
         case 2: return .section(title: try FfiConverterOptionString.read(from: &buf), subtitle: try FfiConverterOptionString.read(from: &buf)
@@ -17402,16 +18163,16 @@ public struct FfiConverterTypeFfiFlatNodeKind: FfiConverterRustBuffer {
         case 33: return .tactileDial(field: try FfiConverterOptionString.read(from: &buf), stateKey: try FfiConverterOptionString.read(from: &buf), label: try FfiConverterString.read(from: &buf), value: try FfiConverterDouble.read(from: &buf), min: try FfiConverterDouble.read(from: &buf), max: try FfiConverterDouble.read(from: &buf), step: try FfiConverterDouble.read(from: &buf), unit: try FfiConverterOptionString.read(from: &buf), tone: try FfiConverterOptionTypeFfiTone.read(from: &buf), onChange: try FfiConverterOptionTypeFfiActionBinding.read(from: &buf)
         )
         
-        case 34: return .layoutFrame(frameKind: try FfiConverterString.read(from: &buf), columns: try FfiConverterOptionUInt8.read(from: &buf), stateKey: try FfiConverterOptionString.read(from: &buf), data: try FfiConverterOptionString.read(from: &buf), snap: try FfiConverterOptionBool.read(from: &buf)
+        case 34: return .layoutFrame(frameKind: try FfiConverterString.read(from: &buf), columns: try FfiConverterOptionUInt8.read(from: &buf), stateKey: try FfiConverterOptionString.read(from: &buf), data: try FfiConverterOptionString.read(from: &buf), tabs: try FfiConverterSequenceTypeFfiFrameTabSpec.read(from: &buf), lenses: try FfiConverterSequenceTypeFfiViewLensSpec.read(from: &buf), snap: try FfiConverterOptionBool.read(from: &buf)
         )
         
-        case 35: return .visualPlot(mark: try FfiConverterString.read(from: &buf), title: try FfiConverterOptionString.read(from: &buf), yLabel: try FfiConverterOptionString.read(from: &buf), tone: try FfiConverterOptionTypeFfiTone.read(from: &buf), crossFilterKey: try FfiConverterOptionString.read(from: &buf), points: try FfiConverterSequenceTypeFfiChartPoint.read(from: &buf), onSelect: try FfiConverterOptionTypeFfiActionBinding.read(from: &buf)
+        case 35: return .visualPlot(mark: try FfiConverterString.read(from: &buf), title: try FfiConverterOptionString.read(from: &buf), yLabel: try FfiConverterOptionString.read(from: &buf), tone: try FfiConverterOptionTypeFfiTone.read(from: &buf), crossFilterKey: try FfiConverterOptionString.read(from: &buf), points: try FfiConverterSequenceTypeFfiChartPoint.read(from: &buf), annotations: try FfiConverterSequenceTypeFfiResolvedPlotAnnotation.read(from: &buf), onSelect: try FfiConverterOptionTypeFfiActionBinding.read(from: &buf)
         )
         
-        case 36: return .pebbleJar(title: try FfiConverterOptionString.read(from: &buf), jarShape: try FfiConverterString.read(from: &buf), shakeEnabled: try FfiConverterBool.read(from: &buf), overflowCount: try FfiConverterUInt32.read(from: &buf), onPebbleTap: try FfiConverterOptionTypeFfiActionBinding.read(from: &buf)
+        case 36: return .pebbleJar(title: try FfiConverterOptionString.read(from: &buf), jarShape: try FfiConverterString.read(from: &buf), shakeEnabled: try FfiConverterBool.read(from: &buf), pebbles: try FfiConverterSequenceTypeFfiSettledPebble.read(from: &buf), overflowCount: try FfiConverterUInt32.read(from: &buf), onPebbleTap: try FfiConverterOptionTypeFfiActionBinding.read(from: &buf)
         )
         
-        case 37: return .livingScene(sceneKind: try FfiConverterString.read(from: &buf), title: try FfiConverterOptionString.read(from: &buf), caption: try FfiConverterOptionString.read(from: &buf), tone: try FfiConverterOptionTypeFfiTone.read(from: &buf)
+        case 37: return .livingScene(sceneKind: try FfiConverterString.read(from: &buf), vectorFrame: try FfiConverterOptionTypeFfiResolvedLiveVectorFrame.read(from: &buf), dioramaState: try FfiConverterOptionTypeFfiResolvedDioramaState.read(from: &buf), title: try FfiConverterOptionString.read(from: &buf), caption: try FfiConverterOptionString.read(from: &buf), tone: try FfiConverterOptionTypeFfiTone.read(from: &buf)
         )
         
         case 38: return .creativeCanvas(canvasKind: try FfiConverterString.read(from: &buf), title: try FfiConverterOptionString.read(from: &buf), baseAttachmentId: try FfiConverterOptionString.read(from: &buf), onSaveSketch: try FfiConverterOptionTypeFfiActionBinding.read(from: &buf), onMoveItem: try FfiConverterOptionTypeFfiActionBinding.read(from: &buf)
@@ -17428,12 +18189,13 @@ public struct FfiConverterTypeFfiFlatNodeKind: FfiConverterRustBuffer {
         switch value {
         
         
-        case let .page(title,subtitle,desktopLayout,toolbarIndices):
+        case let .page(title,subtitle,desktopLayout,toolbarIndices,archetype):
             writeInt(&buf, Int32(1))
             FfiConverterString.write(title, into: &buf)
             FfiConverterOptionString.write(subtitle, into: &buf)
             FfiConverterOptionTypeFfiDesktopLayout.write(desktopLayout, into: &buf)
             FfiConverterSequenceUInt32.write(toolbarIndices, into: &buf)
+            FfiConverterOptionTypeFfiPageArchetype.write(archetype, into: &buf)
             
         
         case let .section(title,subtitle):
@@ -17713,16 +18475,18 @@ public struct FfiConverterTypeFfiFlatNodeKind: FfiConverterRustBuffer {
             FfiConverterOptionTypeFfiActionBinding.write(onChange, into: &buf)
             
         
-        case let .layoutFrame(frameKind,columns,stateKey,data,snap):
+        case let .layoutFrame(frameKind,columns,stateKey,data,tabs,lenses,snap):
             writeInt(&buf, Int32(34))
             FfiConverterString.write(frameKind, into: &buf)
             FfiConverterOptionUInt8.write(columns, into: &buf)
             FfiConverterOptionString.write(stateKey, into: &buf)
             FfiConverterOptionString.write(data, into: &buf)
+            FfiConverterSequenceTypeFfiFrameTabSpec.write(tabs, into: &buf)
+            FfiConverterSequenceTypeFfiViewLensSpec.write(lenses, into: &buf)
             FfiConverterOptionBool.write(snap, into: &buf)
             
         
-        case let .visualPlot(mark,title,yLabel,tone,crossFilterKey,points,onSelect):
+        case let .visualPlot(mark,title,yLabel,tone,crossFilterKey,points,annotations,onSelect):
             writeInt(&buf, Int32(35))
             FfiConverterString.write(mark, into: &buf)
             FfiConverterOptionString.write(title, into: &buf)
@@ -17730,21 +18494,25 @@ public struct FfiConverterTypeFfiFlatNodeKind: FfiConverterRustBuffer {
             FfiConverterOptionTypeFfiTone.write(tone, into: &buf)
             FfiConverterOptionString.write(crossFilterKey, into: &buf)
             FfiConverterSequenceTypeFfiChartPoint.write(points, into: &buf)
+            FfiConverterSequenceTypeFfiResolvedPlotAnnotation.write(annotations, into: &buf)
             FfiConverterOptionTypeFfiActionBinding.write(onSelect, into: &buf)
             
         
-        case let .pebbleJar(title,jarShape,shakeEnabled,overflowCount,onPebbleTap):
+        case let .pebbleJar(title,jarShape,shakeEnabled,pebbles,overflowCount,onPebbleTap):
             writeInt(&buf, Int32(36))
             FfiConverterOptionString.write(title, into: &buf)
             FfiConverterString.write(jarShape, into: &buf)
             FfiConverterBool.write(shakeEnabled, into: &buf)
+            FfiConverterSequenceTypeFfiSettledPebble.write(pebbles, into: &buf)
             FfiConverterUInt32.write(overflowCount, into: &buf)
             FfiConverterOptionTypeFfiActionBinding.write(onPebbleTap, into: &buf)
             
         
-        case let .livingScene(sceneKind,title,caption,tone):
+        case let .livingScene(sceneKind,vectorFrame,dioramaState,title,caption,tone):
             writeInt(&buf, Int32(37))
             FfiConverterString.write(sceneKind, into: &buf)
+            FfiConverterOptionTypeFfiResolvedLiveVectorFrame.write(vectorFrame, into: &buf)
+            FfiConverterOptionTypeFfiResolvedDioramaState.write(dioramaState, into: &buf)
             FfiConverterOptionString.write(title, into: &buf)
             FfiConverterOptionString.write(caption, into: &buf)
             FfiConverterOptionTypeFfiTone.write(tone, into: &buf)
@@ -18525,6 +19293,83 @@ extension FfiLayoutTweakKind: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum FfiLiveVectorPreset {
+    
+    case liquidCup
+    case sproutPot
+    case budgetOrb
+}
+
+
+#if compiler(>=6)
+extension FfiLiveVectorPreset: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiLiveVectorPreset: FfiConverterRustBuffer {
+    typealias SwiftType = FfiLiveVectorPreset
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiLiveVectorPreset {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .liquidCup
+        
+        case 2: return .sproutPot
+        
+        case 3: return .budgetOrb
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiLiveVectorPreset, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .liquidCup:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .sproutPot:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .budgetOrb:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiLiveVectorPreset_lift(_ buf: RustBuffer) throws -> FfiLiveVectorPreset {
+    return try FfiConverterTypeFfiLiveVectorPreset.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiLiveVectorPreset_lower(_ value: FfiLiveVectorPreset) -> RustBuffer {
+    return FfiConverterTypeFfiLiveVectorPreset.lower(value)
+}
+
+
+extension FfiLiveVectorPreset: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum FfiLlmErrorCategory {
     
     case missingCredentials
@@ -19063,6 +19908,552 @@ extension FfiNavigationInstruction: Equatable, Hashable {}
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiNodeEmphasis {
+    
+    case subtle
+    case `default`
+    case elevated
+    case hero
+}
+
+
+#if compiler(>=6)
+extension FfiNodeEmphasis: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiNodeEmphasis: FfiConverterRustBuffer {
+    typealias SwiftType = FfiNodeEmphasis
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiNodeEmphasis {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .subtle
+        
+        case 2: return .`default`
+        
+        case 3: return .elevated
+        
+        case 4: return .hero
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiNodeEmphasis, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .subtle:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .`default`:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .elevated:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .hero:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodeEmphasis_lift(_ buf: RustBuffer) throws -> FfiNodeEmphasis {
+    return try FfiConverterTypeFfiNodeEmphasis.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodeEmphasis_lower(_ value: FfiNodeEmphasis) -> RustBuffer {
+    return FfiConverterTypeFfiNodeEmphasis.lower(value)
+}
+
+
+extension FfiNodeEmphasis: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiNodeMotion {
+    
+    case none
+    case spring
+    case float
+    case pulse
+}
+
+
+#if compiler(>=6)
+extension FfiNodeMotion: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiNodeMotion: FfiConverterRustBuffer {
+    typealias SwiftType = FfiNodeMotion
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiNodeMotion {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .none
+        
+        case 2: return .spring
+        
+        case 3: return .float
+        
+        case 4: return .pulse
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiNodeMotion, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .none:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .spring:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .float:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .pulse:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodeMotion_lift(_ buf: RustBuffer) throws -> FfiNodeMotion {
+    return try FfiConverterTypeFfiNodeMotion.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodeMotion_lower(_ value: FfiNodeMotion) -> RustBuffer {
+    return FfiConverterTypeFfiNodeMotion.lower(value)
+}
+
+
+extension FfiNodeMotion: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiNodePattern {
+    
+    case none
+    case dots
+    case grid
+    case diagonal
+    case paperGrain
+    case linenWeave
+    case halftoneSoft
+    case terrazzoSubtle
+}
+
+
+#if compiler(>=6)
+extension FfiNodePattern: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiNodePattern: FfiConverterRustBuffer {
+    typealias SwiftType = FfiNodePattern
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiNodePattern {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .none
+        
+        case 2: return .dots
+        
+        case 3: return .grid
+        
+        case 4: return .diagonal
+        
+        case 5: return .paperGrain
+        
+        case 6: return .linenWeave
+        
+        case 7: return .halftoneSoft
+        
+        case 8: return .terrazzoSubtle
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiNodePattern, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .none:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .dots:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .grid:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .diagonal:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .paperGrain:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .linenWeave:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .halftoneSoft:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .terrazzoSubtle:
+            writeInt(&buf, Int32(8))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodePattern_lift(_ buf: RustBuffer) throws -> FfiNodePattern {
+    return try FfiConverterTypeFfiNodePattern.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodePattern_lower(_ value: FfiNodePattern) -> RustBuffer {
+    return FfiConverterTypeFfiNodePattern.lower(value)
+}
+
+
+extension FfiNodePattern: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiNodeShape {
+    
+    case themeDefault
+    case sharp
+    case rounded
+    case pill
+    case chamfer
+}
+
+
+#if compiler(>=6)
+extension FfiNodeShape: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiNodeShape: FfiConverterRustBuffer {
+    typealias SwiftType = FfiNodeShape
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiNodeShape {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .themeDefault
+        
+        case 2: return .sharp
+        
+        case 3: return .rounded
+        
+        case 4: return .pill
+        
+        case 5: return .chamfer
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiNodeShape, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .themeDefault:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .sharp:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .rounded:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .pill:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .chamfer:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodeShape_lift(_ buf: RustBuffer) throws -> FfiNodeShape {
+    return try FfiConverterTypeFfiNodeShape.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodeShape_lower(_ value: FfiNodeShape) -> RustBuffer {
+    return FfiConverterTypeFfiNodeShape.lower(value)
+}
+
+
+extension FfiNodeShape: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiNodeSpan {
+    
+    case one
+    case two
+    case full
+}
+
+
+#if compiler(>=6)
+extension FfiNodeSpan: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiNodeSpan: FfiConverterRustBuffer {
+    typealias SwiftType = FfiNodeSpan
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiNodeSpan {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .one
+        
+        case 2: return .two
+        
+        case 3: return .full
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiNodeSpan, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .one:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .two:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .full:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodeSpan_lift(_ buf: RustBuffer) throws -> FfiNodeSpan {
+    return try FfiConverterTypeFfiNodeSpan.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodeSpan_lower(_ value: FfiNodeSpan) -> RustBuffer {
+    return FfiConverterTypeFfiNodeSpan.lower(value)
+}
+
+
+extension FfiNodeSpan: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiNodeSurface {
+    
+    case inherit
+    case card
+    case tinted
+    case translucent
+    case outlined
+    case inverted
+}
+
+
+#if compiler(>=6)
+extension FfiNodeSurface: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiNodeSurface: FfiConverterRustBuffer {
+    typealias SwiftType = FfiNodeSurface
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiNodeSurface {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .inherit
+        
+        case 2: return .card
+        
+        case 3: return .tinted
+        
+        case 4: return .translucent
+        
+        case 5: return .outlined
+        
+        case 6: return .inverted
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiNodeSurface, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .inherit:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .card:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .tinted:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .translucent:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .outlined:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .inverted:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodeSurface_lift(_ buf: RustBuffer) throws -> FfiNodeSurface {
+    return try FfiConverterTypeFfiNodeSurface.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodeSurface_lower(_ value: FfiNodeSurface) -> RustBuffer {
+    return FfiConverterTypeFfiNodeSurface.lower(value)
+}
+
+
+extension FfiNodeSurface: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
  * Memory category mirrored for offline candidate suggestions.
  */
@@ -19135,6 +20526,100 @@ public func FfiConverterTypeFfiOfflineMemoryCategory_lower(_ value: FfiOfflineMe
 
 
 extension FfiOfflineMemoryCategory: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Flat macro layout archetype for `Page` exported across UniFFI.
+ */
+
+public enum FfiPageArchetype {
+    
+    case heroCockpit
+    case editorialMagazine
+    case artifactCard
+    case journeyPath
+    case workbenchSplit
+}
+
+
+#if compiler(>=6)
+extension FfiPageArchetype: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiPageArchetype: FfiConverterRustBuffer {
+    typealias SwiftType = FfiPageArchetype
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiPageArchetype {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .heroCockpit
+        
+        case 2: return .editorialMagazine
+        
+        case 3: return .artifactCard
+        
+        case 4: return .journeyPath
+        
+        case 5: return .workbenchSplit
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiPageArchetype, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .heroCockpit:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .editorialMagazine:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .artifactCard:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .journeyPath:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .workbenchSplit:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiPageArchetype_lift(_ buf: RustBuffer) throws -> FfiPageArchetype {
+    return try FfiConverterTypeFfiPageArchetype.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiPageArchetype_lower(_ value: FfiPageArchetype) -> RustBuffer {
+    return FfiConverterTypeFfiPageArchetype.lower(value)
+}
+
+
+extension FfiPageArchetype: Equatable, Hashable {}
 
 
 
@@ -20615,6 +22100,104 @@ extension FfiThemeBanner: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum FfiThemeChartGeometry {
+    
+    case auto
+    case smooth
+    case crisp
+    case stepped
+    case capsule
+    case hatched
+}
+
+
+#if compiler(>=6)
+extension FfiThemeChartGeometry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiThemeChartGeometry: FfiConverterRustBuffer {
+    typealias SwiftType = FfiThemeChartGeometry
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiThemeChartGeometry {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .auto
+        
+        case 2: return .smooth
+        
+        case 3: return .crisp
+        
+        case 4: return .stepped
+        
+        case 5: return .capsule
+        
+        case 6: return .hatched
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiThemeChartGeometry, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .auto:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .smooth:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .crisp:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .stepped:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .capsule:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .hatched:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiThemeChartGeometry_lift(_ buf: RustBuffer) throws -> FfiThemeChartGeometry {
+    return try FfiConverterTypeFfiThemeChartGeometry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiThemeChartGeometry_lower(_ value: FfiThemeChartGeometry) -> RustBuffer {
+    return FfiConverterTypeFfiThemeChartGeometry.lower(value)
+}
+
+
+extension FfiThemeChartGeometry: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum FfiThemeDensity {
     
     case comfortable
@@ -20676,6 +22259,300 @@ public func FfiConverterTypeFfiThemeDensity_lower(_ value: FfiThemeDensity) -> R
 
 
 extension FfiThemeDensity: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiThemeDividerStyle {
+    
+    case auto
+    case hairline
+    case dashed
+    case doubleRule
+    case dotted
+    case spacer
+}
+
+
+#if compiler(>=6)
+extension FfiThemeDividerStyle: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiThemeDividerStyle: FfiConverterRustBuffer {
+    typealias SwiftType = FfiThemeDividerStyle
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiThemeDividerStyle {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .auto
+        
+        case 2: return .hairline
+        
+        case 3: return .dashed
+        
+        case 4: return .doubleRule
+        
+        case 5: return .dotted
+        
+        case 6: return .spacer
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiThemeDividerStyle, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .auto:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .hairline:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .dashed:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .doubleRule:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .dotted:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .spacer:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiThemeDividerStyle_lift(_ buf: RustBuffer) throws -> FfiThemeDividerStyle {
+    return try FfiConverterTypeFfiThemeDividerStyle.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiThemeDividerStyle_lower(_ value: FfiThemeDividerStyle) -> RustBuffer {
+    return FfiConverterTypeFfiThemeDividerStyle.lower(value)
+}
+
+
+extension FfiThemeDividerStyle: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiThemeElevationModel {
+    
+    case auto
+    case flat
+    case softShadow
+    case hardOffset
+    case frosted
+    case recessed
+}
+
+
+#if compiler(>=6)
+extension FfiThemeElevationModel: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiThemeElevationModel: FfiConverterRustBuffer {
+    typealias SwiftType = FfiThemeElevationModel
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiThemeElevationModel {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .auto
+        
+        case 2: return .flat
+        
+        case 3: return .softShadow
+        
+        case 4: return .hardOffset
+        
+        case 5: return .frosted
+        
+        case 6: return .recessed
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiThemeElevationModel, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .auto:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .flat:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .softShadow:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .hardOffset:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .frosted:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .recessed:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiThemeElevationModel_lift(_ buf: RustBuffer) throws -> FfiThemeElevationModel {
+    return try FfiConverterTypeFfiThemeElevationModel.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiThemeElevationModel_lower(_ value: FfiThemeElevationModel) -> RustBuffer {
+    return FfiConverterTypeFfiThemeElevationModel.lower(value)
+}
+
+
+extension FfiThemeElevationModel: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiThemeProgressStyle {
+    
+    case auto
+    case barRounded
+    case barSharp
+    case segmented
+    case ticks
+    case inkBrush
+}
+
+
+#if compiler(>=6)
+extension FfiThemeProgressStyle: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiThemeProgressStyle: FfiConverterRustBuffer {
+    typealias SwiftType = FfiThemeProgressStyle
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiThemeProgressStyle {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .auto
+        
+        case 2: return .barRounded
+        
+        case 3: return .barSharp
+        
+        case 4: return .segmented
+        
+        case 5: return .ticks
+        
+        case 6: return .inkBrush
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiThemeProgressStyle, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .auto:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .barRounded:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .barSharp:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .segmented:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .ticks:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .inkBrush:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiThemeProgressStyle_lift(_ buf: RustBuffer) throws -> FfiThemeProgressStyle {
+    return try FfiConverterTypeFfiThemeProgressStyle.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiThemeProgressStyle_lower(_ value: FfiThemeProgressStyle) -> RustBuffer {
+    return FfiConverterTypeFfiThemeProgressStyle.lower(value)
+}
+
+
+extension FfiThemeProgressStyle: Equatable, Hashable {}
 
 
 
@@ -21364,6 +23241,97 @@ extension FfiTransportErrorKind: Equatable, Hashable {}
 
 
 
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiViewLensMode {
+    
+    case kanban
+    case quadrant
+    case shelf
+    case timeline
+    case list
+}
+
+
+#if compiler(>=6)
+extension FfiViewLensMode: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiViewLensMode: FfiConverterRustBuffer {
+    typealias SwiftType = FfiViewLensMode
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiViewLensMode {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .kanban
+        
+        case 2: return .quadrant
+        
+        case 3: return .shelf
+        
+        case 4: return .timeline
+        
+        case 5: return .list
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiViewLensMode, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .kanban:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .quadrant:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .shelf:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .timeline:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .list:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiViewLensMode_lift(_ buf: RustBuffer) throws -> FfiViewLensMode {
+    return try FfiConverterTypeFfiViewLensMode.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiViewLensMode_lower(_ value: FfiViewLensMode) -> RustBuffer {
+    return FfiConverterTypeFfiViewLensMode.lower(value)
+}
+
+
+extension FfiViewLensMode: Equatable, Hashable {}
+
+
+
+
+
+
 
 /**
  * Flat error type exposed across UniFFI to Swift / Kotlin.
@@ -21818,6 +23786,30 @@ fileprivate struct FfiConverterOptionTypeFfiMediaReadResult: FfiConverterRustBuf
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeFfiNodeStyle: FfiConverterRustBuffer {
+    typealias SwiftType = FfiNodeStyle?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFfiNodeStyle.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFfiNodeStyle.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeFfiResolvedArena: FfiConverterRustBuffer {
     typealias SwiftType = FfiResolvedArena?
 
@@ -21834,6 +23826,54 @@ fileprivate struct FfiConverterOptionTypeFfiResolvedArena: FfiConverterRustBuffe
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeFfiResolvedArena.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeFfiResolvedDioramaState: FfiConverterRustBuffer {
+    typealias SwiftType = FfiResolvedDioramaState?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFfiResolvedDioramaState.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFfiResolvedDioramaState.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeFfiResolvedLiveVectorFrame: FfiConverterRustBuffer {
+    typealias SwiftType = FfiResolvedLiveVectorFrame?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFfiResolvedLiveVectorFrame.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFfiResolvedLiveVectorFrame.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -22002,6 +24042,30 @@ fileprivate struct FfiConverterOptionTypeFfiFieldType: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeFfiFieldType.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeFfiPageArchetype: FfiConverterRustBuffer {
+    typealias SwiftType = FfiPageArchetype?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFfiPageArchetype.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFfiPageArchetype.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -22804,6 +24868,31 @@ fileprivate struct FfiConverterSequenceTypeFfiFlatResolvedNode: FfiConverterRust
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiFrameTabSpec: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiFrameTabSpec]
+
+    public static func write(_ value: [FfiFrameTabSpec], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiFrameTabSpec.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiFrameTabSpec] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiFrameTabSpec]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiFrameTabSpec.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiGalleryTemplateInfo: FfiConverterRustBuffer {
     typealias SwiftType = [FfiGalleryTemplateInfo]
 
@@ -23404,6 +25493,31 @@ fileprivate struct FfiConverterSequenceTypeFfiRemoteSyncBlob: FfiConverterRustBu
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiResolvedPlotAnnotation: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiResolvedPlotAnnotation]
+
+    public static func write(_ value: [FfiResolvedPlotAnnotation], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiResolvedPlotAnnotation.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiResolvedPlotAnnotation] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiResolvedPlotAnnotation]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiResolvedPlotAnnotation.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiRevisionBranchInfo: FfiConverterRustBuffer {
     typealias SwiftType = [FfiRevisionBranchInfo]
 
@@ -23521,6 +25635,31 @@ fileprivate struct FfiConverterSequenceTypeFfiSegmentedOption: FfiConverterRustB
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeFfiSegmentedOption.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiSettledPebble: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiSettledPebble]
+
+    public static func write(_ value: [FfiSettledPebble], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiSettledPebble.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiSettledPebble] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiSettledPebble]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiSettledPebble.read(from: &buf))
         }
         return seq
     }
@@ -23746,6 +25885,31 @@ fileprivate struct FfiConverterSequenceTypeFfiUnsupportedAlternative: FfiConvert
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeFfiUnsupportedAlternative.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiViewLensSpec: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiViewLensSpec]
+
+    public static func write(_ value: [FfiViewLensSpec], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiViewLensSpec.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiViewLensSpec] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiViewLensSpec]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiViewLensSpec.read(from: &buf))
         }
         return seq
     }
@@ -24432,6 +26596,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_parse_smart_column_mapping_response() != 40703) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_prepare_pin_mini_widget() != 34949) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_preview_data_to_island() != 51096) {

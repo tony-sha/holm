@@ -5,7 +5,8 @@
 
 use holm_agent_bridge::theme_normalize::CURATED_THEME_ACCENTS;
 use holm_ir::{
-    IslandIr, ThemeBanner, ThemeDensity, ThemeSpec, ThemeStyle, ThemeSurface, ThemeTypography,
+    IslandIr, ThemeBanner, ThemeChartGeometry, ThemeDensity, ThemeDividerStyle,
+    ThemeElevationModel, ThemeProgressStyle, ThemeSpec, ThemeStyle, ThemeSurface, ThemeTypography,
 };
 
 use crate::{current_unix_ms, FfiRevisionInfo, HolmEngine, HolmFfiError};
@@ -187,7 +188,155 @@ impl From<FfiThemeBanner> for ThemeBanner {
     }
 }
 
-/// Flat declarative ThemeSpec exported over UniFFI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, uniffi::Enum)]
+pub enum FfiThemeProgressStyle {
+    #[default]
+    Auto,
+    BarRounded,
+    BarSharp,
+    Segmented,
+    Ticks,
+    InkBrush,
+}
+
+impl From<ThemeProgressStyle> for FfiThemeProgressStyle {
+    fn from(v: ThemeProgressStyle) -> Self {
+        match v {
+            ThemeProgressStyle::Auto => Self::Auto,
+            ThemeProgressStyle::BarRounded => Self::BarRounded,
+            ThemeProgressStyle::BarSharp => Self::BarSharp,
+            ThemeProgressStyle::Segmented => Self::Segmented,
+            ThemeProgressStyle::Ticks => Self::Ticks,
+            ThemeProgressStyle::InkBrush => Self::InkBrush,
+        }
+    }
+}
+
+impl From<FfiThemeProgressStyle> for ThemeProgressStyle {
+    fn from(v: FfiThemeProgressStyle) -> Self {
+        match v {
+            FfiThemeProgressStyle::Auto => Self::Auto,
+            FfiThemeProgressStyle::BarRounded => Self::BarRounded,
+            FfiThemeProgressStyle::BarSharp => Self::BarSharp,
+            FfiThemeProgressStyle::Segmented => Self::Segmented,
+            FfiThemeProgressStyle::Ticks => Self::Ticks,
+            FfiThemeProgressStyle::InkBrush => Self::InkBrush,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, uniffi::Enum)]
+pub enum FfiThemeDividerStyle {
+    #[default]
+    Auto,
+    Hairline,
+    Dashed,
+    DoubleRule,
+    Dotted,
+    Spacer,
+}
+
+impl From<ThemeDividerStyle> for FfiThemeDividerStyle {
+    fn from(v: ThemeDividerStyle) -> Self {
+        match v {
+            ThemeDividerStyle::Auto => Self::Auto,
+            ThemeDividerStyle::Hairline => Self::Hairline,
+            ThemeDividerStyle::Dashed => Self::Dashed,
+            ThemeDividerStyle::DoubleRule => Self::DoubleRule,
+            ThemeDividerStyle::Dotted => Self::Dotted,
+            ThemeDividerStyle::Spacer => Self::Spacer,
+        }
+    }
+}
+
+impl From<FfiThemeDividerStyle> for ThemeDividerStyle {
+    fn from(v: FfiThemeDividerStyle) -> Self {
+        match v {
+            FfiThemeDividerStyle::Auto => Self::Auto,
+            FfiThemeDividerStyle::Hairline => Self::Hairline,
+            FfiThemeDividerStyle::Dashed => Self::Dashed,
+            FfiThemeDividerStyle::DoubleRule => Self::DoubleRule,
+            FfiThemeDividerStyle::Dotted => Self::Dotted,
+            FfiThemeDividerStyle::Spacer => Self::Spacer,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, uniffi::Enum)]
+pub enum FfiThemeChartGeometry {
+    #[default]
+    Auto,
+    Smooth,
+    Crisp,
+    Stepped,
+    Capsule,
+    Hatched,
+}
+
+impl From<ThemeChartGeometry> for FfiThemeChartGeometry {
+    fn from(v: ThemeChartGeometry) -> Self {
+        match v {
+            ThemeChartGeometry::Auto => Self::Auto,
+            ThemeChartGeometry::Smooth => Self::Smooth,
+            ThemeChartGeometry::Crisp => Self::Crisp,
+            ThemeChartGeometry::Stepped => Self::Stepped,
+            ThemeChartGeometry::Capsule => Self::Capsule,
+            ThemeChartGeometry::Hatched => Self::Hatched,
+        }
+    }
+}
+
+impl From<FfiThemeChartGeometry> for ThemeChartGeometry {
+    fn from(v: FfiThemeChartGeometry) -> Self {
+        match v {
+            FfiThemeChartGeometry::Auto => Self::Auto,
+            FfiThemeChartGeometry::Smooth => Self::Smooth,
+            FfiThemeChartGeometry::Crisp => Self::Crisp,
+            FfiThemeChartGeometry::Stepped => Self::Stepped,
+            FfiThemeChartGeometry::Capsule => Self::Capsule,
+            FfiThemeChartGeometry::Hatched => Self::Hatched,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, uniffi::Enum)]
+pub enum FfiThemeElevationModel {
+    #[default]
+    Auto,
+    Flat,
+    SoftShadow,
+    HardOffset,
+    Frosted,
+    Recessed,
+}
+
+impl From<ThemeElevationModel> for FfiThemeElevationModel {
+    fn from(v: ThemeElevationModel) -> Self {
+        match v {
+            ThemeElevationModel::Auto => Self::Auto,
+            ThemeElevationModel::Flat => Self::Flat,
+            ThemeElevationModel::SoftShadow => Self::SoftShadow,
+            ThemeElevationModel::HardOffset => Self::HardOffset,
+            ThemeElevationModel::Frosted => Self::Frosted,
+            ThemeElevationModel::Recessed => Self::Recessed,
+        }
+    }
+}
+
+impl From<FfiThemeElevationModel> for ThemeElevationModel {
+    fn from(v: FfiThemeElevationModel) -> Self {
+        match v {
+            FfiThemeElevationModel::Auto => Self::Auto,
+            FfiThemeElevationModel::Flat => Self::Flat,
+            FfiThemeElevationModel::SoftShadow => Self::SoftShadow,
+            FfiThemeElevationModel::HardOffset => Self::HardOffset,
+            FfiThemeElevationModel::Frosted => Self::Frosted,
+            FfiThemeElevationModel::Recessed => Self::Recessed,
+        }
+    }
+}
+
+/// Flat declarative ThemeSpec exported over UniFFI (including 4 v0.6.0 morphological tokens).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiThemeSpec {
     pub style: FfiThemeStyle,
@@ -196,6 +345,10 @@ pub struct FfiThemeSpec {
     pub typography: FfiThemeTypography,
     pub density: FfiThemeDensity,
     pub banner: FfiThemeBanner,
+    pub progress_style: FfiThemeProgressStyle,
+    pub divider_style: FfiThemeDividerStyle,
+    pub chart_geometry: FfiThemeChartGeometry,
+    pub elevation_model: FfiThemeElevationModel,
 }
 
 impl From<ThemeSpec> for FfiThemeSpec {
@@ -207,6 +360,10 @@ impl From<ThemeSpec> for FfiThemeSpec {
             typography: v.typography.into(),
             density: v.density.into(),
             banner: v.banner.into(),
+            progress_style: v.progress_style.into(),
+            divider_style: v.divider_style.into(),
+            chart_geometry: v.chart_geometry.into(),
+            elevation_model: v.elevation_model.into(),
         }
     }
 }
@@ -221,10 +378,10 @@ impl From<FfiThemeSpec> for ThemeSpec {
             density: v.density.into(),
             banner: v.banner.into(),
             pack_palette: None,
-            chart_geometry: Default::default(),
-            divider_style: Default::default(),
-            elevation_model: Default::default(),
-            progress_style: Default::default(),
+            progress_style: v.progress_style.into(),
+            divider_style: v.divider_style.into(),
+            chart_geometry: v.chart_geometry.into(),
+            elevation_model: v.elevation_model.into(),
         }
     }
 }
@@ -318,6 +475,10 @@ mod tests {
                     typography: FfiThemeTypography::Serif,
                     density: FfiThemeDensity::Compact,
                     banner: FfiThemeBanner::Horizon,
+                    progress_style: FfiThemeProgressStyle::InkBrush,
+                    divider_style: FfiThemeDividerStyle::DoubleRule,
+                    chart_geometry: FfiThemeChartGeometry::Smooth,
+                    elevation_model: FfiThemeElevationModel::SoftShadow,
                 },
                 1_797_818_400_000,
             )
@@ -333,6 +494,10 @@ mod tests {
         assert_eq!(loaded.typography, FfiThemeTypography::Serif);
         assert_eq!(loaded.density, FfiThemeDensity::Compact);
         assert_eq!(loaded.banner, FfiThemeBanner::Horizon);
+        assert_eq!(loaded.progress_style, FfiThemeProgressStyle::InkBrush);
+        assert_eq!(loaded.divider_style, FfiThemeDividerStyle::DoubleRule);
+        assert_eq!(loaded.chart_geometry, FfiThemeChartGeometry::Smooth);
+        assert_eq!(loaded.elevation_model, FfiThemeElevationModel::SoftShadow);
 
         // Reject arbitrary hex / CSS injection.
         assert!(engine
@@ -345,6 +510,10 @@ mod tests {
                     typography: FfiThemeTypography::Auto,
                     density: FfiThemeDensity::Comfortable,
                     banner: FfiThemeBanner::None,
+                    progress_style: FfiThemeProgressStyle::Auto,
+                    divider_style: FfiThemeDividerStyle::Auto,
+                    chart_geometry: FfiThemeChartGeometry::Auto,
+                    elevation_model: FfiThemeElevationModel::Auto,
                 },
                 1_797_818_401_000,
             )
@@ -361,6 +530,10 @@ mod tests {
                     typography: FfiThemeTypography::Mono,
                     density: FfiThemeDensity::Comfortable,
                     banner: FfiThemeBanner::Dots,
+                    progress_style: FfiThemeProgressStyle::Auto,
+                    divider_style: FfiThemeDividerStyle::Auto,
+                    chart_geometry: FfiThemeChartGeometry::Auto,
+                    elevation_model: FfiThemeElevationModel::Auto,
                 },
                 1_797_818_402_000,
             )

@@ -2,7 +2,7 @@
 <html lang="zh-Hans" class="theme-eink-mono surface-flat typo-mono density-comfortable banner-none">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-hbZjWDceAwFFyQxPsIK2b+0W6rvPTmMU+U2Kta6kLBE='; img-src data:; base-uri 'none'; form-action 'none';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-C8vOLdVpmxZ+DzDV6FBtnjsLpAjp4PSWNMknnVUWZpo='; img-src data:; base-uri 'none'; form-action 'none';">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="Holm Offline HTML Exporter">
 <title>墨水屏极简习惯打卡 · Holm</title>
@@ -2246,6 +2246,128 @@ html, body {
   svg { shape-rendering: geometricPrecision; }
 }
 
+/* === v0.6.0 / IR v1.0 Pure-CSS Procedural Textures (pure CSS gradients only) === */
+.pat-dots { background-image: radial-gradient(rgba(120, 120, 128, 0.2) 1px, transparent 1px); background-size: 14px 14px; }
+.pat-grid { background-image: linear-gradient(to right, rgba(120, 120, 128, 0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(120, 120, 128, 0.12) 1px, transparent 1px); background-size: 18px 18px; }
+.pat-diagonal { background-image: repeating-linear-gradient(-45deg, transparent 0 8px, rgba(120, 120, 128, 0.1) 8px 10px); }
+.pat-paper-grain { background-image: radial-gradient(rgba(110, 96, 78, 0.11) 0.7px, transparent 0.7px), radial-gradient(rgba(110, 96, 78, 0.08) 0.6px, transparent 0.6px); background-size: 11px 11px, 7px 7px; background-position: 0 0, 4px 5px; }
+.pat-linen-weave { background-image: repeating-linear-gradient(0deg, rgba(120, 120, 128, 0.07) 0 1px, transparent 1px 4px), repeating-linear-gradient(90deg, rgba(120, 120, 128, 0.07) 0 1px, transparent 1px 4px); }
+.pat-halftone-soft { background-image: radial-gradient(rgba(120, 120, 128, 0.14) 1.5px, transparent 1.6px); background-size: 10px 10px; }
+.pat-terrazzo-subtle { background-image: radial-gradient(circle at 18% 28%, rgba(168, 68, 50, 0.12) 2px, transparent 2.5px), radial-gradient(circle at 72% 18%, rgba(15, 118, 110, 0.12) 2.5px, transparent 3px), radial-gradient(circle at 46% 76%, rgba(180, 83, 9, 0.11) 2px, transparent 2.5px); background-size: 32px 32px; }
+
+/* === v0.6.0 / IR v1.0 PageArchetypes === */
+.arch-editorial-magazine .holm-grid { max-width: 68ch; margin: 0 auto; gap: var(--sp-6); }
+.arch-editorial-magazine .holm-page-title { font-family: var(--font-serif); font-size: clamp(1.8rem, 4vw, 2.5rem); letter-spacing: -0.02em; }
+.arch-artifact-card .holm-grid { max-width: 640px; margin: 0 auto; }
+.arch-journey-path .holm-grid { border-inline-start: 2px solid var(--grid-line); padding-inline-start: var(--sp-5); gap: var(--sp-5); }
+.arch-workbench-split .holm-grid { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
+@media (max-width: 760px) {
+  .arch-workbench-split .holm-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* === v0.6.0 / IR v1.0 NodeStyle Orthogonal Modifiers === */
+.ns-surf-card { background: var(--bg-card); border: var(--border); border-radius: var(--r-md); padding: var(--sp-4); }
+.ns-surf-tinted { background: var(--accent-soft); border-radius: var(--r-md); padding: var(--sp-4); }
+.ns-surf-translucent { background: var(--bg-elevated); backdrop-filter: blur(12px); border: var(--border); border-radius: var(--r-md); }
+.ns-surf-outlined { background: transparent; border: var(--border-strong); border-radius: var(--r-md); }
+.ns-surf-inverted { background: var(--text-primary); color: var(--bg-card); border-radius: var(--r-md); }
+.ns-emph-subtle { opacity: 0.88; }
+.ns-emph-elevated { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08); }
+.ns-emph-hero { box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12); border: var(--border-strong); }
+.ns-shape-sharp { border-radius: 2px; }
+.ns-shape-rounded { border-radius: 16px; }
+.ns-shape-pill { border-radius: var(--r-pill); }
+.ns-shape-chamfer { clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px); }
+.ns-span-2 { grid-column: span 2; }
+.ns-span-full { grid-column: 1 / -1; }
+.ns-rspan-2 { grid-row: span 2; }
+@media (prefers-reduced-motion: no-preference) {
+  .ns-mot-spring { transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .ns-mot-float { animation: holm-float 4s ease-in-out infinite; }
+  .ns-mot-pulse { animation: holm-pulse 2.6s ease-in-out infinite; }
+}
+@keyframes holm-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes holm-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.86; } }
+
+/* === v0.6.0 / IR v1.0 Morphological Theme Tokens === */
+.morph-prog-sharp .holm-progress-track, .morph-prog-sharp .holm-progress-fill { border-radius: 0; }
+.morph-prog-segmented .holm-progress-fill { background-image: repeating-linear-gradient(90deg, transparent 0 10px, var(--bg-card) 10px 12px); }
+.morph-prog-ticks .holm-progress-track { background-image: repeating-linear-gradient(90deg, transparent 0 7px, var(--grid-line) 7px 8px); }
+.morph-prog-ink .holm-progress-fill { border-radius: 2px 999px 999px 2px; }
+.morph-div-dashed .holm-record-row { border-bottom-style: dashed; }
+.morph-div-double .holm-section-header { border-bottom: 3px double var(--grid-line); padding-bottom: 6px; }
+.morph-div-dotted .holm-record-row { border-bottom-style: dotted; }
+.morph-div-spacer .holm-record-row { border-bottom-color: transparent; }
+.morph-elev-flat .holm-section, .morph-elev-flat .holm-metric-card { box-shadow: none; }
+.morph-elev-hard .holm-section, .morph-elev-hard .holm-metric-card { box-shadow: 3px 3px 0 var(--text-primary); }
+.morph-elev-frosted .holm-section, .morph-elev-frosted .holm-metric-card { backdrop-filter: blur(14px); }
+.morph-elev-recessed .holm-metric-card { box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.12); }
+
+/* === v0.6.0 / IR v1.0 Variants, MicroAtoms, LayoutFrame, VisualPlot, Living Primitives === */
+.mc-hero .holm-metric-value { font-size: clamp(2rem, 5vw, 2.8rem); letter-spacing: -0.03em; }
+.mc-ticker .holm-metric-value { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.mc-gauge, .mc-ring, .mc-spark { display: flex; flex-direction: column; gap: 6px; }
+.rr-ticket { border-left: 3px dashed var(--accent); border-radius: 4px; }
+.rr-card { background: var(--bg-card); border: var(--border); border-radius: var(--r-md); padding: var(--sp-3); }
+.rr-bubble { background: var(--accent-soft); border-radius: 18px 18px 18px 4px; padding: var(--sp-2) var(--sp-3); }
+.rr-compact { padding: 6px 10px; font-size: 13px; }
+.sec-bare { background: transparent; border: none; box-shadow: none; padding: 0; }
+.sec-notebook { background-image: repeating-linear-gradient(to bottom, transparent 0 27px, var(--grid-line) 27px 28px); }
+.sec-terminal { font-family: var(--font-mono); border-left: 3px solid var(--accent); }
+
+.holm-bento-grid { display: grid; gap: var(--sp-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.holm-bento-grid.bento-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.holm-bento-grid.bento-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 640px) {
+  .holm-bento-grid, .holm-bento-grid.bento-cols-3, .holm-bento-grid.bento-cols-4 { grid-template-columns: minmax(0, 1fr); }
+  .ns-span-2 { grid-column: auto; }
+}
+.holm-tabs-bar, .holm-lens-bar { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; border-radius: var(--r-sm); background: var(--bg-subtle); border: var(--border); margin-bottom: var(--sp-3); }
+.holm-tab-btn, .holm-lens-btn { appearance: none; border: none; background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 500; padding: 5px 12px; border-radius: 6px; cursor: pointer; }
+.holm-tab-btn[aria-selected="true"], .holm-lens-btn[aria-pressed="true"] { background: var(--bg-card); color: var(--text-primary); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+.holm-carousel { display: flex; gap: var(--sp-3); overflow-x: auto; padding-bottom: 6px; }
+.holm-carousel.is-snap { scroll-snap-type: x mandatory; }
+.holm-carousel-item { flex: 0 0 min(280px, 82vw); scroll-snap-align: start; }
+.holm-lens-grid { display: grid; gap: var(--sp-2); grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.holm-lens-card, .holm-lens-col { background: var(--bg-subtle); border: var(--border); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); }
+.holm-lens-col-hd { font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
+
+.holm-ma-row { display: flex; align-items: center; gap: 8px; }
+.holm-ma-col { display: flex; flex-direction: column; gap: 4px; }
+.holm-ma-spacer.sp-w-1 { flex: 1; }
+.holm-ma-spacer.sp-w-2 { flex: 2; }
+.holm-ma-spacer.sp-w-3 { flex: 3; }
+.holm-ma-spacer.sp-w-4 { flex: 4; }
+.holm-ma-dots { display: inline-flex; gap: 4px; }
+.holm-ma-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--bg-subtle); border: var(--border); }
+.holm-ma-dot.is-lit { background: var(--tone-fg, var(--accent)); border-color: transparent; }
+.holm-ma-thumb { display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-sm); background: var(--bg-subtle); overflow: hidden; }
+.holm-ma-thumb.asp-square { width: 40px; height: 40px; }
+.holm-ma-thumb.asp-portrait { width: 34px; height: 46px; }
+.holm-ma-thumb.asp-landscape { width: 56px; height: 36px; }
+.clamp-1, .clamp-2, .clamp-3 { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; }
+.clamp-1 { -webkit-line-clamp: 1; }
+.clamp-2 { -webkit-line-clamp: 2; }
+.clamp-3 { -webkit-line-clamp: 3; }
+
+.holm-plot-svg { width: 100%; height: auto; display: block; }
+.holm-plot-tick, .holm-plot-ref-lbl, .holm-plot-ann text { font-size: 10px; fill: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.holm-cf-trigger { cursor: pointer; }
+.is-cf-active { outline: 2px solid var(--text-primary); outline-offset: 2px; stroke-width: 2.5; }
+.holm-jar-head, .holm-sketch-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.holm-jar-stage, .holm-scene-stage { display: flex; justify-content: center; padding: var(--sp-2) 0; }
+.holm-pebble-lbl { font-size: 8px; fill: #ffffff; font-weight: 600; }
+.holm-lv-pct { font-size: 18px; font-weight: 700; fill: var(--text-primary); font-variant-numeric: tabular-nums; }
+.holm-diorama-svg { width: 100%; max-width: 360px; height: auto; border-radius: var(--r-md); display: block; }
+.holm-scene-cap { font-size: 12px; color: var(--text-secondary); text-align: center; margin: 6px 0 0; }
+.holm-mb-board { position: relative; display: flex; flex-wrap: wrap; gap: var(--sp-3); padding: var(--sp-4); min-height: 180px; border-radius: var(--r-md); background: var(--bg-subtle); border: var(--border); overflow: hidden; }
+.holm-mb-card { position: relative; margin: 0; width: 124px; background: #fff; color: #1d1d1f; padding: 8px 8px 18px; border-radius: 3px; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12); overflow: hidden; }
+.holm-mb-tape { position: absolute; top: -6px; left: 50%; transform: translateX(-50%) rotate(-3deg); width: 42px; height: 14px; background: rgba(250, 204, 21, 0.45); }
+.holm-mb-frame { height: 76px; display: flex; align-items: center; justify-content: center; background: #f3f4f6; border-radius: 2px; }
+.holm-mb-card figcaption { margin-top: 6px; font-size: 11px; text-align: center; }
+.holm-sketch-pad { min-height: 140px; border-radius: var(--r-md); border: var(--border-strong); background-color: var(--bg-card); display: flex; align-items: center; justify-content: center; padding: var(--sp-4); }
+.holm-sketch-note { font-size: 12px; color: var(--text-tertiary); }
+
 /* === WS-C Space & Showcase Primitives === */
 .holm-cover-shelf {
   display: grid;
@@ -2678,6 +2800,6 @@ html, body {
 <footer class="holm-footer"><span>由 Holm 离线生成 · 零外部网络请求</span><span>合成示例数据 · 可安全公开分享</span></footer>
 <div id="holm-toast" class="holm-toast" role="status" aria-live="polite" hidden></div>
 <script type="application/json" id="holm-spec">{"format":"holm_island_package","package_version":1,"export_mode":"template_synthetic","exported_at_ms":1767225600000,"ir":{"ir_version":"0.5","meta":{"island_id":"minimal_habits","name":"墨水屏极简习惯打卡","description":"纯黑白高对比墨水屏风格、斜线排线柱状图与连续打卡天数统计","icon":"checkmark.circle.fill","accent":"neutral","capabilities":["local_storage"]},"schema":{"entities":{"checkins":{"label":"习惯打卡","fields":{"checked_at":{"field_type":"timestamp","required":true,"index_slot":"ts_1"},"duration_min":{"field_type":"number","required":false,"default":20,"min":1.0,"max":600.0},"habit":{"field_type":"text","required":true,"index_slot":"text_1"}}}}},"state":{"selected_habit":{"field_type":"text","default":"晨间写作"}},"queries":{"habit_summary":{"entity":"checkins","filter":"habit == state.selected_habit","aggregate":{"streak_days":"streak(checked_at)","total_checkins":"count()"},"compute":{}},"last_7_days":{"entity":"checkins","filter":"habit == state.selected_habit \u0026\u0026 days_since(checked_at) \u003c 7","group_by":"day(checked_at)","group_alias":"day","fill_empty_buckets":{"kind":"last_n_days","days":7,"field":"checked_at"},"aggregate":{"count":"count()"},"compute":{},"order_by":{"expr":"day","direction":"asc"}},"recent_checkins":{"entity":"checkins","filter":"habit == state.selected_habit","aggregate":{},"compute":{},"order_by":{"expr":"checked_at","direction":"desc"},"limit":30}},"views":{"create_checkin":{"id":"create_checkin_page","type":"page","title":"新增打卡","toolbar":[],"children":[{"id":"form_create_checkin","type":"form","entity":"checkins","mode":"create","submit_action":"create_checkin","submit_label":"提交打卡","children":[{"id":"create_h_name","type":"field_input","field":"habit","label":"习惯"},{"id":"create_h_at","type":"field_input","field":"checked_at","label":"时间"},{"id":"create_h_min","type":"field_input","field":"duration_min","label":"时长 (分钟)"}]}]},"edit_checkin":{"id":"edit_checkin_page","type":"page","title":"编辑打卡","toolbar":[],"children":[{"id":"form_edit_checkin","type":"form","entity":"checkins","mode":"edit","record_id":"{{params.record_id}}","submit_action":"update_checkin","submit_label":"保存修改","children":[{"id":"edit_h_name","type":"field_input","field":"habit","label":"习惯"},{"id":"edit_h_at","type":"field_input","field":"checked_at","label":"时间"},{"id":"edit_h_min","type":"field_input","field":"duration_min","label":"时长 (分钟)"}]},{"id":"btn_delete_checkin","type":"button","label":"删除打卡","icon":"trash","style":"destructive","action":{"action":"delete_checkin","params":{"record_id":"{{params.record_id}}"}}}]},"home":{"id":"habit_home_page","type":"page","title":"墨水屏极简习惯打卡","subtitle":"当前习惯：{{state.selected_habit}}","desktop_layout":"two_column","toolbar":[{"id":"toolbar_add_checkin","type":"icon_button","icon":"plus","label":"打卡","shortcut":"cmd+n","action":{"action":"open_create"}}],"children":[{"id":"habit_metrics","type":"metric_grid","columns":2,"children":[{"id":"card_streak","type":"metric_card","label":"连续打卡","value":"{{queries.habit_summary.streak_days}} 天","subtitle":"零干扰黑白专注视图","tone":"neutral"},{"id":"card_total_checkins","type":"metric_card","label":"累计完成","value":"{{queries.habit_summary.total_checkins}} 次","subtitle":"每日 20:30 轻提醒","tone":"neutral"}]},{"id":"sec_habit_trend","type":"section","title":"近 7 日打卡频次","children":[{"id":"chart_habit_7d","type":"chart","chart_type":"bar","data":"queries.last_7_days","x":"day","y":"count","y_label":"次","tone":"neutral"}]},{"id":"sec_checkin_history","type":"section","title":"记录","children":[{"id":"list_checkins","type":"list","data":"queries.recent_checkins","item_template":{"id":"row_checkin","type":"record_row","title":"{{item.habit}}","trailing":"{{item.duration_min}} 分钟","on_tap":{"action":"open_edit","params":{"record_id":"{{item._id}}"}}},"empty_state":{"id":"empty_checkins","type":"empty_state","icon":"checkmark.circle","title":"暂无打卡记录","subtitle":"点击右上角 + 记录第一次完成","action":{"action":"open_create"},"action_label":"立即打卡"},"on_delete":{"action":"delete_checkin","params":{"record_id":"{{item._id}}"}}}]}]}},"actions":{"create_checkin":{"steps":[{"op":"validate","condition":"len(form.habit) \u003e 0","field_id":"create_h_name","message":"请输入习惯名称"},{"op":"insert_record","entity":"checkins","data":{"checked_at":"coalesce(form.checked_at, now())","duration_min":"coalesce(form.duration_min, 20)","habit":"form.habit"}},{"op":"toast","message":"已完成打卡","tone":"neutral"},{"op":"dismiss"}]},"delete_checkin":{"confirm":{"title":"确认删除这条打卡？","message":"删除后连续天数将同步重算。","confirm_label":"删除","cancel_label":"取消","destructive":true},"steps":[{"op":"delete_record","entity":"checkins","record_id":"args.record_id"},{"op":"toast","message":"已删除记录","tone":"neutral"},{"op":"dismiss"}]},"open_create":{"steps":[{"op":"navigate","view_id":"create_checkin","presentation":"sheet"}]},"open_edit":{"steps":[{"op":"navigate","view_id":"edit_checkin","presentation":"sheet","params":{"record_id":"args.record_id"}}]},"update_checkin":{"steps":[{"op":"validate","condition":"len(form.habit) \u003e 0","field_id":"edit_h_name","message":"请输入习惯名称"},{"op":"update_record","entity":"checkins","record_id":"params.record_id","data":{"checked_at":"form.checked_at","duration_min":"coalesce(form.duration_min, 20)","habit":"form.habit"}},{"op":"toast","message":"已更新打卡","tone":"neutral"},{"op":"dismiss"}]}},"theme":{"style":"eink_mono","accent":"neutral","surface":"flat","typography":"mono"},"reminders":[{"id":"evening_checkin","title":"今日习惯打卡","body":"安静核对今天的习惯清单，保持连续记录","target_view_id":"home","enabled":true,"rule":{"kind":"recurring_schedule","hour":20,"minute":30}}]},"included_records_note":"records are excluded from holm-spec; archive display is rendered statically in HTML only"}</script>
-<script>(function(){var d=document,r=d.documentElement,T=d.getElementById('holm-toast'),tm=0;function Q(s,p){return (p||d).querySelectorAll(s);}function q(s,p){return (p||d).querySelector(s);}function A(e,k){return e.getAttribute(k);}function S(e,k,v){e.setAttribute(k,v);}function E(l,f){for(var i=0;i<l.length;i++)f(l[i],i);}function st(m){if(!T||!m)return;T.textContent=m;T.hidden=false;clearTimeout(tm);tm=setTimeout(function(){T.hidden=true;},2400);}var tb=d.getElementById('holm-theme-toggle');if(tb)tb.addEventListener('click',function(){var c=A(r,'data-theme');if(c==='dark')S(r,'data-theme','light');else if(c==='light')r.removeAttribute('data-theme');else S(r,'data-theme',window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'light':'dark');});var pb=d.getElementById('holm-print-btn');if(pb)pb.addEventListener('click',function(){window.print();});var si=Q('[data-holm-search]'),ag={};function af(){var qv='',sv=[];E(si,function(x){var v=(x.value||'').trim().toLowerCase();if(!qv&&v)qv=v;});E(Object.keys(ag),function(k){if(ag[k])sv.push(ag[k].toLowerCase());});E(Q('.holm-record-row'),function(row){var h=(A(row,'data-search-text')||'').toLowerCase(),ok=!qv||h.indexOf(qv)>-1;if(ok)E(sv,function(v){if(h.indexOf(v)<0)ok=false;});row.hidden=!ok;});}E(si,function(x){x.addEventListener('input',af);});function bg(ga,va,la,cl){E(Q('['+ga+']['+va+']'),function(b){b.addEventListener('click',function(){var g=A(b,ga),val=A(b,va)||'';E(Q('['+ga+']'),function(p){if(A(p,ga)===g){var o=p===b;S(p,'aria-pressed',o?'true':'false');if(cl)p.classList.toggle(cl,o);}});if(!val||val.toLowerCase()==='all')delete ag[g];else ag[g]=A(b,la)||val;af();});});}bg('data-seg-group','data-seg-value','data-seg-label',0);bg('data-filter-chip-group','data-filter-chip-value','data-filter-chip-label','active');E(Q('[data-readonly-hint]'),function(h){h.addEventListener('click',function(){if(!h.disabled)st(A(h,'data-readonly-hint'));});});E(Q('[data-hm-id]'),function(el){var dt=q('[data-hm-detail]',el),rb=Q('[data-hm-set-range]',el),cs=Q('[data-hm-date]',el);E(rb,function(b){b.addEventListener('click',function(){var rg=+A(b,'data-hm-set-range')||90;S(el,'data-hm-range',rg);E(rb,function(p){S(p,'aria-pressed',p===b?'true':'false');});E(cs,function(c){if((+A(c,'data-hm-age')||0)>rg)S(c,'data-hm-hidden','1');else c.removeAttribute('data-hm-hidden');});});});E(cs,function(b){b.addEventListener('click',function(){E(cs,function(p){p.classList.toggle('selected',p===b);});if(dt)dt.textContent=A(b,'data-hm-info')||'';});});});E(Q('[data-timer-id]'),function(el){var md=A(el,'data-timer-mode'),tot=+A(el,'data-timer-default')||1500,es=0,iv=0,ro=q('[data-timer-readout]',el),arc=q('[data-timer-arc]',el),tg=q('[data-timer-toggle]',el),rs=q('[data-timer-reset]',el),fn=q('[data-timer-finish]',el),ps=Q('[data-timer-preset]',el),sL=A(el,'data-timer-start')||'Start',pL=A(el,'data-timer-pause')||'Pause',dm=A(el,'data-timer-done-msg')||'Done';function P(x){return (x<10?'0':'')+x;}function dr(){var c=md==='countdown'?Math.max(0,tot-es):es;if(ro)ro.textContent=P(c/60|0)+':'+P(c%60);if(arc)S(arc,'stroke-dashoffset',(339.29*(tot>0?Math.min(1,es/tot):0)).toFixed(2));}function sp(){if(iv){clearInterval(iv);iv=0;}if(tg)tg.textContent=sL;}function dn(){sp();es=tot;dr();st(dm);}if(tg)tg.addEventListener('click',function(){if(iv){sp();return;}tg.textContent=pL;iv=setInterval(function(){es+=1;if(md==='countdown'&&es>=tot)dn();else dr();},1000);});if(rs)rs.addEventListener('click',function(){sp();es=0;dr();});if(fn)fn.addEventListener('click',dn);E(ps,function(b){b.addEventListener('click',function(){sp();tot=+A(b,'data-timer-preset')||tot;es=0;E(ps,function(p){p.classList.toggle('active',p===b);});dr();});});dr();});E(Q('.holm-compare-range'),function(r){var s=r.closest('.holm-compare-stage');if(s)r.addEventListener('input',function(){s.style.setProperty('--split',r.value+'%');});});E(Q('.holm-pin-dot'),function(b){b.addEventListener('click',function(){var p=b.closest('.holm-pin');if(p)p.classList.toggle('is-open');});});E(Q('[data-dial-id]'),function(el){var rg=q('[data-dial-range]',el),ro=q('[data-dial-readout]',el),mn=+A(el,'data-dial-min')||0,mx=+A(el,'data-dial-max')||10,sp=+A(el,'data-dial-step')||1,dc=+A(el,'data-dial-dec')||0;function fd(v){var n=Math.min(mx,Math.max(mn,mn+Math.round((v-mn)/sp)*sp));var r=Number(n.toFixed(dc));return r===0?(0).toFixed(dc):r.toFixed(dc);}if(rg&&ro){rg.addEventListener('input',function(){var f=fd(+rg.value);ro.textContent=f;S(rg,'aria-valuenow',f);S(rg,'aria-valuetext',f+(A(el,'data-dial-unit')||''));});}});})();</script>
+<script>(function(){var d=document,r=d.documentElement,T=d.getElementById('holm-toast'),tm=0;function Q(s,p){return (p||d).querySelectorAll(s);}function q(s,p){return (p||d).querySelector(s);}function A(e,k){return e.getAttribute(k);}function S(e,k,v){e.setAttribute(k,v);}function E(l,f){for(var i=0;i<l.length;i++)f(l[i],i);}function st(m){if(!T||!m)return;T.textContent=m;T.hidden=false;clearTimeout(tm);tm=setTimeout(function(){T.hidden=true;},2400);}var tb=d.getElementById('holm-theme-toggle');if(tb)tb.addEventListener('click',function(){var c=A(r,'data-theme');if(c==='dark')S(r,'data-theme','light');else if(c==='light')r.removeAttribute('data-theme');else S(r,'data-theme',window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'light':'dark');});var pb=d.getElementById('holm-print-btn');if(pb)pb.addEventListener('click',function(){window.print();});var si=Q('[data-holm-search]'),ag={};function af(){var qv='',sv=[];E(si,function(x){var v=(x.value||'').trim().toLowerCase();if(!qv&&v)qv=v;});E(Object.keys(ag),function(k){if(ag[k])sv.push(ag[k].toLowerCase());});E(Q('.holm-record-row'),function(row){var h=(A(row,'data-search-text')||'').toLowerCase(),ok=!qv||h.indexOf(qv)>-1;if(ok)E(sv,function(v){if(h.indexOf(v)<0)ok=false;});row.hidden=!ok;});}E(si,function(x){x.addEventListener('input',af);});function bg(ga,va,la,cl){E(Q('['+ga+']['+va+']'),function(b){b.addEventListener('click',function(){var g=A(b,ga),val=A(b,va)||'';E(Q('['+ga+']'),function(p){if(A(p,ga)===g){var o=p===b;S(p,'aria-pressed',o?'true':'false');if(cl)p.classList.toggle(cl,o);}});if(!val||val.toLowerCase()==='all')delete ag[g];else ag[g]=A(b,la)||val;af();});});}bg('data-seg-group','data-seg-value','data-seg-label',0);bg('data-filter-chip-group','data-filter-chip-value','data-filter-chip-label','active');E(Q('[data-readonly-hint]'),function(h){h.addEventListener('click',function(){if(!h.disabled)st(A(h,'data-readonly-hint'));});});E(Q('[data-hm-id]'),function(el){var dt=q('[data-hm-detail]',el),rb=Q('[data-hm-set-range]',el),cs=Q('[data-hm-date]',el);E(rb,function(b){b.addEventListener('click',function(){var rg=+A(b,'data-hm-set-range')||90;S(el,'data-hm-range',rg);E(rb,function(p){S(p,'aria-pressed',p===b?'true':'false');});E(cs,function(c){if((+A(c,'data-hm-age')||0)>rg)S(c,'data-hm-hidden','1');else c.removeAttribute('data-hm-hidden');});});});E(cs,function(b){b.addEventListener('click',function(){E(cs,function(p){p.classList.toggle('selected',p===b);});if(dt)dt.textContent=A(b,'data-hm-info')||'';});});});E(Q('[data-timer-id]'),function(el){var md=A(el,'data-timer-mode'),tot=+A(el,'data-timer-default')||1500,es=0,iv=0,ro=q('[data-timer-readout]',el),arc=q('[data-timer-arc]',el),tg=q('[data-timer-toggle]',el),rs=q('[data-timer-reset]',el),fn=q('[data-timer-finish]',el),ps=Q('[data-timer-preset]',el),sL=A(el,'data-timer-start')||'Start',pL=A(el,'data-timer-pause')||'Pause',dm=A(el,'data-timer-done-msg')||'Done';function P(x){return (x<10?'0':'')+x;}function dr(){var c=md==='countdown'?Math.max(0,tot-es):es;if(ro)ro.textContent=P(c/60|0)+':'+P(c%60);if(arc)S(arc,'stroke-dashoffset',(339.29*(tot>0?Math.min(1,es/tot):0)).toFixed(2));}function sp(){if(iv){clearInterval(iv);iv=0;}if(tg)tg.textContent=sL;}function dn(){sp();es=tot;dr();st(dm);}if(tg)tg.addEventListener('click',function(){if(iv){sp();return;}tg.textContent=pL;iv=setInterval(function(){es+=1;if(md==='countdown'&&es>=tot)dn();else dr();},1000);});if(rs)rs.addEventListener('click',function(){sp();es=0;dr();});if(fn)fn.addEventListener('click',dn);E(ps,function(b){b.addEventListener('click',function(){sp();tot=+A(b,'data-timer-preset')||tot;es=0;E(ps,function(p){p.classList.toggle('active',p===b);});dr();});});dr();});E(Q('.holm-compare-range'),function(r){var s=r.closest('.holm-compare-stage');if(s)r.addEventListener('input',function(){s.style.setProperty('--split',r.value+'%');});});E(Q('.holm-pin-dot'),function(b){b.addEventListener('click',function(){var p=b.closest('.holm-pin');if(p)p.classList.toggle('is-open');});});E(Q('[data-dial-id]'),function(el){var rg=q('[data-dial-range]',el),ro=q('[data-dial-readout]',el),mn=+A(el,'data-dial-min')||0,mx=+A(el,'data-dial-max')||10,sp=+A(el,'data-dial-step')||1,dc=+A(el,'data-dial-dec')||0;function fd(v){var n=Math.min(mx,Math.max(mn,mn+Math.round((v-mn)/sp)*sp));var r=Number(n.toFixed(dc));return r===0?(0).toFixed(dc):r.toFixed(dc);}if(rg&&ro){rg.addEventListener('input',function(){var f=fd(+rg.value);ro.textContent=f;S(rg,'aria-valuenow',f);S(rg,'aria-valuetext',f+(A(el,'data-dial-unit')||''));});}});var cf={},P='data-holm-';function sv(g,k,p,i,a,el){var id=A(el,i);E(Q('['+P+g+']'),function(x){if(A(x,P+g)===k)S(x,a,x===el?'true':'false');});E(Q('['+P+p+']'),function(n){if(A(n,P+p)===k)n.hidden=A(n,i)!==id;});}d.addEventListener('click',function(e){var t=e.target,b=t&&t.closest?t.closest('['+P+'tab-grp],['+P+'lens-grp],['+P+'cf-src],['+P+'cf-clear]'):null;if(!b)return;var g=A(b,P+'tab-grp');if(g)return sv('tab-grp',g,'tab-panel',P+'tab-idx','aria-selected',b);g=A(b,P+'lens-grp');if(g)return sv('lens-grp',g,'lens-panel',P+'lens-idx','aria-pressed',b);var c=A(b,P+'cf-clear'),h=c||A(b,P+'cf-src');if(!h)return;var v=c?null:A(b,P+'cf-val')||'';if(c||cf[h]===v)delete cf[h];else cf[h]=v;var a=cf[h];E(Q('['+P+'cf-src]'),function(x){if(A(x,P+'cf-src')===h)x.classList.toggle('is-cf-active',a!=null&&A(x,P+'cf-val')===a);});E(Q('['+P+'cf-tgt]'),function(n){if(A(n,P+'cf-tgt')===h)n.hidden=a!=null&&A(n,P+'cf-val')!==a;});});})();</script>
 </body>
 </html>

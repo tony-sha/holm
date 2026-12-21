@@ -10,10 +10,12 @@ use std::path::{Component, Path, PathBuf};
 
 use holm_agent_bridge::{
     agent_tool_schemas_json as bridge_agent_tool_schemas_json, build_smart_form_prompt_context,
-    dispatch_agent_tool, extract_smart_form_offline, render_compact_tools_menu, undo_agent_action,
-    validate_and_merge_smart_form_fill, AgentMarkdownConflictPolicy, AgentPendingItem,
-    AgentToolContext, AgentToolProfile, AgentToolSideEffect, AgentUndoEntry, SmartFormFieldSource,
-    SmartFormMode, AGENT_LOOP_SYSTEM_PROMPT,
+    dispatch_agent_tool, extract_smart_form_offline,
+    pin_widget::{prepare_pin_mini_widget_checked, MiniWidgetPayload},
+    render_compact_tools_menu, undo_agent_action, validate_and_merge_smart_form_fill,
+    AgentMarkdownConflictPolicy, AgentPendingItem, AgentToolContext, AgentToolProfile,
+    AgentToolSideEffect, AgentUndoEntry, SmartFormFieldSource, SmartFormMode,
+    AGENT_LOOP_SYSTEM_PROMPT,
 };
 use holm_html::{
     export_island_html as html_export_island, export_island_html_from_ir_with_media,
@@ -420,6 +422,61 @@ impl HolmEngine {
             undo_token: out.undo_token,
             preview_id: out.preview_id,
             error_code: out.error_code,
+        })
+    }
+
+    /// Builds and Gate 1-4 validates a `pin_mini_widget` sandbox preview against live storage.
+    /// Stores the pending `SandboxPreview` under the returned `preview_id` so the host can commit
+    /// it via `confirm_agent_sandbox_preview(preview_id, now_ms)` or discard it.
+    pub fn prepare_pin_mini_widget(
+        &self,
+        island_id: String,
+        payload_json: String,
+        now_ms: i64,
+        tz_offset_secs: i32,
+    ) -> Result<FfiAgentToolOutput, HolmFfiError> {
+        let payload: MiniWidgetPayload =
+            serde_json::from_str(&payload_json).map_err(|e| HolmFfiError::InvalidInput {
+                message: format!("invalid mini widget payload JSON: {e}"),
+            })?;
+        let storage = self.lock_storage()?;
+        let prepared =
+            prepare_pin_mini_widget_checked(&storage, &island_id, &payload, now_ms, tz_offset_secs)
+                .map_err(|message| HolmFfiError::ValidationFailed { message })?;
+        let candidate_ir_json =
+            serde_json::to_string(&prepared.candidate_ir).map_err(|e| HolmFfiError::Runtime {
+                message: format!("failed to serialize candidate IR: {e}"),
+            })?;
+        let patch_json =
+            serde_json::to_string(&prepared.bundle).map_err(|e| HolmFfiError::Runtime {
+                message: format!("failed to serialize pin patch bundle: {e}"),
+            })?;
+        let summary = prepared.bundle.summary.clone();
+        let mut agent_state = self.agent_state.lock().map_err(|_| HolmFfiError::Runtime {
+            message: "agent state lock poisoned".to_string(),
+        })?;
+        let preview_id = agent_state.insert_pending(AgentPendingItem::SandboxPreview {
+            island_id: Some(island_id),
+            summary: summary.clone(),
+            candidate_ir_json,
+            patch_json: Some(patch_json),
+            is_create: false,
+        });
+        let output_json = serde_json::json!({
+            "preview_id": preview_id,
+            "summary": summary,
+            "passed": prepared.dry_run.passed,
+            "empty_data_warnings": prepared.dry_run.empty_data_warnings,
+        })
+        .to_string();
+        Ok(FfiAgentToolOutput {
+            ok: true,
+            tool_name: "pin_mini_widget".to_string(),
+            side_effect: FfiAgentToolSideEffect::SandboxPreview,
+            payload_json: output_json,
+            undo_token: None,
+            preview_id: Some(preview_id),
+            error_code: None,
         })
     }
 

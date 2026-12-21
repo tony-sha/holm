@@ -1896,18 +1896,27 @@ public actor LiveHolmEngineClient: HolmEngineClient {
     static func mapFlatNode(_ node: FfiFlatResolvedNode) -> FlatResolvedNode {
         let kind: FlatNodeKind
         switch node.kind {
-        case let .page(title, subtitle, desktopLayout, toolbarIndices):
+        case let .page(title, subtitle, desktopLayout, toolbarIndices, archetype):
             let layoutStr: String? = switch desktopLayout {
             case .singleColumn: "single_column"
             case .twoColumn: "two_column"
             case .split: "split"
             case nil: nil
             }
+            let mappedArchetype: PageArchetype? = switch archetype {
+            case .heroCockpit: .heroCockpit
+            case .editorialMagazine: .editorialMagazine
+            case .artifactCard: .artifactCard
+            case .journeyPath: .journeyPath
+            case .workbenchSplit: .workbenchSplit
+            case nil: nil
+            }
             kind = .page(PageProps(
                 title: title,
                 subtitle: subtitle,
                 desktopLayout: layoutStr,
-                toolbarIndices: toolbarIndices
+                toolbarIndices: toolbarIndices,
+                archetype: mappedArchetype
             ))
 
         case let .section(title, subtitle):
@@ -2244,17 +2253,41 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 ),
                 onChange: onChange.map(Self.mapActionBinding)
             )
-        case let .layoutFrame(frameKind, columns, stateKey, data, snap):
+        case let .layoutFrame(frameKind, columns, stateKey, data, tabs, lenses, snap):
             kind = .layoutFrame(
                 LayoutFrameProps(
                     frameKind: frameKind,
                     columns: columns,
                     stateKey: stateKey,
                     data: data,
-                    snap: snap
+                    snap: snap,
+                    tabs: tabs.map { FrameTabSpec(id: $0.id, label: $0.label, icon: $0.icon) },
+                    lenses: lenses.map { lens in
+                        let mode: ViewLensMode = switch lens.mode {
+                        case .kanban: .kanban
+                        case .quadrant: .quadrant
+                        case .shelf: .shelf
+                        case .timeline: .timeline
+                        case .list: .list
+                        }
+                        return ViewLensSpec(
+                            id: lens.id,
+                            label: lens.label,
+                            icon: lens.icon,
+                            mode: mode,
+                            groupField: lens.groupField,
+                            xField: lens.xField,
+                            yField: lens.yField,
+                            coverField: lens.coverField,
+                            dateField: lens.dateField,
+                            title: lens.title,
+                            subtitle: lens.subtitle,
+                            badge: lens.badge
+                        )
+                    }
                 )
             )
-        case let .visualPlot(mark, title, yLabel, tone, crossFilterKey, points, onSelect):
+        case let .visualPlot(mark, title, yLabel, tone, crossFilterKey, points, annotations, onSelect):
             kind = .visualPlot(
                 VisualPlotProps(
                     mark: mark,
@@ -2268,11 +2301,18 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                             y: $0.y,
                             label: $0.xLabel
                         )
+                    },
+                    annotations: annotations.map { ann in
+                        .pointIndex(
+                            index: Int(ann.index),
+                            label: ann.label,
+                            tone: Self.mapTone(ann.tone)
+                        )
                     }
                 ),
                 onSelect: onSelect.map(Self.mapActionBinding)
             )
-        case let .pebbleJar(title, jarShape, shakeEnabled, overflowCount, onPebbleTap):
+        case let .pebbleJar(title, jarShape, shakeEnabled, _, overflowCount, onPebbleTap):
             kind = .pebbleJar(
                 PebbleJarProps(
                     title: title,
@@ -2282,7 +2322,7 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 ),
                 onPebbleTap: onPebbleTap.map(Self.mapActionBinding)
             )
-        case let .livingScene(sceneKind, title, caption, tone):
+        case let .livingScene(sceneKind, _, _, title, caption, tone):
             kind = .livingScene(
                 LivingSceneProps(
                     sceneKind: sceneKind,
@@ -2303,13 +2343,68 @@ public actor LiveHolmEngineClient: HolmEngineClient {
             )
         }
 
+        let mappedNodeStyle: NodeStyle? = node.nodeStyle.map { ns in
+            let surface: NodeSurface = switch ns.surface {
+            case .inherit: .inherit
+            case .card: .card
+            case .tinted: .tinted
+            case .translucent: .translucent
+            case .outlined: .outlined
+            case .inverted: .inverted
+            }
+            let emphasis: NodeEmphasis = switch ns.emphasis {
+            case .subtle: .subtle
+            case .default: .default
+            case .elevated: .elevated
+            case .hero: .hero
+            }
+            let shape: NodeShape = switch ns.shape {
+            case .themeDefault: .themeDefault
+            case .sharp: .sharp
+            case .rounded: .rounded
+            case .pill: .pill
+            case .chamfer: .chamfer
+            }
+            let span: NodeSpan = switch ns.span {
+            case .one: .one
+            case .two: .two
+            case .full: .full
+            }
+            let pattern: NodePattern = switch ns.pattern {
+            case .none: .none
+            case .dots: .dots
+            case .grid: .grid
+            case .diagonal: .diagonal
+            case .paperGrain: .paperGrain
+            case .linenWeave: .linenWeave
+            case .halftoneSoft: .halftoneSoft
+            case .terrazzoSubtle: .terrazzoSubtle
+            }
+            let motion: NodeMotion = switch ns.motion {
+            case .none: .none
+            case .spring: .spring
+            case .float: .float
+            case .pulse: .pulse
+            }
+            return NodeStyle(
+                surface: surface,
+                emphasis: emphasis,
+                shape: shape,
+                span: span,
+                rowSpan: ns.rowSpan,
+                pattern: pattern,
+                motion: motion
+            )
+        }
+
         return FlatResolvedNode(
             irNodeId: node.irNodeId,
             renderId: node.renderId,
             kind: kind,
             childrenIndices: node.childrenIndices,
             diffStatus: node.diffStatus.map(mapDiffStatus),
-            desktopColumn: node.desktopColumn.map(mapDesktopColumn)
+            desktopColumn: node.desktopColumn.map(mapDesktopColumn),
+            nodeStyle: mappedNodeStyle
         )
     }
 
@@ -2481,13 +2576,49 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         case .dots: banner = .dots
         case .wash: banner = .wash
         }
+        let progressStyle: HolmThemeProgressStyle = switch ffi.progressStyle {
+        case .auto: .auto
+        case .barRounded: .barRounded
+        case .barSharp: .barSharp
+        case .segmented: .segmented
+        case .ticks: .ticks
+        case .inkBrush: .inkBrush
+        }
+        let dividerStyle: HolmThemeDividerStyle = switch ffi.dividerStyle {
+        case .auto: .auto
+        case .hairline: .hairline
+        case .dashed: .dashed
+        case .doubleRule: .doubleRule
+        case .dotted: .dotted
+        case .spacer: .spacer
+        }
+        let chartGeometry: HolmThemeChartGeometry = switch ffi.chartGeometry {
+        case .auto: .auto
+        case .smooth: .smooth
+        case .crisp: .crisp
+        case .stepped: .stepped
+        case .capsule: .capsule
+        case .hatched: .hatched
+        }
+        let elevationModel: HolmThemeElevationModel = switch ffi.elevationModel {
+        case .auto: .auto
+        case .flat: .flat
+        case .softShadow: .softShadow
+        case .hardOffset: .hardOffset
+        case .frosted: .frosted
+        case .recessed: .recessed
+        }
         return HolmThemeSpec(
             style: style,
             accent: ffi.accent,
             surface: surface,
             typography: typography,
             density: density,
-            banner: banner
+            banner: banner,
+            progressStyle: progressStyle,
+            dividerStyle: dividerStyle,
+            chartGeometry: chartGeometry,
+            elevationModel: elevationModel
         )
     }
 
@@ -2532,13 +2663,49 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         case .dots: banner = .dots
         case .wash: banner = .wash
         }
+        let progressStyle: FfiThemeProgressStyle = switch spec.progressStyle {
+        case .auto: .auto
+        case .barRounded: .barRounded
+        case .barSharp: .barSharp
+        case .segmented: .segmented
+        case .ticks: .ticks
+        case .inkBrush: .inkBrush
+        }
+        let dividerStyle: FfiThemeDividerStyle = switch spec.dividerStyle {
+        case .auto: .auto
+        case .hairline: .hairline
+        case .dashed: .dashed
+        case .doubleRule: .doubleRule
+        case .dotted: .dotted
+        case .spacer: .spacer
+        }
+        let chartGeometry: FfiThemeChartGeometry = switch spec.chartGeometry {
+        case .auto: .auto
+        case .smooth: .smooth
+        case .crisp: .crisp
+        case .stepped: .stepped
+        case .capsule: .capsule
+        case .hatched: .hatched
+        }
+        let elevationModel: FfiThemeElevationModel = switch spec.elevationModel {
+        case .auto: .auto
+        case .flat: .flat
+        case .softShadow: .softShadow
+        case .hardOffset: .hardOffset
+        case .frosted: .frosted
+        case .recessed: .recessed
+        }
         return FfiThemeSpec(
             style: style,
             accent: spec.accent,
             surface: surface,
             typography: typography,
             density: density,
-            banner: banner
+            banner: banner,
+            progressStyle: progressStyle,
+            dividerStyle: dividerStyle,
+            chartGeometry: chartGeometry,
+            elevationModel: elevationModel
         )
     }
 

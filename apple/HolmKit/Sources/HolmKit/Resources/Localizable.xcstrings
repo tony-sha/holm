@@ -3938,34 +3938,18 @@
         }
       }
     },
-    "v050.external_assistant.title": {
+    "v050.compare_slider.title": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "External Assistant Access"
+            "value": "Before & After"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "外部助手接入"
-          }
-        }
-      }
-    },
-    "v050.external_assistant.subtitle": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connect external AI assistants locally via MCP"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "通过本地 MCP 协议接入外部 AI 助手"
+            "value": "前后对比"
           }
         }
       }
@@ -3986,18 +3970,82 @@
         }
       }
     },
-    "v050.markdown_sync.title": {
+    "v050.evolution.fork": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Markdown Folder Sync"
+            "value": "Branch as New Island"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Markdown 文件夹同步"
+            "value": "分叉为新岛"
+          }
+        }
+      }
+    },
+    "v050.evolution.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Growth Timeline"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "成长年轮"
+          }
+        }
+      }
+    },
+    "v050.external_assistant.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect external AI assistants locally via MCP"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过本地 MCP 协议接入外部 AI 助手"
+          }
+        }
+      }
+    },
+    "v050.external_assistant.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External Assistant Access"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部助手接入"
+          }
+        }
+      }
+    },
+    "v050.filmstrip.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filmstrip"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "时间胶片"
           }
         }
       }
@@ -4034,82 +4082,18 @@
         }
       }
     },
-    "v050.evolution.title": {
+    "v050.markdown_sync.title": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Growth Timeline"
+            "value": "Markdown Folder Sync"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "成长年轮"
-          }
-        }
-      }
-    },
-    "v050.evolution.fork": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Branch as New Island"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "分叉为新岛"
-          }
-        }
-      }
-    },
-    "v050.theme_packs.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Theme Packs"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "主题包"
-          }
-        }
-      }
-    },
-    "v050.sensory.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Haptics & Light Sound"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "触感与轻音效"
-          }
-        }
-      }
-    },
-    "v050.sensory.enable_sound": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enable synthesized light sound effects"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开启轻音效反馈"
+            "value": "Markdown 文件夹同步"
           }
         }
       }
@@ -4130,34 +4114,34 @@
         }
       }
     },
-    "v050.filmstrip.title": {
+    "v050.sensory.enable_sound": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Filmstrip"
+            "value": "Enable synthesized light sound effects"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "时间胶片"
+            "value": "开启轻音效反馈"
           }
         }
       }
     },
-    "v050.compare_slider.title": {
+    "v050.sensory.title": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Before & After"
+            "value": "Haptics & Light Sound"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "前后对比"
+            "value": "触感与轻音效"
           }
         }
       }
@@ -4178,22 +4162,6 @@
         }
       }
     },
-    "v050.talk.log": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Log"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "记"
-          }
-        }
-      }
-    },
     "v050.talk.ask": {
       "localizations": {
         "en": {
@@ -4210,6 +4178,22 @@
         }
       }
     },
+    "v050.talk.log": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "记"
+          }
+        }
+      }
+    },
     "v050.talk.shape": {
       "localizations": {
         "en": {
@@ -4222,6 +4206,198 @@
           "stringUnit": {
             "state": "translated",
             "value": "塑"
+          }
+        }
+      }
+    },
+    "v050.theme_packs.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theme Packs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主题包"
+          }
+        }
+      }
+    },
+    "v060.cover.offline": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generate Offline Cover"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生成离线专属封面"
+          }
+        }
+      }
+    },
+    "v060.cover.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Island Cover"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小岛封面"
+          }
+        }
+      }
+    },
+    "v060.mini_widget.pin": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pin to Home"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "钉到首页"
+          }
+        }
+      }
+    },
+    "v060.moodboard.drag_hint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag to arrange"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖动可微调"
+          }
+        }
+      }
+    },
+    "v060.pebble_jar.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pebble Jar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "弹珠罐"
+          }
+        }
+      }
+    },
+    "v060.routines.empty": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No briefings yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂时没有新简报"
+          }
+        }
+      }
+    },
+    "v060.routines.readonly_badge": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read-only"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只读安全"
+          }
+        }
+      }
+    },
+    "v060.routines.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Briefings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "简报箱"
+          }
+        }
+      }
+    },
+    "v060.sketch.save": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save Sketch"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存涂鸦"
+          }
+        }
+      }
+    },
+    "v060.today_space.empty": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pin your favorite islands to see today at a glance."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把常用小岛置顶到这里，一屏看完今天的动态。"
+          }
+        }
+      }
+    },
+    "v060.today_space.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今日"
           }
         }
       }

@@ -4,8 +4,10 @@ use holm_agent_bridge::{ShapeMode, ShapeRequest, ShapeStep};
 use holm_expr::RefreshPolicy;
 use holm_ir::{
     ButtonStyle, ChangeScope, ChangeSummaryItem, ChartType, ConfirmSpec, DesktopColumn,
-    DesktopLayout, FieldType, FormMode, HapticStyle, HolmValue, NodeDiffKind, PickerStyle,
-    PresentationMode, StackAlignment, TextStyle, ThresholdLine, TimerMode, Tone,
+    DesktopLayout, FieldType, FormMode, FrameTabSpec, HapticStyle, HolmValue, LiveVectorPreset,
+    NodeDiffKind, NodeEmphasis, NodeMotion, NodePattern, NodeShape, NodeSpan, NodeStyle,
+    NodeSurface, PageArchetype, PickerStyle, PresentationMode, StackAlignment, TextStyle,
+    ThresholdLine, TimerMode, Tone, ViewLensMode, ViewLensSpec,
 };
 use holm_runtime::arena::ResolvedSegmentedOption;
 use holm_runtime::{
@@ -720,6 +722,349 @@ impl From<ComparePairItem> for FfiComparePairItem {
     }
 }
 
+/// Flat macro layout archetype for `Page` exported across UniFFI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiPageArchetype {
+    HeroCockpit,
+    EditorialMagazine,
+    ArtifactCard,
+    JourneyPath,
+    WorkbenchSplit,
+}
+
+impl From<PageArchetype> for FfiPageArchetype {
+    fn from(v: PageArchetype) -> Self {
+        match v {
+            PageArchetype::HeroCockpit => Self::HeroCockpit,
+            PageArchetype::EditorialMagazine => Self::EditorialMagazine,
+            PageArchetype::ArtifactCard => Self::ArtifactCard,
+            PageArchetype::JourneyPath => Self::JourneyPath,
+            PageArchetype::WorkbenchSplit => Self::WorkbenchSplit,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiNodeSurface {
+    Inherit,
+    Card,
+    Tinted,
+    Translucent,
+    Outlined,
+    Inverted,
+}
+
+impl From<NodeSurface> for FfiNodeSurface {
+    fn from(v: NodeSurface) -> Self {
+        match v {
+            NodeSurface::Inherit => Self::Inherit,
+            NodeSurface::Card => Self::Card,
+            NodeSurface::Tinted => Self::Tinted,
+            NodeSurface::Translucent => Self::Translucent,
+            NodeSurface::Outlined => Self::Outlined,
+            NodeSurface::Inverted => Self::Inverted,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiNodeEmphasis {
+    Subtle,
+    Default,
+    Elevated,
+    Hero,
+}
+
+impl From<NodeEmphasis> for FfiNodeEmphasis {
+    fn from(v: NodeEmphasis) -> Self {
+        match v {
+            NodeEmphasis::Subtle => Self::Subtle,
+            NodeEmphasis::Default => Self::Default,
+            NodeEmphasis::Elevated => Self::Elevated,
+            NodeEmphasis::Hero => Self::Hero,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiNodeShape {
+    ThemeDefault,
+    Sharp,
+    Rounded,
+    Pill,
+    Chamfer,
+}
+
+impl From<NodeShape> for FfiNodeShape {
+    fn from(v: NodeShape) -> Self {
+        match v {
+            NodeShape::ThemeDefault => Self::ThemeDefault,
+            NodeShape::Sharp => Self::Sharp,
+            NodeShape::Rounded => Self::Rounded,
+            NodeShape::Pill => Self::Pill,
+            NodeShape::Chamfer => Self::Chamfer,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiNodeSpan {
+    One,
+    Two,
+    Full,
+}
+
+impl From<NodeSpan> for FfiNodeSpan {
+    fn from(v: NodeSpan) -> Self {
+        match v {
+            NodeSpan::One => Self::One,
+            NodeSpan::Two => Self::Two,
+            NodeSpan::Full => Self::Full,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiNodePattern {
+    None,
+    Dots,
+    Grid,
+    Diagonal,
+    PaperGrain,
+    LinenWeave,
+    HalftoneSoft,
+    TerrazzoSubtle,
+}
+
+impl From<NodePattern> for FfiNodePattern {
+    fn from(v: NodePattern) -> Self {
+        match v {
+            NodePattern::None => Self::None,
+            NodePattern::Dots => Self::Dots,
+            NodePattern::Grid => Self::Grid,
+            NodePattern::Diagonal => Self::Diagonal,
+            NodePattern::PaperGrain => Self::PaperGrain,
+            NodePattern::LinenWeave => Self::LinenWeave,
+            NodePattern::HalftoneSoft => Self::HalftoneSoft,
+            NodePattern::TerrazzoSubtle => Self::TerrazzoSubtle,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiNodeMotion {
+    None,
+    Spring,
+    Float,
+    Pulse,
+}
+
+impl From<NodeMotion> for FfiNodeMotion {
+    fn from(v: NodeMotion) -> Self {
+        match v {
+            NodeMotion::None => Self::None,
+            NodeMotion::Spring => Self::Spring,
+            NodeMotion::Float => Self::Float,
+            NodeMotion::Pulse => Self::Pulse,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiNodeStyle {
+    pub surface: FfiNodeSurface,
+    pub emphasis: FfiNodeEmphasis,
+    pub shape: FfiNodeShape,
+    pub span: FfiNodeSpan,
+    pub row_span: Option<u8>,
+    pub pattern: FfiNodePattern,
+    pub motion: FfiNodeMotion,
+}
+
+impl From<NodeStyle> for FfiNodeStyle {
+    fn from(v: NodeStyle) -> Self {
+        Self {
+            surface: v.surface.into(),
+            emphasis: v.emphasis.into(),
+            shape: v.shape.into(),
+            span: v.span.into(),
+            row_span: v.row_span,
+            pattern: v.pattern.into(),
+            motion: v.motion.into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiFrameTabSpec {
+    pub id: String,
+    pub label: String,
+    pub icon: Option<String>,
+}
+
+impl From<FrameTabSpec> for FfiFrameTabSpec {
+    fn from(v: FrameTabSpec) -> Self {
+        Self {
+            id: v.id,
+            label: v.label,
+            icon: v.icon,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiViewLensMode {
+    Kanban,
+    Quadrant,
+    Shelf,
+    Timeline,
+    List,
+}
+
+impl From<ViewLensMode> for FfiViewLensMode {
+    fn from(v: ViewLensMode) -> Self {
+        match v {
+            ViewLensMode::Kanban => Self::Kanban,
+            ViewLensMode::Quadrant => Self::Quadrant,
+            ViewLensMode::Shelf => Self::Shelf,
+            ViewLensMode::Timeline => Self::Timeline,
+            ViewLensMode::List => Self::List,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiViewLensSpec {
+    pub id: String,
+    pub label: String,
+    pub icon: Option<String>,
+    pub mode: FfiViewLensMode,
+    pub group_field: Option<String>,
+    pub x_field: Option<String>,
+    pub y_field: Option<String>,
+    pub cover_field: Option<String>,
+    pub date_field: Option<String>,
+    pub title: Option<String>,
+    pub subtitle: Option<String>,
+    pub badge: Option<String>,
+}
+
+impl From<ViewLensSpec> for FfiViewLensSpec {
+    fn from(v: ViewLensSpec) -> Self {
+        Self {
+            id: v.id,
+            label: v.label,
+            icon: v.icon,
+            mode: v.mode.into(),
+            group_field: v.group_field,
+            x_field: v.x_field,
+            y_field: v.y_field,
+            cover_field: v.cover_field,
+            date_field: v.date_field,
+            title: v.title,
+            subtitle: v.subtitle,
+            badge: v.badge,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiResolvedPlotAnnotation {
+    pub index: u32,
+    pub label: String,
+    pub tone: FfiTone,
+}
+
+impl From<holm_runtime::primitives_v10::ResolvedPlotAnnotation> for FfiResolvedPlotAnnotation {
+    fn from(v: holm_runtime::primitives_v10::ResolvedPlotAnnotation) -> Self {
+        Self {
+            index: v.index as u32,
+            label: v.label,
+            tone: v.tone.into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiSettledPebble {
+    pub record_id: String,
+    pub label: String,
+    pub x: f64,
+    pub y: f64,
+    pub radius: f64,
+    pub rotation: f64,
+    pub tone: FfiTone,
+}
+
+impl From<holm_runtime::primitives_v10::SettledPebble> for FfiSettledPebble {
+    fn from(v: holm_runtime::primitives_v10::SettledPebble) -> Self {
+        Self {
+            record_id: v.record_id,
+            label: v.label,
+            x: v.x,
+            y: v.y,
+            radius: v.radius,
+            rotation: v.rotation,
+            tone: v.tone.into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiLiveVectorPreset {
+    LiquidCup,
+    SproutPot,
+    BudgetOrb,
+}
+
+impl From<LiveVectorPreset> for FfiLiveVectorPreset {
+    fn from(v: LiveVectorPreset) -> Self {
+        match v {
+            LiveVectorPreset::LiquidCup => Self::LiquidCup,
+            LiveVectorPreset::SproutPot => Self::SproutPot,
+            LiveVectorPreset::BudgetOrb => Self::BudgetOrb,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiResolvedLiveVectorFrame {
+    pub preset: FfiLiveVectorPreset,
+    pub ratio: f64,
+    pub stage: u8,
+    pub tone: FfiTone,
+}
+
+impl From<holm_runtime::primitives_v10::ResolvedLiveVectorFrame> for FfiResolvedLiveVectorFrame {
+    fn from(v: holm_runtime::primitives_v10::ResolvedLiveVectorFrame) -> Self {
+        Self {
+            preset: v.preset.into(),
+            ratio: v.ratio,
+            stage: v.stage,
+            tone: v.tone.into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiResolvedDioramaState {
+    pub day_phase: String,
+    pub weather: String,
+    pub flourish_level: u8,
+    pub beacon_lit: bool,
+}
+
+impl From<holm_runtime::primitives_v10::ResolvedDioramaState> for FfiResolvedDioramaState {
+    fn from(v: holm_runtime::primitives_v10::ResolvedDioramaState) -> Self {
+        Self {
+            day_phase: v.day_phase,
+            weather: v.weather,
+            flourish_level: v.flourish_level,
+            beacon_lit: v.beacon_lit,
+        }
+    }
+}
+
 /// Flat resolved node kind exported across UniFFI (zero recursion).
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum FfiFlatNodeKind {
@@ -728,6 +1073,7 @@ pub enum FfiFlatNodeKind {
         subtitle: Option<String>,
         desktop_layout: Option<FfiDesktopLayout>,
         toolbar_indices: Vec<u32>,
+        archetype: Option<FfiPageArchetype>,
     },
     Section {
         title: Option<String>,
@@ -946,6 +1292,8 @@ pub enum FfiFlatNodeKind {
         columns: Option<u8>,
         state_key: Option<String>,
         data: Option<String>,
+        tabs: Vec<FfiFrameTabSpec>,
+        lenses: Vec<FfiViewLensSpec>,
         snap: Option<bool>,
     },
     VisualPlot {
@@ -955,17 +1303,21 @@ pub enum FfiFlatNodeKind {
         tone: Option<FfiTone>,
         cross_filter_key: Option<String>,
         points: Vec<FfiChartPoint>,
+        annotations: Vec<FfiResolvedPlotAnnotation>,
         on_select: Option<FfiActionBinding>,
     },
     PebbleJar {
         title: Option<String>,
         jar_shape: String,
         shake_enabled: bool,
+        pebbles: Vec<FfiSettledPebble>,
         overflow_count: u32,
         on_pebble_tap: Option<FfiActionBinding>,
     },
     LivingScene {
         scene_kind: String,
+        vector_frame: Option<FfiResolvedLiveVectorFrame>,
+        diorama_state: Option<FfiResolvedDioramaState>,
         title: Option<String>,
         caption: Option<String>,
         tone: Option<FfiTone>,
@@ -992,11 +1344,13 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 subtitle,
                 desktop_layout,
                 toolbar_indices,
+                archetype,
             } => Self::Page {
                 title,
                 subtitle,
                 desktop_layout: desktop_layout.map(Into::into),
                 toolbar_indices,
+                archetype: archetype.map(Into::into),
             },
             FlatNodeKind::Section { title, subtitle } => Self::Section { title, subtitle },
             FlatNodeKind::VStack { spacing, alignment } => Self::VStack {
@@ -1378,8 +1732,9 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 columns,
                 state_key,
                 data,
+                tabs,
+                lenses,
                 snap,
-                ..
             } => Self::LayoutFrame {
                 frame_kind: match frame_kind {
                     holm_ir::LayoutFrameKind::BentoGrid => "bento_grid",
@@ -1391,6 +1746,8 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 columns,
                 state_key,
                 data,
+                tabs: tabs.into_iter().map(Into::into).collect(),
+                lenses: lenses.into_iter().map(Into::into).collect(),
                 snap,
             },
             FlatNodeKind::VisualPlot {
@@ -1400,8 +1757,8 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 tone,
                 cross_filter_key,
                 points,
+                annotations,
                 on_select,
-                ..
             } => Self::VisualPlot {
                 mark: match mark {
                     holm_ir::PlotMark::Bar => "bar",
@@ -1418,15 +1775,16 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 tone: tone.map(Into::into),
                 cross_filter_key,
                 points: points.into_iter().map(Into::into).collect(),
+                annotations: annotations.into_iter().map(Into::into).collect(),
                 on_select: on_select.map(Into::into),
             },
             FlatNodeKind::PebbleJar {
                 title,
                 jar_shape,
                 shake_enabled,
+                pebbles,
                 overflow_count,
                 on_pebble_tap,
-                ..
             } => Self::PebbleJar {
                 title,
                 jar_shape: match jar_shape {
@@ -1436,21 +1794,25 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 }
                 .to_string(),
                 shake_enabled,
+                pebbles: pebbles.into_iter().map(Into::into).collect(),
                 overflow_count: overflow_count as u32,
                 on_pebble_tap: on_pebble_tap.map(Into::into),
             },
             FlatNodeKind::LivingScene {
                 scene_kind,
+                vector_frame,
+                diorama_state,
                 title,
                 caption,
                 tone,
-                ..
             } => Self::LivingScene {
                 scene_kind: match scene_kind {
                     holm_ir::LivingSceneKind::LiveVector => "live_vector",
                     holm_ir::LivingSceneKind::LivingDiorama => "living_diorama",
                 }
                 .to_string(),
+                vector_frame: vector_frame.map(Into::into),
+                diorama_state: diorama_state.map(Into::into),
                 title,
                 caption,
                 tone: tone.map(Into::into),
@@ -1494,6 +1856,7 @@ pub struct FfiFlatResolvedNode {
     pub kind: FfiFlatNodeKind,
     pub children_indices: Vec<u32>,
     pub diff_status: Option<FfiDiffStatus>,
+    pub node_style: Option<FfiNodeStyle>,
 }
 
 impl From<FlatResolvedNode> for FfiFlatResolvedNode {
@@ -1505,6 +1868,7 @@ impl From<FlatResolvedNode> for FfiFlatResolvedNode {
             kind: n.kind.into(),
             children_indices: n.children_indices,
             diff_status: n.diff_status.map(Into::into),
+            node_style: n.node_style.map(Into::into),
         }
     }
 }
