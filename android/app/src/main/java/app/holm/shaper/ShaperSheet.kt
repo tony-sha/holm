@@ -34,7 +34,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -303,6 +307,7 @@ private fun ShaperNaturalMemorySection(
     var memories by remember { mutableStateOf<List<uniffi.holm_ffi.FfiShaperMemory>>(emptyList()) }
     var historyCandidates by remember { mutableStateOf<List<uniffi.holm_ffi.FfiOfflineMemoryCandidate>>(emptyList()) }
     var promptCandidates by remember { mutableStateOf<List<uniffi.holm_ffi.FfiOfflineMemoryCandidate>>(emptyList()) }
+    val ioScope = rememberCoroutineScope()
 
     androidx.compose.runtime.LaunchedEffect(engine, refreshTick) {
         val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -418,15 +423,19 @@ private fun ShaperNaturalMemorySection(
                                 prefs.edit().putStringSet("dismissed_slugs", next).apply()
                             }) { Text("忽略") }
                             Button(onClick = {
-                                runCatching {
-                                    engine.upsertShaperMemory(
-                                        category = fromOfflineCat(cand.category),
-                                        keySlug = cand.keySlug,
-                                        content = cand.contentZh,
-                                        enabled = true,
-                                    )
+                                ioScope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            engine.upsertShaperMemory(
+                                                category = fromOfflineCat(cand.category),
+                                                keySlug = cand.keySlug,
+                                                content = cand.contentZh,
+                                                enabled = true,
+                                            )
+                                        }
+                                    }
+                                    refreshTick++
                                 }
-                                refreshTick++
                             }) { Text("记住") }
                         }
                     }
@@ -471,18 +480,23 @@ private fun ShaperNaturalMemorySection(
                     enabled = draftText.isNotBlank(),
                     onClick = {
                         val content = draftText.trim()
-                        val slug = engine.autoMemoryKeySlug(toOfflineCat(selectedCategory), content)
-                        runCatching {
-                            engine.upsertShaperMemory(
-                                category = selectedCategory,
-                                keySlug = slug,
-                                content = content,
-                                enabled = true,
-                            )
-                        }
+                        val cat = selectedCategory
                         draftText = ""
                         showEditor = false
-                        refreshTick++
+                        ioScope.launch {
+                            withContext(Dispatchers.IO) {
+                                val slug = engine.autoMemoryKeySlug(toOfflineCat(cat), content)
+                                runCatching {
+                                    engine.upsertShaperMemory(
+                                        category = cat,
+                                        keySlug = slug,
+                                        content = content,
+                                        enabled = true,
+                                    )
+                                }
+                            }
+                            refreshTick++
+                        }
                     },
                 ) { Text("记住这条偏好") }
             }
@@ -501,16 +515,20 @@ private fun ShaperNaturalMemorySection(
                 androidx.compose.material3.Switch(
                     checked = mem.enabled,
                     onCheckedChange = { enabled ->
-                        runCatching {
-                            engine.upsertShaperMemory(
-                                memoryId = mem.memoryId,
-                                category = mem.category,
-                                keySlug = mem.keySlug,
-                                content = mem.content,
-                                enabled = enabled,
-                            )
+                        ioScope.launch {
+                            withContext(Dispatchers.IO) {
+                                runCatching {
+                                    engine.upsertShaperMemory(
+                                        memoryId = mem.memoryId,
+                                        category = mem.category,
+                                        keySlug = mem.keySlug,
+                                        content = mem.content,
+                                        enabled = enabled,
+                                    )
+                                }
+                            }
+                            refreshTick++
                         }
-                        refreshTick++
                     },
                 )
                 Column(modifier = Modifier.weight(1f)) {
@@ -518,8 +536,12 @@ private fun ShaperNaturalMemorySection(
                     Text(categoryLabel(mem.category), style = MaterialTheme.typography.labelSmall, color = theme.textSecondary)
                 }
                 TextButton(onClick = {
-                    runCatching { engine.deleteShaperMemory(mem.memoryId) }
-                    refreshTick++
+                    ioScope.launch {
+                        withContext(Dispatchers.IO) {
+                            runCatching { engine.deleteShaperMemory(mem.memoryId) }
+                        }
+                        refreshTick++
+                    }
                 }) { Text("删除") }
             }
         }

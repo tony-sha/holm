@@ -315,7 +315,17 @@ public enum QuickCaptureCopy {
         case "pages", "page": return isEnglish ? "Pages" : "页数"
         case "distance_km", "km": return isEnglish ? "Distance (km)" : "距离(km)"
         case "note", "notes", "memo", "remark": return isEnglish ? "Note" : "备注"
-        default: return key.replacingOccurrences(of: "_", with: " ")
+        default:
+            if isEnglish && key.contains("_") && !key.contains(" ") {
+                return key
+                    .split(separator: "_")
+                    .map { part in
+                        guard let first = part.first else { return "" }
+                        return String(first).uppercased() + part.dropFirst().lowercased()
+                    }
+                    .joined(separator: " ")
+            }
+            return key.replacingOccurrences(of: "_", with: " ")
         }
     }
 

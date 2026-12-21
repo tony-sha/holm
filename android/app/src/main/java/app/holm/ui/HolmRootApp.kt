@@ -487,14 +487,16 @@ fun HolmRootApp(
                                         },
                                         onAiParse = run {
                                             val cfg = viewModel.engine.keyStore.getLlmConfig()
-                                            if (cfg.baseUrl.isBlank() || cfg.modelId.isBlank()) {
+                                            if (!cfg.isConfigured) {
                                                 null
                                             } else {
                                                 val callback: suspend (String) -> Map<String, uniffi.holm_ffi.FfiHolmValue>? = ai@{ noteText ->
+                                                    val latestCfg = viewModel.engine.keyStore.getLlmConfig()
+                                                    if (!latestCfg.isConfigured) return@ai null
                                                     val fieldDesc = fieldKeys.joinToString(", ")
                                                     val sys = "Extract one record for entity \"$entityId\". Return ONLY a flat JSON object with keys from [$fieldDesc] and scalar values (string, number, or boolean). No markdown fences."
                                                     val res = viewModel.llmClient.chatCompletion(
-                                                        config = cfg,
+                                                        config = latestCfg,
                                                         systemPrompt = sys,
                                                         userPrompt = noteText,
                                                         temperature = 0.0,

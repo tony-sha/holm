@@ -411,6 +411,100 @@ struct QuickCaptureTests {
         #expect(coord.memoryCandidates.contains { $0.keySlug == "pref_theme_cyber_telemetry" })
         #expect(coord.memoryCandidates.contains { $0.contentZh.contains("每周五晚整理复盘笔记") })
     }
+
+    @Test("P1-A: HybridQuickCaptureAiGenerator falls back when primary throws at runtime")
+    func hybridAiGeneratorFallsBackWhenPrimaryThrows() async throws {
+        struct StubLlm: LlmCompleting {
+            func complete(system: String, user: String) async throws -> String {
+                #"{"drink":"Oolong","mg":45}"#
+            }
+        }
+        let hybrid = HybridQuickCaptureAiGenerator(
+            primary: MockTextGenerator(status: .available, shouldThrow: true),
+            fallbackLlm: StubLlm(),
+            fallbackAvailable: true
+        )
+        let out = try await hybrid.generateJsonDraft(instructions: "sys", prompt: "oolong")
+        #expect(out.contains("Oolong"))
+        #expect(QuickCaptureCopy.friendlyFieldLabel("custom_field", isEnglish: true) == "Custom Field")
+    }
+
+    @Test("P1-C: ModelHubStore.evaluateReadiness rejects unconfigured cloud and offline local profiles")
+    @MainActor
+    func modelHubReadinessGatesQuickCaptureFallback() throws {
+        final class StubSecretStore: SecretStore, @unchecked Sendable {
+            private let lock = NSLock()
+            private var storage: [String: String] = [:]
+            func saveSecret(_ value: String, for account: String) throws {
+                lock.lock(); defer { lock.unlock() }
+                storage[account] = value
+            }
+            func loadSecret(for account: String) throws -> String? {
+                lock.lock(); defer { lock.unlock() }
+                return storage[account]
+            }
+            func deleteSecret(for account: String) throws {
+                lock.lock(); defer { lock.unlock() }
+                storage.removeValue(forKey: account)
+            }
+        }
+        let secrets = StubSecretStore()
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("holm-qc-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let suiteName = "holm.qc.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = ModelHubStore(secretStore: secrets, profilesDirectoryURL: tempDir, userDefaults: defaults)
+
+        let cloudNoKey = ModelProfile(
+            id: "cloud-1",
+            name: "OpenAI",
+            providerId: "openai",
+            protocolFamily: .openAICompatible,
+            baseURL: "https://api.openai.com/v1",
+            modelId: "gpt-4o-mini",
+            requiresAPIKey: true,
+            secretAccount: "acct-missing"
+        )
+        #expect(!store.evaluateReadiness(for: cloudNoKey).isReady)
+
+        try secrets.saveSecret("sk-ready", for: "acct-ready")
+        let cloudEmptyModel = ModelProfile(
+            id: "cloud-2",
+            name: "OpenAI",
+            providerId: "openai",
+            protocolFamily: .openAICompatible,
+            baseURL: "https://api.openai.com/v1",
+            modelId: "  ",
+            requiresAPIKey: true,
+            secretAccount: "acct-ready"
+        )
+        #expect(!store.evaluateReadiness(for: cloudEmptyModel).isReady)
+
+        let cloudReady = ModelProfile(
+            id: "cloud-3",
+            name: "OpenAI",
+            providerId: "openai",
+            protocolFamily: .openAICompatible,
+            baseURL: "https://api.openai.com/v1",
+            modelId: "gpt-4o-mini",
+            requiresAPIKey: true,
+            secretAccount: "acct-ready"
+        )
+        #expect(store.evaluateReadiness(for: cloudReady).isReady)
+
+        let offlineLocal = ModelProfile(
+            id: "local-1",
+            name: "Ollama",
+            providerId: "ollama",
+            protocolFamily: .openAICompatible,
+            baseURL: "http://127.0.0.1:11434/v1",
+            modelId: "qwen2.5:7b",
+            requiresAPIKey: false,
+            secretAccount: ""
+        )
+        #expect(store.evaluateReadiness(for: offlineLocal) == .offline)
+    }
 }
 
 private actor CapturingQuickCaptureEngine: HolmEngineClient {

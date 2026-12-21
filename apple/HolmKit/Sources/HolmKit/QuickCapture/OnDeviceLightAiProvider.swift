@@ -33,9 +33,20 @@ public struct HybridQuickCaptureAiGenerator: OnDeviceTextGenerating, Sendable {
 
     public func generateJsonDraft(instructions: String, prompt: String) async throws -> String {
         if primary.currentStatus().isAvailable {
-            return try await primary.generateJsonDraft(instructions: instructions, prompt: prompt)
+            do {
+                return try await primary.generateJsonDraft(instructions: instructions, prompt: prompt)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
+                if fallbackAvailable, let fallbackLlm {
+                    return try await fallbackLlm.complete(system: instructions, user: prompt)
+                }
+                throw error
+            }
         }
         if fallbackAvailable, let fallbackLlm {
+            try Task.checkCancellation()
             return try await fallbackLlm.complete(system: instructions, user: prompt)
         }
         throw OnDeviceLightAiError.modelUnavailable

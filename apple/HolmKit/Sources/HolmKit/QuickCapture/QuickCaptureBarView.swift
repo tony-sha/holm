@@ -26,6 +26,8 @@ public struct QuickCaptureBarView: View {
     @State private var isSaving: Bool = false
     @State private var errorText: String?
     @State private var debounceTask: Task<Void, Never>?
+    @State private var aiParseTask: Task<Void, Never>?
+    @State private var aiParseGeneration: UInt64 = 0
     @FocusState private var isInputFocused: Bool
 
     public init(
@@ -132,6 +134,7 @@ public struct QuickCaptureBarView: View {
         }
         .onDisappear {
             debounceTask?.cancel()
+            cancelAiParse()
         }
     }
 
@@ -171,7 +174,7 @@ public struct QuickCaptureBarView: View {
                     if draft.isLowConfidence || !draft.missingRequired.isEmpty {
                         if aiProvider.status.isAvailable {
                             Button {
-                                Task { await runAiEnhance() }
+                                startAiEnhance()
                             } label: {
                                 Label(
                                     isEnglish ? "AI Parse" : "AI 语义解析",
@@ -235,12 +238,13 @@ public struct QuickCaptureBarView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-            } else if let errorText {
+            }
+            if let errorText {
                 Text(errorText)
                     .font(.caption2)
                     .foregroundStyle(DesignTokens.toneColor(.warning))
-                    .lineLimit(1)
-            } else if draft.missingRequired.isEmpty && draft.isLowConfidence {
+                    .lineLimit(2)
+            } else if draft.warnings.isEmpty && draft.missingRequired.isEmpty && draft.isLowConfidence {
                 Text(
                     aiProvider.status.isAvailable
                         ? QuickCaptureCopy.lowConfidenceHint(isEnglish: isEnglish)
@@ -256,6 +260,7 @@ public struct QuickCaptureBarView: View {
 
     private func schedulePreviewParse(for text: String) {
         debounceTask?.cancel()
+        cancelAiParse()
         errorText = nil
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -271,42 +276,78 @@ public struct QuickCaptureBarView: View {
         }
     }
 
+    private func cancelAiParse() {
+        aiParseGeneration &+= 1
+        aiParseTask?.cancel()
+        aiParseTask = nil
+        isAiParsing = false
+    }
+
+    /// Strictly pure Rust offline parse (0ms, 0 network, 0 tokens).
+    /// Never invokes FoundationModels or any configured remote LLM during typing debounce.
     @MainActor
     private func runParse(for text: String) async {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let tzOffset = Int32(TimeZone.current.secondsFromGMT())
         do {
-            let resolved = try await aiProvider.resolve(
-                engine: engine,
+            let parsed = try await engine.parseQuickCapture(
                 islandId: islandId,
                 entity: entity,
                 inputText: text,
-                fieldHints: fieldHints,
                 nowMs: nowMs,
                 tzOffsetSecs: tzOffset
             )
-            if inputText.trimmingCharacters(in: .whitespacesAndNewlines) == text {
-                resolution = resolved
+            let validation = try? await engine.validateQuickCaptureDraft(
+                islandId: islandId,
+                entity: entity,
+                draftFields: parsed.fields,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffset
+            )
+            if !Task.isCancelled && inputText.trimmingCharacters(in: .whitespacesAndNewlines) == text {
+                resolution = QuickCaptureResolution(
+                    draft: parsed,
+                    validation: validation,
+                    usedOnDeviceAi: false,
+                    fallbackReason: nil
+                )
                 isParsing = false
             }
         } catch {
-            errorText = error.localizedDescription
-            isParsing = false
+            if !Task.isCancelled && inputText.trimmingCharacters(in: .whitespacesAndNewlines) == text {
+                errorText = error.localizedDescription
+                isParsing = false
+            }
         }
     }
 
     @MainActor
-    private func runAiEnhance() async {
+    private func startAiEnhance() {
         let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isAiParsing else { return }
+        guard !trimmed.isEmpty else { return }
+        cancelAiParse()
+        let generation = aiParseGeneration
+        let targetIslandId = islandId
         isAiParsing = true
-        defer { isAiParsing = false }
+        aiParseTask = Task {
+            await runAiEnhance(for: trimmed, targetIslandId: targetIslandId, generation: generation)
+        }
+    }
+
+    @MainActor
+    private func runAiEnhance(for trimmed: String, targetIslandId: String, generation: UInt64) async {
+        defer {
+            if generation == aiParseGeneration {
+                isAiParsing = false
+                aiParseTask = nil
+            }
+        }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let tzOffset = Int32(TimeZone.current.secondsFromGMT())
         do {
             let enhanced = try await aiProvider.resolve(
                 engine: engine,
-                islandId: islandId,
+                islandId: targetIslandId,
                 entity: entity,
                 inputText: trimmed,
                 fieldHints: fieldHints,
@@ -314,30 +355,40 @@ public struct QuickCaptureBarView: View {
                 tzOffsetSecs: tzOffset,
                 forceAiEnhancement: true
             )
-            if inputText.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed {
-                resolution = enhanced
-                if !enhanced.usedOnDeviceAi, let reason = enhanced.fallbackReason {
-                    switch reason {
-                    case "unavailable", "disabled":
-                        errorText = isEnglish
-                            ? "No AI model configured — using offline parsing"
-                            : "未配置模型，当前使用纯离线解析"
-                    case "validation_rejected":
-                        errorText = isEnglish
-                            ? "AI draft did not match this island's fields — kept offline result"
-                            : "模型结果未通过字段校验，已保留离线解析结果"
-                    case "ai_timeout_or_unavailable", "ai_error", "invalid_ai_json":
-                        errorText = isEnglish
-                            ? "AI parsing failed — kept offline result"
-                            : "AI 解析未成功，已保留离线解析结果"
-                    default:
-                        break
-                    }
-                } else {
-                    errorText = nil
+            guard !Task.isCancelled,
+                  generation == aiParseGeneration,
+                  islandId == targetIslandId,
+                  inputText.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else {
+                return
+            }
+            resolution = enhanced
+            if !enhanced.usedOnDeviceAi, let reason = enhanced.fallbackReason {
+                switch reason {
+                case "unavailable", "disabled":
+                    errorText = isEnglish
+                        ? "No AI model configured — using offline parsing"
+                        : "未配置模型，当前使用纯离线解析"
+                case "validation_rejected":
+                    errorText = isEnglish
+                        ? "AI draft did not match this island's fields — kept offline result"
+                        : "模型结果未通过字段校验，已保留离线解析结果"
+                case "ai_timeout_or_unavailable", "ai_error", "invalid_ai_json":
+                    errorText = isEnglish
+                        ? "AI parsing failed — kept offline result"
+                        : "AI 解析未成功，已保留离线解析结果"
+                default:
+                    break
                 }
+            } else {
+                errorText = nil
             }
         } catch {
+            guard !Task.isCancelled,
+                  generation == aiParseGeneration,
+                  islandId == targetIslandId,
+                  inputText.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else {
+                return
+            }
             errorText = error.localizedDescription
         }
     }
@@ -378,6 +429,7 @@ public struct QuickCaptureBarView: View {
 
     private func clearInput() {
         debounceTask?.cancel()
+        cancelAiParse()
         inputText = ""
         resolution = nil
         errorText = nil

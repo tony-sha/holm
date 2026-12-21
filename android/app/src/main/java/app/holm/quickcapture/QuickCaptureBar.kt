@@ -23,8 +23,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,8 +37,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import uniffi.holm_ffi.FfiHolmValue
 import java.util.Locale
 import java.util.TimeZone
@@ -67,9 +73,25 @@ fun QuickCaptureBar(
     var validation by remember(islandId, entity) { mutableStateOf<QuickCaptureValidationResult?>(null) }
     var errorText by remember(islandId, entity) { mutableStateOf<String?>(null) }
     var isAiParsing by remember(islandId, entity) { mutableStateOf(false) }
+    var aiParseSeq by remember(islandId, entity) { mutableLongStateOf(0L) }
+    var aiParseJob by remember(islandId, entity) { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
 
+    fun cancelAiParse() {
+        aiParseSeq += 1L
+        aiParseJob?.cancel()
+        aiParseJob = null
+        isAiParsing = false
+    }
+
+    DisposableEffect(islandId, entity) {
+        onDispose {
+            cancelAiParse()
+        }
+    }
+
     LaunchedEffect(inputText, islandId, entity) {
+        cancelAiParse()
         val trimmed = inputText.trim()
         errorText = null
         if (trimmed.isEmpty()) {
@@ -81,20 +103,24 @@ fun QuickCaptureBar(
         val nowMs = System.currentTimeMillis()
         val tzOffsetSecs = TimeZone.getDefault().getOffset(nowMs) / 1000
         runCatching {
-            val parsed = engine.parseQuickCapture(islandId, entity, trimmed, nowMs, tzOffsetSecs)
-            val checked = engine.validateQuickCaptureDraft(
-                islandId = islandId,
-                entity = entity,
-                draftFields = parsed.fields,
-                nowMs = nowMs,
-                tzOffsetSecs = tzOffsetSecs,
-            )
-            parsed to checked
+            withContext(Dispatchers.IO) {
+                val parsed = engine.parseQuickCapture(islandId, entity, trimmed, nowMs, tzOffsetSecs)
+                val checked = engine.validateQuickCaptureDraft(
+                    islandId = islandId,
+                    entity = entity,
+                    draftFields = parsed.fields,
+                    nowMs = nowMs,
+                    tzOffsetSecs = tzOffsetSecs,
+                )
+                parsed to checked
+            }
         }.onSuccess { (parsed, checked) ->
             draft = parsed
             validation = checked
         }.onFailure { err ->
-            errorText = err.message ?: if (isChinese) "解析失败，请稍后重试" else "Could not parse input"
+            if (err !is CancellationException) {
+                errorText = err.message ?: if (isChinese) "解析失败，请稍后重试" else "Could not parse input"
+            }
         }
     }
 
@@ -168,9 +194,11 @@ fun QuickCaptureBar(
 
                 if (inputText.isNotEmpty()) {
                     IconButton(onClick = {
+                        cancelAiParse()
                         inputText = ""
                         draft = null
                         validation = null
+                        errorText = null
                     }) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -219,40 +247,59 @@ fun QuickCaptureBar(
                         onClick = {
                             val trimmed = inputText.trim()
                             if (trimmed.isEmpty()) return@TextButton
+                            cancelAiParse()
+                            val seq = aiParseSeq
+                            val capturedDraft = activeDraft
                             isAiParsing = true
                             errorText = null
-                            scope.launch {
-                                val parsed = runCatching { onAiParse(trimmed) }.getOrNull()
-                                if (parsed != null && parsed.isNotEmpty()) {
-                                    val nowMs = System.currentTimeMillis()
-                                    val tzOffsetSecs = TimeZone.getDefault().getOffset(nowMs) / 1000
-                                    val checked = runCatching {
-                                        engine.validateQuickCaptureDraft(
-                                            islandId = islandId,
-                                            entity = entity,
-                                            draftFields = parsed,
-                                            nowMs = nowMs,
-                                            tzOffsetSecs = tzOffsetSecs,
-                                        )
-                                    }.getOrNull()
-                                    if (checked != null && checked.valid) {
-                                        draft = activeDraft.copy(
-                                            fields = checked.sanitizedFields,
-                                            confidence = 0.88,
-                                            missingRequired = emptyList(),
-                                            warnings = emptyList(),
-                                            source = QuickCaptureSource.ON_DEVICE_AI,
-                                        )
-                                        validation = checked
-                                    } else {
-                                        errorText = if (isChinese) "模型结果未通过字段校验，已保留离线解析结果"
-                                        else "AI draft did not match this island's fields — kept offline result"
+                            aiParseJob = scope.launch {
+                                try {
+                                    val parsed = try {
+                                        onAiParse(trimmed)
+                                    } catch (ce: CancellationException) {
+                                        throw ce
+                                    } catch (_: Throwable) {
+                                        null
                                     }
-                                } else {
-                                    errorText = if (isChinese) "AI 解析未成功，已保留离线解析结果"
-                                    else "AI parsing failed — kept offline result"
+                                    if (seq != aiParseSeq || inputText.trim() != trimmed) return@launch
+                                    if (parsed != null && parsed.isNotEmpty()) {
+                                        val nowMs = System.currentTimeMillis()
+                                        val tzOffsetSecs = TimeZone.getDefault().getOffset(nowMs) / 1000
+                                        val checked = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                engine.validateQuickCaptureDraft(
+                                                    islandId = islandId,
+                                                    entity = entity,
+                                                    draftFields = parsed,
+                                                    nowMs = nowMs,
+                                                    tzOffsetSecs = tzOffsetSecs,
+                                                )
+                                            }.getOrNull()
+                                        }
+                                        if (seq != aiParseSeq || inputText.trim() != trimmed) return@launch
+                                        if (checked != null && checked.valid) {
+                                            draft = capturedDraft.copy(
+                                                fields = checked.sanitizedFields,
+                                                confidence = 0.88,
+                                                missingRequired = emptyList(),
+                                                warnings = emptyList(),
+                                                source = QuickCaptureSource.ON_DEVICE_AI,
+                                            )
+                                            validation = checked
+                                        } else {
+                                            errorText = if (isChinese) "模型结果未通过字段校验，已保留离线解析结果"
+                                            else "AI draft did not match this island's fields — kept offline result"
+                                        }
+                                    } else {
+                                        errorText = if (isChinese) "AI 解析未成功，已保留离线解析结果"
+                                        else "AI parsing failed — kept offline result"
+                                    }
+                                } finally {
+                                    if (seq == aiParseSeq) {
+                                        isAiParsing = false
+                                        aiParseJob = null
+                                    }
                                 }
-                                isAiParsing = false
                             }
                         },
                     ) {
@@ -288,22 +335,30 @@ fun QuickCaptureBar(
                     }
                 }
             }
-            val hint = activeDraft.warnings.firstOrNull()
-                ?: errorText
-                ?: if (activeDraft.missingRequired.isEmpty() && activeDraft.isLowConfidence) {
-                    if (onAiParse != null) {
+            val warningHint = activeDraft.warnings.firstOrNull()
+            if (warningHint != null) {
+                Text(
+                    text = warningHint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            val currentError = errorText
+            if (currentError != null) {
+                Text(
+                    text = currentError,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            } else if (warningHint == null && activeDraft.missingRequired.isEmpty() && activeDraft.isLowConfidence) {
+                Text(
+                    text = if (onAiParse != null) {
                         QuickCaptureCopy.lowConfidenceHint(isChinese)
                     } else if (isChinese) {
                         "未配置模型，当前使用纯离线解析"
                     } else {
                         "No AI model configured — using offline parsing"
-                    }
-                } else {
-                    null
-                }
-            if (hint != null) {
-                Text(
-                    text = hint,
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

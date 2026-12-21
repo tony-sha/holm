@@ -2628,9 +2628,42 @@ fn human_field_label(field: &str) -> (&'static str, &'static str) {
     }
 }
 
+/// Converts non-CJK snake_case labels (e.g. `custom_field`) into readable Title Case
+/// (`Custom Field`) while leaving already-humanized phrases untouched.
+fn title_case_snake_en(raw: &str) -> String {
+    if raw.contains('_')
+        && !raw.contains(' ')
+        && raw
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        let titled = raw
+            .split(['_', '-'])
+            .filter(|part| !part.is_empty())
+            .map(|part| {
+                let mut chars = part.chars();
+                match chars.next() {
+                    Some(first) => {
+                        let mut word = String::with_capacity(part.len());
+                        word.push(first.to_ascii_uppercase());
+                        word.push_str(&chars.as_str().to_ascii_lowercase());
+                        word
+                    }
+                    None => String::new(),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !titled.is_empty() {
+            return titled;
+        }
+    }
+    raw.to_string()
+}
+
 /// Builds bilingual `(zh, en)` human-readable field label maps for every active field in
 /// `entity_spec`. Explicit `form_labels` override the built-in Chinese dictionary when present
-/// (and override English only when the form label contains ASCII letters).
+/// (and override English only when the form label contains no CJK characters).
 #[must_use]
 pub fn build_default_field_labels_bilingual(
     entity_spec: &EntitySpec,
@@ -2643,6 +2676,11 @@ pub fn build_default_field_labels_bilingual(
             continue;
         }
         let (zh_fallback, en_fallback) = human_field_label(field_name);
+        let default_en = if en_fallback == "Value" && field_name.contains('_') {
+            title_case_snake_en(field_name)
+        } else {
+            en_fallback.to_string()
+        };
         if let Some(form_label) = form_labels.get(field_name) {
             let trimmed = form_label.trim();
             if !trimmed.is_empty() {
@@ -2651,16 +2689,16 @@ pub fn build_default_field_labels_bilingual(
                     .any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c));
                 if has_cjk {
                     zh_labels.insert(field_name.clone(), trimmed.to_string());
-                    en_labels.insert(field_name.clone(), en_fallback.to_string());
+                    en_labels.insert(field_name.clone(), default_en);
                 } else {
                     zh_labels.insert(field_name.clone(), zh_fallback.to_string());
-                    en_labels.insert(field_name.clone(), trimmed.to_string());
+                    en_labels.insert(field_name.clone(), title_case_snake_en(trimmed));
                 }
                 continue;
             }
         }
         zh_labels.insert(field_name.clone(), zh_fallback.to_string());
-        en_labels.insert(field_name.clone(), en_fallback.to_string());
+        en_labels.insert(field_name.clone(), default_en);
     }
     (zh_labels, en_labels)
 }
@@ -3406,12 +3444,39 @@ mod tests {
                 deprecated_at: None,
             },
         );
+        fields.insert(
+            "custom_field".to_string(),
+            FieldSpec {
+                field_type: FieldType::Text,
+                required: false,
+                default: None,
+                min: None,
+                max: None,
+                enum_values: None,
+                index_slot: None,
+                deprecated_at: None,
+            },
+        );
+        fields.insert(
+            "snake_from_form".to_string(),
+            FieldSpec {
+                field_type: FieldType::Text,
+                required: false,
+                default: None,
+                min: None,
+                max: None,
+                enum_values: None,
+                index_slot: None,
+                deprecated_at: None,
+            },
+        );
         let spec = EntitySpec {
             label: None,
             fields,
         };
         let mut form_labels = BTreeMap::new();
         form_labels.insert("duration_min".to_string(), "训练时长".to_string());
+        form_labels.insert("snake_from_form".to_string(), "focus_score_tag".to_string());
         let (zh_map, en_map) = build_default_field_labels_bilingual(&spec, &form_labels);
         assert_eq!(
             zh_map.get("duration_min").map(String::as_str),
@@ -3420,6 +3485,14 @@ mod tests {
         assert_eq!(
             en_map.get("duration_min").map(String::as_str),
             Some("Duration (min)")
+        );
+        assert_eq!(
+            en_map.get("custom_field").map(String::as_str),
+            Some("Custom Field")
+        );
+        assert_eq!(
+            en_map.get("snake_from_form").map(String::as_str),
+            Some("Focus Score Tag")
         );
     }
 }

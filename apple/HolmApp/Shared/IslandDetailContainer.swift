@@ -690,12 +690,19 @@ public struct IslandDetailContainer: View {
     }
 
     private func makeQuickCaptureAiProvider() -> OnDeviceLightAiProvider {
-        OnDeviceLightAiProvider(
+        let modelHub = appModel.modelHub
+        let fallbackReady: Bool = {
+            guard let profile = modelHub.activeProfile else { return false }
+            let trimmedModel = profile.modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedModel.isEmpty else { return false }
+            return modelHub.evaluateReadiness(for: profile).isReady
+        }()
+        return OnDeviceLightAiProvider(
             isEnabled: true,
             timeout: .seconds(12),
             generator: HybridQuickCaptureAiGenerator(
-                fallbackLlm: appModel.modelHub.httpClient,
-                fallbackAvailable: appModel.modelHub.activeProfile != nil
+                fallbackLlm: modelHub.httpClient,
+                fallbackAvailable: fallbackReady
             )
         )
     }

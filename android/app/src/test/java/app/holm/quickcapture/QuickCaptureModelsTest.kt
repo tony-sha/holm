@@ -160,4 +160,28 @@ class QuickCaptureModelsTest {
         assertEquals("Duration (min)", bilingualDraft.fieldLabelsEn["duration_min"])
         assertEquals("时长(分钟)", bilingualDraft.fieldLabels["duration_min"])
     }
+
+    @Test
+    fun llmConfigIsConfiguredRequiresKeyForCloudProviders() {
+        val unconfiguredCloud = app.holm.core.LlmConfig(
+            providerId = "openai",
+            baseUrl = "https://api.openai.com/v1",
+            modelId = "gpt-4o-mini",
+            apiKey = "",
+            requiresApiKey = true,
+        )
+        assertFalse(unconfiguredCloud.isConfigured)
+
+        val configuredCloud = unconfiguredCloud.copy(apiKey = "sk-test")
+        assertTrue(configuredCloud.isConfigured)
+
+        val configuredLocal = app.holm.core.LlmConfig(
+            providerId = "ollama",
+            baseUrl = "http://127.0.0.1:11434/v1",
+            modelId = "qwen2.5:7b",
+            apiKey = "",
+            requiresApiKey = false,
+        )
+        assertTrue(configuredLocal.isConfigured)
+    }
 }
