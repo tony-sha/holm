@@ -29,7 +29,7 @@ private final class HardeningFakeClient: SyncHTTPClient, Sendable {
 }
 
 /// `URLProtocol` stub that can serve redirects and slowly streamed chunks (no real network).
-private final class HardeningMockURLProtocol: URLProtocol, @unchecked Sendable {
+private final class HardeningMockURLProtocol: URLProtocol {
     struct RequestInfo: Sendable {
         let method: String
         let url: String

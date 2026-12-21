@@ -3,7 +3,7 @@ import Synchronization
 import Testing
 @testable import HolmKit
 
-private final class IntegrationMockURLProtocol: URLProtocol, @unchecked Sendable {
+private final class IntegrationMockURLProtocol: URLProtocol {
     static let handlerLock = Mutex<(@Sendable (URLRequest) throws -> (HTTPURLResponse, Data))?>(nil)
 
     override class func canInit(with request: URLRequest) -> Bool { true }

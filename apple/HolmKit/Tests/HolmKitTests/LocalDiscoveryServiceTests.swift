@@ -25,7 +25,7 @@ private struct UncheckedProtocolBox: @unchecked Sendable {
     }
 }
 
-private final class DiscoveryMockURLProtocol: URLProtocol, @unchecked Sendable {
+private final class DiscoveryMockURLProtocol: URLProtocol {
     static let handlerLock = Mutex<(@Sendable (URLRequest) async throws -> (HTTPURLResponse, Data))?>(nil)
 
     override class func canInit(with request: URLRequest) -> Bool { true }
