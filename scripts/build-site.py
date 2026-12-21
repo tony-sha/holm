@@ -268,6 +268,7 @@ def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     shutil.copytree(SOURCE / "assets", OUTPUT / "assets", dirs_exist_ok=True)
     shutil.copyfile(ROOT / "docs/assets/holm-icon.svg", OUTPUT / "assets/holm-icon.svg")
+    shutil.copyfile(SOURCE / "release.json", OUTPUT / "release.json")
     for language, copy in copies.items():
         canonical_url = SITE_URL + "zh/" if language == "zh" else SITE_URL
         values = {key: html.escape(value, quote=True) for key, value in copy.items()}

@@ -2,8 +2,8 @@
 # Do not edit manually; re-run the generator after updating site/release.json.
 
 cask "holm" do
-  version "0.5.0"
-  sha256 "cde1b6a82b9ff0f2c1580f806942e688fb04cf9227ad5946a37f61bc5d47de1d"
+  version "0.6.0"
+  sha256 "863ba0a5729ef592503d1eb239d5ca866d0c8b845af3c26977db708fe4d067ea"
 
   url "https://github.com/tony-sha/holm/releases/download/v#{version}/Holm-#{version}-macos-arm64.dmg",
       verified: "github.com/tony-sha/holm/"
@@ -30,7 +30,7 @@ cask "holm" do
 
   caveats <<~EOS
     Holm #{version} is currently ad-hoc signed and NOT notarized.
-    Verify the download checksum against: https://github.com/tony-sha/holm/releases/download/v0.5.0/SHA256SUMS.txt
+    Verify the download checksum against: https://github.com/tony-sha/holm/releases/download/v0.6.0/SHA256SUMS.txt
     Installation and Gatekeeper notes: https://github.com/tony-sha/holm/blob/main/docs/launch/INSTALL.md
   EOS
 end

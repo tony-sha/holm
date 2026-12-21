@@ -6,7 +6,7 @@
 
 **小小工具，随你而变 —— 面向 macOS 与 iOS 的本地优先、AI 可塑原生应用。**
 
-[![Release](https://img.shields.io/badge/Release-v0.5.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v0.6.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/tony-sha/holm/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/tony-sha/holm/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)](./LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-macOS%2015%2B%20%C2%B7%20iOS%2018%2B%20%C2%B7%20Android%208%2B-0EA5E9?style=flat-square)](#快速上手)
@@ -44,15 +44,14 @@
 
 ## 快速上手
 
-**v0.5.0 预览版（MIT 协议）：** macOS 15+（Apple 芯片）已在 [GitHub 最新 Release](https://github.com/tony-sha/holm/releases/latest) 提供实验性 ad hoc 签名 DMG（`Holm-0.5.0-macos-arm64.dmg`）并附带 Android 预览包（`Holm-0.5.0-android-preview.apk`）（未经 Developer ID 签名或公证，首次启动前请阅读 Gatekeeper 说明）。仓库同时包含 macOS / iOS 18+ 多平台 Xcode 工程（`apple/Holm.xcodeproj`）与原生 Jetpack Compose Android 工程（`android/`），并已补齐 Homebrew Cask、F-Droid 元数据、iOS `PrivacyInfo.xcprivacy` 与 TestFlight 分发基建。请先阅读[安装说明](./docs/launch/INSTALL.md)或访问[双语官方网站](https://tony-sha.github.io/holm/zh/)。
+**v0.6.0 预览版（MIT 协议）：** macOS 15+（Apple 芯片）已在 [GitHub 最新 Release](https://github.com/tony-sha/holm/releases/latest) 提供实验性 ad hoc 签名 DMG（`Holm-0.6.0-macos-arm64.dmg`）并附带 Android 预览包（`Holm-0.6.0-android-preview.apk`）（未经 Developer ID 签名或公证，首次启动前请阅读 Gatekeeper 说明）。仓库同时包含 macOS / iOS 18+ 多平台 Xcode 工程（`apple/Holm.xcodeproj`）与原生 Jetpack Compose Android 工程（`android/`），并已补齐 Homebrew Cask、F-Droid 元数据、iOS `PrivacyInfo.xcprivacy` 与 TestFlight 分发基建。请先阅读[安装说明](./docs/launch/INSTALL.md)或访问[双语官方网站](https://tony-sha.github.io/holm/zh/)。
 
-### v0.5.0 新特性
+### v0.6.0 新特性
 
-- **内置 Pi-Style Agent Loop 与跨岛提问**：零 Node、零网络内核的本地智能对话循环（`SQLite v7` 会话持久化 + 26 工具），支持运行中纠偏、跨岛问答、一键主题/布局沙箱预览、5 秒撤销与无缝衔接塑岛抽屉。
-- **极致降噪智能填表与端侧语音**：表单内一句话填表、去 EXIF 贴图识别、补全空项、快捷微调胶囊与撤销填充，搭配 Apple / Android 端侧离线语音输入。
-- **Obsidian / Markdown 双向互通与 10 秒成岛**：防符号链接穿越的 Markdown/Obsidian 双向同步，以及 CSV/TSV/JSON/MD 自动推导生成可校验原生小岛。
-- **13 工具零网络本地 MCP Server**：独立 `holm-cli` MCP 服务，严格逐岛 `(读/写/结构)` 权限锁、stderr 审计日志与 macOS 外部助手接入设置页。
-- **0 秒布局微调、照片空间化与物理微交互**：拖拽微调布局并支持 5 秒撤销、演化故事与主题包、`ImagePinboard` / `Filmstrip` / `CompareSlider` + 3× 灯箱与主色提取、`TactileDial` 阻尼旋钮、蓄力盖章、3D 盲盒、礼花特效与可选轻音效引擎。
+- **IR v1.0 正交视觉系统（38 个原语）**：统一页面原型（`PageArchetype`）、节点级正交样式 `node_style`、12 套主题 4 项形态几何 Token、`LayoutFrame`（`bento_grid`/`tabs`/`carousel`/`view_lens`）、`VisualPlot`（7 种图形 + 标注 + 区间带）与零写入 Cross-Filter，覆盖 SwiftUI、Compose 与单文件离线 HTML。
+- **物理弹珠罐、动态矢量、微缩生态与手帐涂鸦**：2D 刚体物理 `PebbleJar`（支持轻晃与减弱动态静态结算）、数据驱动 `LiveVector`（`liquid_cup`/`sprout_pot`/`budget_orb`）、昼夜晴雨生态 `LivingDiorama`、可拖拽拍立得 `Moodboard` 与无元数据透明 PNG `NativeSketch`。
+- **问答迷你图钉首页与只读主动例行任务**：对话内汇总卡片经 Rust Gate 1–4 沙箱验证（`prepare_pin_mini_widget`）一键钉到首页，搭配 SQLite v8 纯本地硬隔离只读 `RoutineInbox` 简报箱与去重提醒。
+- **本地三级封面生成器与多岛今日空间**：隐私安全的无元数据专属封面生成（`ImagePlayground` → 确认后可选 API → 离线程序化合成），以及汇总多座置顶小岛的「今日空间」。
 
 ### 从源码启动 macOS 客户端（日常记录免 API Key）
 
@@ -222,13 +221,16 @@ Holm 将本地隐私视为不可妥协的架构不变量（详见 [`SECURITY.md`
   - **12 套主题矩阵与 9 大创意原语**：24 组 WCAG AA 明暗配色同源渲染于 SwiftUI / Compose / 离线 HTML；新增 `HeatmapGrid`（365 天年度切换）、`LiveTimer`、`Timeline`、`CoverShelf`、`KanbanBoard`、`QuadrantBoard`、`StampGrid`、`RandomPicker` 与纯本地 `MediaGallery`
   - **零 API Key 离线快记与自然偏好记忆**：纯 Rust 毫秒级快记（支持显式点击 AI 解析兜底），偏好记忆全面升级为自然语言录入与自动沉淀收件箱（告别手写 `key_slug`）
   - **12 模板双语画廊与分发基建**：24 份预构建中英离线 HTML 预览，新增条件化 Developer ID 签名公证、Homebrew Cask、F-Droid 配置、iOS `PrivacyInfo.xcprivacy`、Android R8 构建与 `THIRD_PARTY_LICENSES.md`
-- **v0.5.0：内置 Pi-Style Agent Loop、智能填表、Obsidian 互通、本地 MCP 与物理微交互** *（当前版本）*
+- **v0.5.0：内置 Pi-Style Agent Loop、智能填表、Obsidian 互通、本地 MCP 与物理微交互** *（已发布）*
   - **Pi-Style Agent Loop 与跨岛提问**：零 Node、零网络内核（`SQLite v7` + 26 工具），支持运行中纠偏、主题/布局沙箱预览、5 秒撤销与无缝衔接塑岛抽屉
   - **智能填表与端侧语音**：表单内一句话/去 EXIF 贴图识别、补全空项、快捷微调胶囊、撤销填充与 Apple / Android 端侧离线语音
   - **Obsidian 双向互通与 10 秒成岛**：安全 Markdown/Obsidian 同步与 CSV/TSV/JSON/MD 自动推导生成原生小岛
   - **13 工具零网络 MCP 与 0 秒布局微调**：独立 `holm-cli` MCP（逐岛权限锁）、演化故事与主题包、`ImagePinboard`/`Filmstrip`/`CompareSlider`、3× 灯箱、`TactileDial` 与可选轻音效引擎
-- **v0.6.0：Developer ID 签名公证正式版、TestFlight 与 F-Droid 上架** *（规划中）*
-- **v1.0.0：稳定 IR v1 契约、社区模板中心与长期支持** *（规划中）*
+- **v0.6.0：IR v1.0 正交样式 38 原语、灵动原语、问答钉首页、只读例行任务与今日空间** *（当前版本）*
+  - **IR v1.0 正交样式与 38 原语**：页面原型、`node_style` 修饰符、12 主题 4 项形态几何 Token、`LayoutFrame`（`bento_grid`/`tabs`/`carousel`/`view_lens`）、`VisualPlot`（7 种图形 + 标注 + 区间带）与零写入 Cross-Filter，三端及离线 HTML 同源渲染
+  - **物理弹珠罐、动态矢量、微缩生态、手帐涂鸦**：确定性 2D 物理结算、实时数据矢量预设、昼夜晴雨生态、可拖拽拍立得墙与无元数据透明 PNG 涂鸦
+  - **问答迷你图钉首页、只读例行任务与今日空间**：经 Rust Gate 1–4 验证的 `prepare_pin_mini_widget`、SQLite v8 纯本地只读 `RoutineInbox` 与去重提醒、三级本地封面生成器与多岛今日空间
+- **v1.0.0：稳定 IR v1 契约、公证发行版与社区模板中心** *（规划中）*
 
 ---
 

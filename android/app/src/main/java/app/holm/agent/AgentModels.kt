@@ -317,7 +317,7 @@ data class MiniWidgetPayload(
                         put("type", "visual_plot")
                         put("mark", "bar")
                         put("title", title)
-                        if (qId != null) put("data", "queries.$qId")
+                        put("data", "queries.${qId ?: "summary"}")
                         put("x", "label")
                         put("y", "value")
                     }
@@ -345,7 +345,7 @@ data class MiniWidgetPayload(
 
     /**
      * Builds a deterministic `PatchBundle` JSON targeting `targetIslandId`'s home view.
-     * Strictly emits `query.upsert` (`query_id`) and `ui.insert_node` (`view_id` + `anchor: "append"`).
+     * Strictly emits `query.upsert` (`query_id`) and `ui.insert_node` (`view_id` + `anchor: {"position": "append"}`).
      */
     fun toPatchBundleJson(
         nodeId: String = "pinned_${UUID.randomUUID().toString().take(8)}",
@@ -378,7 +378,7 @@ data class MiniWidgetPayload(
                         put("type", "visual_plot")
                         put("mark", "bar")
                         put("title", title)
-                        if (qId != null) put("data", "queries.$qId")
+                        put("data", "queries.${qId ?: "summary"}")
                         put("x", "label")
                         put("y", "value")
                     }
@@ -395,7 +395,7 @@ data class MiniWidgetPayload(
                 .put("op", "ui.insert_node")
                 .put("view_id", targetViewId)
                 .put("parent_id", targetViewId)
-                .put("anchor", "append")
+                .put("anchor", JSONObject().put("position", "append"))
                 .put("node", pinNodeObj),
         )
         return JSONObject()

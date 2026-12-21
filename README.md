@@ -6,7 +6,7 @@
 
 **Small tools. Made yours. Local-first, AI-malleable native apps for macOS & iOS.**
 
-[![Release](https://img.shields.io/badge/Release-v0.5.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v0.6.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/tony-sha/holm/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/tony-sha/holm/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)](./LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-macOS%2015%2B%20%C2%B7%20iOS%2018%2B%20%C2%B7%20Android%208%2B-0EA5E9?style=flat-square)](#quick-start)
@@ -44,15 +44,14 @@
 
 ## Quick Start
 
-**v0.5.0 preview (MIT License):** macOS 15+ on Apple silicon is available as an experimental ad hoc signed DMG (`Holm-0.5.0-macos-arm64.dmg`) alongside an Android preview APK (`Holm-0.5.0-android-preview.apk`) on the [latest GitHub Release](https://github.com/tony-sha/holm/releases/latest) (not Developer ID signed or notarized — review the Gatekeeper notes before launching). The repository includes the multiplatform Xcode project (`apple/Holm.xcodeproj`) for macOS and iOS 18+ plus the native Jetpack Compose Android app (`android/`), alongside Homebrew Cask, F-Droid metadata, and iOS `PrivacyInfo.xcprivacy` / TestFlight packaging readiness. See the [installation guide](./docs/launch/INSTALL.md) or visit the [bilingual website](https://tony-sha.github.io/holm/).
+**v0.6.0 preview (MIT License):** macOS 15+ on Apple silicon is available as an experimental ad hoc signed DMG (`Holm-0.6.0-macos-arm64.dmg`) alongside an Android preview APK (`Holm-0.6.0-android-preview.apk`) on the [latest GitHub Release](https://github.com/tony-sha/holm/releases/latest) (not Developer ID signed or notarized — review the Gatekeeper notes before launching). The repository includes the multiplatform Xcode project (`apple/Holm.xcodeproj`) for macOS and iOS 18+ plus the native Jetpack Compose Android app (`android/`), alongside Homebrew Cask, F-Droid metadata, and iOS `PrivacyInfo.xcprivacy` / TestFlight packaging readiness. See the [installation guide](./docs/launch/INSTALL.md) or visit the [bilingual website](https://tony-sha.github.io/holm/).
 
-### What's New in v0.5.0
+### What's New in v0.6.0
 
-- **Built-in Pi-Style Agent Loop & Cross-Island Q&A** — Zero-Node, zero-network-in-core local agent loop (`SQLite v7` persisted sessions + 26 guarded tools) supporting live steering, cross-island questions, one-click theme/layout previews, 5-second undo toasts, and seamless handoff to the shaping drawer.
-- **Zero-Noise Smart Form Fill & On-Device Voice** — Inline one-sentence form fill, EXIF-stripped photo extraction, fill-empty-fields, undo, quick-adjustment chips, and Apple/Android on-device voice capture.
-- **Obsidian / Markdown Two-Way Sync & 10-Second Island Creation** — Safe symlink-resistant Markdown/Obsidian sync plus instant CSV/TSV/JSON/MD schema inference into validated native islands.
-- **13-Tool Zero-Network Local MCP Server** — Standalone `holm-cli` MCP server with strict per-island `(read, write, schema)` permission locks, stderr audit logging, and macOS external-assistant configuration UI.
-- **0-Second Layout Tweaks, Rich Media & Tactile Micro-Interactions** — Direct layout editing with 5-second undo, Evolution Story & Theme Packs, `ImagePinboard` / `Filmstrip` / `CompareSlider` + 3× lightbox with dominant-color extraction, `TactileDial`, stamp-press, 3D picker, confetti burst, and optional sensory audio engine.
+- **IR v1.0 Orthogonal Visual System (38 Primitives)** — Page archetypes, orthogonal `node_style` modifiers (surface/emphasis/shape/span/pattern/motion), 4 morphological theme tokens across all 12 curated themes, `LayoutFrame` (`bento_grid`/`tabs`/`carousel`/`view_lens`), `VisualPlot` (7 marks + annotations + bands), and zero-write Cross-Filter across SwiftUI, Compose, and offline HTML.
+- **Tactile Living Primitives & Creative Canvases** — 2D rigid-body physics `PebbleJar` (with gentle CoreMotion/sensor shake and static reduced-motion settlement), data-bound `LiveVector` (`liquid_cup`/`sprout_pot`/`budget_orb`), clock & rule driven `LivingDiorama`, draggable `Moodboard`, and metadata-free transparent PNG `NativeSketch`.
+- **Ask-to-Pin Mini-Widgets & Read-Only Proactive Routines** — Inline chat summary cards that validate and pin directly to an island's home view via Rust Gate 1–4 sandbox preview (`prepare_pin_mini_widget`), plus SQLite v8 strictly local, read-only scheduled/threshold routines (`RoutineInbox`) with deduplicated reminder IDs.
+- **Local 3-Tier Visual Cover Generator & Today Space** — Privacy-safe metadata-stripped island covers (native `ImagePlayground` → optional confirmed API → offline procedural generator) plus a unified multi-island Today Space dashboard with pinned live cards.
 
 ### Launch the macOS App Immediately (Zero API Key Required)
 
@@ -223,13 +222,16 @@ Holm treats local privacy as an architectural invariant, not a policy toggle. Se
   - **12-theme matrix & 9 creative primitives**: 24 WCAG AA light/dark palettes across SwiftUI, Compose, and offline HTML; `HeatmapGrid` (365-day year switching), `LiveTimer`, `Timeline`, `CoverShelf`, `KanbanBoard`, `QuadrantBoard`, `StampGrid`, `RandomPicker`, and local-only `MediaGallery`
   - **Zero-key offline quick capture & natural preference memory**: Pure-Rust natural-language quick capture with explicit-click AI parse fallback, plus natural-language memory entry and auto-discovery inbox (zero `key_slug` forms)
   - **12-template bilingual gallery & distribution prep**: 24 prebuilt EN/ZH offline HTML previews, conditional Developer ID signing/notarization, Homebrew Cask, F-Droid metadata, iOS `PrivacyInfo.xcprivacy`, Android R8 release build, and `THIRD_PARTY_LICENSES.md`
-- **v0.5.0 — Built-in Pi-Style Agent Loop, Smart Form Fill, Obsidian Sync, Local MCP & Tactile Media** *(Current)*
+- **v0.5.0 — Built-in Pi-Style Agent Loop, Smart Form Fill, Obsidian Sync, Local MCP & Tactile Media** *(Released)*
   - **Pi-Style Agent Loop & cross-island Q&A**: Zero-Node, zero-network-in-core local loop (`SQLite v7` + 26 tools) with live steering, theme/layout sandbox previews, 5s undo, and drawer handoff
   - **Smart Form Fill & on-device voice**: Inline text/photo form fill, EXIF stripping, quick-adjustment chips, undo, and Apple/Android on-device speech recognition
   - **Obsidian bidirectional sync & 10-second island creation**: Safe Markdown/Obsidian sync and CSV/TSV/JSON/MD schema inference into validated native islands
   - **13-tool zero-network MCP & direct layout editing**: Standalone `holm-cli` MCP server with per-island permission locks, Evolution Story, Theme Packs, `ImagePinboard`/`Filmstrip`/`CompareSlider`, 3× lightbox, `TactileDial`, and sensory audio engine
-- **v0.6.0 — Signed/Notarized Public Binaries, TestFlight & F-Droid Publication** *(Planned)*
-- **v1.0.0 — Stable IR v1 Contract, Community Template Hub & Long-Term Support** *(Planned)*
+- **v0.6.0 — IR v1.0 Visual System (38 Primitives), Living Primitives, Ask-to-Pin, Read-Only Routines & Today Space** *(Current)*
+  - **IR v1.0 orthogonal styling & 38 primitives**: Page archetypes, `node_style` modifiers, 4 morphological theme tokens across 12 themes, `LayoutFrame` (`bento_grid`/`tabs`/`carousel`/`view_lens`), `VisualPlot` (7 marks + annotations + bands), and zero-write Cross-Filter across SwiftUI, Compose, and offline HTML
+  - **Physics PebbleJar, LiveVector, LivingDiorama, Moodboard & NativeSketch**: Deterministic 2D physics settlement, live data-bound vector presets, clock/rule ecosystems, draggable Polaroid boards, and metadata-free transparent PNG sketches
+  - **Ask-to-Pin mini-widgets, read-only routines & Today Space**: Rust Gate 1–4 validated `prepare_pin_mini_widget`, SQLite v8 hard-isolated read-only `RoutineInbox` with deduplicated reminders, 3-tier local cover generator, and multi-island Today Space
+- **v1.0.0 — Stable IR v1 Contract, Signed Public Binaries & Community Template Hub** *(Planned)*
 
 ---
 

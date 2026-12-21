@@ -974,7 +974,9 @@ public struct MiniWidgetPayload: Sendable, Equatable, Hashable, Codable, Identif
                     "mark": "bar",
                     "title": resolvedTitle,
                     "tone": "accent",
-                    "points": points,
+                    "data": "queries.summary",
+                    "x": "key",
+                    "y": "value",
                 ]
                 let pinObj: [String: Any] = [
                     "id": nodeId,
@@ -1175,7 +1177,7 @@ public enum MiniWidgetPinBuilder {
         {
             ops.append([
                 "op": "query.upsert",
-                "id": queryId,
+                "query_id": queryId,
                 "spec": queryObj,
             ])
             opNames.append("query.upsert")
@@ -1184,9 +1186,8 @@ public enum MiniWidgetPinBuilder {
         ops.append([
             "op": "ui.insert_node",
             "view_id": "home",
-            "parent_id": "home_root",
-            "index": 0,
-            "slot": "children",
+            "parent_id": "home",
+            "anchor": ["position": "append"],
             "node": pinNodeObj,
         ])
         opNames.append("ui.insert_node")

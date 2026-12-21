@@ -335,3 +335,57 @@ fn tc_v060_39_prompt_and_guide_slice_ratchets() {
         assert!(estimate_tokens(get_ir_guide_slice(topic)) <= 600);
     }
 }
+
+#[test]
+fn pin_widget_recursively_deduplicates_nested_container_and_child_ids() {
+    use holm_ir::{ViewNode, ViewNodeKind};
+
+    let storage = HolmStorage::open_in_memory().expect("open storage");
+    let base_ir = seed_coffee_island(&storage, 1_765_950_000_000);
+    let existing_home = base_ir.views.get("home").expect("home view");
+    let colliding_parent_id = existing_home.id.clone();
+    let colliding_child_id = existing_home
+        .all_child_nodes()
+        .first()
+        .map(|(_, c)| c.id.clone())
+        .expect("home has child");
+
+    let nested = ViewNode {
+        id: colliding_parent_id.clone(),
+        column: None,
+        node_style: None,
+        tone_expr: None,
+        cross_filter: None,
+        kind: ViewNodeKind::VStack {
+            spacing: Some(8),
+            alignment: None,
+            children: vec![sample_metric_node(&colliding_child_id, "Nested Card")],
+        },
+    };
+    let payload = MiniWidgetPayload {
+        widget_kind: MiniWidgetKind::MetricCard,
+        target_island_id: base_ir.meta.island_id.clone(),
+        title: "嵌套钉入".to_string(),
+        suggested_query_id: None,
+        suggested_query: None,
+        preview_node: sample_metric_node("preview_nested", "Preview"),
+        pin_node: nested,
+    };
+    let prepared = prepare_pin_mini_widget_checked(
+        &storage,
+        &base_ir.meta.island_id,
+        &payload,
+        1_765_950_000_000,
+        0,
+    )
+    .expect("nested pin widget should deduplicate recursively and pass Gates 1-4");
+    match &prepared.bundle.ops[0] {
+        PatchOp::UiInsertNode { node, .. } => {
+            assert_ne!(node.id, colliding_parent_id);
+            let child = &node.all_child_nodes()[0].1;
+            assert_ne!(child.id, colliding_child_id);
+            assert_ne!(child.id, node.id);
+        }
+        other => panic!("expected UiInsertNode, got {other:?}"),
+    }
+}

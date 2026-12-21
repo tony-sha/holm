@@ -148,18 +148,8 @@ fn prepare_pin_mini_widget_targeting(
 
     let mut pin_node = payload.pin_node.clone();
     if let Some(existing) = existing_node_ids {
-        if existing.contains(&pin_node.id) {
-            let base = pin_node.id.clone();
-            let mut n = 2u32;
-            loop {
-                let candidate = format!("{base}_{n}");
-                if !existing.contains(&candidate) {
-                    pin_node.id = candidate;
-                    break;
-                }
-                n += 1;
-            }
-        }
+        let mut occupied = existing.clone();
+        dedup_node_ids_recursive(&mut pin_node, &mut occupied);
     }
 
     ops.push(PatchOp::UiInsertNode {
@@ -174,6 +164,67 @@ fn prepare_pin_mini_widget_targeting(
         summary: format!("钉到首页：{}", payload.title.trim()),
         ops,
     })
+}
+
+fn dedup_node_ids_recursive(node: &mut ViewNode, occupied: &mut BTreeSet<String>) {
+    if occupied.contains(&node.id) {
+        let base = node.id.clone();
+        let mut n = 2u32;
+        loop {
+            let candidate = format!("{base}_{n}");
+            if !occupied.contains(&candidate) {
+                node.id = candidate;
+                break;
+            }
+            n += 1;
+        }
+    }
+    occupied.insert(node.id.clone());
+
+    use holm_ir::ViewNodeKind;
+    match &mut node.kind {
+        ViewNodeKind::Page {
+            toolbar, children, ..
+        } => {
+            for child in toolbar.iter_mut().chain(children.iter_mut()) {
+                dedup_node_ids_recursive(child, occupied);
+            }
+        }
+        ViewNodeKind::Section { children, .. }
+        | ViewNodeKind::VStack { children, .. }
+        | ViewNodeKind::HStack { children, .. }
+        | ViewNodeKind::MetricGrid { children, .. }
+        | ViewNodeKind::ActionChips { children }
+        | ViewNodeKind::Form { children, .. }
+        | ViewNodeKind::LayoutFrame { children, .. } => {
+            for child in children.iter_mut() {
+                dedup_node_ids_recursive(child, occupied);
+            }
+        }
+        ViewNodeKind::List {
+            item_template,
+            empty_state,
+            ..
+        } => {
+            dedup_node_ids_recursive(item_template.as_mut(), occupied);
+            dedup_node_ids_recursive(empty_state.as_mut(), occupied);
+        }
+        ViewNodeKind::Timeline {
+            empty_state: Some(empty),
+            ..
+        }
+        | ViewNodeKind::CoverShelf {
+            empty_state: Some(empty),
+            ..
+        }
+        | ViewNodeKind::MediaGallery {
+            empty_state: Some(empty),
+            ..
+        } => {
+            dedup_node_ids_recursive(empty.as_mut(), occupied);
+        }
+        _ => {}
+    }
 }
 
 fn collect_node_ids(node: &ViewNode, out: &mut BTreeSet<String>) {

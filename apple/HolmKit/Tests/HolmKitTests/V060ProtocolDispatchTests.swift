@@ -111,4 +111,46 @@ struct V060ProtocolDispatchTests {
         #expect(obj["field"] == nil)
         #expect(obj["value"] == nil)
     }
+
+    @Test("fromAggregateResult visual_plot payload with nil suggestedQueryId carries data/x/y and deserializes in Rust FFI")
+    func visualPlotPayloadDeserializesWithoutSuggestedQuery() async throws {
+        let aggJson = """
+        {"metric":"caffeine_mg","buckets":[{"key":"Mon","value":120},{"key":"Tue","value":180}]}
+        """
+        let payload = try #require(
+            MiniWidgetPayload.fromAggregateResult(
+                islandId: "caffeine_tracker",
+                payloadJson: aggJson,
+                title: "本周趋势"
+            )
+        )
+        #expect(payload.widgetKind == .visualPlot)
+        #expect(payload.suggestedQueryId == nil)
+        let previewObj = try #require(
+            JSONSerialization.jsonObject(with: Data(payload.previewNodeJson.utf8)) as? [String: Any]
+        )
+        #expect(previewObj["data"] as? String == "queries.summary")
+        #expect(previewObj["x"] as? String == "key")
+        #expect(previewObj["y"] as? String == "value")
+
+        let encoded = try #require(payload.canonicalJson())
+        let live = try LiveHolmEngineClient.inMemory(
+            nowMsProvider: { 1_797_818_400_000 },
+            tzOffsetProvider: { 28_800 }
+        )
+        _ = try await live.installBundledSeedsIfEmpty()
+        // Deserialization must succeed (not fail with InvalidInput missing data/x/y).
+        do {
+            _ = try await live.preparePinMiniWidget(
+                islandId: "caffeine_tracker",
+                payloadJson: encoded,
+                nowMs: 1_797_818_400_000,
+                tzOffsetSecs: 28_800
+            )
+        } catch let HolmEngineError.invalidInput(msg) {
+            Issue.record("visual_plot payload failed Rust deserialization: \(msg)")
+        } catch {
+            // Gate validation failure for missing queries.summary is expected when suggestedQueryId == nil.
+        }
+    }
 }

@@ -55,9 +55,9 @@ read_xcconfig_value() {
 }
 
 APP_VERSION="${HOLM_VERSION:-$(read_xcconfig_value MARKETING_VERSION)}"
-APP_VERSION="${APP_VERSION:-0.5.0}"
+APP_VERSION="${APP_VERSION:-0.6.0}"
 APP_BUILD="${HOLM_BUILD_NUMBER:-$(read_xcconfig_value CURRENT_PROJECT_VERSION)}"
-APP_BUILD="${APP_BUILD:-5}"
+APP_BUILD="${APP_BUILD:-6}"
 
 if ! [[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "ERROR: HOLM_VERSION must match X.Y.Z (got '$APP_VERSION')" >&2
