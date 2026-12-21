@@ -4,10 +4,25 @@ import SwiftUI
 /// Shared island hub listing installed seed islands and custom Shaper-generated islands.
 public struct HolmHubListView: View {
     @Bindable public var appModel: HolmAppModel
+    public let isTodaySpaceActive: Bool
+    public let unreadBriefingCount: Int
+    public let onOpenTodaySpace: (() -> Void)?
+    public let onOpenRoutineInbox: (() -> Void)?
     public let onSelectIsland: ((String) -> Void)?
 
-    public init(appModel: HolmAppModel, onSelectIsland: ((String) -> Void)? = nil) {
+    public init(
+        appModel: HolmAppModel,
+        isTodaySpaceActive: Bool = false,
+        unreadBriefingCount: Int = 0,
+        onOpenTodaySpace: (() -> Void)? = nil,
+        onOpenRoutineInbox: (() -> Void)? = nil,
+        onSelectIsland: ((String) -> Void)? = nil
+    ) {
         self.appModel = appModel
+        self.isTodaySpaceActive = isTodaySpaceActive
+        self.unreadBriefingCount = unreadBriefingCount
+        self.onOpenTodaySpace = onOpenTodaySpace
+        self.onOpenRoutineInbox = onOpenRoutineInbox
         self.onSelectIsland = onSelectIsland
     }
 
@@ -18,17 +33,82 @@ public struct HolmHubListView: View {
     public var body: some View {
         #if os(iOS)
         List {
+            if onOpenTodaySpace != nil || onOpenRoutineInbox != nil {
+                overviewSection
+            }
             islandsSection(interactiveLinks: true)
             actionsSection
         }
         .navigationTitle(isEnglish ? "Holm Islands" : "Holm 群岛")
         #else
         List(selection: macOSSidebarSelection) {
+            if onOpenTodaySpace != nil || onOpenRoutineInbox != nil {
+                overviewSection
+            }
             islandsSection(interactiveLinks: false)
             macOSSidebarActionsSection
         }
         .navigationTitle(isEnglish ? "Holm Islands" : "Holm 群岛")
         #endif
+    }
+
+    @ViewBuilder
+    private var overviewSection: some View {
+        Section {
+            if let onOpenTodaySpace {
+                Button {
+                    onOpenTodaySpace()
+                } label: {
+                    HStack(spacing: DesignTokens.Spacing.sm) {
+                        Image(systemName: "square.grid.2x2.fill")
+                            .font(.body)
+                            .foregroundStyle(isTodaySpaceActive ? Color.accentColor : Color.secondary)
+                            .frame(width: 24, height: 24)
+                        Text(isEnglish ? "Today Space" : "今日空间")
+                            .font(.body.weight(isTodaySpaceActive ? .semibold : .regular))
+                            .foregroundStyle(isTodaySpaceActive ? Color.accentColor : Color.primary)
+                        Spacer(minLength: 4)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                #if os(macOS)
+                .selectionDisabled(true)
+                #endif
+            }
+
+            if let onOpenRoutineInbox {
+                Button {
+                    onOpenRoutineInbox()
+                } label: {
+                    HStack(spacing: DesignTokens.Spacing.sm) {
+                        Image(systemName: "tray.full")
+                            .font(.body)
+                            .foregroundStyle(Color.secondary)
+                            .frame(width: 24, height: 24)
+                        Text(isEnglish ? "Routine Briefings" : "例行简报")
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 4)
+                        if unreadBriefingCount > 0 {
+                            Text("\(unreadBriefingCount)")
+                                .font(.caption2.weight(.bold).monospacedDigit())
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.accentColor, in: Capsule())
+                                .foregroundStyle(.white)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                #if os(macOS)
+                .selectionDisabled(true)
+                #endif
+            }
+        }
     }
 
     #if os(macOS)

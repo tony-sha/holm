@@ -5,6 +5,8 @@ public enum ReminderConstants {
     public static let globalScopeId = "__global__"
     public static let identifierPrefix = "holm.rem."
     public static let thresholdIdentifierPrefix = "holm.rem.thr."
+    public static let agentIdentifierPrefix = "holm.rem.agent."
+    public static let routineIdentifierPrefix = "holm.rem.routine."
     public static let iosPendingQuota = 64
     public static let defaultHorizonDays: UInt32 = 7
     public static let maxHorizonDays: UInt32 = 90
@@ -267,6 +269,7 @@ public enum ReminderReconcileReason: Sendable, Equatable {
     case appLaunch
     case islandDeleted(String)
     case rulesChanged(String)
+    case routineChanged(String)
     case prefsChanged(String)
     case timeZoneChanged
 }
