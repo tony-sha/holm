@@ -1320,7 +1320,11 @@ mod cross_island_tests {
                     desktop_layout: None,
                     toolbar: Vec::new(),
                     children: Vec::new(),
+                    archetype: None,
                 },
+                cross_filter: None,
+                node_style: None,
+                tone_expr: None,
             },
         );
         IslandIr {
@@ -1332,6 +1336,7 @@ mod cross_island_tests {
                 accent: "amber".to_string(),
                 description: None,
                 capabilities: Vec::new(),
+                cover_attachment_id: None,
             },
             schema: SchemaSpec { entities },
             state: BTreeMap::new(),
@@ -1377,7 +1382,11 @@ mod cross_island_tests {
                     desktop_layout: None,
                     toolbar: Vec::new(),
                     children: Vec::new(),
+                    archetype: None,
                 },
+                cross_filter: None,
+                node_style: None,
+                tone_expr: None,
             },
         );
         IslandIr {
@@ -1389,6 +1398,7 @@ mod cross_island_tests {
                 accent: "indigo".to_string(),
                 description: None,
                 capabilities: Vec::new(),
+                cover_attachment_id: None,
             },
             schema: SchemaSpec {
                 entities: BTreeMap::new(),

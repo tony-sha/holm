@@ -15,6 +15,7 @@ pub mod primitives_media_v5;
 pub mod primitives_space;
 pub mod primitives_tactile;
 pub mod primitives_time;
+pub mod primitives_v10;
 pub mod qa_engine;
 pub mod query;
 pub mod quick_capture;
@@ -66,7 +67,7 @@ pub use reminders::{
     ReminderValidationError, ScheduledReminder, TriggeredReminder,
     AGENT_REMINDER_IDENTIFIER_PREFIX, DEFAULT_LEAD_TIME_HOUR, DEFAULT_LEAD_TIME_MINUTE,
     DEFAULT_SCHEDULE_HORIZON_DAYS, IOS_PENDING_NOTIFICATION_QUOTA, MAX_LEAD_DAYS,
-    MAX_SCHEDULE_HORIZON_DAYS, REMINDER_IDENTIFIER_PREFIX,
+    MAX_SCHEDULE_HORIZON_DAYS, REMINDER_IDENTIFIER_PREFIX, ROUTINE_REMINDER_IDENTIFIER_PREFIX,
 };
 pub use value::{
     coerce_and_validate_field, entity_field_defaults, entity_index_binding, expr_map_to_holm,

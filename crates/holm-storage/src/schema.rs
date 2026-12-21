@@ -4,7 +4,7 @@ use crate::error::Result;
 use crate::hlc::HlcClock;
 
 /// Current `PRAGMA user_version` of the Holm SQLite schema.
-pub const SCHEMA_VERSION: i64 = 7;
+pub const SCHEMA_VERSION: i64 = 8;
 
 /// Phase-1 base DDL (schema v1). Always executed idempotently; schema v2 is layered on top by
 /// [`migrate_to_v2`] so that legacy databases created before the E2EE sync work open unchanged.
@@ -234,6 +234,7 @@ pub(crate) fn initialize_connection(conn: &Connection) -> Result<()> {
     migrate_to_v5(conn)?;
     migrate_to_v6(conn)?;
     migrate_to_v7(conn)?;
+    migrate_to_v8(conn)?;
     Ok(())
 }
 
@@ -494,6 +495,34 @@ pub(crate) fn migrate_to_v7(conn: &Connection) -> Result<()> {
     }
 }
 
+/// Idempotent, backward-compatible migration `v7 -> v8` gated by `PRAGMA user_version`.
+/// Adds local-only `agent_routines`, `agent_routine_runs`, and `today_space_pins` tables
+/// inside an atomic `BEGIN IMMEDIATE` transaction without modifying any existing v1–v7 tables.
+pub(crate) fn migrate_to_v8(conn: &Connection) -> Result<()> {
+    const V8: i64 = 8;
+    let version: i64 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
+    if version >= V8 {
+        return Ok(());
+    }
+
+    conn.execute_batch("BEGIN IMMEDIATE;")?;
+    let result = (|| -> Result<()> {
+        conn.execute_batch(crate::local_v8::SCHEMA_V8_DDL)?;
+        conn.execute_batch(&format!("PRAGMA user_version = {V8};"))?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            conn.execute_batch("COMMIT;")?;
+            Ok(())
+        }
+        Err(err) => {
+            let _ = conn.execute_batch("ROLLBACK;");
+            Err(err)
+        }
+    }
+}
+
 /// Configure foreign keys on a freshly cloned in-memory database (schema already cloned by Backup).
 pub(crate) fn configure_cloned_memory_connection(conn: &Connection) -> Result<()> {
     conn.execute_batch(
@@ -552,7 +581,10 @@ mod tests {
 
         migrate_to_v7(&conn).unwrap();
         assert_eq!(ver(&conn), 7);
-        assert_eq!(SCHEMA_VERSION, 7);
+
+        migrate_to_v8(&conn).unwrap();
+        assert_eq!(ver(&conn), 8);
+        assert_eq!(SCHEMA_VERSION, 8);
 
         // Verify foreign key integrity.
         let fk_issues: i64 = conn
@@ -569,6 +601,7 @@ mod tests {
         migrate_to_v5(&conn).unwrap();
         migrate_to_v6(&conn).unwrap();
         migrate_to_v7(&conn).unwrap();
-        assert_eq!(ver(&conn), 7);
+        migrate_to_v8(&conn).unwrap();
+        assert_eq!(ver(&conn), 8);
     }
 }

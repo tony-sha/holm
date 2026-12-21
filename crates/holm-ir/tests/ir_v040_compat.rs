@@ -82,6 +82,9 @@ fn all_9_v040_creative_primitives_roundtrip_and_traverse_empty_state() {
                 action: None,
                 action_label: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         })
     };
 
@@ -99,6 +102,9 @@ fn all_9_v040_creative_primitives_roundtrip_and_traverse_empty_state() {
                 tone: None,
                 on_day_tap: Some(sample_action.clone()),
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         },
         ViewNode {
             id: "tm".into(),
@@ -111,6 +117,9 @@ fn all_9_v040_creative_primitives_roundtrip_and_traverse_empty_state() {
                 tone: None,
                 on_complete: Some(sample_action.clone()),
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         },
         ViewNode {
             id: "tl".into(),
@@ -125,7 +134,11 @@ fn all_9_v040_creative_primitives_roundtrip_and_traverse_empty_state() {
                 tone: None,
                 on_tap: Some(sample_action.clone()),
                 empty_state: Some(make_empty("tl_empty")),
+                card_layout: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         },
         ViewNode {
             id: "cs".into(),
@@ -141,7 +154,11 @@ fn all_9_v040_creative_primitives_roundtrip_and_traverse_empty_state() {
                 tone: None,
                 on_tap: Some(sample_action.clone()),
                 empty_state: Some(make_empty("cs_empty")),
+                card_layout: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         },
         ViewNode {
             id: "kb".into(),
@@ -155,7 +172,11 @@ fn all_9_v040_creative_primitives_roundtrip_and_traverse_empty_state() {
                 tone: None,
                 on_move: sample_action.clone(),
                 on_tap: Some(sample_action.clone()),
+                card_layout: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         },
         ViewNode {
             id: "qb".into(),
@@ -173,6 +194,9 @@ fn all_9_v040_creative_primitives_roundtrip_and_traverse_empty_state() {
                 tone: None,
                 on_tap: Some(sample_action.clone()),
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         },
         ViewNode {
             id: "sg".into(),
@@ -186,6 +210,9 @@ fn all_9_v040_creative_primitives_roundtrip_and_traverse_empty_state() {
                 tone: None,
                 on_stamp: Some(sample_action.clone()),
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         },
         ViewNode {
             id: "rp".into(),
@@ -200,6 +227,9 @@ fn all_9_v040_creative_primitives_roundtrip_and_traverse_empty_state() {
                 tone: None,
                 on_pick: Some(sample_action.clone()),
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         },
         ViewNode {
             id: "mg".into(),
@@ -214,6 +244,9 @@ fn all_9_v040_creative_primitives_roundtrip_and_traverse_empty_state() {
                 on_add: Some(sample_action),
                 empty_state: Some(make_empty("mg_empty")),
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         },
     ];
 

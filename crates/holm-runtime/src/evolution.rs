@@ -822,6 +822,13 @@ fn collect_referenced_actions(
         }
         | ViewNodeKind::TactileDial {
             on_change: Some(b), ..
+        }
+        | ViewNodeKind::VisualPlot {
+            on_select: Some(b), ..
+        }
+        | ViewNodeKind::PebbleJar {
+            on_pebble_tap: Some(b),
+            ..
         } => {
             push_binding(b, bucket);
         }
@@ -868,6 +875,18 @@ fn collect_referenced_actions(
                 push_binding(b, bucket);
             }
             if let Some(b) = on_pin_add {
+                push_binding(b, bucket);
+            }
+        }
+        ViewNodeKind::CreativeCanvas {
+            on_save_sketch,
+            on_move_item,
+            ..
+        } => {
+            if let Some(b) = on_save_sketch {
+                push_binding(b, bucket);
+            }
+            if let Some(b) = on_move_item {
                 push_binding(b, bucket);
             }
         }
@@ -1492,7 +1511,12 @@ mod tests {
                             action: "open_detail".to_string(),
                             params: BTreeMap::new(),
                         }),
+                        card_layout: None,
+                        variant: None,
                     },
+                    cross_filter: None,
+                    node_style: None,
+                    tone_expr: None,
                 }),
                 empty_state: Box::new(ViewNode {
                     id: "empty_list".to_string(),
@@ -1504,9 +1528,16 @@ mod tests {
                         action: None,
                         action_label: None,
                     },
+                    cross_filter: None,
+                    node_style: None,
+                    tone_expr: None,
                 }),
                 on_delete: None,
+                card_layout: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         };
 
         let chart_node = ViewNode {
@@ -1522,6 +1553,9 @@ mod tests {
                 threshold_line: None,
                 tone: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         };
 
         let grid_node = ViewNode {
@@ -1537,9 +1571,18 @@ mod tests {
                         value: "0".to_string(),
                         subtitle: None,
                         tone: None,
+                        spark_data: None,
+                        target: None,
+                        variant: None,
                     },
+                    cross_filter: None,
+                    node_style: None,
+                    tone_expr: None,
                 }],
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         };
 
         let mut views = BTreeMap::new();
@@ -1554,7 +1597,11 @@ mod tests {
                     desktop_layout: Some(DesktopLayout::SingleColumn),
                     toolbar: Vec::new(),
                     children: vec![grid_node, chart_node, list_node],
+                    archetype: None,
                 },
+                cross_filter: None,
+                node_style: None,
+                tone_expr: None,
             },
         );
         views.insert(
@@ -1575,8 +1622,15 @@ mod tests {
                             style: None,
                             tone: None,
                         },
+                        cross_filter: None,
+                        node_style: None,
+                        tone_expr: None,
                     }],
+                    archetype: None,
                 },
+                cross_filter: None,
+                node_style: None,
+                tone_expr: None,
             },
         );
 
@@ -1590,6 +1644,7 @@ mod tests {
                 icon: "yensign.circle".to_string(),
                 accent: "amber".to_string(),
                 capabilities: Vec::new(),
+                cover_attachment_id: None,
             },
             theme: None,
             schema: SchemaSpec { entities },

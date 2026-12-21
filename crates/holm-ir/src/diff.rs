@@ -1,6 +1,7 @@
 use crate::ir::{
-    ContainerSlot, IslandIr, ThemeBanner, ThemeDensity, ThemeSpec, ThemeStyle, ThemeSurface,
-    ThemeTypography, ViewNode,
+    ContainerSlot, IslandIr, ThemeBanner, ThemeChartGeometry, ThemeDensity, ThemeDividerStyle,
+    ThemeElevationModel, ThemeProgressStyle, ThemeSpec, ThemeStyle, ThemeSurface, ThemeTypography,
+    ViewNode,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -244,11 +245,26 @@ pub fn diff_ir(before: &IslandIr, after: &IslandIr) -> IrDiff {
 
 fn diff_meta(before: &IslandIr, after: &IslandIr, summary: &mut Vec<ChangeSummaryItem>) {
     if before.meta != after.meta {
+        let description = if before.meta.cover_attachment_id != after.meta.cover_attachment_id
+            && before.meta.name == after.meta.name
+            && before.meta.description == after.meta.description
+            && before.meta.icon == after.meta.icon
+            && before.meta.accent == after.meta.accent
+            && before.meta.capabilities == after.meta.capabilities
+        {
+            if after.meta.cover_attachment_id.is_some() {
+                format!("更新岛屿「{}」专属封面", after.meta.name)
+            } else {
+                format!("清除岛屿「{}」专属封面", after.meta.name)
+            }
+        } else {
+            format!("更新岛屿「{}」基础配置", after.meta.name)
+        };
         summary.push(ChangeSummaryItem {
             scope: ChangeScope::Meta,
             target_id: after.meta.island_id.clone(),
             kind: NodeDiffKind::Modified,
-            description: format!("更新岛屿「{}」基础配置", after.meta.name),
+            description,
         });
     }
 }
@@ -307,6 +323,50 @@ fn theme_density_label_zh(d: ThemeDensity) -> &'static str {
     }
 }
 
+fn theme_progress_style_label_zh(p: ThemeProgressStyle) -> &'static str {
+    match p {
+        ThemeProgressStyle::Auto => "自动进度条",
+        ThemeProgressStyle::BarRounded => "圆角进度条",
+        ThemeProgressStyle::BarSharp => "锐利进度条",
+        ThemeProgressStyle::Segmented => "分段进度条",
+        ThemeProgressStyle::Ticks => "刻度进度条",
+        ThemeProgressStyle::InkBrush => "水墨进度条",
+    }
+}
+
+fn theme_divider_style_label_zh(d: ThemeDividerStyle) -> &'static str {
+    match d {
+        ThemeDividerStyle::Auto => "自动分割线",
+        ThemeDividerStyle::Hairline => "发丝分割线",
+        ThemeDividerStyle::Dashed => "虚线分割线",
+        ThemeDividerStyle::DoubleRule => "双线分割线",
+        ThemeDividerStyle::Dotted => "点线分割线",
+        ThemeDividerStyle::Spacer => "留白分割",
+    }
+}
+
+fn theme_chart_geometry_label_zh(c: ThemeChartGeometry) -> &'static str {
+    match c {
+        ThemeChartGeometry::Auto => "自动图表几何",
+        ThemeChartGeometry::Smooth => "平滑曲线",
+        ThemeChartGeometry::Crisp => "锐利折线",
+        ThemeChartGeometry::Stepped => "阶梯折线",
+        ThemeChartGeometry::Capsule => "胶囊柱形",
+        ThemeChartGeometry::Hatched => "斜纹填充",
+    }
+}
+
+fn theme_elevation_model_label_zh(e: ThemeElevationModel) -> &'static str {
+    match e {
+        ThemeElevationModel::Auto => "自动层级",
+        ThemeElevationModel::Flat => "扁平层级",
+        ThemeElevationModel::SoftShadow => "柔和投影",
+        ThemeElevationModel::HardOffset => "硬边偏移",
+        ThemeElevationModel::Frosted => "磨砂透光",
+        ThemeElevationModel::Recessed => "内凹面板",
+    }
+}
+
 fn diff_theme(before: &IslandIr, after: &IslandIr, summary: &mut Vec<ChangeSummaryItem>) {
     let default_theme = ThemeSpec::default();
     let old_t = before.theme.as_ref().unwrap_or(&default_theme);
@@ -341,6 +401,18 @@ fn diff_theme(before: &IslandIr, after: &IslandIr, summary: &mut Vec<ChangeSumma
         } else {
             details.push("清除旧主题包配色".to_string());
         }
+    }
+    if old_t.progress_style != new_t.progress_style {
+        details.push(theme_progress_style_label_zh(new_t.progress_style).to_string());
+    }
+    if old_t.divider_style != new_t.divider_style {
+        details.push(theme_divider_style_label_zh(new_t.divider_style).to_string());
+    }
+    if old_t.chart_geometry != new_t.chart_geometry {
+        details.push(theme_chart_geometry_label_zh(new_t.chart_geometry).to_string());
+    }
+    if old_t.elevation_model != new_t.elevation_model {
+        details.push(theme_elevation_model_label_zh(new_t.elevation_model).to_string());
     }
 
     let description = if old_t.style != new_t.style {

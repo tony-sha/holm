@@ -1028,6 +1028,40 @@ class HolmAndroidEngine private constructor(
         )
     }
 
+    fun listAgentRoutines(
+        islandId: String? = null,
+        enabledOnly: Boolean = false,
+    ): List<uniffi.holm_ffi.FfiAgentRoutine> = engine.listAgentRoutines(islandId, enabledOnly)
+
+    fun upsertAgentRoutine(
+        input: uniffi.holm_ffi.FfiUpsertAgentRoutineInput,
+    ): uniffi.holm_ffi.FfiAgentRoutine = engine.upsertAgentRoutine(input)
+
+    fun setAgentRoutineEnabled(routineId: String, enabled: Boolean): Boolean =
+        engine.setAgentRoutineEnabled(routineId, enabled)
+
+    fun deleteAgentRoutine(routineId: String): Boolean = engine.deleteAgentRoutine(routineId)
+
+    fun listAgentRoutineRuns(
+        status: String? = null,
+        limit: UInt = 50u,
+    ): List<uniffi.holm_ffi.FfiAgentRoutineRun> = engine.listAgentRoutineRuns(status, limit)
+
+    fun updateAgentRoutineRunStatus(runId: String, status: String): Boolean =
+        engine.updateAgentRoutineRunStatus(runId, status)
+
+    fun listTodaySpacePins(): List<uniffi.holm_ffi.FfiTodaySpacePin> = engine.listTodaySpacePins()
+
+    fun upsertTodaySpacePin(
+        islandId: String,
+        sortOrder: Long,
+        tileSpan: String,
+        showLiveVector: Boolean,
+    ): uniffi.holm_ffi.FfiTodaySpacePin =
+        engine.upsertTodaySpacePin(islandId, sortOrder, tileSpan, showLiveVector)
+
+    fun removeTodaySpacePin(islandId: String): Boolean = engine.removeTodaySpacePin(islandId)
+
     fun close() {
         engine.close()
     }

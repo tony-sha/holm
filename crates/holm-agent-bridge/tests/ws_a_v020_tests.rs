@@ -143,7 +143,12 @@ fn minimal_ir(declare_record_id_field: bool) -> IslandIr {
                                             "item.record_id".to_string(),
                                         )]),
                                     }),
+                                    card_layout: None,
+                                    variant: None,
                                 },
+                                cross_filter: None,
+                                node_style: None,
+                                tone_expr: None,
                             }),
                             empty_state: Box::new(ViewNode {
                                 id: "entries_empty".to_string(),
@@ -155,8 +160,15 @@ fn minimal_ir(declare_record_id_field: bool) -> IslandIr {
                                     action: None,
                                     action_label: None,
                                 },
+                                cross_filter: None,
+                                node_style: None,
+                                tone_expr: None,
                             }),
+                            card_layout: None,
                         },
+                        cross_filter: None,
+                        node_style: None,
+                        tone_expr: None,
                     },
                     ViewNode {
                         id: "entry_form".to_string(),
@@ -175,11 +187,21 @@ fn minimal_ir(declare_record_id_field: bool) -> IslandIr {
                                     label: "Amount".to_string(),
                                     placeholder: None,
                                 },
+                                cross_filter: None,
+                                node_style: None,
+                                tone_expr: None,
                             }],
                         },
+                        cross_filter: None,
+                        node_style: None,
+                        tone_expr: None,
                     },
                 ],
+                archetype: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         },
     );
 
@@ -192,6 +214,7 @@ fn minimal_ir(declare_record_id_field: bool) -> IslandIr {
             icon: "star.fill".to_string(),
             accent: "blue".to_string(),
             capabilities: vec![],
+            cover_attachment_id: None,
         },
         schema: SchemaSpec { entities },
         state: BTreeMap::new(),
@@ -495,6 +518,9 @@ fn l1_repairs_validate_field_id_and_item_record_id_safely() {
                     label: "Amount 2".to_string(),
                     placeholder: None,
                 },
+                cross_filter: None,
+                node_style: None,
+                tone_expr: None,
             });
         }
     }
@@ -708,6 +734,9 @@ fn gate3_shadow_arena_node_error_exposes_sanitized_sub_reason() {
                 submit_label: None,
                 children: vec![],
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         };
     }
     // Keep action valid so Gate 2 passes and Gate 3 evaluates the shadow arena.

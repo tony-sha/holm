@@ -406,6 +406,49 @@ pub enum FlatNodeKind {
         tone: Option<Tone>,
         on_change: Option<ResolvedActionBinding>,
     },
+    // --- v0.6.0 / IR v1.0 sealed primitives ---
+    LayoutFrame {
+        frame_kind: holm_ir::LayoutFrameKind,
+        columns: Option<u8>,
+        state_key: Option<String>,
+        data: Option<String>,
+        tabs: Vec<holm_ir::FrameTabSpec>,
+        lenses: Vec<holm_ir::ViewLensSpec>,
+        snap: Option<bool>,
+    },
+    VisualPlot {
+        mark: holm_ir::PlotMark,
+        title: Option<String>,
+        y_label: Option<String>,
+        tone: Option<Tone>,
+        cross_filter_key: Option<String>,
+        points: Vec<ChartPoint>,
+        annotations: Vec<crate::primitives_v10::ResolvedPlotAnnotation>,
+        on_select: Option<ResolvedActionBinding>,
+    },
+    PebbleJar {
+        title: Option<String>,
+        jar_shape: holm_ir::JarShape,
+        shake_enabled: bool,
+        pebbles: Vec<crate::primitives_v10::SettledPebble>,
+        overflow_count: usize,
+        on_pebble_tap: Option<ResolvedActionBinding>,
+    },
+    LivingScene {
+        scene_kind: holm_ir::LivingSceneKind,
+        vector_frame: Option<crate::primitives_v10::ResolvedLiveVectorFrame>,
+        diorama_state: Option<crate::primitives_v10::ResolvedDioramaState>,
+        title: Option<String>,
+        caption: Option<String>,
+        tone: Option<Tone>,
+    },
+    CreativeCanvas {
+        canvas_kind: holm_ir::CreativeCanvasKind,
+        title: Option<String>,
+        base_attachment_id: Option<String>,
+        on_save_sketch: Option<ResolvedActionBinding>,
+        on_move_item: Option<ResolvedActionBinding>,
+    },
     ErrorPlaceholder {
         code: String,
         message: String,
@@ -820,6 +863,7 @@ impl<'a> ArenaBuilder<'a> {
                 desktop_layout,
                 toolbar,
                 children,
+                ..
             } => {
                 let Ok(res_title) = self.eval_tmpl(title, ctx) else {
                     return self.push_placeholder(
@@ -867,6 +911,7 @@ impl<'a> ArenaBuilder<'a> {
                 title,
                 subtitle,
                 children,
+                ..
             } => {
                 let Ok(res_title) = self.eval_opt_tmpl(title.as_deref(), ctx) else {
                     return self.push_placeholder(
@@ -955,6 +1000,7 @@ impl<'a> ArenaBuilder<'a> {
                 value,
                 subtitle,
                 tone,
+                ..
             } => {
                 if let Some(deg) = self
                     .first_degraded_query_in_template(value)
@@ -1117,6 +1163,7 @@ impl<'a> ArenaBuilder<'a> {
                 item_template,
                 empty_state,
                 on_delete,
+                ..
             } => {
                 let Some(query_id) = parse_query_data_ref(data) else {
                     return self.push_placeholder(
@@ -1204,6 +1251,7 @@ impl<'a> ArenaBuilder<'a> {
                 tone,
                 progress,
                 on_tap,
+                ..
             } => {
                 let (Ok(res_title), Ok(res_sub), Ok(res_trail), Ok(res_badge)) = (
                     self.eval_record_row_tmpl(title, ctx),
@@ -1924,6 +1972,7 @@ impl<'a> ArenaBuilder<'a> {
                 tone,
                 on_tap,
                 empty_state,
+                ..
             } => {
                 let rows = parse_query_data_ref(data)
                     .and_then(|qid| self.evaluated.rows(qid))
@@ -2035,6 +2084,7 @@ impl<'a> ArenaBuilder<'a> {
                 tone,
                 on_tap,
                 empty_state,
+                ..
             } => {
                 let rows = parse_query_data_ref(data)
                     .and_then(|qid| self.evaluated.rows(qid))
@@ -2095,6 +2145,7 @@ impl<'a> ArenaBuilder<'a> {
                 tone,
                 on_move,
                 on_tap,
+                ..
             } => {
                 let qid = parse_query_data_ref(data);
                 let rows = qid
@@ -2553,6 +2604,164 @@ impl<'a> ArenaBuilder<'a> {
                     Vec::new(),
                 )
             }
+            ViewNodeKind::LayoutFrame {
+                frame_kind,
+                columns,
+                state_key,
+                data,
+                tabs,
+                lenses,
+                snap,
+                children,
+                ..
+            } => {
+                let mut child_ids = Vec::with_capacity(children.len());
+                for child in children {
+                    child_ids.push(self.build_node(child, ctx, row_key, form_entity_ctx));
+                }
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::LayoutFrame {
+                        frame_kind: *frame_kind,
+                        columns: *columns,
+                        state_key: state_key.clone(),
+                        data: data.clone(),
+                        tabs: tabs.clone(),
+                        lenses: lenses.clone(),
+                        snap: *snap,
+                    },
+                    child_ids,
+                )
+            }
+            ViewNodeKind::VisualPlot {
+                mark,
+                title,
+                y_label,
+                tone,
+                cross_filter_key,
+                annotations,
+                on_select,
+                ..
+            } => {
+                let resolved_select = on_select
+                    .as_ref()
+                    .and_then(|b| self.resolve_binding(b, ctx).ok());
+                let resolved_anns =
+                    crate::primitives_v10::compute_plot_annotations(&[], annotations);
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::VisualPlot {
+                        mark: *mark,
+                        title: title.clone(),
+                        y_label: y_label.clone(),
+                        tone: *tone,
+                        cross_filter_key: cross_filter_key.clone(),
+                        points: Vec::new(),
+                        annotations: resolved_anns,
+                        on_select: resolved_select,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::PebbleJar {
+                jar_shape,
+                title,
+                shake_enabled,
+                on_pebble_tap,
+                ..
+            } => {
+                let resolved_tap = on_pebble_tap
+                    .as_ref()
+                    .and_then(|b| self.resolve_binding(b, ctx).ok());
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::PebbleJar {
+                        title: title.clone(),
+                        jar_shape: jar_shape.unwrap_or_default(),
+                        shake_enabled: shake_enabled.unwrap_or(true),
+                        pebbles: Vec::new(),
+                        overflow_count: 0,
+                        on_pebble_tap: resolved_tap,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::LivingScene {
+                scene_kind,
+                vector_preset,
+                title,
+                caption,
+                tone,
+                ..
+            } => {
+                let vector_frame = match (scene_kind, vector_preset) {
+                    (holm_ir::LivingSceneKind::LiveVector, Some(preset)) => {
+                        Some(crate::primitives_v10::resolve_live_vector_frame(
+                            *preset, 0.0, 100.0, *tone,
+                        ))
+                    }
+                    _ => None,
+                };
+                let diorama_state = match scene_kind {
+                    holm_ir::LivingSceneKind::LivingDiorama => {
+                        let local_hour = ((ctx.clock.now_ms.div_euclid(1000)
+                            + i64::from(ctx.clock.tz_offset_secs))
+                        .div_euclid(3600)
+                        .rem_euclid(24)) as u32;
+                        Some(crate::primitives_v10::ResolvedDioramaState {
+                            day_phase: crate::primitives_v10::resolve_day_phase(local_hour)
+                                .to_string(),
+                            weather: "sunny".to_string(),
+                            flourish_level: 1,
+                            beacon_lit: false,
+                        })
+                    }
+                    _ => None,
+                };
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::LivingScene {
+                        scene_kind: *scene_kind,
+                        vector_frame,
+                        diorama_state,
+                        title: title.clone(),
+                        caption: caption.clone(),
+                        tone: *tone,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::CreativeCanvas {
+                canvas_kind,
+                title,
+                base_attachment_id,
+                on_save_sketch,
+                on_move_item,
+                ..
+            } => {
+                let resolved_save = on_save_sketch
+                    .as_ref()
+                    .and_then(|b| self.resolve_binding(b, ctx).ok());
+                let resolved_move = on_move_item
+                    .as_ref()
+                    .and_then(|b| self.resolve_binding(b, ctx).ok());
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::CreativeCanvas {
+                        canvas_kind: *canvas_kind,
+                        title: title.clone(),
+                        base_attachment_id: base_attachment_id.clone(),
+                        on_save_sketch: resolved_save,
+                        on_move_item: resolved_move,
+                    },
+                    Vec::new(),
+                )
+            }
         }
     }
 
@@ -2715,7 +2924,13 @@ mod cross_island_tests {
                                 value: "正常".to_string(),
                                 subtitle: None,
                                 tone: Some(Tone::Positive),
+                                spark_data: None,
+                                target: None,
+                                variant: None,
                             },
+                            cross_filter: None,
+                            node_style: None,
+                            tone_expr: None,
                         },
                         ViewNode {
                             id: "ext_metric".to_string(),
@@ -2725,7 +2940,13 @@ mod cross_island_tests {
                                 value: "{{queries.ext_ledger.total}}".to_string(),
                                 subtitle: None,
                                 tone: None,
+                                spark_data: None,
+                                target: None,
+                                variant: None,
                             },
+                            cross_filter: None,
+                            node_style: None,
+                            tone_expr: None,
                         },
                         ViewNode {
                             id: "ext_chart".to_string(),
@@ -2740,9 +2961,16 @@ mod cross_island_tests {
                                 threshold_line: None,
                                 tone: None,
                             },
+                            cross_filter: None,
+                            node_style: None,
+                            tone_expr: None,
                         },
                     ],
+                    archetype: None,
                 },
+                cross_filter: None,
+                node_style: None,
+                tone_expr: None,
             },
         );
 
@@ -2755,6 +2983,7 @@ mod cross_island_tests {
                 accent: "indigo".to_string(),
                 description: None,
                 capabilities: Vec::new(),
+                cover_attachment_id: None,
             },
             schema: SchemaSpec {
                 entities: BTreeMap::new(),

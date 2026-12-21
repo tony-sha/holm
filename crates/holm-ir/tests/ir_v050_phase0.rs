@@ -25,6 +25,9 @@ fn v050_new_primitives_roundtrip_and_exhaustive_methods() {
                 on_pin_tap: None,
                 on_pin_add: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         },
         ViewNode {
             id: "filmstrip_1".to_string(),
@@ -38,6 +41,9 @@ fn v050_new_primitives_roundtrip_and_exhaustive_methods() {
                 tone: None,
                 on_tap: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         },
         ViewNode {
             id: "compare_1".to_string(),
@@ -53,6 +59,9 @@ fn v050_new_primitives_roundtrip_and_exhaustive_methods() {
                 title: Some("前后对比".to_string()),
                 allow_export_card: Some(true),
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         },
         ViewNode {
             id: "dial_1".to_string(),
@@ -68,6 +77,9 @@ fn v050_new_primitives_roundtrip_and_exhaustive_methods() {
                 tone: None,
                 on_change: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         },
     ];
 
@@ -80,7 +92,11 @@ fn v050_new_primitives_roundtrip_and_exhaustive_methods() {
             desktop_layout: None,
             toolbar: Vec::new(),
             children: nodes,
+            archetype: None,
         },
+        cross_filter: None,
+        node_style: None,
+        tone_expr: None,
     };
 
     let expected = [
@@ -150,6 +166,9 @@ fn patch_remove_node_forbids_removing_last_page_child() {
             style: None,
             tone: None,
         },
+        cross_filter: None,
+        node_style: None,
+        tone_expr: None,
     };
     let toolbar_btn = ViewNode {
         id: "tb_btn".to_string(),
@@ -164,6 +183,9 @@ fn patch_remove_node_forbids_removing_last_page_child() {
                 params: Default::default(),
             },
         },
+        cross_filter: None,
+        node_style: None,
+        tone_expr: None,
     };
     ir.views.insert(
         "home".to_string(),
@@ -176,7 +198,11 @@ fn patch_remove_node_forbids_removing_last_page_child() {
                 desktop_layout: None,
                 toolbar: vec![toolbar_btn],
                 children: vec![single_child],
+                archetype: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         },
     );
 

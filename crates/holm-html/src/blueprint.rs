@@ -14,6 +14,7 @@ use flate2::Compression;
 use holm_agent_bridge::redact_snippet_tokens;
 use holm_ir::{
     ActionStep, HolmValue, IslandIr, ThemeStyle, ViewNode, ViewNodeKind, IR_VERSION_V0_5,
+    IR_VERSION_V1_0,
 };
 use holm_storage::{HolmStorage, IslandRow};
 use holm_validator::{is_whitelisted_accent, validate_candidate, DiagnosticError};
@@ -360,6 +361,7 @@ pub fn sanitize_ir_for_blueprint(
     let mut refs = BTreeSet::new();
 
     redact_in_place(&mut clean.meta.name, &mut report.redacted_strings);
+    clean.meta.cover_attachment_id = None;
     redact_opt_in_place(&mut clean.meta.description, &mut report.redacted_strings);
 
     for entity in clean.schema.entities.values_mut() {
@@ -455,6 +457,7 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
             title,
             subtitle,
             children,
+            ..
         } => {
             redact_opt_in_place(title, counter);
             redact_opt_in_place(subtitle, counter);
@@ -710,6 +713,38 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
         ViewNodeKind::TactileDial { label, unit, .. } => {
             redact_media_and_text(label, counter);
             redact_opt_media_and_text(unit, counter);
+        }
+        ViewNodeKind::LayoutFrame { children, .. } => {
+            for child in children {
+                sanitize_view_node(child, counter);
+            }
+        }
+        ViewNodeKind::VisualPlot { title, y_label, .. } => {
+            redact_opt_media_and_text(title, counter);
+            redact_opt_media_and_text(y_label, counter);
+        }
+        ViewNodeKind::PebbleJar { title, .. } => {
+            redact_opt_media_and_text(title, counter);
+        }
+        ViewNodeKind::LivingScene { title, caption, .. } => {
+            redact_opt_media_and_text(title, counter);
+            redact_opt_media_and_text(caption, counter);
+        }
+        ViewNodeKind::CreativeCanvas {
+            base_attachment_id,
+            title,
+            on_save_sketch,
+            on_move_item,
+            ..
+        } => {
+            *base_attachment_id = None;
+            redact_opt_media_and_text(title, counter);
+            if let Some(b) = on_save_sketch.as_mut() {
+                b.params.clear();
+            }
+            if let Some(b) = on_move_item.as_mut() {
+                b.params.clear();
+            }
         }
     }
 }
@@ -980,7 +1015,7 @@ pub fn parse_blueprint_input(raw_input: &str) -> Result<ParsedBlueprintInput, Ht
     strip_forbidden_keys(&mut value, &mut stripped_external_keys);
 
     let ir: IslandIr = serde_json::from_value(value)?;
-    if ir.ir_version != IR_VERSION_V0_5 {
+    if !matches!(ir.ir_version.as_str(), IR_VERSION_V0_5 | IR_VERSION_V1_0) {
         return Err(HtmlError::UnsupportedIrVersion(ir.ir_version));
     }
 

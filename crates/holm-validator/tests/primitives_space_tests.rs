@@ -50,6 +50,7 @@ fn gate1_rejects_bad_cover_columns_and_quadrant_ranges() {
             tone: None,
             on_tap: None,
             empty_state: None,
+            card_layout: None,
         },
         &mut errors,
     );
@@ -112,6 +113,7 @@ fn gate2_requires_enum_group_field_and_numeric_quadrant_axes() {
                 params: BTreeMap::new(),
             },
             on_tap: None,
+            card_layout: None,
         },
         &ir,
         &query_cols,
@@ -159,6 +161,7 @@ fn gate2_requires_enum_group_field_and_numeric_quadrant_axes() {
             tone: None,
             on_tap: None,
             empty_state: None,
+            card_layout: None,
         },
         &ir,
         &query_cols,

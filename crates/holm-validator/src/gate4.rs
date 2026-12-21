@@ -187,7 +187,11 @@ fn walk_view_gate4(
         | ViewNodeKind::RecordRow { .. }
         | ViewNodeKind::ImagePinboard { .. }
         | ViewNodeKind::Filmstrip { .. }
-        | ViewNodeKind::CompareSlider { .. } => {
+        | ViewNodeKind::CompareSlider { .. }
+        | ViewNodeKind::VisualPlot { .. }
+        | ViewNodeKind::PebbleJar { .. }
+        | ViewNodeKind::LivingScene { .. }
+        | ViewNodeKind::CreativeCanvas { .. } => {
             *display_count += 1;
             for (_, child) in node.all_child_nodes() {
                 walk_view_gate4(

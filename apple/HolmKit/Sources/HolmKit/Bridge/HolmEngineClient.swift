@@ -1241,6 +1241,47 @@ public struct MediaUsageSummary: Sendable, Equatable, Hashable, Codable {
 }
 
 public extension HolmEngineClient {
+    func listAgentRoutines(islandId: String? = nil, enabledOnly: Bool = false) async throws -> [AgentRoutineModel] {
+        []
+    }
+
+    func upsertAgentRoutine(_ input: UpsertAgentRoutineInput) async throws -> AgentRoutineModel {
+        throw HolmEngineError.coreFailure("routines_not_supported")
+    }
+
+    func setAgentRoutineEnabled(routineId: String, enabled: Bool) async throws -> Bool {
+        false
+    }
+
+    func deleteAgentRoutine(routineId: String) async throws -> Bool {
+        false
+    }
+
+    func listAgentRoutineRuns(status: String? = nil, limit: UInt32 = 50) async throws -> [AgentRoutineRunModel] {
+        []
+    }
+
+    func updateAgentRoutineRunStatus(runId: String, status: String) async throws -> Bool {
+        false
+    }
+
+    func listTodaySpacePins() async throws -> [TodaySpacePinModel] {
+        []
+    }
+
+    func upsertTodaySpacePin(
+        islandId: String,
+        sortOrder: Int64,
+        tileSpan: String,
+        showLiveVector: Bool
+    ) async throws -> TodaySpacePinModel {
+        throw HolmEngineError.coreFailure("today_space_not_supported")
+    }
+
+    func removeTodaySpacePin(islandId: String) async throws -> Bool {
+        false
+    }
+
     func getActionConfirm(islandId: String, actionId: String) async throws -> ConfirmSpec? {
         nil
     }

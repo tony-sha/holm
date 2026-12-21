@@ -941,6 +941,42 @@ pub enum FfiFlatNodeKind {
         tone: Option<FfiTone>,
         on_change: Option<FfiActionBinding>,
     },
+    LayoutFrame {
+        frame_kind: String,
+        columns: Option<u8>,
+        state_key: Option<String>,
+        data: Option<String>,
+        snap: Option<bool>,
+    },
+    VisualPlot {
+        mark: String,
+        title: Option<String>,
+        y_label: Option<String>,
+        tone: Option<FfiTone>,
+        cross_filter_key: Option<String>,
+        points: Vec<FfiChartPoint>,
+        on_select: Option<FfiActionBinding>,
+    },
+    PebbleJar {
+        title: Option<String>,
+        jar_shape: String,
+        shake_enabled: bool,
+        overflow_count: u32,
+        on_pebble_tap: Option<FfiActionBinding>,
+    },
+    LivingScene {
+        scene_kind: String,
+        title: Option<String>,
+        caption: Option<String>,
+        tone: Option<FfiTone>,
+    },
+    CreativeCanvas {
+        canvas_kind: String,
+        title: Option<String>,
+        base_attachment_id: Option<String>,
+        on_save_sketch: Option<FfiActionBinding>,
+        on_move_item: Option<FfiActionBinding>,
+    },
     ErrorPlaceholder {
         code: String,
         message: String,
@@ -1336,6 +1372,106 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 unit,
                 tone: tone.map(Into::into),
                 on_change: on_change.map(Into::into),
+            },
+            FlatNodeKind::LayoutFrame {
+                frame_kind,
+                columns,
+                state_key,
+                data,
+                snap,
+                ..
+            } => Self::LayoutFrame {
+                frame_kind: match frame_kind {
+                    holm_ir::LayoutFrameKind::BentoGrid => "bento_grid",
+                    holm_ir::LayoutFrameKind::Tabs => "tabs",
+                    holm_ir::LayoutFrameKind::Carousel => "carousel",
+                    holm_ir::LayoutFrameKind::ViewLens => "view_lens",
+                }
+                .to_string(),
+                columns,
+                state_key,
+                data,
+                snap,
+            },
+            FlatNodeKind::VisualPlot {
+                mark,
+                title,
+                y_label,
+                tone,
+                cross_filter_key,
+                points,
+                on_select,
+                ..
+            } => Self::VisualPlot {
+                mark: match mark {
+                    holm_ir::PlotMark::Bar => "bar",
+                    holm_ir::PlotMark::Line => "line",
+                    holm_ir::PlotMark::Area => "area",
+                    holm_ir::PlotMark::Point => "point",
+                    holm_ir::PlotMark::Arc => "arc",
+                    holm_ir::PlotMark::Lollipop => "lollipop",
+                    holm_ir::PlotMark::Band => "band",
+                }
+                .to_string(),
+                title,
+                y_label,
+                tone: tone.map(Into::into),
+                cross_filter_key,
+                points: points.into_iter().map(Into::into).collect(),
+                on_select: on_select.map(Into::into),
+            },
+            FlatNodeKind::PebbleJar {
+                title,
+                jar_shape,
+                shake_enabled,
+                overflow_count,
+                on_pebble_tap,
+                ..
+            } => Self::PebbleJar {
+                title,
+                jar_shape: match jar_shape {
+                    holm_ir::JarShape::Mason => "mason",
+                    holm_ir::JarShape::Flask => "flask",
+                    holm_ir::JarShape::Pill => "pill",
+                }
+                .to_string(),
+                shake_enabled,
+                overflow_count: overflow_count as u32,
+                on_pebble_tap: on_pebble_tap.map(Into::into),
+            },
+            FlatNodeKind::LivingScene {
+                scene_kind,
+                title,
+                caption,
+                tone,
+                ..
+            } => Self::LivingScene {
+                scene_kind: match scene_kind {
+                    holm_ir::LivingSceneKind::LiveVector => "live_vector",
+                    holm_ir::LivingSceneKind::LivingDiorama => "living_diorama",
+                }
+                .to_string(),
+                title,
+                caption,
+                tone: tone.map(Into::into),
+            },
+            FlatNodeKind::CreativeCanvas {
+                canvas_kind,
+                title,
+                base_attachment_id,
+                on_save_sketch,
+                on_move_item,
+                ..
+            } => Self::CreativeCanvas {
+                canvas_kind: match canvas_kind {
+                    holm_ir::CreativeCanvasKind::Moodboard => "moodboard",
+                    holm_ir::CreativeCanvasKind::NativeSketch => "native_sketch",
+                }
+                .to_string(),
+                title,
+                base_attachment_id,
+                on_save_sketch: on_save_sketch.map(Into::into),
+                on_move_item: on_move_item.map(Into::into),
             },
             FlatNodeKind::ErrorPlaceholder {
                 code,

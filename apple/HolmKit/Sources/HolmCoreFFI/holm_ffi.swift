@@ -730,6 +730,11 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      */
     func createIslandFromMarkdownFolder(folderPath: String, themeOverride: String?, primitiveOverride: String?, islandNameOverride: String?, nowMs: Int64, tzOffsetSecs: Int32) throws  -> FfiDataToIslandCommitResult
     
+    /**
+     * Deletes a local-only proactive agent routine (cascades its runs).
+     */
+    func deleteAgentRoutine(routineId: String) throws  -> Bool
+    
     func deleteAgentSession(sessionId: String) throws  -> Bool
     
     /**
@@ -771,6 +776,11 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func discardShape(sessionId: String) 
     
     func dispatchAgentTool(ctx: FfiAgentToolContext, toolName: String, argsJson: String) throws  -> FfiAgentToolOutput
+    
+    /**
+     * Dispatches a tool call through the hard-isolated read-only routine dispatcher.
+     */
+    func dispatchReadonlyRoutineToolCall(ctx: FfiAgentToolContext, toolName: String, argsJson: String) throws  -> FfiAgentToolOutput
     
     /**
      * Encodes a stored island into a sanitized three-tier adaptive blueprint.
@@ -901,6 +911,16 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     
     func listAgentMessages(sessionId: String) throws  -> [FfiAgentMessage]
     
+    /**
+     * Lists proactive routine run inbox items.
+     */
+    func listAgentRoutineRuns(status: String?, limit: UInt32) throws  -> [FfiAgentRoutineRun]
+    
+    /**
+     * Lists local-only proactive agent routines (safe on legacy v1–v7 DBs).
+     */
+    func listAgentRoutines(islandId: String?, enabledOnly: Bool) throws  -> [FfiAgentRoutine]
+    
     func listAgentSessions(islandId: String?, limit: UInt32) throws  -> [FfiAgentSession]
     
     func listAgentTodos(statusFilter: String?, islandId: String?, limit: UInt32) throws  -> [FfiAgentTodo]
@@ -975,6 +995,11 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      * Lists all locally saved theme packs.
      */
     func listThemePacks() throws  -> [FfiStoredThemePack]
+    
+    /**
+     * Lists all islands pinned to Today Space ordered by `(sort_order ASC, pinned_at ASC)`.
+     */
+    func listTodaySpacePins() throws  -> [FfiTodaySpacePin]
     
     /**
      * Evaluates queries and builds a flat `FfiResolvedArena` snapshot for `view_id`.
@@ -1061,6 +1086,11 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func refineShape(sessionId: String, followUpInstruction: String, selectedIrNodeId: String?) throws  -> FfiShapeStep
     
     /**
+     * Removes an island pin from Today Space.
+     */
+    func removeTodaySpacePin(islandId: String) throws  -> Bool
+    
+    /**
      * Atomically persists a user-defined island order into SQLite (`islands.sort_order`).
      */
     func reorderIslands(orderedIslandIds: [String]) throws 
@@ -1101,6 +1131,11 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      * and its JPEG thumbnail under `attachments_root`.
      */
     func saveMediaAttachment(attachmentsRoot: String, mainBytes: Data, thumbBytes: Data, width: UInt32, height: UInt32, nowMs: Int64) throws  -> FfiMediaAttachmentMeta
+    
+    /**
+     * Enables or disables a local-only proactive agent routine.
+     */
+    func setAgentRoutineEnabled(routineId: String, enabled: Bool) throws  -> Bool
     
     /**
      * Explicitly grants (`enabled = true`) or revokes (`enabled = false`) a local cross-island capability.
@@ -1202,12 +1237,27 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     
     func undoAgentAction(undoToken: String, nowMs: Int64) throws  -> Bool
     
+    /**
+     * Updates status (`unread` | `read` | `dismissed` | `pinned`) of a routine run inbox entry.
+     */
+    func updateAgentRoutineRunStatus(runId: String, status: String) throws  -> Bool
+    
     func updateAgentTodoStatus(todoId: String, status: String, nowMs: Int64) throws  -> Bool
+    
+    /**
+     * Creates or updates a strictly read-only local agent routine (`read_only` forced to `1`).
+     */
+    func upsertAgentRoutine(input: FfiUpsertAgentRoutineInput) throws  -> FfiAgentRoutine
     
     /**
      * Creates or updates a Shaper Memory with privacy leak checks enforced in Rust.
      */
     func upsertShaperMemory(memoryId: String?, category: FfiMemoryCategory, keySlug: String, content: String, enabled: Bool, nowMs: Int64) throws  -> FfiShaperMemory
+    
+    /**
+     * Pins or updates an island inside Today Space (`tile_span` in `"1" | "2" | "full"`).
+     */
+    func upsertTodaySpacePin(islandId: String, sortOrder: Int64, tileSpan: String, showLiveVector: Bool) throws  -> FfiTodaySpacePin
     
     func validateAndMergeSmartFormFill(islandId: String, entity: String, currentValuesJson: String, rawModelJson: String) throws  -> FfiSmartFormFillResult
     
@@ -1680,6 +1730,17 @@ open func createIslandFromMarkdownFolder(folderPath: String, themeOverride: Stri
 })
 }
     
+    /**
+     * Deletes a local-only proactive agent routine (cascades its runs).
+     */
+open func deleteAgentRoutine(routineId: String)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_delete_agent_routine(self.uniffiClonePointer(),
+        FfiConverterString.lower(routineId),$0
+    )
+})
+}
+    
 open func deleteAgentSession(sessionId: String)throws  -> Bool  {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_method_holmengine_delete_agent_session(self.uniffiClonePointer(),
@@ -1774,6 +1835,19 @@ open func discardShape(sessionId: String)  {try! rustCall() {
 open func dispatchAgentTool(ctx: FfiAgentToolContext, toolName: String, argsJson: String)throws  -> FfiAgentToolOutput  {
     return try  FfiConverterTypeFfiAgentToolOutput_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_method_holmengine_dispatch_agent_tool(self.uniffiClonePointer(),
+        FfiConverterTypeFfiAgentToolContext_lower(ctx),
+        FfiConverterString.lower(toolName),
+        FfiConverterString.lower(argsJson),$0
+    )
+})
+}
+    
+    /**
+     * Dispatches a tool call through the hard-isolated read-only routine dispatcher.
+     */
+open func dispatchReadonlyRoutineToolCall(ctx: FfiAgentToolContext, toolName: String, argsJson: String)throws  -> FfiAgentToolOutput  {
+    return try  FfiConverterTypeFfiAgentToolOutput_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_dispatch_readonly_routine_tool_call(self.uniffiClonePointer(),
         FfiConverterTypeFfiAgentToolContext_lower(ctx),
         FfiConverterString.lower(toolName),
         FfiConverterString.lower(argsJson),$0
@@ -2093,6 +2167,30 @@ open func listAgentMessages(sessionId: String)throws  -> [FfiAgentMessage]  {
 })
 }
     
+    /**
+     * Lists proactive routine run inbox items.
+     */
+open func listAgentRoutineRuns(status: String?, limit: UInt32)throws  -> [FfiAgentRoutineRun]  {
+    return try  FfiConverterSequenceTypeFfiAgentRoutineRun.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_list_agent_routine_runs(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(status),
+        FfiConverterUInt32.lower(limit),$0
+    )
+})
+}
+    
+    /**
+     * Lists local-only proactive agent routines (safe on legacy v1–v7 DBs).
+     */
+open func listAgentRoutines(islandId: String?, enabledOnly: Bool)throws  -> [FfiAgentRoutine]  {
+    return try  FfiConverterSequenceTypeFfiAgentRoutine.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_list_agent_routines(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(islandId),
+        FfiConverterBool.lower(enabledOnly),$0
+    )
+})
+}
+    
 open func listAgentSessions(islandId: String?, limit: UInt32)throws  -> [FfiAgentSession]  {
     return try  FfiConverterSequenceTypeFfiAgentSession.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_method_holmengine_list_agent_sessions(self.uniffiClonePointer(),
@@ -2262,6 +2360,16 @@ open func listShaperMemories(includeDisabled: Bool)throws  -> [FfiShaperMemory] 
 open func listThemePacks()throws  -> [FfiStoredThemePack]  {
     return try  FfiConverterSequenceTypeFfiStoredThemePack.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_method_holmengine_list_theme_packs(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Lists all islands pinned to Today Space ordered by `(sort_order ASC, pinned_at ASC)`.
+     */
+open func listTodaySpacePins()throws  -> [FfiTodaySpacePin]  {
+    return try  FfiConverterSequenceTypeFfiTodaySpacePin.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_list_today_space_pins(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -2515,6 +2623,17 @@ open func refineShape(sessionId: String, followUpInstruction: String, selectedIr
 }
     
     /**
+     * Removes an island pin from Today Space.
+     */
+open func removeTodaySpacePin(islandId: String)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_remove_today_space_pin(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),$0
+    )
+})
+}
+    
+    /**
      * Atomically persists a user-defined island order into SQLite (`islands.sort_order`).
      */
 open func reorderIslands(orderedIslandIds: [String])throws   {try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
@@ -2612,6 +2731,18 @@ open func saveMediaAttachment(attachmentsRoot: String, mainBytes: Data, thumbByt
         FfiConverterUInt32.lower(width),
         FfiConverterUInt32.lower(height),
         FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Enables or disables a local-only proactive agent routine.
+     */
+open func setAgentRoutineEnabled(routineId: String, enabled: Bool)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_set_agent_routine_enabled(self.uniffiClonePointer(),
+        FfiConverterString.lower(routineId),
+        FfiConverterBool.lower(enabled),$0
     )
 })
 }
@@ -2858,12 +2989,35 @@ open func undoAgentAction(undoToken: String, nowMs: Int64)throws  -> Bool  {
 })
 }
     
+    /**
+     * Updates status (`unread` | `read` | `dismissed` | `pinned`) of a routine run inbox entry.
+     */
+open func updateAgentRoutineRunStatus(runId: String, status: String)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_update_agent_routine_run_status(self.uniffiClonePointer(),
+        FfiConverterString.lower(runId),
+        FfiConverterString.lower(status),$0
+    )
+})
+}
+    
 open func updateAgentTodoStatus(todoId: String, status: String, nowMs: Int64)throws  -> Bool  {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_method_holmengine_update_agent_todo_status(self.uniffiClonePointer(),
         FfiConverterString.lower(todoId),
         FfiConverterString.lower(status),
         FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Creates or updates a strictly read-only local agent routine (`read_only` forced to `1`).
+     */
+open func upsertAgentRoutine(input: FfiUpsertAgentRoutineInput)throws  -> FfiAgentRoutine  {
+    return try  FfiConverterTypeFfiAgentRoutine_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_upsert_agent_routine(self.uniffiClonePointer(),
+        FfiConverterTypeFfiUpsertAgentRoutineInput_lower(input),$0
     )
 })
 }
@@ -2880,6 +3034,20 @@ open func upsertShaperMemory(memoryId: String?, category: FfiMemoryCategory, key
         FfiConverterString.lower(content),
         FfiConverterBool.lower(enabled),
         FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Pins or updates an island inside Today Space (`tile_span` in `"1" | "2" | "full"`).
+     */
+open func upsertTodaySpacePin(islandId: String, sortOrder: Int64, tileSpan: String, showLiveVector: Bool)throws  -> FfiTodaySpacePin  {
+    return try  FfiConverterTypeFfiTodaySpacePin_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_upsert_today_space_pin(self.uniffiClonePointer(),
+        FfiConverterString.lower(islandId),
+        FfiConverterInt64.lower(sortOrder),
+        FfiConverterString.lower(tileSpan),
+        FfiConverterBool.lower(showLiveVector),$0
     )
 })
 }
@@ -3809,6 +3977,296 @@ public func FfiConverterTypeFfiAgentMessage_lift(_ buf: RustBuffer) throws -> Ff
 #endif
 public func FfiConverterTypeFfiAgentMessage_lower(_ value: FfiAgentMessage) -> RustBuffer {
     return FfiConverterTypeFfiAgentMessage.lower(value)
+}
+
+
+/**
+ * Flat UniFFI representation of a local-only `agent_routines` row.
+ */
+public struct FfiAgentRoutine {
+    public var routineId: String
+    public var islandId: String?
+    public var title: String
+    public var promptText: String
+    public var triggerKind: String
+    public var triggerJson: String
+    public var cooldownBucket: String
+    public var lastFiredKey: String?
+    public var enabled: Bool
+    public var readOnly: Bool
+    public var createdAt: Int64
+    public var updatedAt: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(routineId: String, islandId: String?, title: String, promptText: String, triggerKind: String, triggerJson: String, cooldownBucket: String, lastFiredKey: String?, enabled: Bool, readOnly: Bool, createdAt: Int64, updatedAt: Int64) {
+        self.routineId = routineId
+        self.islandId = islandId
+        self.title = title
+        self.promptText = promptText
+        self.triggerKind = triggerKind
+        self.triggerJson = triggerJson
+        self.cooldownBucket = cooldownBucket
+        self.lastFiredKey = lastFiredKey
+        self.enabled = enabled
+        self.readOnly = readOnly
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+#if compiler(>=6)
+extension FfiAgentRoutine: Sendable {}
+#endif
+
+
+extension FfiAgentRoutine: Equatable, Hashable {
+    public static func ==(lhs: FfiAgentRoutine, rhs: FfiAgentRoutine) -> Bool {
+        if lhs.routineId != rhs.routineId {
+            return false
+        }
+        if lhs.islandId != rhs.islandId {
+            return false
+        }
+        if lhs.title != rhs.title {
+            return false
+        }
+        if lhs.promptText != rhs.promptText {
+            return false
+        }
+        if lhs.triggerKind != rhs.triggerKind {
+            return false
+        }
+        if lhs.triggerJson != rhs.triggerJson {
+            return false
+        }
+        if lhs.cooldownBucket != rhs.cooldownBucket {
+            return false
+        }
+        if lhs.lastFiredKey != rhs.lastFiredKey {
+            return false
+        }
+        if lhs.enabled != rhs.enabled {
+            return false
+        }
+        if lhs.readOnly != rhs.readOnly {
+            return false
+        }
+        if lhs.createdAt != rhs.createdAt {
+            return false
+        }
+        if lhs.updatedAt != rhs.updatedAt {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(routineId)
+        hasher.combine(islandId)
+        hasher.combine(title)
+        hasher.combine(promptText)
+        hasher.combine(triggerKind)
+        hasher.combine(triggerJson)
+        hasher.combine(cooldownBucket)
+        hasher.combine(lastFiredKey)
+        hasher.combine(enabled)
+        hasher.combine(readOnly)
+        hasher.combine(createdAt)
+        hasher.combine(updatedAt)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAgentRoutine: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAgentRoutine {
+        return
+            try FfiAgentRoutine(
+                routineId: FfiConverterString.read(from: &buf), 
+                islandId: FfiConverterOptionString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                promptText: FfiConverterString.read(from: &buf), 
+                triggerKind: FfiConverterString.read(from: &buf), 
+                triggerJson: FfiConverterString.read(from: &buf), 
+                cooldownBucket: FfiConverterString.read(from: &buf), 
+                lastFiredKey: FfiConverterOptionString.read(from: &buf), 
+                enabled: FfiConverterBool.read(from: &buf), 
+                readOnly: FfiConverterBool.read(from: &buf), 
+                createdAt: FfiConverterInt64.read(from: &buf), 
+                updatedAt: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiAgentRoutine, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.routineId, into: &buf)
+        FfiConverterOptionString.write(value.islandId, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.promptText, into: &buf)
+        FfiConverterString.write(value.triggerKind, into: &buf)
+        FfiConverterString.write(value.triggerJson, into: &buf)
+        FfiConverterString.write(value.cooldownBucket, into: &buf)
+        FfiConverterOptionString.write(value.lastFiredKey, into: &buf)
+        FfiConverterBool.write(value.enabled, into: &buf)
+        FfiConverterBool.write(value.readOnly, into: &buf)
+        FfiConverterInt64.write(value.createdAt, into: &buf)
+        FfiConverterInt64.write(value.updatedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentRoutine_lift(_ buf: RustBuffer) throws -> FfiAgentRoutine {
+    return try FfiConverterTypeFfiAgentRoutine.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentRoutine_lower(_ value: FfiAgentRoutine) -> RustBuffer {
+    return FfiConverterTypeFfiAgentRoutine.lower(value)
+}
+
+
+/**
+ * Flat UniFFI representation of a local-only `agent_routine_runs` inbox item.
+ */
+public struct FfiAgentRoutineRun {
+    public var runId: String
+    public var routineId: String
+    public var islandId: String?
+    public var dedupKey: String
+    public var status: String
+    public var title: String
+    public var summaryMarkdown: String
+    public var widgetJson: String?
+    public var engineMode: String
+    public var createdAt: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(runId: String, routineId: String, islandId: String?, dedupKey: String, status: String, title: String, summaryMarkdown: String, widgetJson: String?, engineMode: String, createdAt: Int64) {
+        self.runId = runId
+        self.routineId = routineId
+        self.islandId = islandId
+        self.dedupKey = dedupKey
+        self.status = status
+        self.title = title
+        self.summaryMarkdown = summaryMarkdown
+        self.widgetJson = widgetJson
+        self.engineMode = engineMode
+        self.createdAt = createdAt
+    }
+}
+
+#if compiler(>=6)
+extension FfiAgentRoutineRun: Sendable {}
+#endif
+
+
+extension FfiAgentRoutineRun: Equatable, Hashable {
+    public static func ==(lhs: FfiAgentRoutineRun, rhs: FfiAgentRoutineRun) -> Bool {
+        if lhs.runId != rhs.runId {
+            return false
+        }
+        if lhs.routineId != rhs.routineId {
+            return false
+        }
+        if lhs.islandId != rhs.islandId {
+            return false
+        }
+        if lhs.dedupKey != rhs.dedupKey {
+            return false
+        }
+        if lhs.status != rhs.status {
+            return false
+        }
+        if lhs.title != rhs.title {
+            return false
+        }
+        if lhs.summaryMarkdown != rhs.summaryMarkdown {
+            return false
+        }
+        if lhs.widgetJson != rhs.widgetJson {
+            return false
+        }
+        if lhs.engineMode != rhs.engineMode {
+            return false
+        }
+        if lhs.createdAt != rhs.createdAt {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(runId)
+        hasher.combine(routineId)
+        hasher.combine(islandId)
+        hasher.combine(dedupKey)
+        hasher.combine(status)
+        hasher.combine(title)
+        hasher.combine(summaryMarkdown)
+        hasher.combine(widgetJson)
+        hasher.combine(engineMode)
+        hasher.combine(createdAt)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiAgentRoutineRun: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiAgentRoutineRun {
+        return
+            try FfiAgentRoutineRun(
+                runId: FfiConverterString.read(from: &buf), 
+                routineId: FfiConverterString.read(from: &buf), 
+                islandId: FfiConverterOptionString.read(from: &buf), 
+                dedupKey: FfiConverterString.read(from: &buf), 
+                status: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                summaryMarkdown: FfiConverterString.read(from: &buf), 
+                widgetJson: FfiConverterOptionString.read(from: &buf), 
+                engineMode: FfiConverterString.read(from: &buf), 
+                createdAt: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiAgentRoutineRun, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.runId, into: &buf)
+        FfiConverterString.write(value.routineId, into: &buf)
+        FfiConverterOptionString.write(value.islandId, into: &buf)
+        FfiConverterString.write(value.dedupKey, into: &buf)
+        FfiConverterString.write(value.status, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.summaryMarkdown, into: &buf)
+        FfiConverterOptionString.write(value.widgetJson, into: &buf)
+        FfiConverterString.write(value.engineMode, into: &buf)
+        FfiConverterInt64.write(value.createdAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentRoutineRun_lift(_ buf: RustBuffer) throws -> FfiAgentRoutineRun {
+    return try FfiConverterTypeFfiAgentRoutineRun.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiAgentRoutineRun_lower(_ value: FfiAgentRoutineRun) -> RustBuffer {
+    return FfiConverterTypeFfiAgentRoutineRun.lower(value)
 }
 
 
@@ -14315,6 +14773,103 @@ public func FfiConverterTypeFfiToastEffect_lower(_ value: FfiToastEffect) -> Rus
 
 
 /**
+ * Flat UniFFI representation of a pinned island inside Today Space.
+ */
+public struct FfiTodaySpacePin {
+    public var islandId: String
+    public var sortOrder: Int64
+    public var tileSpan: String
+    public var showLiveVector: Bool
+    public var pinnedAt: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(islandId: String, sortOrder: Int64, tileSpan: String, showLiveVector: Bool, pinnedAt: Int64) {
+        self.islandId = islandId
+        self.sortOrder = sortOrder
+        self.tileSpan = tileSpan
+        self.showLiveVector = showLiveVector
+        self.pinnedAt = pinnedAt
+    }
+}
+
+#if compiler(>=6)
+extension FfiTodaySpacePin: Sendable {}
+#endif
+
+
+extension FfiTodaySpacePin: Equatable, Hashable {
+    public static func ==(lhs: FfiTodaySpacePin, rhs: FfiTodaySpacePin) -> Bool {
+        if lhs.islandId != rhs.islandId {
+            return false
+        }
+        if lhs.sortOrder != rhs.sortOrder {
+            return false
+        }
+        if lhs.tileSpan != rhs.tileSpan {
+            return false
+        }
+        if lhs.showLiveVector != rhs.showLiveVector {
+            return false
+        }
+        if lhs.pinnedAt != rhs.pinnedAt {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(islandId)
+        hasher.combine(sortOrder)
+        hasher.combine(tileSpan)
+        hasher.combine(showLiveVector)
+        hasher.combine(pinnedAt)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiTodaySpacePin: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiTodaySpacePin {
+        return
+            try FfiTodaySpacePin(
+                islandId: FfiConverterString.read(from: &buf), 
+                sortOrder: FfiConverterInt64.read(from: &buf), 
+                tileSpan: FfiConverterString.read(from: &buf), 
+                showLiveVector: FfiConverterBool.read(from: &buf), 
+                pinnedAt: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiTodaySpacePin, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.islandId, into: &buf)
+        FfiConverterInt64.write(value.sortOrder, into: &buf)
+        FfiConverterString.write(value.tileSpan, into: &buf)
+        FfiConverterBool.write(value.showLiveVector, into: &buf)
+        FfiConverterInt64.write(value.pinnedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiTodaySpacePin_lift(_ buf: RustBuffer) throws -> FfiTodaySpacePin {
+    return try FfiConverterTypeFfiTodaySpacePin.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiTodaySpacePin_lower(_ value: FfiTodaySpacePin) -> RustBuffer {
+    return FfiConverterTypeFfiTodaySpacePin.lower(value)
+}
+
+
+/**
  * Flat threshold reminder DTO returned by `evaluate_threshold_reminders`.
  */
 public struct FfiTriggeredReminder {
@@ -14558,6 +15113,127 @@ public func FfiConverterTypeFfiUnsupportedAlternative_lift(_ buf: RustBuffer) th
 #endif
 public func FfiConverterTypeFfiUnsupportedAlternative_lower(_ value: FfiUnsupportedAlternative) -> RustBuffer {
     return FfiConverterTypeFfiUnsupportedAlternative.lower(value)
+}
+
+
+/**
+ * Input record for creating or updating a read-only local agent routine.
+ */
+public struct FfiUpsertAgentRoutineInput {
+    public var routineId: String
+    public var islandId: String?
+    public var title: String
+    public var promptText: String
+    public var triggerKind: String
+    public var triggerJson: String
+    public var cooldownBucket: String
+    public var enabled: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(routineId: String, islandId: String?, title: String, promptText: String, triggerKind: String, triggerJson: String, cooldownBucket: String, enabled: Bool) {
+        self.routineId = routineId
+        self.islandId = islandId
+        self.title = title
+        self.promptText = promptText
+        self.triggerKind = triggerKind
+        self.triggerJson = triggerJson
+        self.cooldownBucket = cooldownBucket
+        self.enabled = enabled
+    }
+}
+
+#if compiler(>=6)
+extension FfiUpsertAgentRoutineInput: Sendable {}
+#endif
+
+
+extension FfiUpsertAgentRoutineInput: Equatable, Hashable {
+    public static func ==(lhs: FfiUpsertAgentRoutineInput, rhs: FfiUpsertAgentRoutineInput) -> Bool {
+        if lhs.routineId != rhs.routineId {
+            return false
+        }
+        if lhs.islandId != rhs.islandId {
+            return false
+        }
+        if lhs.title != rhs.title {
+            return false
+        }
+        if lhs.promptText != rhs.promptText {
+            return false
+        }
+        if lhs.triggerKind != rhs.triggerKind {
+            return false
+        }
+        if lhs.triggerJson != rhs.triggerJson {
+            return false
+        }
+        if lhs.cooldownBucket != rhs.cooldownBucket {
+            return false
+        }
+        if lhs.enabled != rhs.enabled {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(routineId)
+        hasher.combine(islandId)
+        hasher.combine(title)
+        hasher.combine(promptText)
+        hasher.combine(triggerKind)
+        hasher.combine(triggerJson)
+        hasher.combine(cooldownBucket)
+        hasher.combine(enabled)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiUpsertAgentRoutineInput: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiUpsertAgentRoutineInput {
+        return
+            try FfiUpsertAgentRoutineInput(
+                routineId: FfiConverterString.read(from: &buf), 
+                islandId: FfiConverterOptionString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                promptText: FfiConverterString.read(from: &buf), 
+                triggerKind: FfiConverterString.read(from: &buf), 
+                triggerJson: FfiConverterString.read(from: &buf), 
+                cooldownBucket: FfiConverterString.read(from: &buf), 
+                enabled: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiUpsertAgentRoutineInput, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.routineId, into: &buf)
+        FfiConverterOptionString.write(value.islandId, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.promptText, into: &buf)
+        FfiConverterString.write(value.triggerKind, into: &buf)
+        FfiConverterString.write(value.triggerJson, into: &buf)
+        FfiConverterString.write(value.cooldownBucket, into: &buf)
+        FfiConverterBool.write(value.enabled, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiUpsertAgentRoutineInput_lift(_ buf: RustBuffer) throws -> FfiUpsertAgentRoutineInput {
+    return try FfiConverterTypeFfiUpsertAgentRoutineInput.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiUpsertAgentRoutineInput_lower(_ value: FfiUpsertAgentRoutineInput) -> RustBuffer {
+    return FfiConverterTypeFfiUpsertAgentRoutineInput.lower(value)
 }
 
 // Note that we don't yet support `indirect` for enums.
@@ -16599,6 +17275,16 @@ public enum FfiFlatNodeKind {
     )
     case tactileDial(field: String?, stateKey: String?, label: String, value: Double, min: Double, max: Double, step: Double, unit: String?, tone: FfiTone?, onChange: FfiActionBinding?
     )
+    case layoutFrame(frameKind: String, columns: UInt8?, stateKey: String?, data: String?, snap: Bool?
+    )
+    case visualPlot(mark: String, title: String?, yLabel: String?, tone: FfiTone?, crossFilterKey: String?, points: [FfiChartPoint], onSelect: FfiActionBinding?
+    )
+    case pebbleJar(title: String?, jarShape: String, shakeEnabled: Bool, overflowCount: UInt32, onPebbleTap: FfiActionBinding?
+    )
+    case livingScene(sceneKind: String, title: String?, caption: String?, tone: FfiTone?
+    )
+    case creativeCanvas(canvasKind: String, title: String?, baseAttachmentId: String?, onSaveSketch: FfiActionBinding?, onMoveItem: FfiActionBinding?
+    )
     case errorPlaceholder(code: String, message: String, suggestedFixPrompt: String
     )
 }
@@ -16716,7 +17402,22 @@ public struct FfiConverterTypeFfiFlatNodeKind: FfiConverterRustBuffer {
         case 33: return .tactileDial(field: try FfiConverterOptionString.read(from: &buf), stateKey: try FfiConverterOptionString.read(from: &buf), label: try FfiConverterString.read(from: &buf), value: try FfiConverterDouble.read(from: &buf), min: try FfiConverterDouble.read(from: &buf), max: try FfiConverterDouble.read(from: &buf), step: try FfiConverterDouble.read(from: &buf), unit: try FfiConverterOptionString.read(from: &buf), tone: try FfiConverterOptionTypeFfiTone.read(from: &buf), onChange: try FfiConverterOptionTypeFfiActionBinding.read(from: &buf)
         )
         
-        case 34: return .errorPlaceholder(code: try FfiConverterString.read(from: &buf), message: try FfiConverterString.read(from: &buf), suggestedFixPrompt: try FfiConverterString.read(from: &buf)
+        case 34: return .layoutFrame(frameKind: try FfiConverterString.read(from: &buf), columns: try FfiConverterOptionUInt8.read(from: &buf), stateKey: try FfiConverterOptionString.read(from: &buf), data: try FfiConverterOptionString.read(from: &buf), snap: try FfiConverterOptionBool.read(from: &buf)
+        )
+        
+        case 35: return .visualPlot(mark: try FfiConverterString.read(from: &buf), title: try FfiConverterOptionString.read(from: &buf), yLabel: try FfiConverterOptionString.read(from: &buf), tone: try FfiConverterOptionTypeFfiTone.read(from: &buf), crossFilterKey: try FfiConverterOptionString.read(from: &buf), points: try FfiConverterSequenceTypeFfiChartPoint.read(from: &buf), onSelect: try FfiConverterOptionTypeFfiActionBinding.read(from: &buf)
+        )
+        
+        case 36: return .pebbleJar(title: try FfiConverterOptionString.read(from: &buf), jarShape: try FfiConverterString.read(from: &buf), shakeEnabled: try FfiConverterBool.read(from: &buf), overflowCount: try FfiConverterUInt32.read(from: &buf), onPebbleTap: try FfiConverterOptionTypeFfiActionBinding.read(from: &buf)
+        )
+        
+        case 37: return .livingScene(sceneKind: try FfiConverterString.read(from: &buf), title: try FfiConverterOptionString.read(from: &buf), caption: try FfiConverterOptionString.read(from: &buf), tone: try FfiConverterOptionTypeFfiTone.read(from: &buf)
+        )
+        
+        case 38: return .creativeCanvas(canvasKind: try FfiConverterString.read(from: &buf), title: try FfiConverterOptionString.read(from: &buf), baseAttachmentId: try FfiConverterOptionString.read(from: &buf), onSaveSketch: try FfiConverterOptionTypeFfiActionBinding.read(from: &buf), onMoveItem: try FfiConverterOptionTypeFfiActionBinding.read(from: &buf)
+        )
+        
+        case 39: return .errorPlaceholder(code: try FfiConverterString.read(from: &buf), message: try FfiConverterString.read(from: &buf), suggestedFixPrompt: try FfiConverterString.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -17012,8 +17713,54 @@ public struct FfiConverterTypeFfiFlatNodeKind: FfiConverterRustBuffer {
             FfiConverterOptionTypeFfiActionBinding.write(onChange, into: &buf)
             
         
-        case let .errorPlaceholder(code,message,suggestedFixPrompt):
+        case let .layoutFrame(frameKind,columns,stateKey,data,snap):
             writeInt(&buf, Int32(34))
+            FfiConverterString.write(frameKind, into: &buf)
+            FfiConverterOptionUInt8.write(columns, into: &buf)
+            FfiConverterOptionString.write(stateKey, into: &buf)
+            FfiConverterOptionString.write(data, into: &buf)
+            FfiConverterOptionBool.write(snap, into: &buf)
+            
+        
+        case let .visualPlot(mark,title,yLabel,tone,crossFilterKey,points,onSelect):
+            writeInt(&buf, Int32(35))
+            FfiConverterString.write(mark, into: &buf)
+            FfiConverterOptionString.write(title, into: &buf)
+            FfiConverterOptionString.write(yLabel, into: &buf)
+            FfiConverterOptionTypeFfiTone.write(tone, into: &buf)
+            FfiConverterOptionString.write(crossFilterKey, into: &buf)
+            FfiConverterSequenceTypeFfiChartPoint.write(points, into: &buf)
+            FfiConverterOptionTypeFfiActionBinding.write(onSelect, into: &buf)
+            
+        
+        case let .pebbleJar(title,jarShape,shakeEnabled,overflowCount,onPebbleTap):
+            writeInt(&buf, Int32(36))
+            FfiConverterOptionString.write(title, into: &buf)
+            FfiConverterString.write(jarShape, into: &buf)
+            FfiConverterBool.write(shakeEnabled, into: &buf)
+            FfiConverterUInt32.write(overflowCount, into: &buf)
+            FfiConverterOptionTypeFfiActionBinding.write(onPebbleTap, into: &buf)
+            
+        
+        case let .livingScene(sceneKind,title,caption,tone):
+            writeInt(&buf, Int32(37))
+            FfiConverterString.write(sceneKind, into: &buf)
+            FfiConverterOptionString.write(title, into: &buf)
+            FfiConverterOptionString.write(caption, into: &buf)
+            FfiConverterOptionTypeFfiTone.write(tone, into: &buf)
+            
+        
+        case let .creativeCanvas(canvasKind,title,baseAttachmentId,onSaveSketch,onMoveItem):
+            writeInt(&buf, Int32(38))
+            FfiConverterString.write(canvasKind, into: &buf)
+            FfiConverterOptionString.write(title, into: &buf)
+            FfiConverterOptionString.write(baseAttachmentId, into: &buf)
+            FfiConverterOptionTypeFfiActionBinding.write(onSaveSketch, into: &buf)
+            FfiConverterOptionTypeFfiActionBinding.write(onMoveItem, into: &buf)
+            
+        
+        case let .errorPlaceholder(code,message,suggestedFixPrompt):
+            writeInt(&buf, Int32(39))
             FfiConverterString.write(code, into: &buf)
             FfiConverterString.write(message, into: &buf)
             FfiConverterString.write(suggestedFixPrompt, into: &buf)
@@ -21507,6 +22254,56 @@ fileprivate struct FfiConverterSequenceTypeFfiAgentMessage: FfiConverterRustBuff
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiAgentRoutine: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiAgentRoutine]
+
+    public static func write(_ value: [FfiAgentRoutine], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiAgentRoutine.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiAgentRoutine] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiAgentRoutine]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiAgentRoutine.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiAgentRoutineRun: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiAgentRoutineRun]
+
+    public static func write(_ value: [FfiAgentRoutineRun], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiAgentRoutineRun.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiAgentRoutineRun] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiAgentRoutineRun]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiAgentRoutineRun.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiAgentSession: FfiConverterRustBuffer {
     typealias SwiftType = [FfiAgentSession]
 
@@ -22882,6 +23679,31 @@ fileprivate struct FfiConverterSequenceTypeFfiToastEffect: FfiConverterRustBuffe
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiTodaySpacePin: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiTodaySpacePin]
+
+    public static func write(_ value: [FfiTodaySpacePin], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiTodaySpacePin.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiTodaySpacePin] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiTodaySpacePin]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiTodaySpacePin.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiTriggeredReminder: FfiConverterRustBuffer {
     typealias SwiftType = [FfiTriggeredReminder]
 
@@ -23420,6 +24242,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_create_island_from_markdown_folder() != 40004) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_delete_agent_routine() != 23045) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_delete_agent_session() != 11212) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -23445,6 +24270,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_dispatch_agent_tool() != 17802) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_dispatch_readonly_routine_tool_call() != 44089) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_encode_island_blueprint() != 48276) {
@@ -23525,6 +24353,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_list_agent_messages() != 1463) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_list_agent_routine_runs() != 46644) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_list_agent_routines() != 1591) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_list_agent_sessions() != 46635) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -23571,6 +24405,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_list_theme_packs() != 37861) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_list_today_space_pins() != 30188) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_load_island_snapshot() != 1287) {
@@ -23621,6 +24458,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_refine_shape() != 28956) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_remove_today_space_pin() != 994) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_reorder_islands() != 3851) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -23640,6 +24480,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_save_media_attachment() != 26295) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_set_agent_routine_enabled() != 6515) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_set_cross_island_grant() != 4337) {
@@ -23702,10 +24545,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_undo_agent_action() != 17454) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_update_agent_routine_run_status() != 49249) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_update_agent_todo_status() != 6772) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_upsert_agent_routine() != 35429) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_upsert_shaper_memory() != 54147) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_upsert_today_space_pin() != 45232) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_validate_and_merge_smart_form_fill() != 15630) {

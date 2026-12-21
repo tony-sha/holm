@@ -528,6 +528,7 @@ impl HolmStorage {
             params![island_id],
         )?;
         crate::local_v7::cascade_delete_island_agent_rows_conn(&tx, island_id)?;
+        crate::local_v8::cascade_delete_island_v8_rows_conn(&tx, island_id)?;
         let orphan_paths = crate::attachments_v5::collect_and_delete_island_attachments_conn(
             &tx,
             island_id,

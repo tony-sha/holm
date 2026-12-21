@@ -85,6 +85,7 @@ pub fn run_gate2(
             &mut view_used_params,
             errors,
         );
+        crate::primitives_v10::validate_cross_filter_view_gate2(view_id, root, errors);
 
         if view_id != "home" && !view_used_params.is_empty() {
             let provided = view_provided_params.get(view_id);
@@ -930,6 +931,15 @@ fn validate_view_node_gate2(
 ) {
     let path = format!("views.{view_id}.{}", node.id);
 
+    crate::primitives_v10::validate_v10_node_fields_gate2(
+        &path,
+        ir,
+        node,
+        list_item_cols.is_some(),
+        query_cols,
+        errors,
+    );
+
     match &node.kind {
         ViewNodeKind::Page {
             title,
@@ -977,6 +987,7 @@ fn validate_view_node_gate2(
             title,
             subtitle,
             children,
+            ..
         } => {
             if let Some(t) = title {
                 check_view_template(
@@ -1148,6 +1159,7 @@ fn validate_view_node_gate2(
             item_template,
             empty_state,
             on_delete,
+            ..
         } => {
             let item_cols = match parse_query_data_ref(data) {
                 None => {
@@ -2144,6 +2156,91 @@ fn validate_view_node_gate2(
                     query_cols,
                     action_required_args,
                     list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::LayoutFrame { children, .. } => {
+            for child in children {
+                validate_view_node_gate2(
+                    view_id,
+                    child,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    action_form_keys,
+                    list_item_cols,
+                    form_entity,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::VisualPlot { on_select, .. } => {
+            if let Some(b) = on_select {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_select"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::PebbleJar {
+            data,
+            on_pebble_tap,
+            ..
+        } => {
+            let item_cols =
+                check_data_query_ref_gate2(&format!("{path}.data"), data, query_cols, errors);
+            if let Some(b) = on_pebble_tap {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_pebble_tap"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    item_cols.or(list_item_cols),
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::LivingScene { .. } => {}
+        ViewNodeKind::CreativeCanvas {
+            data,
+            on_save_sketch,
+            on_move_item,
+            ..
+        } => {
+            let item_cols = data.as_deref().and_then(|d| {
+                check_data_query_ref_gate2(&format!("{path}.data"), d, query_cols, errors)
+            });
+            if let Some(b) = on_save_sketch {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_save_sketch"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    item_cols.or(list_item_cols),
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(b) = on_move_item {
+                validate_action_binding_gate2(
+                    &format!("{path}.on_move_item"),
+                    b,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    item_cols.or(list_item_cols),
                     view_used_params,
                     errors,
                 );

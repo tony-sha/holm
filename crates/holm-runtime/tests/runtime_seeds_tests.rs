@@ -794,6 +794,9 @@ fn query_cycle_is_rejected_and_default_limit_500_applies() {
         kind: ViewNodeKind::ActionChips {
             children: Vec::new(),
         },
+        cross_filter: None,
+        node_style: None,
+        tone_expr: None,
     };
 }
 

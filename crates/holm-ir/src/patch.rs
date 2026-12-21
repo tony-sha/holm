@@ -323,6 +323,7 @@ fn apply_meta_op(ir: &mut IslandIr, op_index: usize, op: &PatchOp) -> Result<(),
         "icon",
         "accent",
         "capabilities",
+        "cover_attachment_id",
     ];
     for key in patch.keys() {
         if !allowed.contains(&key.as_str()) {
@@ -369,6 +370,10 @@ fn apply_theme_op(ir: &mut IslandIr, op_index: usize, op: &PatchOp) -> Result<()
         "density",
         "banner",
         "pack_palette",
+        "progress_style",
+        "divider_style",
+        "chart_geometry",
+        "elevation_model",
     ];
     for key in patch.keys() {
         if !allowed.contains(&key.as_str()) {
@@ -842,7 +847,11 @@ fn apply_view_op(ir: &mut IslandIr, op_index: usize, op: &PatchOp) -> Result<(),
 
             let allowed = target.kind.allowed_patch_fields();
             for key in props_patch.keys() {
-                if key != "column" && !allowed.contains(&key.as_str()) {
+                if !matches!(
+                    key.as_str(),
+                    "column" | "node_style" | "tone_expr" | "cross_filter"
+                ) && !allowed.contains(&key.as_str())
+                {
                     return Err(PatchDiagnostic::new(
                         Some(op_index),
                         PatchErrorCode::PatchDeserializationFailed,
@@ -1178,7 +1187,8 @@ fn remove_child_from_tree(
             | ViewNodeKind::HStack { children, .. }
             | ViewNodeKind::MetricGrid { children, .. }
             | ViewNodeKind::ActionChips { children }
-            | ViewNodeKind::Form { children, .. } => {
+            | ViewNodeKind::Form { children, .. }
+            | ViewNodeKind::LayoutFrame { children, .. } => {
                 if let Some(pos) = children.iter().position(|n| n.id == target_id) {
                     return Outcome::Removed(Box::new(children.remove(pos)));
                 }

@@ -12,12 +12,19 @@ pub use diff::{
 };
 pub use ir::{
     ActionBinding, ActionDef, ActionStep, BucketFillSpec, ButtonStyle, ChartType, ConfirmSpec,
-    ContainerSlot, DesktopColumn, DesktopLayout, EntitySpec, FieldSpec, FieldType, FormMode,
-    HapticStyle, IndexSlot, IslandIr, IslandMeta, OrderSpec, PickerStyle, PresentationMode,
-    QuerySpec, ReminderRule, ReminderSpec, SchemaSpec, SortDirection, StackAlignment,
-    StateFieldSpec, TextStyle, ThemeBanner, ThemeDensity, ThemeSpec, ThemeStyle, ThemeSurface,
-    ThemeTypography, ThresholdLine, ThresholdOperator, TimerMode, Tone, ViewNode, ViewNodeKind,
-    IR_VERSION_V0_5,
+    ContainerSlot, CreativeCanvasKind, CrossFilterSpec, DesktopColumn, DesktopLayout,
+    DioramaAspect, DioramaRule, EntitySpec, FieldSpec, FieldType, FormMode, FrameTabSpec,
+    HapticStyle, IndexSlot, IslandIr, IslandMeta, JarShape, LayoutFrameKind, LiveVectorPreset,
+    LivingSceneKind, MetricCardVariant, MicroAtomNode, MicroMeterKind, MicroThumbAspect,
+    NodeEmphasis, NodeMotion, NodePattern, NodeShape, NodeSpan, NodeStyle, NodeSurface, OrderSpec,
+    PageArchetype, PickerStyle, PlotAnnotation, PlotMark, PlotReferenceLine, PresentationMode,
+    QuerySpec, RecordRowVariant, ReminderRule, ReminderSpec, ResolvedThemeMorphology, SchemaSpec,
+    SectionVariant, SortDirection, SparkMark, StackAlignment, StateFieldSpec, TextStyle,
+    ThemeBanner, ThemeChartGeometry, ThemeDensity, ThemeDividerStyle, ThemeElevationModel,
+    ThemeProgressStyle, ThemeSpec, ThemeStyle, ThemeSurface, ThemeTypography, ThresholdLine,
+    ThresholdOperator, TimerMode, Tone, ViewLensMode, ViewLensSpec, ViewNode, ViewNodeKind,
+    IR_VERSION_V0_5, IR_VERSION_V1_0, MAX_MICRO_ATOM_CHILDREN, MAX_MICRO_ATOM_DEPTH,
+    MAX_MICRO_ATOM_NODES, MAX_PEBBLES, MAX_TONE_EXPR_LEN, STICKER_WHITELIST,
 };
 pub use patch::{
     apply_patch_bundle, PatchBundle, PatchDiagnostic, PatchErrorCode, PatchOp, PositionAnchor,

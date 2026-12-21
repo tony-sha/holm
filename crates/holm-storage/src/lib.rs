@@ -5,6 +5,7 @@ mod hlc;
 mod local_v4;
 mod local_v6;
 mod local_v7;
+mod local_v8;
 mod memory;
 mod records;
 mod revisions;
@@ -39,6 +40,10 @@ pub use local_v6::{
 pub use local_v7::{
     AgentMessageRow, AgentOneShotReminderRow, AgentSessionRow, AgentTodoRow, NewAgentMessage,
     MAX_AGENT_SESSIONS_PER_SCOPE, MAX_AGENT_UI_META_BYTES, SCHEMA_V7_DDL,
+};
+pub use local_v8::{
+    validate_routine_widget_json, AgentRoutineRow, AgentRoutineRunRow, NewAgentRoutineRun,
+    TodaySpacePinRow, UpsertAgentRoutine, MAX_ROUTINE_WIDGET_JSON_BYTES, SCHEMA_V8_DDL,
 };
 pub use memory::{
     validate_memory_input, MemoryCategory, MemorySyncTx, ShaperMemory, GLOBAL_PREFS_ISLAND_ID,

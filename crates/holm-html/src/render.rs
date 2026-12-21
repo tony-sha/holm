@@ -1685,6 +1685,24 @@ impl<'a> NodeCtx<'a> {
                     is_en: self.locale == HtmlLocale::En,
                 },
             ),
+            FlatNodeKind::LayoutFrame { .. } => {
+                let mut out = String::from("<div class=\"holm-layout-frame\">");
+                for &ci in &node.children_indices {
+                    out.push_str(&self.render_node(ci, false));
+                }
+                out.push_str("</div>");
+                out
+            }
+            FlatNodeKind::VisualPlot { title, .. }
+            | FlatNodeKind::PebbleJar { title, .. }
+            | FlatNodeKind::LivingScene { title, .. }
+            | FlatNodeKind::CreativeCanvas { title, .. } => {
+                let label = title.as_deref().unwrap_or("");
+                format!(
+                    "<div class=\"holm-v10-placeholder\">{}</div>",
+                    escape_html(label)
+                )
+            }
         }
     }
 }

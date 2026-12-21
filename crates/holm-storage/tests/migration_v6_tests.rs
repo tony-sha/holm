@@ -44,7 +44,7 @@ fn upgrade_v1_to_v6_preserves_data_and_sets_user_version_6() {
     }
 
     let storage = HolmStorage::open(&db_path).unwrap();
-    assert_eq!(SCHEMA_VERSION, 7);
+    assert_eq!(SCHEMA_VERSION, 8);
     let islands = storage.list_islands().unwrap();
     assert_eq!(islands.len(), 1);
     assert_eq!(islands[0].island_id, "legacy_island");
@@ -55,7 +55,7 @@ fn upgrade_v1_to_v6_preserves_data_and_sets_user_version_6() {
     let ver: i64 = conn
         .query_row("PRAGMA user_version;", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(ver, 7);
+    assert_eq!(ver, 8);
     for table in ["mcp_island_permissions", "mcp_audit_log", "theme_packs"] {
         let count: i64 = conn
             .query_row(

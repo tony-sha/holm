@@ -38,6 +38,9 @@ pub const REMINDER_IDENTIFIER_PREFIX: &str = "holm.rem.";
 /// Stays under `holm.rem.` so existing platform `ReminderScheduler` reconciliation removes
 /// cancelled/undone/orphaned notifications with zero changes.
 pub const AGENT_REMINDER_IDENTIFIER_PREFIX: &str = "holm.rem.agent.";
+/// Identifier prefix for local scheduled proactive Agent Routines (SQLite v8).
+/// Stays under `holm.rem.` so platform `ReminderScheduler` reconciles and cancels deleted islands cleanly.
+pub const ROUTINE_REMINDER_IDENTIFIER_PREFIX: &str = "holm.rem.routine.";
 
 /// Milliseconds per minute.
 const MS_PER_MINUTE: i64 = 60_000;
@@ -299,6 +302,93 @@ pub fn compute_reminder_schedule(
             deferred_by_quiet_hours: deferred,
             record_id: None,
         });
+    }
+
+    // Merge local-only enabled `schedule` agent routines from SQLite v8 (`holm.rem.routine.<id>`).
+    let routines = storage.list_agent_routines(None, true)?;
+    for routine in routines {
+        if routine.trigger_kind != "schedule" {
+            continue;
+        }
+        let Ok(trigger_val) = serde_json::from_str::<serde_json::Value>(&routine.trigger_json)
+        else {
+            continue;
+        };
+        let hour = trigger_val
+            .get("hour")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(9)
+            .min(23) as u8;
+        let minute = trigger_val
+            .get("minute")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0)
+            .min(59) as u8;
+        let weekdays: Vec<u8> = trigger_val
+            .get("weekdays")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| x.as_u64().and_then(|d| u8::try_from(d).ok()))
+                    .filter(|d| (1..=7).contains(d))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let scope_id = routine
+            .island_id
+            .clone()
+            .unwrap_or_else(|| GLOBAL_REMINDER_SCOPE_ID.to_string());
+        let island_prefs = if routine.island_id.is_some() {
+            storage.get_island_reminder_prefs(&scope_id)?
+        } else {
+            None
+        };
+        let effective = resolve_effective_prefs(global_prefs.as_ref(), island_prefs.as_ref());
+        if !effective.enabled {
+            continue;
+        }
+        let synthetic_spec = ReminderSpec {
+            id: routine.routine_id.clone(),
+            title: routine.title.clone(),
+            body: Some(routine.prompt_text.clone()).filter(|s| !s.is_empty()),
+            target_view_id: Some("home".to_string()),
+            enabled: true,
+            rule: ReminderRule::RecurringSchedule {
+                hour,
+                minute,
+                weekdays,
+            },
+        };
+        let mut routine_batch = Vec::new();
+        let weekdays_ref = match &synthetic_spec.rule {
+            ReminderRule::RecurringSchedule { weekdays, .. } => weekdays,
+            _ => unreachable!(),
+        };
+        schedule_recurring(
+            storage,
+            &scope_id,
+            &synthetic_spec,
+            hour,
+            minute,
+            weekdays_ref,
+            local_now.date_naive(),
+            offset,
+            now_ms,
+            horizon_end_ms,
+            capped_horizon,
+            effective.quiet_window,
+            &mut seen_keys,
+            &mut routine_batch,
+        )?;
+        for mut item in routine_batch {
+            item.identifier = format!("{ROUTINE_REMINDER_IDENTIFIER_PREFIX}{}", routine.routine_id);
+            item.dedup_key = format!("routine_{}_{}", routine.routine_id, item.window_bucket);
+            if routine.island_id.is_none() {
+                item.deep_link_url = "holm://routines".to_string();
+                item.target_view_id = "routines".to_string();
+            }
+            scheduled.push(item);
+        }
     }
 
     scheduled.sort_by(|a, b| {
@@ -1321,7 +1411,11 @@ mod tests {
                     desktop_layout: None,
                     toolbar: Vec::new(),
                     children: Vec::new(),
+                    archetype: None,
                 },
+                cross_filter: None,
+                node_style: None,
+                tone_expr: None,
             },
         );
         views.insert(
@@ -1335,7 +1429,11 @@ mod tests {
                     desktop_layout: None,
                     toolbar: Vec::new(),
                     children: Vec::new(),
+                    archetype: None,
                 },
+                cross_filter: None,
+                node_style: None,
+                tone_expr: None,
             },
         );
 
@@ -1348,6 +1446,7 @@ mod tests {
                 icon: "bell".to_string(),
                 accent: "blue".to_string(),
                 capabilities: Vec::new(),
+                cover_attachment_id: None,
             },
             schema: SchemaSpec { entities },
             state: BTreeMap::new(),

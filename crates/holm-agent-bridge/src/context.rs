@@ -1132,13 +1132,21 @@ fn collect_node_refs(
         | ViewNodeKind::StampGrid { data, .. }
         | ViewNodeKind::MediaGallery { data, .. }
         | ViewNodeKind::ImagePinboard { data, .. }
-        | ViewNodeKind::Filmstrip { data, .. } => {
+        | ViewNodeKind::Filmstrip { data, .. }
+        | ViewNodeKind::VisualPlot { data, .. }
+        | ViewNodeKind::PebbleJar { data, .. } => {
             insert_query_ref(data, queries);
         }
         ViewNodeKind::RandomPicker {
             data: Some(data), ..
         }
         | ViewNodeKind::CompareSlider {
+            data: Some(data), ..
+        }
+        | ViewNodeKind::LayoutFrame {
+            data: Some(data), ..
+        }
+        | ViewNodeKind::CreativeCanvas {
             data: Some(data), ..
         } => {
             insert_query_ref(data, queries);
@@ -1224,8 +1232,33 @@ fn collect_node_refs(
         | ViewNodeKind::TactileDial {
             on_change: Some(binding),
             ..
+        }
+        | ViewNodeKind::VisualPlot {
+            on_select: Some(binding),
+            ..
+        }
+        | ViewNodeKind::PebbleJar {
+            on_pebble_tap: Some(binding),
+            ..
         } => {
             actions.insert(binding.action.clone());
+        }
+        ViewNodeKind::CreativeCanvas {
+            on_save_sketch,
+            on_move_item,
+            ..
+        } => {
+            if let Some(binding) = on_save_sketch {
+                actions.insert(binding.action.clone());
+            }
+            if let Some(binding) = on_move_item {
+                actions.insert(binding.action.clone());
+            }
+        }
+        ViewNodeKind::LayoutFrame {
+            state_key: Some(k), ..
+        } => {
+            state.insert(k.clone());
         }
         ViewNodeKind::TactileDial {
             state_key: Some(k), ..

@@ -67,7 +67,7 @@ fn create_legacy_db(path: &std::path::Path, target_version: i64) {
 
 #[test]
 fn migrates_v4_v5_v6_to_v7_smoothly_with_zero_oplog_writes() {
-    assert_eq!(SCHEMA_VERSION, 7);
+    assert_eq!(SCHEMA_VERSION, 8);
     for from_ver in [4_i64, 5, 6] {
         let dir = temp_dir(&format!("holm-mig-v{from_ver}-v7"));
         let db_path = dir.join("holm.sqlite");
@@ -115,7 +115,7 @@ fn migrates_v4_v5_v6_to_v7_smoothly_with_zero_oplog_writes() {
         let ver: i64 = conn
             .query_row("PRAGMA user_version;", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(ver, 7);
+        assert_eq!(ver, 8);
         for table in [
             "agent_sessions",
             "agent_messages",

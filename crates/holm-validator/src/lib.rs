@@ -10,6 +10,7 @@ pub mod primitives_media_v5;
 pub mod primitives_space;
 pub mod primitives_tactile;
 pub mod primitives_time;
+pub mod primitives_v10;
 
 use holm_ir::IslandIr;
 use holm_storage::HolmStorage;

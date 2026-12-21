@@ -823,6 +823,233 @@ public enum FlatNodeKind: Sendable, Equatable, Hashable, Codable {
     case filmstrip(FilmstripProps)
     case compareSlider(CompareSliderProps)
     case tactileDial(TactileDialProps, onChange: ActionInvocation?)
+    case layoutFrame(LayoutFrameProps)
+    case visualPlot(VisualPlotProps, onSelect: ActionInvocation?)
+    case pebbleJar(PebbleJarProps, onPebbleTap: ActionInvocation?)
+    case livingScene(LivingSceneProps)
+    case creativeCanvas(CreativeCanvasProps, onSaveSketch: ActionInvocation?, onMoveItem: ActionInvocation?)
+}
+
+/// Minimal placeholder props for IR v1.0 `LayoutFrame` (full rendering lands in WS-B).
+public struct LayoutFrameProps: Sendable, Equatable, Hashable, Codable {
+    public let frameKind: String
+    public let columns: UInt8?
+    public let stateKey: String?
+    public let data: String?
+    public let snap: Bool?
+
+    public init(frameKind: String, columns: UInt8?, stateKey: String?, data: String?, snap: Bool?) {
+        self.frameKind = frameKind
+        self.columns = columns
+        self.stateKey = stateKey
+        self.data = data
+        self.snap = snap
+    }
+}
+
+/// Minimal placeholder props for IR v1.0 `VisualPlot` (full rendering lands in WS-B).
+public struct VisualPlotProps: Sendable, Equatable, Hashable, Codable {
+    public let mark: String
+    public let title: String?
+    public let yLabel: String?
+    public let tone: SemanticTone?
+    public let crossFilterKey: String?
+    public let points: [ChartPoint]
+
+    public init(mark: String, title: String?, yLabel: String?, tone: SemanticTone?, crossFilterKey: String?, points: [ChartPoint]) {
+        self.mark = mark
+        self.title = title
+        self.yLabel = yLabel
+        self.tone = tone
+        self.crossFilterKey = crossFilterKey
+        self.points = points
+    }
+}
+
+/// Minimal placeholder props for IR v1.0 `PebbleJar` (full rendering lands in WS-C).
+public struct PebbleJarProps: Sendable, Equatable, Hashable, Codable {
+    public let title: String?
+    public let jarShape: String
+    public let shakeEnabled: Bool
+    public let overflowCount: UInt32
+
+    public init(title: String?, jarShape: String, shakeEnabled: Bool, overflowCount: UInt32) {
+        self.title = title
+        self.jarShape = jarShape
+        self.shakeEnabled = shakeEnabled
+        self.overflowCount = overflowCount
+    }
+}
+
+/// Minimal placeholder props for IR v1.0 `LivingScene` (full rendering lands in WS-C).
+public struct LivingSceneProps: Sendable, Equatable, Hashable, Codable {
+    public let sceneKind: String
+    public let title: String?
+    public let caption: String?
+    public let tone: SemanticTone?
+
+    public init(sceneKind: String, title: String?, caption: String?, tone: SemanticTone?) {
+        self.sceneKind = sceneKind
+        self.title = title
+        self.caption = caption
+        self.tone = tone
+    }
+}
+
+/// Minimal placeholder props for IR v1.0 `CreativeCanvas` (full rendering lands in WS-C).
+public struct CreativeCanvasProps: Sendable, Equatable, Hashable, Codable {
+    public let canvasKind: String
+    public let title: String?
+    public let baseAttachmentId: String?
+
+    public init(canvasKind: String, title: String?, baseAttachmentId: String?) {
+        self.canvasKind = canvasKind
+        self.title = title
+        self.baseAttachmentId = baseAttachmentId
+    }
+}
+
+/// Strictly local read-only proactive agent routine (SQLite v8).
+public struct AgentRoutineModel: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public let routineId: String
+    public let islandId: String?
+    public let title: String
+    public let promptText: String
+    public let triggerKind: String
+    public let triggerJson: String
+    public let cooldownBucket: String
+    public let lastFiredKey: String?
+    public let enabled: Bool
+    public let readOnly: Bool
+    public let createdAt: Int64
+    public let updatedAt: Int64
+
+    public var id: String { routineId }
+
+    public init(
+        routineId: String,
+        islandId: String?,
+        title: String,
+        promptText: String,
+        triggerKind: String,
+        triggerJson: String,
+        cooldownBucket: String,
+        lastFiredKey: String?,
+        enabled: Bool,
+        readOnly: Bool,
+        createdAt: Int64,
+        updatedAt: Int64
+    ) {
+        self.routineId = routineId
+        self.islandId = islandId
+        self.title = title
+        self.promptText = promptText
+        self.triggerKind = triggerKind
+        self.triggerJson = triggerJson
+        self.cooldownBucket = cooldownBucket
+        self.lastFiredKey = lastFiredKey
+        self.enabled = enabled
+        self.readOnly = readOnly
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+/// Input payload for creating or updating a local read-only agent routine.
+public struct UpsertAgentRoutineInput: Sendable, Equatable, Hashable, Codable {
+    public let routineId: String
+    public let islandId: String?
+    public let title: String
+    public let promptText: String
+    public let triggerKind: String
+    public let triggerJson: String
+    public let cooldownBucket: String
+    public let enabled: Bool
+
+    public init(
+        routineId: String,
+        islandId: String?,
+        title: String,
+        promptText: String,
+        triggerKind: String,
+        triggerJson: String,
+        cooldownBucket: String,
+        enabled: Bool
+    ) {
+        self.routineId = routineId
+        self.islandId = islandId
+        self.title = title
+        self.promptText = promptText
+        self.triggerKind = triggerKind
+        self.triggerJson = triggerJson
+        self.cooldownBucket = cooldownBucket
+        self.enabled = enabled
+    }
+}
+
+/// Strictly local proactive agent routine run inbox item (SQLite v8).
+public struct AgentRoutineRunModel: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public let runId: String
+    public let routineId: String
+    public let islandId: String?
+    public let dedupKey: String
+    public let status: String
+    public let title: String
+    public let summaryMarkdown: String
+    public let widgetJson: String?
+    public let engineMode: String
+    public let createdAt: Int64
+
+    public var id: String { runId }
+
+    public init(
+        runId: String,
+        routineId: String,
+        islandId: String?,
+        dedupKey: String,
+        status: String,
+        title: String,
+        summaryMarkdown: String,
+        widgetJson: String?,
+        engineMode: String,
+        createdAt: Int64
+    ) {
+        self.runId = runId
+        self.routineId = routineId
+        self.islandId = islandId
+        self.dedupKey = dedupKey
+        self.status = status
+        self.title = title
+        self.summaryMarkdown = summaryMarkdown
+        self.widgetJson = widgetJson
+        self.engineMode = engineMode
+        self.createdAt = createdAt
+    }
+}
+
+/// Multi-island Today Space pin record (SQLite v8).
+public struct TodaySpacePinModel: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public let islandId: String
+    public let sortOrder: Int64
+    public let tileSpan: String
+    public let showLiveVector: Bool
+    public let pinnedAt: Int64
+
+    public var id: String { islandId }
+
+    public init(
+        islandId: String,
+        sortOrder: Int64,
+        tileSpan: String,
+        showLiveVector: Bool,
+        pinnedAt: Int64
+    ) {
+        self.islandId = islandId
+        self.sortOrder = sortOrder
+        self.tileSpan = tileSpan
+        self.showLiveVector = showLiveVector
+        self.pinnedAt = pinnedAt
+    }
 }
 
 public enum DiffStatus: String, Sendable, Equatable, Hashable, Codable {

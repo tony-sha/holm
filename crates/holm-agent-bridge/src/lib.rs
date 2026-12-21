@@ -5,6 +5,8 @@ pub mod agent_tools;
 pub mod context;
 pub mod error;
 pub mod normalize;
+pub mod pin_widget;
+pub mod routines;
 pub mod shaper;
 pub mod smart_form;
 pub mod theme_normalize;
@@ -35,6 +37,8 @@ pub use normalize::{
     NormalizedOutput, MAX_DEGRADATION_NOTE_CHARS, MAX_REPAIRS_PER_ROUND,
     MAX_UNSUPPORTED_ALTERNATIVES,
 };
+pub use pin_widget::{prepare_pin_mini_widget, MiniWidgetKind, MiniWidgetPayload};
+pub use routines::{dispatch_readonly_routine_tool, ROUTINE_READONLY_TOOLS};
 pub use shaper::{
     HealLevel, ShapeMode, ShapeRequest, ShapeStep, ShaperSessionStore, StepAttemptTrace,
     TracedShapeStep, MAX_SHAPE_ATTEMPTS,

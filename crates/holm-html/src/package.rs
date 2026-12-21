@@ -1,4 +1,4 @@
-use holm_ir::{IslandIr, IR_VERSION_V0_5};
+use holm_ir::{IslandIr, IR_VERSION_V0_5, IR_VERSION_V1_0};
 use holm_storage::{HolmStorage, IslandRow};
 use holm_validator::{is_valid_identifier, validate_candidate, DiagnosticError};
 use serde::{Deserialize, Serialize};
@@ -315,7 +315,7 @@ pub fn parse_import_payload(raw_input: &str) -> Result<IslandIr, HtmlError> {
         return Err(HtmlError::InvalidImportFormat);
     };
 
-    if ir.ir_version != IR_VERSION_V0_5 {
+    if !matches!(ir.ir_version.as_str(), IR_VERSION_V0_5 | IR_VERSION_V1_0) {
         return Err(HtmlError::UnsupportedIrVersion(ir.ir_version));
     }
 

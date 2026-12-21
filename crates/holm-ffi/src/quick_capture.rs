@@ -597,7 +597,11 @@ mod tests {
                     desktop_layout: None,
                     toolbar: Vec::new(),
                     children: Vec::new(),
+                    archetype: None,
                 },
+                cross_filter: None,
+                node_style: None,
+                tone_expr: None,
             },
         );
         let ir = IslandIr {
@@ -609,6 +613,7 @@ mod tests {
                 icon: "cup.and.saucer.fill".to_string(),
                 accent: "amber".to_string(),
                 capabilities: vec!["local_storage".to_string()],
+                cover_attachment_id: None,
             },
             schema: SchemaSpec { entities },
             state: BTreeMap::new(),

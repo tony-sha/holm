@@ -115,6 +115,9 @@ fn gate1_rejects_syntax_whitelist_bounds_enum_and_index_slot_violations() {
                 style: None,
                 tone: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         });
         children.push(ViewNode {
             id: "card_active_mg".to_string(), // duplicates card inside MetricGrid!
@@ -124,6 +127,9 @@ fn gate1_rejects_syntax_whitelist_bounds_enum_and_index_slot_violations() {
                 style: None,
                 tone: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         });
     }
     let dup_report = validate_candidate(None, &dup_ir, None, NOW_MS, TZ_OFFSET_SECS);
@@ -429,7 +435,12 @@ fn gate4_rejects_nested_list_missing_empty_state_deep_tree_incomplete_form_and_e
                                 tone: None,
                                 progress: None,
                                 on_tap: None,
+                                card_layout: None,
+                                variant: None,
                             },
+                            cross_filter: None,
+                            node_style: None,
+                            tone_expr: None,
                         }),
                         empty_state: Box::new(ViewNode {
                             id: "inner_empty".to_string(),
@@ -441,9 +452,16 @@ fn gate4_rejects_nested_list_missing_empty_state_deep_tree_incomplete_form_and_e
                                 action: None,
                                 action_label: None,
                             },
+                            cross_filter: None,
+                            node_style: None,
+                            tone_expr: None,
                         }),
                         on_delete: None,
+                        card_layout: None,
                     },
+                    cross_filter: None,
+                    node_style: None,
+                    tone_expr: None,
                 };
             }
         }
@@ -488,6 +506,9 @@ fn gate4_rejects_nested_list_missing_empty_state_deep_tree_incomplete_form_and_e
             style: None,
             tone: None,
         },
+        cross_filter: None,
+        node_style: None,
+        tone_expr: None,
     };
     for i in (0..13).rev() {
         inner = ViewNode {
@@ -498,6 +519,9 @@ fn gate4_rejects_nested_list_missing_empty_state_deep_tree_incomplete_form_and_e
                 alignment: None,
                 children: vec![inner],
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         };
     }
     if let ViewNodeKind::Page { children, .. } = &mut deep_ir.views.get_mut("home").unwrap().kind {
@@ -527,6 +551,9 @@ fn gate4_rejects_nested_list_missing_empty_state_deep_tree_incomplete_form_and_e
                 style: None,
                 tone: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         });
     }
     let r_empty_ux = validate_candidate(Some(&base_ir), &empty_ux_ir, None, NOW_MS, TZ_OFFSET_SECS);

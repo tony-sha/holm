@@ -1663,6 +1663,15 @@ const PRIMITIVE_TYPES: &[&str] = &[
     "stamp_grid",
     "random_picker",
     "media_gallery",
+    "image_pinboard",
+    "filmstrip",
+    "compare_slider",
+    "tactile_dial",
+    "layout_frame",
+    "visual_plot",
+    "pebble_jar",
+    "living_scene",
+    "creative_canvas",
 ];
 
 /// Fixed alias table `(collapsed spelling, canonical type, implied chart_type)`.
@@ -1704,6 +1713,17 @@ const PRIMITIVE_ALIASES: &[(&str, &str, Option<&str>)] = &[
     ("gallery", "media_gallery", None),
     ("photogallery", "media_gallery", None),
     ("photos", "media_gallery", None),
+    ("bentogrid", "layout_frame", None),
+    ("tabs", "layout_frame", None),
+    ("carousel", "layout_frame", None),
+    ("viewlens", "layout_frame", None),
+    ("lollipopchart", "visual_plot", None),
+    ("bandchart", "visual_plot", None),
+    ("achievementjar", "pebble_jar", None),
+    ("livevector", "living_scene", None),
+    ("livingdiorama", "living_scene", None),
+    ("moodboard", "creative_canvas", None),
+    ("nativesketch", "creative_canvas", None),
 ];
 
 fn collapse(s: &str) -> String {
@@ -6732,6 +6752,7 @@ fn repair_item_record_id_in_node(
             item_template,
             empty_state,
             on_delete,
+            ..
         } => {
             let list_entity = data
                 .strip_prefix("queries.")

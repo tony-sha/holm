@@ -145,9 +145,9 @@ public enum DesktopLayoutPlanner: Sendable {
         }
 
         switch node.kind {
-        case .metricGrid, .metricCard, .chart, .progressBar, .heatmapGrid, .liveTimer, .quadrantBoard, .stampGrid, .compareSlider, .tactileDial:
+        case .metricGrid, .metricCard, .chart, .progressBar, .heatmapGrid, .liveTimer, .quadrantBoard, .stampGrid, .compareSlider, .tactileDial, .visualPlot, .pebbleJar, .livingScene:
             return .left
-        case .searchBar, .segmentedControl, .actionChips, .chipItem, .button, .iconButton, .form, .fieldInput, .list, .recordRow, .emptyState, .timeline, .coverShelf, .kanbanBoard, .randomPicker, .mediaGallery, .imagePinboard, .filmstrip:
+        case .searchBar, .segmentedControl, .actionChips, .chipItem, .button, .iconButton, .form, .fieldInput, .list, .recordRow, .emptyState, .timeline, .coverShelf, .kanbanBoard, .randomPicker, .mediaGallery, .imagePinboard, .filmstrip, .creativeCanvas, .layoutFrame:
             return .right
         case .section, .vStack, .hStack:
             let hasInteractiveOrList = subtreeContains(node, arena: arena) { kind in

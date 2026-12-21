@@ -1234,7 +1234,13 @@ fn build_draft_ir(
             value: "{{queries.summary_stats.total_count}}".to_string(),
             subtitle: None,
             tone: Some(Tone::Accent),
+            spark_data: None,
+            target: None,
+            variant: None,
         },
+        cross_filter: None,
+        node_style: None,
+        tone_expr: None,
     }];
     if let Some(nf) = num_field {
         metric_cards.push(ViewNode {
@@ -1245,7 +1251,13 @@ fn build_draft_ir(
                 value: "{{queries.summary_stats.metric_sum}}".to_string(),
                 subtitle: None,
                 tone: Some(Tone::Positive),
+                spark_data: None,
+                target: None,
+                variant: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         });
         metric_cards.push(ViewNode {
             id: "metric_avg".to_string(),
@@ -1255,7 +1267,13 @@ fn build_draft_ir(
                 value: "{{queries.summary_stats.metric_avg}}".to_string(),
                 subtitle: None,
                 tone: Some(Tone::Neutral),
+                spark_data: None,
+                target: None,
+                variant: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         });
     }
 
@@ -1266,6 +1284,9 @@ fn build_draft_ir(
             columns: Some(if metric_cards.len() >= 3 { 3 } else { 2 }),
             children: metric_cards,
         },
+        cross_filter: None,
+        node_style: None,
+        tone_expr: None,
     }];
 
     // Primary creative primitive section.
@@ -1307,7 +1328,11 @@ fn build_draft_ir(
                             ]),
                         },
                         on_tap: None,
+                        card_layout: None,
                     },
+                    cross_filter: None,
+                    node_style: None,
+                    tone_expr: None,
                 });
             }
         }
@@ -1335,8 +1360,15 @@ fn build_draft_ir(
                                 action: None,
                                 action_label: None,
                             },
+                            cross_filter: None,
+                            node_style: None,
+                            tone_expr: None,
                         })),
+                        card_layout: None,
                     },
+                    cross_filter: None,
+                    node_style: None,
+                    tone_expr: None,
                 });
             }
         }
@@ -1355,6 +1387,9 @@ fn build_draft_ir(
                         tone: Some(Tone::Positive),
                         on_day_tap: None,
                     },
+                    cross_filter: None,
+                    node_style: None,
+                    tone_expr: None,
                 });
             }
         }
@@ -1373,7 +1408,11 @@ fn build_draft_ir(
                     tone: Some(Tone::Accent),
                     on_tap: None,
                     empty_state: None,
+                    card_layout: None,
                 },
+                cross_filter: None,
+                node_style: None,
+                tone_expr: None,
             });
         }
         _ => {}
@@ -1403,6 +1442,9 @@ fn build_draft_ir(
                 threshold_line: None,
                 tone: Some(Tone::Accent),
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         });
     }
 
@@ -1432,7 +1474,12 @@ fn build_draft_ir(
                     tone: None,
                     progress: None,
                     on_tap: None,
+                    card_layout: None,
+                    variant: None,
                 },
+                cross_filter: None,
+                node_style: None,
+                tone_expr: None,
             }),
             empty_state: Box::new(ViewNode {
                 id: "list_empty".to_string(),
@@ -1444,12 +1491,19 @@ fn build_draft_ir(
                     action: None,
                     action_label: None,
                 },
+                cross_filter: None,
+                node_style: None,
+                tone_expr: None,
             }),
             on_delete: Some(ActionBinding {
                 action: "delete_record".to_string(),
                 params: BTreeMap::from([("record_id".to_string(), "{{item._id}}".to_string())]),
             }),
+            card_layout: None,
         },
+        cross_filter: None,
+        node_style: None,
+        tone_expr: None,
     });
 
     let home_view = ViewNode {
@@ -1472,9 +1526,16 @@ fn build_draft_ir(
                         params: BTreeMap::new(),
                     },
                 },
+                cross_filter: None,
+                node_style: None,
+                tone_expr: None,
             }],
             children: home_children,
+            archetype: None,
         },
+        cross_filter: None,
+        node_style: None,
+        tone_expr: None,
     };
 
     // Create sheet form covering every inferred field using human-readable labels.
@@ -1488,6 +1549,9 @@ fn build_draft_ir(
                 label: f.display_label.clone(),
                 placeholder: Some(format!("请输入{}", f.display_label)),
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         })
         .collect();
     let create_view = ViewNode {
@@ -1509,8 +1573,15 @@ fn build_draft_ir(
                     submit_label: Some("保存".to_string()),
                     children: form_children,
                 },
+                cross_filter: None,
+                node_style: None,
+                tone_expr: None,
             }],
+            archetype: None,
         },
+        cross_filter: None,
+        node_style: None,
+        tone_expr: None,
     };
 
     IslandIr {
@@ -1525,6 +1596,7 @@ fn build_draft_ir(
             icon: icon.to_string(),
             accent: accent.to_string(),
             capabilities: Vec::new(),
+            cover_attachment_id: None,
         },
         schema: SchemaSpec {
             entities: BTreeMap::from([(
@@ -1551,6 +1623,10 @@ fn build_draft_ir(
             density: ThemeDensity::Comfortable,
             banner: ThemeBanner::None,
             pack_palette: None,
+            chart_geometry: Default::default(),
+            divider_style: Default::default(),
+            elevation_model: Default::default(),
+            progress_style: Default::default(),
         }),
         reminders: Vec::new(),
     }

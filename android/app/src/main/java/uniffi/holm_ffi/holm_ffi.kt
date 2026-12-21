@@ -1022,6 +1022,26 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -1141,6 +1161,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_create_island_from_data(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_create_island_from_markdown_folder(
 ): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_delete_agent_routine(
+): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_delete_agent_session(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_delete_island(
@@ -1158,6 +1180,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_discard_agent_sandbox_preview(
 fun uniffi_holm_ffi_checksum_method_holmengine_discard_shape(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_dispatch_agent_tool(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_dispatch_readonly_routine_tool_call(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_encode_island_blueprint(
 ): Short
@@ -1211,6 +1235,10 @@ fun uniffi_holm_ffi_checksum_method_holmengine_install_seed_if_empty(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_list_agent_messages(
 ): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_list_agent_routine_runs(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_list_agent_routines(
+): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_list_agent_sessions(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_list_agent_todos(
@@ -1242,6 +1270,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_list_revisions(
 fun uniffi_holm_ffi_checksum_method_holmengine_list_shaper_memories(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_list_theme_packs(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_list_today_space_pins(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_load_island_snapshot(
 ): Short
@@ -1275,6 +1305,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_record_reminder_fired(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_refine_shape(
 ): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_remove_today_space_pin(
+): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_reorder_islands(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_reset_mcp_island_permissions(
@@ -1288,6 +1320,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_rollback_mcp_audit_revision(
 fun uniffi_holm_ffi_checksum_method_holmengine_rollback_to_revision(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_save_media_attachment(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_set_agent_routine_enabled(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_set_cross_island_grant(
 ): Short
@@ -1329,9 +1363,15 @@ fun uniffi_holm_ffi_checksum_method_holmengine_sync_synthesize_full_oplog_baseli
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_undo_agent_action(
 ): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_update_agent_routine_run_status(
+): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_update_agent_todo_status(
 ): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_upsert_agent_routine(
+): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_upsert_shaper_memory(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_upsert_today_space_pin(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_validate_and_merge_smart_form_fill(
 ): Short
@@ -1460,6 +1500,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_create_island_from_data(`ptr`: Pointer,
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_create_island_from_markdown_folder(`ptr`: Pointer,`folderPath`: RustBuffer.ByValue,`themeOverride`: RustBuffer.ByValue,`primitiveOverride`: RustBuffer.ByValue,`islandNameOverride`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_delete_agent_routine(`ptr`: Pointer,`routineId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
 fun uniffi_holm_ffi_fn_method_holmengine_delete_agent_session(`ptr`: Pointer,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
 fun uniffi_holm_ffi_fn_method_holmengine_delete_island(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1477,6 +1519,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_discard_agent_sandbox_preview(`ptr`: Po
 fun uniffi_holm_ffi_fn_method_holmengine_discard_shape(`ptr`: Pointer,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_holm_ffi_fn_method_holmengine_dispatch_agent_tool(`ptr`: Pointer,`ctx`: RustBuffer.ByValue,`toolName`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_dispatch_readonly_routine_tool_call(`ptr`: Pointer,`ctx`: RustBuffer.ByValue,`toolName`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_encode_island_blueprint(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`gallerySlug`: RustBuffer.ByValue,`stripCrossIslandWrites`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1530,6 +1574,10 @@ fun uniffi_holm_ffi_fn_method_holmengine_install_seed_if_empty(`ptr`: Pointer,`s
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_list_agent_messages(`ptr`: Pointer,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_list_agent_routine_runs(`ptr`: Pointer,`status`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_list_agent_routines(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`enabledOnly`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_list_agent_sessions(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_list_agent_todos(`ptr`: Pointer,`statusFilter`: RustBuffer.ByValue,`islandId`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
@@ -1561,6 +1609,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_list_revisions(`ptr`: Pointer,`islandId
 fun uniffi_holm_ffi_fn_method_holmengine_list_shaper_memories(`ptr`: Pointer,`includeDisabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_list_theme_packs(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_list_today_space_pins(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_load_island_snapshot(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`viewId`: RustBuffer.ByValue,`viewState`: RustBuffer.ByValue,`routeParams`: RustBuffer.ByValue,`snapshotSeq`: Long,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1594,6 +1644,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_record_reminder_fired(`ptr`: Pointer,`d
 ): Byte
 fun uniffi_holm_ffi_fn_method_holmengine_refine_shape(`ptr`: Pointer,`sessionId`: RustBuffer.ByValue,`followUpInstruction`: RustBuffer.ByValue,`selectedIrNodeId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_remove_today_space_pin(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
 fun uniffi_holm_ffi_fn_method_holmengine_reorder_islands(`ptr`: Pointer,`orderedIslandIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_holm_ffi_fn_method_holmengine_reset_mcp_island_permissions(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1608,6 +1660,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_rollback_to_revision(`ptr`: Pointer,`is
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_save_media_attachment(`ptr`: Pointer,`attachmentsRoot`: RustBuffer.ByValue,`mainBytes`: RustBuffer.ByValue,`thumbBytes`: RustBuffer.ByValue,`width`: Int,`height`: Int,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_set_agent_routine_enabled(`ptr`: Pointer,`routineId`: RustBuffer.ByValue,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
 fun uniffi_holm_ffi_fn_method_holmengine_set_cross_island_grant(`ptr`: Pointer,`sourceIslandId`: RustBuffer.ByValue,`targetIslandId`: RustBuffer.ByValue,`capability`: RustBuffer.ByValue,`enabled`: Byte,`note`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_holm_ffi_fn_method_holmengine_set_island_theme(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`theme`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1648,9 +1702,15 @@ fun uniffi_holm_ffi_fn_method_holmengine_sync_synthesize_full_oplog_baseline(`pt
 ): Long
 fun uniffi_holm_ffi_fn_method_holmengine_undo_agent_action(`ptr`: Pointer,`undoToken`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
+fun uniffi_holm_ffi_fn_method_holmengine_update_agent_routine_run_status(`ptr`: Pointer,`runId`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
 fun uniffi_holm_ffi_fn_method_holmengine_update_agent_todo_status(`ptr`: Pointer,`todoId`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
+fun uniffi_holm_ffi_fn_method_holmengine_upsert_agent_routine(`ptr`: Pointer,`input`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_upsert_shaper_memory(`ptr`: Pointer,`memoryId`: RustBuffer.ByValue,`category`: RustBuffer.ByValue,`keySlug`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,`enabled`: Byte,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_upsert_today_space_pin(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`sortOrder`: Long,`tileSpan`: RustBuffer.ByValue,`showLiveVector`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_validate_and_merge_smart_form_fill(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`entity`: RustBuffer.ByValue,`currentValuesJson`: RustBuffer.ByValue,`rawModelJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1988,6 +2048,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_create_island_from_markdown_folder() != 40004.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_delete_agent_routine() != 23045.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_delete_agent_session() != 11212.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2013,6 +2076,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_dispatch_agent_tool() != 17802.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_dispatch_readonly_routine_tool_call() != 44089.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_encode_island_blueprint() != 48276.toShort()) {
@@ -2093,6 +2159,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_agent_messages() != 1463.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_agent_routine_runs() != 46644.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_agent_routines() != 1591.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_agent_sessions() != 46635.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2139,6 +2211,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_theme_packs() != 37861.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_today_space_pins() != 30188.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_load_island_snapshot() != 1287.toShort()) {
@@ -2189,6 +2264,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_refine_shape() != 28956.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_remove_today_space_pin() != 994.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_reorder_islands() != 3851.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2208,6 +2286,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_save_media_attachment() != 26295.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_set_agent_routine_enabled() != 6515.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_set_cross_island_grant() != 4337.toShort()) {
@@ -2270,10 +2351,19 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_undo_agent_action() != 17454.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_update_agent_routine_run_status() != 49249.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_update_agent_todo_status() != 6772.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_upsert_agent_routine() != 35429.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_upsert_shaper_memory() != 54147.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_upsert_today_space_pin() != 45232.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_validate_and_merge_smart_form_fill() != 15630.toShort()) {
@@ -2907,6 +2997,11 @@ public interface HolmEngineInterface {
      */
     fun `createIslandFromMarkdownFolder`(`folderPath`: kotlin.String, `themeOverride`: kotlin.String?, `primitiveOverride`: kotlin.String?, `islandNameOverride`: kotlin.String?, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiDataToIslandCommitResult
     
+    /**
+     * Deletes a local-only proactive agent routine (cascades its runs).
+     */
+    fun `deleteAgentRoutine`(`routineId`: kotlin.String): kotlin.Boolean
+    
     fun `deleteAgentSession`(`sessionId`: kotlin.String): kotlin.Boolean
     
     /**
@@ -2948,6 +3043,11 @@ public interface HolmEngineInterface {
     fun `discardShape`(`sessionId`: kotlin.String)
     
     fun `dispatchAgentTool`(`ctx`: FfiAgentToolContext, `toolName`: kotlin.String, `argsJson`: kotlin.String): FfiAgentToolOutput
+    
+    /**
+     * Dispatches a tool call through the hard-isolated read-only routine dispatcher.
+     */
+    fun `dispatchReadonlyRoutineToolCall`(`ctx`: FfiAgentToolContext, `toolName`: kotlin.String, `argsJson`: kotlin.String): FfiAgentToolOutput
     
     /**
      * Encodes a stored island into a sanitized three-tier adaptive blueprint.
@@ -3078,6 +3178,16 @@ public interface HolmEngineInterface {
     
     fun `listAgentMessages`(`sessionId`: kotlin.String): List<FfiAgentMessage>
     
+    /**
+     * Lists proactive routine run inbox items.
+     */
+    fun `listAgentRoutineRuns`(`status`: kotlin.String?, `limit`: kotlin.UInt): List<FfiAgentRoutineRun>
+    
+    /**
+     * Lists local-only proactive agent routines (safe on legacy v1–v7 DBs).
+     */
+    fun `listAgentRoutines`(`islandId`: kotlin.String?, `enabledOnly`: kotlin.Boolean): List<FfiAgentRoutine>
+    
     fun `listAgentSessions`(`islandId`: kotlin.String?, `limit`: kotlin.UInt): List<FfiAgentSession>
     
     fun `listAgentTodos`(`statusFilter`: kotlin.String?, `islandId`: kotlin.String?, `limit`: kotlin.UInt): List<FfiAgentTodo>
@@ -3152,6 +3262,11 @@ public interface HolmEngineInterface {
      * Lists all locally saved theme packs.
      */
     fun `listThemePacks`(): List<FfiStoredThemePack>
+    
+    /**
+     * Lists all islands pinned to Today Space ordered by `(sort_order ASC, pinned_at ASC)`.
+     */
+    fun `listTodaySpacePins`(): List<FfiTodaySpacePin>
     
     /**
      * Evaluates queries and builds a flat `FfiResolvedArena` snapshot for `view_id`.
@@ -3238,6 +3353,11 @@ public interface HolmEngineInterface {
     fun `refineShape`(`sessionId`: kotlin.String, `followUpInstruction`: kotlin.String, `selectedIrNodeId`: kotlin.String?): FfiShapeStep
     
     /**
+     * Removes an island pin from Today Space.
+     */
+    fun `removeTodaySpacePin`(`islandId`: kotlin.String): kotlin.Boolean
+    
+    /**
      * Atomically persists a user-defined island order into SQLite (`islands.sort_order`).
      */
     fun `reorderIslands`(`orderedIslandIds`: List<kotlin.String>)
@@ -3278,6 +3398,11 @@ public interface HolmEngineInterface {
      * and its JPEG thumbnail under `attachments_root`.
      */
     fun `saveMediaAttachment`(`attachmentsRoot`: kotlin.String, `mainBytes`: kotlin.ByteArray, `thumbBytes`: kotlin.ByteArray, `width`: kotlin.UInt, `height`: kotlin.UInt, `nowMs`: kotlin.Long): FfiMediaAttachmentMeta
+    
+    /**
+     * Enables or disables a local-only proactive agent routine.
+     */
+    fun `setAgentRoutineEnabled`(`routineId`: kotlin.String, `enabled`: kotlin.Boolean): kotlin.Boolean
     
     /**
      * Explicitly grants (`enabled = true`) or revokes (`enabled = false`) a local cross-island capability.
@@ -3379,12 +3504,27 @@ public interface HolmEngineInterface {
     
     fun `undoAgentAction`(`undoToken`: kotlin.String, `nowMs`: kotlin.Long): kotlin.Boolean
     
+    /**
+     * Updates status (`unread` | `read` | `dismissed` | `pinned`) of a routine run inbox entry.
+     */
+    fun `updateAgentRoutineRunStatus`(`runId`: kotlin.String, `status`: kotlin.String): kotlin.Boolean
+    
     fun `updateAgentTodoStatus`(`todoId`: kotlin.String, `status`: kotlin.String, `nowMs`: kotlin.Long): kotlin.Boolean
+    
+    /**
+     * Creates or updates a strictly read-only local agent routine (`read_only` forced to `1`).
+     */
+    fun `upsertAgentRoutine`(`input`: FfiUpsertAgentRoutineInput): FfiAgentRoutine
     
     /**
      * Creates or updates a Shaper Memory with privacy leak checks enforced in Rust.
      */
     fun `upsertShaperMemory`(`memoryId`: kotlin.String?, `category`: FfiMemoryCategory, `keySlug`: kotlin.String, `content`: kotlin.String, `enabled`: kotlin.Boolean, `nowMs`: kotlin.Long): FfiShaperMemory
+    
+    /**
+     * Pins or updates an island inside Today Space (`tile_span` in `"1" | "2" | "full"`).
+     */
+    fun `upsertTodaySpacePin`(`islandId`: kotlin.String, `sortOrder`: kotlin.Long, `tileSpan`: kotlin.String, `showLiveVector`: kotlin.Boolean): FfiTodaySpacePin
     
     fun `validateAndMergeSmartFormFill`(`islandId`: kotlin.String, `entity`: kotlin.String, `currentValuesJson`: kotlin.String, `rawModelJson`: kotlin.String): FfiSmartFormFillResult
     
@@ -3922,6 +4062,22 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     
 
     
+    /**
+     * Deletes a local-only proactive agent routine (cascades its runs).
+     */
+    @Throws(HolmFfiException::class)override fun `deleteAgentRoutine`(`routineId`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_delete_agent_routine(
+        it, FfiConverterString.lower(`routineId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(HolmFfiException::class)override fun `deleteAgentSession`(`sessionId`: kotlin.String): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -4050,6 +4206,22 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     callWithPointer {
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_dispatch_agent_tool(
+        it, FfiConverterTypeFfiAgentToolContext.lower(`ctx`),FfiConverterString.lower(`toolName`),FfiConverterString.lower(`argsJson`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Dispatches a tool call through the hard-isolated read-only routine dispatcher.
+     */
+    @Throws(HolmFfiException::class)override fun `dispatchReadonlyRoutineToolCall`(`ctx`: FfiAgentToolContext, `toolName`: kotlin.String, `argsJson`: kotlin.String): FfiAgentToolOutput {
+            return FfiConverterTypeFfiAgentToolOutput.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_dispatch_readonly_routine_tool_call(
         it, FfiConverterTypeFfiAgentToolContext.lower(`ctx`),FfiConverterString.lower(`toolName`),FfiConverterString.lower(`argsJson`),_status)
 }
     }
@@ -4472,6 +4644,38 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     
 
     
+    /**
+     * Lists proactive routine run inbox items.
+     */
+    @Throws(HolmFfiException::class)override fun `listAgentRoutineRuns`(`status`: kotlin.String?, `limit`: kotlin.UInt): List<FfiAgentRoutineRun> {
+            return FfiConverterSequenceTypeFfiAgentRoutineRun.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_list_agent_routine_runs(
+        it, FfiConverterOptionalString.lower(`status`),FfiConverterUInt.lower(`limit`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Lists local-only proactive agent routines (safe on legacy v1–v7 DBs).
+     */
+    @Throws(HolmFfiException::class)override fun `listAgentRoutines`(`islandId`: kotlin.String?, `enabledOnly`: kotlin.Boolean): List<FfiAgentRoutine> {
+            return FfiConverterSequenceTypeFfiAgentRoutine.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_list_agent_routines(
+        it, FfiConverterOptionalString.lower(`islandId`),FfiConverterBoolean.lower(`enabledOnly`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(HolmFfiException::class)override fun `listAgentSessions`(`islandId`: kotlin.String?, `limit`: kotlin.UInt): List<FfiAgentSession> {
             return FfiConverterSequenceTypeFfiAgentSession.lift(
     callWithPointer {
@@ -4714,6 +4918,22 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     callWithPointer {
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_list_theme_packs(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Lists all islands pinned to Today Space ordered by `(sort_order ASC, pinned_at ASC)`.
+     */
+    @Throws(HolmFfiException::class)override fun `listTodaySpacePins`(): List<FfiTodaySpacePin> {
+            return FfiConverterSequenceTypeFfiTodaySpacePin.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_list_today_space_pins(
         it, _status)
 }
     }
@@ -4983,6 +5203,22 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 
     
     /**
+     * Removes an island pin from Today Space.
+     */
+    @Throws(HolmFfiException::class)override fun `removeTodaySpacePin`(`islandId`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_remove_today_space_pin(
+        it, FfiConverterString.lower(`islandId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Atomically persists a user-defined island order into SQLite (`islands.sort_order`).
      */
     @Throws(HolmFfiException::class)override fun `reorderIslands`(`orderedIslandIds`: List<kotlin.String>)
@@ -5092,6 +5328,22 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_save_media_attachment(
         it, FfiConverterString.lower(`attachmentsRoot`),FfiConverterByteArray.lower(`mainBytes`),FfiConverterByteArray.lower(`thumbBytes`),FfiConverterUInt.lower(`width`),FfiConverterUInt.lower(`height`),FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Enables or disables a local-only proactive agent routine.
+     */
+    @Throws(HolmFfiException::class)override fun `setAgentRoutineEnabled`(`routineId`: kotlin.String, `enabled`: kotlin.Boolean): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_set_agent_routine_enabled(
+        it, FfiConverterString.lower(`routineId`),FfiConverterBoolean.lower(`enabled`),_status)
 }
     }
     )
@@ -5415,12 +5667,44 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     
 
     
+    /**
+     * Updates status (`unread` | `read` | `dismissed` | `pinned`) of a routine run inbox entry.
+     */
+    @Throws(HolmFfiException::class)override fun `updateAgentRoutineRunStatus`(`runId`: kotlin.String, `status`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_update_agent_routine_run_status(
+        it, FfiConverterString.lower(`runId`),FfiConverterString.lower(`status`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(HolmFfiException::class)override fun `updateAgentTodoStatus`(`todoId`: kotlin.String, `status`: kotlin.String, `nowMs`: kotlin.Long): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_update_agent_todo_status(
         it, FfiConverterString.lower(`todoId`),FfiConverterString.lower(`status`),FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Creates or updates a strictly read-only local agent routine (`read_only` forced to `1`).
+     */
+    @Throws(HolmFfiException::class)override fun `upsertAgentRoutine`(`input`: FfiUpsertAgentRoutineInput): FfiAgentRoutine {
+            return FfiConverterTypeFfiAgentRoutine.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_upsert_agent_routine(
+        it, FfiConverterTypeFfiUpsertAgentRoutineInput.lower(`input`),_status)
 }
     }
     )
@@ -5437,6 +5721,22 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_upsert_shaper_memory(
         it, FfiConverterOptionalString.lower(`memoryId`),FfiConverterTypeFfiMemoryCategory.lower(`category`),FfiConverterString.lower(`keySlug`),FfiConverterString.lower(`content`),FfiConverterBoolean.lower(`enabled`),FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Pins or updates an island inside Today Space (`tile_span` in `"1" | "2" | "full"`).
+     */
+    @Throws(HolmFfiException::class)override fun `upsertTodaySpacePin`(`islandId`: kotlin.String, `sortOrder`: kotlin.Long, `tileSpan`: kotlin.String, `showLiveVector`: kotlin.Boolean): FfiTodaySpacePin {
+            return FfiConverterTypeFfiTodaySpacePin.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_upsert_today_space_pin(
+        it, FfiConverterString.lower(`islandId`),FfiConverterLong.lower(`sortOrder`),FfiConverterString.lower(`tileSpan`),FfiConverterBoolean.lower(`showLiveVector`),_status)
 }
     }
     )
@@ -5960,6 +6260,148 @@ public object FfiConverterTypeFfiAgentMessage: FfiConverterRustBuffer<FfiAgentMe
             FfiConverterOptionalString.write(value.`toolName`, buf)
             FfiConverterOptionalString.write(value.`uiMetaJson`, buf)
             FfiConverterBoolean.write(value.`isCompacted`, buf)
+            FfiConverterLong.write(value.`createdAt`, buf)
+    }
+}
+
+
+
+/**
+ * Flat UniFFI representation of a local-only `agent_routines` row.
+ */
+data class FfiAgentRoutine (
+    var `routineId`: kotlin.String, 
+    var `islandId`: kotlin.String?, 
+    var `title`: kotlin.String, 
+    var `promptText`: kotlin.String, 
+    var `triggerKind`: kotlin.String, 
+    var `triggerJson`: kotlin.String, 
+    var `cooldownBucket`: kotlin.String, 
+    var `lastFiredKey`: kotlin.String?, 
+    var `enabled`: kotlin.Boolean, 
+    var `readOnly`: kotlin.Boolean, 
+    var `createdAt`: kotlin.Long, 
+    var `updatedAt`: kotlin.Long
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiAgentRoutine: FfiConverterRustBuffer<FfiAgentRoutine> {
+    override fun read(buf: ByteBuffer): FfiAgentRoutine {
+        return FfiAgentRoutine(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiAgentRoutine) = (
+            FfiConverterString.allocationSize(value.`routineId`) +
+            FfiConverterOptionalString.allocationSize(value.`islandId`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`promptText`) +
+            FfiConverterString.allocationSize(value.`triggerKind`) +
+            FfiConverterString.allocationSize(value.`triggerJson`) +
+            FfiConverterString.allocationSize(value.`cooldownBucket`) +
+            FfiConverterOptionalString.allocationSize(value.`lastFiredKey`) +
+            FfiConverterBoolean.allocationSize(value.`enabled`) +
+            FfiConverterBoolean.allocationSize(value.`readOnly`) +
+            FfiConverterLong.allocationSize(value.`createdAt`) +
+            FfiConverterLong.allocationSize(value.`updatedAt`)
+    )
+
+    override fun write(value: FfiAgentRoutine, buf: ByteBuffer) {
+            FfiConverterString.write(value.`routineId`, buf)
+            FfiConverterOptionalString.write(value.`islandId`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`promptText`, buf)
+            FfiConverterString.write(value.`triggerKind`, buf)
+            FfiConverterString.write(value.`triggerJson`, buf)
+            FfiConverterString.write(value.`cooldownBucket`, buf)
+            FfiConverterOptionalString.write(value.`lastFiredKey`, buf)
+            FfiConverterBoolean.write(value.`enabled`, buf)
+            FfiConverterBoolean.write(value.`readOnly`, buf)
+            FfiConverterLong.write(value.`createdAt`, buf)
+            FfiConverterLong.write(value.`updatedAt`, buf)
+    }
+}
+
+
+
+/**
+ * Flat UniFFI representation of a local-only `agent_routine_runs` inbox item.
+ */
+data class FfiAgentRoutineRun (
+    var `runId`: kotlin.String, 
+    var `routineId`: kotlin.String, 
+    var `islandId`: kotlin.String?, 
+    var `dedupKey`: kotlin.String, 
+    var `status`: kotlin.String, 
+    var `title`: kotlin.String, 
+    var `summaryMarkdown`: kotlin.String, 
+    var `widgetJson`: kotlin.String?, 
+    var `engineMode`: kotlin.String, 
+    var `createdAt`: kotlin.Long
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiAgentRoutineRun: FfiConverterRustBuffer<FfiAgentRoutineRun> {
+    override fun read(buf: ByteBuffer): FfiAgentRoutineRun {
+        return FfiAgentRoutineRun(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiAgentRoutineRun) = (
+            FfiConverterString.allocationSize(value.`runId`) +
+            FfiConverterString.allocationSize(value.`routineId`) +
+            FfiConverterOptionalString.allocationSize(value.`islandId`) +
+            FfiConverterString.allocationSize(value.`dedupKey`) +
+            FfiConverterString.allocationSize(value.`status`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`summaryMarkdown`) +
+            FfiConverterOptionalString.allocationSize(value.`widgetJson`) +
+            FfiConverterString.allocationSize(value.`engineMode`) +
+            FfiConverterLong.allocationSize(value.`createdAt`)
+    )
+
+    override fun write(value: FfiAgentRoutineRun, buf: ByteBuffer) {
+            FfiConverterString.write(value.`runId`, buf)
+            FfiConverterString.write(value.`routineId`, buf)
+            FfiConverterOptionalString.write(value.`islandId`, buf)
+            FfiConverterString.write(value.`dedupKey`, buf)
+            FfiConverterString.write(value.`status`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`summaryMarkdown`, buf)
+            FfiConverterOptionalString.write(value.`widgetJson`, buf)
+            FfiConverterString.write(value.`engineMode`, buf)
             FfiConverterLong.write(value.`createdAt`, buf)
     }
 }
@@ -10975,6 +11417,53 @@ public object FfiConverterTypeFfiToastEffect: FfiConverterRustBuffer<FfiToastEff
 
 
 /**
+ * Flat UniFFI representation of a pinned island inside Today Space.
+ */
+data class FfiTodaySpacePin (
+    var `islandId`: kotlin.String, 
+    var `sortOrder`: kotlin.Long, 
+    var `tileSpan`: kotlin.String, 
+    var `showLiveVector`: kotlin.Boolean, 
+    var `pinnedAt`: kotlin.Long
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiTodaySpacePin: FfiConverterRustBuffer<FfiTodaySpacePin> {
+    override fun read(buf: ByteBuffer): FfiTodaySpacePin {
+        return FfiTodaySpacePin(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiTodaySpacePin) = (
+            FfiConverterString.allocationSize(value.`islandId`) +
+            FfiConverterLong.allocationSize(value.`sortOrder`) +
+            FfiConverterString.allocationSize(value.`tileSpan`) +
+            FfiConverterBoolean.allocationSize(value.`showLiveVector`) +
+            FfiConverterLong.allocationSize(value.`pinnedAt`)
+    )
+
+    override fun write(value: FfiTodaySpacePin, buf: ByteBuffer) {
+            FfiConverterString.write(value.`islandId`, buf)
+            FfiConverterLong.write(value.`sortOrder`, buf)
+            FfiConverterString.write(value.`tileSpan`, buf)
+            FfiConverterBoolean.write(value.`showLiveVector`, buf)
+            FfiConverterLong.write(value.`pinnedAt`, buf)
+    }
+}
+
+
+
+/**
  * Flat threshold reminder DTO returned by `evaluate_threshold_reminders`.
  */
 data class FfiTriggeredReminder (
@@ -11088,6 +11577,65 @@ public object FfiConverterTypeFfiUnsupportedAlternative: FfiConverterRustBuffer<
     override fun write(value: FfiUnsupportedAlternative, buf: ByteBuffer) {
             FfiConverterString.write(value.`label`, buf)
             FfiConverterString.write(value.`prompt`, buf)
+    }
+}
+
+
+
+/**
+ * Input record for creating or updating a read-only local agent routine.
+ */
+data class FfiUpsertAgentRoutineInput (
+    var `routineId`: kotlin.String, 
+    var `islandId`: kotlin.String?, 
+    var `title`: kotlin.String, 
+    var `promptText`: kotlin.String, 
+    var `triggerKind`: kotlin.String, 
+    var `triggerJson`: kotlin.String, 
+    var `cooldownBucket`: kotlin.String, 
+    var `enabled`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiUpsertAgentRoutineInput: FfiConverterRustBuffer<FfiUpsertAgentRoutineInput> {
+    override fun read(buf: ByteBuffer): FfiUpsertAgentRoutineInput {
+        return FfiUpsertAgentRoutineInput(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiUpsertAgentRoutineInput) = (
+            FfiConverterString.allocationSize(value.`routineId`) +
+            FfiConverterOptionalString.allocationSize(value.`islandId`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`promptText`) +
+            FfiConverterString.allocationSize(value.`triggerKind`) +
+            FfiConverterString.allocationSize(value.`triggerJson`) +
+            FfiConverterString.allocationSize(value.`cooldownBucket`) +
+            FfiConverterBoolean.allocationSize(value.`enabled`)
+    )
+
+    override fun write(value: FfiUpsertAgentRoutineInput, buf: ByteBuffer) {
+            FfiConverterString.write(value.`routineId`, buf)
+            FfiConverterOptionalString.write(value.`islandId`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`promptText`, buf)
+            FfiConverterString.write(value.`triggerKind`, buf)
+            FfiConverterString.write(value.`triggerJson`, buf)
+            FfiConverterString.write(value.`cooldownBucket`, buf)
+            FfiConverterBoolean.write(value.`enabled`, buf)
     }
 }
 
@@ -12402,6 +12950,52 @@ sealed class FfiFlatNodeKind {
         companion object
     }
     
+    data class LayoutFrame(
+        val `frameKind`: kotlin.String, 
+        val `columns`: kotlin.UByte?, 
+        val `stateKey`: kotlin.String?, 
+        val `data`: kotlin.String?, 
+        val `snap`: kotlin.Boolean?) : FfiFlatNodeKind() {
+        companion object
+    }
+    
+    data class VisualPlot(
+        val `mark`: kotlin.String, 
+        val `title`: kotlin.String?, 
+        val `yLabel`: kotlin.String?, 
+        val `tone`: FfiTone?, 
+        val `crossFilterKey`: kotlin.String?, 
+        val `points`: kotlin.collections.List<FfiChartPoint>, 
+        val `onSelect`: FfiActionBinding?) : FfiFlatNodeKind() {
+        companion object
+    }
+    
+    data class PebbleJar(
+        val `title`: kotlin.String?, 
+        val `jarShape`: kotlin.String, 
+        val `shakeEnabled`: kotlin.Boolean, 
+        val `overflowCount`: kotlin.UInt, 
+        val `onPebbleTap`: FfiActionBinding?) : FfiFlatNodeKind() {
+        companion object
+    }
+    
+    data class LivingScene(
+        val `sceneKind`: kotlin.String, 
+        val `title`: kotlin.String?, 
+        val `caption`: kotlin.String?, 
+        val `tone`: FfiTone?) : FfiFlatNodeKind() {
+        companion object
+    }
+    
+    data class CreativeCanvas(
+        val `canvasKind`: kotlin.String, 
+        val `title`: kotlin.String?, 
+        val `baseAttachmentId`: kotlin.String?, 
+        val `onSaveSketch`: FfiActionBinding?, 
+        val `onMoveItem`: FfiActionBinding?) : FfiFlatNodeKind() {
+        companion object
+    }
+    
     data class ErrorPlaceholder(
         val `code`: kotlin.String, 
         val `message`: kotlin.String, 
@@ -12638,7 +13232,43 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalTypeFfiTone.read(buf),
                 FfiConverterOptionalTypeFfiActionBinding.read(buf),
                 )
-            34 -> FfiFlatNodeKind.ErrorPlaceholder(
+            34 -> FfiFlatNodeKind.LayoutFrame(
+                FfiConverterString.read(buf),
+                FfiConverterOptionalUByte.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterOptionalBoolean.read(buf),
+                )
+            35 -> FfiFlatNodeKind.VisualPlot(
+                FfiConverterString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterOptionalTypeFfiTone.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterSequenceTypeFfiChartPoint.read(buf),
+                FfiConverterOptionalTypeFfiActionBinding.read(buf),
+                )
+            36 -> FfiFlatNodeKind.PebbleJar(
+                FfiConverterOptionalString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterUInt.read(buf),
+                FfiConverterOptionalTypeFfiActionBinding.read(buf),
+                )
+            37 -> FfiFlatNodeKind.LivingScene(
+                FfiConverterString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterOptionalTypeFfiTone.read(buf),
+                )
+            38 -> FfiFlatNodeKind.CreativeCanvas(
+                FfiConverterString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterOptionalTypeFfiActionBinding.read(buf),
+                FfiConverterOptionalTypeFfiActionBinding.read(buf),
+                )
+            39 -> FfiFlatNodeKind.ErrorPlaceholder(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
@@ -12999,6 +13629,62 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 + FfiConverterOptionalTypeFfiActionBinding.allocationSize(value.`onChange`)
             )
         }
+        is FfiFlatNodeKind.LayoutFrame -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`frameKind`)
+                + FfiConverterOptionalUByte.allocationSize(value.`columns`)
+                + FfiConverterOptionalString.allocationSize(value.`stateKey`)
+                + FfiConverterOptionalString.allocationSize(value.`data`)
+                + FfiConverterOptionalBoolean.allocationSize(value.`snap`)
+            )
+        }
+        is FfiFlatNodeKind.VisualPlot -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`mark`)
+                + FfiConverterOptionalString.allocationSize(value.`title`)
+                + FfiConverterOptionalString.allocationSize(value.`yLabel`)
+                + FfiConverterOptionalTypeFfiTone.allocationSize(value.`tone`)
+                + FfiConverterOptionalString.allocationSize(value.`crossFilterKey`)
+                + FfiConverterSequenceTypeFfiChartPoint.allocationSize(value.`points`)
+                + FfiConverterOptionalTypeFfiActionBinding.allocationSize(value.`onSelect`)
+            )
+        }
+        is FfiFlatNodeKind.PebbleJar -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`title`)
+                + FfiConverterString.allocationSize(value.`jarShape`)
+                + FfiConverterBoolean.allocationSize(value.`shakeEnabled`)
+                + FfiConverterUInt.allocationSize(value.`overflowCount`)
+                + FfiConverterOptionalTypeFfiActionBinding.allocationSize(value.`onPebbleTap`)
+            )
+        }
+        is FfiFlatNodeKind.LivingScene -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`sceneKind`)
+                + FfiConverterOptionalString.allocationSize(value.`title`)
+                + FfiConverterOptionalString.allocationSize(value.`caption`)
+                + FfiConverterOptionalTypeFfiTone.allocationSize(value.`tone`)
+            )
+        }
+        is FfiFlatNodeKind.CreativeCanvas -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`canvasKind`)
+                + FfiConverterOptionalString.allocationSize(value.`title`)
+                + FfiConverterOptionalString.allocationSize(value.`baseAttachmentId`)
+                + FfiConverterOptionalTypeFfiActionBinding.allocationSize(value.`onSaveSketch`)
+                + FfiConverterOptionalTypeFfiActionBinding.allocationSize(value.`onMoveItem`)
+            )
+        }
         is FfiFlatNodeKind.ErrorPlaceholder -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
@@ -13297,8 +13983,54 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalTypeFfiActionBinding.write(value.`onChange`, buf)
                 Unit
             }
-            is FfiFlatNodeKind.ErrorPlaceholder -> {
+            is FfiFlatNodeKind.LayoutFrame -> {
                 buf.putInt(34)
+                FfiConverterString.write(value.`frameKind`, buf)
+                FfiConverterOptionalUByte.write(value.`columns`, buf)
+                FfiConverterOptionalString.write(value.`stateKey`, buf)
+                FfiConverterOptionalString.write(value.`data`, buf)
+                FfiConverterOptionalBoolean.write(value.`snap`, buf)
+                Unit
+            }
+            is FfiFlatNodeKind.VisualPlot -> {
+                buf.putInt(35)
+                FfiConverterString.write(value.`mark`, buf)
+                FfiConverterOptionalString.write(value.`title`, buf)
+                FfiConverterOptionalString.write(value.`yLabel`, buf)
+                FfiConverterOptionalTypeFfiTone.write(value.`tone`, buf)
+                FfiConverterOptionalString.write(value.`crossFilterKey`, buf)
+                FfiConverterSequenceTypeFfiChartPoint.write(value.`points`, buf)
+                FfiConverterOptionalTypeFfiActionBinding.write(value.`onSelect`, buf)
+                Unit
+            }
+            is FfiFlatNodeKind.PebbleJar -> {
+                buf.putInt(36)
+                FfiConverterOptionalString.write(value.`title`, buf)
+                FfiConverterString.write(value.`jarShape`, buf)
+                FfiConverterBoolean.write(value.`shakeEnabled`, buf)
+                FfiConverterUInt.write(value.`overflowCount`, buf)
+                FfiConverterOptionalTypeFfiActionBinding.write(value.`onPebbleTap`, buf)
+                Unit
+            }
+            is FfiFlatNodeKind.LivingScene -> {
+                buf.putInt(37)
+                FfiConverterString.write(value.`sceneKind`, buf)
+                FfiConverterOptionalString.write(value.`title`, buf)
+                FfiConverterOptionalString.write(value.`caption`, buf)
+                FfiConverterOptionalTypeFfiTone.write(value.`tone`, buf)
+                Unit
+            }
+            is FfiFlatNodeKind.CreativeCanvas -> {
+                buf.putInt(38)
+                FfiConverterString.write(value.`canvasKind`, buf)
+                FfiConverterOptionalString.write(value.`title`, buf)
+                FfiConverterOptionalString.write(value.`baseAttachmentId`, buf)
+                FfiConverterOptionalTypeFfiActionBinding.write(value.`onSaveSketch`, buf)
+                FfiConverterOptionalTypeFfiActionBinding.write(value.`onMoveItem`, buf)
+                Unit
+            }
+            is FfiFlatNodeKind.ErrorPlaceholder -> {
+                buf.putInt(39)
                 FfiConverterString.write(value.`code`, buf)
                 FfiConverterString.write(value.`message`, buf)
                 FfiConverterString.write(value.`suggestedFixPrompt`, buf)
@@ -16409,6 +17141,62 @@ public object FfiConverterSequenceTypeFfiAgentMessage: FfiConverterRustBuffer<Li
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeFfiAgentRoutine: FfiConverterRustBuffer<List<FfiAgentRoutine>> {
+    override fun read(buf: ByteBuffer): List<FfiAgentRoutine> {
+        val len = buf.getInt()
+        return List<FfiAgentRoutine>(len) {
+            FfiConverterTypeFfiAgentRoutine.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiAgentRoutine>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiAgentRoutine.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiAgentRoutine>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiAgentRoutine.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiAgentRoutineRun: FfiConverterRustBuffer<List<FfiAgentRoutineRun>> {
+    override fun read(buf: ByteBuffer): List<FfiAgentRoutineRun> {
+        val len = buf.getInt()
+        return List<FfiAgentRoutineRun>(len) {
+            FfiConverterTypeFfiAgentRoutineRun.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiAgentRoutineRun>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiAgentRoutineRun.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiAgentRoutineRun>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiAgentRoutineRun.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeFfiAgentSession: FfiConverterRustBuffer<List<FfiAgentSession>> {
     override fun read(buf: ByteBuffer): List<FfiAgentSession> {
         val len = buf.getInt()
@@ -17939,6 +18727,34 @@ public object FfiConverterSequenceTypeFfiToastEffect: FfiConverterRustBuffer<Lis
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiToastEffect.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiTodaySpacePin: FfiConverterRustBuffer<List<FfiTodaySpacePin>> {
+    override fun read(buf: ByteBuffer): List<FfiTodaySpacePin> {
+        val len = buf.getInt()
+        return List<FfiTodaySpacePin>(len) {
+            FfiConverterTypeFfiTodaySpacePin.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiTodaySpacePin>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiTodaySpacePin.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiTodaySpacePin>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiTodaySpacePin.write(it, buf)
         }
     }
 }

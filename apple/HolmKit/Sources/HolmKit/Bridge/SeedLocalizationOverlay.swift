@@ -762,7 +762,8 @@ public enum SeedLocalizationOverlay {
         case .vStack, .hStack, .metricGrid, .list, .actionChips, .errorPlaceholder,
              .heatmapGrid, .liveTimer, .timeline, .coverShelf, .kanbanBoard,
              .quadrantBoard, .stampGrid, .randomPicker, .mediaGallery,
-             .imagePinboard, .filmstrip, .compareSlider, .tactileDial:
+             .imagePinboard, .filmstrip, .compareSlider, .tactileDial,
+             .layoutFrame, .visualPlot, .pebbleJar, .livingScene, .creativeCanvas:
             return kind
         }
     }

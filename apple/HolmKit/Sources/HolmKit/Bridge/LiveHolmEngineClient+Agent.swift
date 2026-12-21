@@ -395,4 +395,160 @@ extension LiveHolmEngineClient {
             isOfflineFallback: res.isOfflineFallback
         )
     }
+
+    public func listAgentRoutines(
+        islandId: String? = nil,
+        enabledOnly: Bool = false
+    ) async throws -> [AgentRoutineModel] {
+        do {
+            return try engine.listAgentRoutines(islandId: islandId, enabledOnly: enabledOnly).map {
+                AgentRoutineModel(
+                    routineId: $0.routineId,
+                    islandId: $0.islandId,
+                    title: $0.title,
+                    promptText: $0.promptText,
+                    triggerKind: $0.triggerKind,
+                    triggerJson: $0.triggerJson,
+                    cooldownBucket: $0.cooldownBucket,
+                    lastFiredKey: $0.lastFiredKey,
+                    enabled: $0.enabled,
+                    readOnly: $0.readOnly,
+                    createdAt: $0.createdAt,
+                    updatedAt: $0.updatedAt
+                )
+            }
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func upsertAgentRoutine(_ input: UpsertAgentRoutineInput) async throws -> AgentRoutineModel {
+        do {
+            let row = try engine.upsertAgentRoutine(
+                input: FfiUpsertAgentRoutineInput(
+                    routineId: input.routineId,
+                    islandId: input.islandId,
+                    title: input.title,
+                    promptText: input.promptText,
+                    triggerKind: input.triggerKind,
+                    triggerJson: input.triggerJson,
+                    cooldownBucket: input.cooldownBucket,
+                    enabled: input.enabled
+                )
+            )
+            return AgentRoutineModel(
+                routineId: row.routineId,
+                islandId: row.islandId,
+                title: row.title,
+                promptText: row.promptText,
+                triggerKind: row.triggerKind,
+                triggerJson: row.triggerJson,
+                cooldownBucket: row.cooldownBucket,
+                lastFiredKey: row.lastFiredKey,
+                enabled: row.enabled,
+                readOnly: row.readOnly,
+                createdAt: row.createdAt,
+                updatedAt: row.updatedAt
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func setAgentRoutineEnabled(routineId: String, enabled: Bool) async throws -> Bool {
+        do {
+            return try engine.setAgentRoutineEnabled(routineId: routineId, enabled: enabled)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func deleteAgentRoutine(routineId: String) async throws -> Bool {
+        do {
+            return try engine.deleteAgentRoutine(routineId: routineId)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func listAgentRoutineRuns(
+        status: String? = nil,
+        limit: UInt32 = 50
+    ) async throws -> [AgentRoutineRunModel] {
+        do {
+            return try engine.listAgentRoutineRuns(status: status, limit: limit).map {
+                AgentRoutineRunModel(
+                    runId: $0.runId,
+                    routineId: $0.routineId,
+                    islandId: $0.islandId,
+                    dedupKey: $0.dedupKey,
+                    status: $0.status,
+                    title: $0.title,
+                    summaryMarkdown: $0.summaryMarkdown,
+                    widgetJson: $0.widgetJson,
+                    engineMode: $0.engineMode,
+                    createdAt: $0.createdAt
+                )
+            }
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func updateAgentRoutineRunStatus(runId: String, status: String) async throws -> Bool {
+        do {
+            return try engine.updateAgentRoutineRunStatus(runId: runId, status: status)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func listTodaySpacePins() async throws -> [TodaySpacePinModel] {
+        do {
+            return try engine.listTodaySpacePins().map {
+                TodaySpacePinModel(
+                    islandId: $0.islandId,
+                    sortOrder: $0.sortOrder,
+                    tileSpan: $0.tileSpan,
+                    showLiveVector: $0.showLiveVector,
+                    pinnedAt: $0.pinnedAt
+                )
+            }
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func upsertTodaySpacePin(
+        islandId: String,
+        sortOrder: Int64,
+        tileSpan: String,
+        showLiveVector: Bool
+    ) async throws -> TodaySpacePinModel {
+        do {
+            let row = try engine.upsertTodaySpacePin(
+                islandId: islandId,
+                sortOrder: sortOrder,
+                tileSpan: tileSpan,
+                showLiveVector: showLiveVector
+            )
+            return TodaySpacePinModel(
+                islandId: row.islandId,
+                sortOrder: row.sortOrder,
+                tileSpan: row.tileSpan,
+                showLiveVector: row.showLiveVector,
+                pinnedAt: row.pinnedAt
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func removeTodaySpacePin(islandId: String) async throws -> Bool {
+        do {
+            return try engine.removeTodaySpacePin(islandId: islandId)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
 }

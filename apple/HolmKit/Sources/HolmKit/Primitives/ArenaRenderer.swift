@@ -475,6 +475,17 @@ public struct ArenaNodeView: View {
                     }
                 }
             )
+        case .layoutFrame:
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(node.childrenIndices, id: \.self) { childIdx in
+                    let idx = Int(childIdx)
+                    if context.arena.nodes.indices.contains(idx) {
+                        ArenaNodeView(node: context.arena.nodes[idx], context: context)
+                    }
+                }
+            }
+        case .visualPlot, .pebbleJar, .livingScene, .creativeCanvas:
+            EmptyView()
         }
     }
 }

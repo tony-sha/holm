@@ -1135,4 +1135,74 @@ mod tests {
 
         let _ = fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn gc_and_delete_protect_cover_and_creative_canvas_attachments() {
+        let root = make_temp_root("ir_v10_cover_canvas_gc");
+        let storage = HolmStorage::open_in_memory().unwrap();
+
+        let cover_meta = storage
+            .store_media_attachment_files(&root, SAMPLE_PNG, SAMPLE_JPEG, 512, 512, 1_000)
+            .unwrap();
+        let sketch_base_meta = storage
+            .store_media_attachment_files(&root, SAMPLE_PNG, SAMPLE_JPEG, 640, 480, 1_000)
+            .unwrap();
+
+        let ir_json = serde_json::json!({
+            "ir_version": "1.0",
+            "meta": {
+                "island_id": "v10_cover",
+                "name": "Cover Test",
+                "icon": "sparkles",
+                "accent": "teal",
+                "cover_attachment_id": cover_meta.attachment_id
+            },
+            "schema": { "entities": {} },
+            "views": {
+                "home": {
+                    "id": "home_page",
+                    "type": "page",
+                    "title": "Home",
+                    "children": [{
+                        "id": "canvas_1",
+                        "type": "creative_canvas",
+                        "canvas_kind": "native_sketch",
+                        "base_attachment_id": sketch_base_meta.attachment_id
+                    }]
+                }
+            }
+        })
+        .to_string();
+
+        storage
+            .create_island("v10_cover", "Cover Test", &ir_json, "init", 1_000)
+            .unwrap();
+
+        let gc_report = storage
+            .gc_expired_attachments(
+                &root,
+                1_000 + ATTACHMENT_GC_GRACE_MS + 1_000,
+                ATTACHMENT_GC_GRACE_MS,
+            )
+            .unwrap();
+        assert_eq!(gc_report.removed_metadata, 0);
+        assert!(root.join(&cover_meta.rel_path).exists());
+        assert!(root.join(&sketch_base_meta.rel_path).exists());
+
+        let del = storage
+            .delete_island_with_orphans("v10_cover", 2_000)
+            .unwrap();
+        assert!(del.deleted);
+        let _ = unlink_safe_paths(&root, &del.orphan_paths);
+        assert!(storage
+            .get_media_attachment(&cover_meta.attachment_id)
+            .unwrap()
+            .is_none());
+        assert!(storage
+            .get_media_attachment(&sketch_base_meta.attachment_id)
+            .unwrap()
+            .is_none());
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

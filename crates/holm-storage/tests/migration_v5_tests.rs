@@ -75,7 +75,7 @@ fn v4_to_v5_migration_preserves_island_order_and_fk_integrity() {
     }
 
     let storage = HolmStorage::open(&db_path).unwrap();
-    assert_eq!(SCHEMA_VERSION, 7);
+    assert_eq!(SCHEMA_VERSION, 8);
     let ids: Vec<String> = storage
         .list_islands()
         .unwrap()

@@ -195,6 +195,11 @@ extension FlatNodeKind {
         case .filmstrip: "filmstrip"
         case .compareSlider: "compare_slider"
         case .tactileDial: "tactile_dial"
+        case .layoutFrame: "layout_frame"
+        case .visualPlot: "visual_plot"
+        case .pebbleJar: "pebble_jar"
+        case .livingScene: "living_scene"
+        case .creativeCanvas: "creative_canvas"
         }
     }
 
@@ -244,6 +249,11 @@ extension FlatNodeKind {
         case let .filmstrip(props): return pick(props.title, fallback: "时间胶片")
         case let .compareSlider(props): return pick(props.title, fallback: "前后对比")
         case let .tactileDial(props, _): return pick(props.label, fallback: "刻度旋钮")
+        case .layoutFrame: return "布局容器"
+        case let .visualPlot(props, _): return pick(props.title, fallback: "图形图表")
+        case let .pebbleJar(props, _): return pick(props.title, fallback: "弹珠罐")
+        case let .livingScene(props): return pick(props.title, fallback: "灵动场景")
+        case let .creativeCanvas(props, _, _): return pick(props.title, fallback: "创意画布")
         }
     }
 }

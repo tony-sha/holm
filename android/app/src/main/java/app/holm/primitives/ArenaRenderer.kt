@@ -1291,6 +1291,27 @@ private fun RenderNode(
             )
         }
 
+        is FfiFlatNodeKind.LayoutFrame -> {
+            Column(modifier = modifier.fillMaxWidth()) {
+                children.forEach { child ->
+                    RenderNode(
+                        nodes = nodes,
+                        node = child,
+                        callbacks = callbacks,
+                        serverFieldErrors = serverFieldErrors,
+                    )
+                }
+            }
+        }
+
+        is FfiFlatNodeKind.VisualPlot,
+        is FfiFlatNodeKind.PebbleJar,
+        is FfiFlatNodeKind.LivingScene,
+        is FfiFlatNodeKind.CreativeCanvas,
+        -> {
+            // Contract placeholder for WS-E full Compose rendering.
+        }
+
         is FfiFlatNodeKind.ErrorPlaceholder -> {
             val shape = RoundedCornerShape(theme.cornerRadius)
             Column(

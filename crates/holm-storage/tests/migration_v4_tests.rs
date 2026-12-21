@@ -55,7 +55,7 @@ fn v2_database_migrates_through_v3_to_v4_without_skipping_v4() {
     }
 
     let storage = HolmStorage::open_with_node_id(&db_path, Some("dev_v4")).unwrap();
-    assert_eq!(SCHEMA_VERSION, 7);
+    assert_eq!(SCHEMA_VERSION, 8);
     assert!(storage.list_shaper_memories(true).unwrap().is_empty());
     assert!(storage.list_cross_island_grants(None).unwrap().is_empty());
 

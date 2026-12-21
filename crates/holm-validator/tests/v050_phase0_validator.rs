@@ -88,7 +88,11 @@ fn gate4_rejects_empty_page_children_and_counts_new_primitives() {
                 desktop_layout: None,
                 toolbar: Vec::new(),
                 children: Vec::new(),
+                archetype: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         },
     );
     let report = validate_candidate(Some(&base), &empty_ir, None, 1_700_000_000_000, 0);
@@ -128,6 +132,9 @@ fn gate4_rejects_empty_page_children_and_counts_new_primitives() {
                             title: Some("Compare".to_string()),
                             allow_export_card: None,
                         },
+                        cross_filter: None,
+                        node_style: None,
+                        tone_expr: None,
                     },
                     ViewNode {
                         id: "dial_1".to_string(),
@@ -143,9 +150,16 @@ fn gate4_rejects_empty_page_children_and_counts_new_primitives() {
                             tone: None,
                             on_change: None,
                         },
+                        cross_filter: None,
+                        node_style: None,
+                        tone_expr: None,
                     },
                 ],
+                archetype: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         },
     );
     let prim_report = validate_candidate(Some(&base), &prim_ir, None, 1_700_000_000_000, 0);

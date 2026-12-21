@@ -18,9 +18,11 @@ pub mod memory;
 pub mod model_hub;
 pub mod quick_capture;
 pub mod reminders;
+pub mod routines;
 pub mod sync;
 pub mod talk;
 pub mod theme;
+pub mod today_space;
 pub mod types;
 
 use std::collections::HashMap;
@@ -51,9 +53,11 @@ pub use memory::*;
 pub use model_hub::*;
 pub use quick_capture::*;
 pub use reminders::*;
+pub use routines::*;
 pub use sync::*;
 pub use talk::*;
 pub use theme::*;
+pub use today_space::*;
 pub use types::*;
 
 /// Thread-safe, purely synchronous Holm engine exposed across UniFFI to Swift and Kotlin.

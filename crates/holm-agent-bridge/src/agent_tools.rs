@@ -708,7 +708,7 @@ impl AgentToolOutput {
         }
     }
 
-    fn err(
+    pub(crate) fn err(
         tool_name: &str,
         side_effect: AgentToolSideEffect,
         code: &str,
@@ -737,6 +737,12 @@ pub fn get_ir_guide_slice(topic: &str) -> &'static str {
         "primitives_creative" => "Creative primitives: heatmap_grid, timeline, kanban_board, quadrant_chart, stamp_grid, cover_shelf.",
         "primitives_media" => "Media primitives: media_gallery, image_pinboard, filmstrip.",
         "expressions" => "Expressions: use field names, ==, !=, &&, ||, aggregations (sum/avg/count/max/min/latest), and {{query_id.field}} templates.",
+        "archetypes" => "Page archetypes (page.archetype): hero_cockpit (hero band + bento KPIs + list), editorial_magazine (serif masthead + single narrative + side notes), artifact_card (centered focus card + compact specs), journey_path (milestone rail + timeline), workbench_split (sidebar filters/lens + main canvas).",
+        "node_style" => "ViewNode optional fields: node_style {surface:inherit|card|tinted|translucent|outlined|inverted, emphasis:subtle|default|elevated|hero, shape:theme_default|sharp|rounded|pill|chamfer, span:'1'|'2'|'full', row_span:1|2, pattern:none|dots|grid|diagonal|paper_grain|linen_weave|halftone_soft|terrazzo_subtle, motion:none|spring|float|pulse}; tone_expr (<=256B, row-level forbids aggregates; returns neutral|accent|positive|warning|critical|danger). Variants: metric_card (tile|hero|gauge|ring|spark|ticker), record_row (list|ticket|card|bubble|compact), section (card|bare|notebook|terminal).",
+        "layout_v1" => "layout_frame: frame_kind bento_grid|tabs|carousel|view_lens, columns 2..4, state_key, data, tabs[{id,label,icon?}], lenses[{id,label,mode:kanban|quadrant|shelf|timeline|list,...}], snap, card_layout, children. cross_filter: {role:'source',channel,value_field} or {role:'target',channel,match_field} (ephemeral in-memory, no self-loop).",
+        "micro_atoms" => "card_layout micro-atoms (max depth 3, max 6 children/container, max 16 nodes): row{spacing?,children}, col{spacing?,children}, micro_text{value,style?,max_lines?:1..3,tone_expr?}, micro_badge{label,icon?,tone_expr?}, micro_meter{current,target,kind?:bar|ring|dots,tone_expr?}, micro_thumb{field,aspect?:square|portrait|landscape}, micro_spark{data,mark?:line|bar|area,tone_expr?}, micro_spacer{weight?:1..4}.",
+        "visual_plot" => "visual_plot: mark bar|line|area|point|arc|lollipop|band, data queries.<id>, x, y, band_low?, band_high? (required for band), reference_lines[{value,label?,tone?,dashed?}], annotations[{rule:peak|trough|anomaly|point_index,...}], title?, y_label?, tone?, cross_filter_key?, on_select?.",
+        "living_primitives" => "pebble_jar: data, label_field, value_field?, date_field?, tone_field?, capacity<=60, jar_shape mason|flask|pill, shake_enabled?, on_pebble_tap?. living_scene: scene_kind live_vector|living_diorama, vector_preset liquid_cup|sprout_pot|budget_orb, value_expr?, max_expr?, secondary_expr?, diorama_rules[{aspect:flourish|weather|warmth|activity,expr,target_state?}]. creative_canvas: canvas_kind moodboard|native_sketch, data?, media_field?, caption_field?, x_field?, y_field?, angle_field?, sticker_field?, base_attachment_id?, on_save_sketch?, on_move_item?.",
         _ => "Island IR sections: meta, theme, entities, state, queries, actions, views, reminders. Keep IDs snake_case.",
     }
 }

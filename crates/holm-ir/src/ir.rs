@@ -5,6 +5,47 @@ use std::collections::BTreeMap;
 
 /// Current primary IR version.
 pub const IR_VERSION_V0_5: &str = "0.5";
+/// IR v1.0 sealed specification version (38 primitives).
+pub const IR_VERSION_V1_0: &str = "1.0";
+
+/// Maximum byte length allowed for `tone_expr` expressions.
+pub const MAX_TONE_EXPR_LEN: usize = 256;
+/// Maximum nesting depth allowed for `MicroAtomNode` trees (root = 1, max = 3).
+pub const MAX_MICRO_ATOM_DEPTH: usize = 3;
+/// Maximum direct children allowed inside a single `MicroAtomNode::Row` or `Col`.
+pub const MAX_MICRO_ATOM_CHILDREN: usize = 6;
+/// Maximum total nodes allowed inside a single `MicroAtomNode` card layout.
+pub const MAX_MICRO_ATOM_NODES: usize = 16;
+/// Hard cap on rendered pebbles inside a `PebbleJar`.
+pub const MAX_PEBBLES: usize = 60;
+
+/// Built-in curated vector sticker whitelist (24 zero-bitmap path assets).
+pub const STICKER_WHITELIST: &[&str] = &[
+    "sticker_washi_mint",
+    "sticker_washi_kraft",
+    "sticker_seal_wax",
+    "sticker_star_spark",
+    "sticker_coffee_bean",
+    "sticker_leaf_pressed",
+    "sticker_paperclip",
+    "sticker_pushpin_red",
+    "sticker_tape_grid",
+    "sticker_stamp_ok",
+    "sticker_moon_crescent",
+    "sticker_sun_sketch",
+    "sticker_heart_doodle",
+    "sticker_bolt_ink",
+    "sticker_book_mini",
+    "sticker_note_corner",
+    "sticker_arrow_curl",
+    "sticker_award_ribbon",
+    "sticker_drop_dew",
+    "sticker_flower_daisy",
+    "sticker_mountain_peak",
+    "sticker_wave_line",
+    "sticker_clock_mini",
+    "sticker_cat_paw",
+];
 
 /// Top-level declarative specification for a Holm Island.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -59,6 +100,8 @@ pub struct IslandMeta {
     pub accent: String,
     #[serde(default)]
     pub capabilities: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_attachment_id: Option<String>,
 }
 
 /// Entity schemas owned by an Island.
@@ -161,6 +204,146 @@ impl ThemeStyle {
             Self::WarmClay => "warm_clay",
         }
     }
+
+    /// Default morphological geometry tokens for this preset when a token is set to `auto`.
+    #[must_use]
+    pub const fn default_morphology(self) -> ResolvedThemeMorphology {
+        match self {
+            Self::Native => ResolvedThemeMorphology {
+                progress_style: ThemeProgressStyle::BarRounded,
+                divider_style: ThemeDividerStyle::Hairline,
+                chart_geometry: ThemeChartGeometry::Smooth,
+                elevation_model: ThemeElevationModel::SoftShadow,
+            },
+            Self::EditorialPaper => ResolvedThemeMorphology {
+                progress_style: ThemeProgressStyle::InkBrush,
+                divider_style: ThemeDividerStyle::DoubleRule,
+                chart_geometry: ThemeChartGeometry::Smooth,
+                elevation_model: ThemeElevationModel::Flat,
+            },
+            Self::SwissBrutal => ResolvedThemeMorphology {
+                progress_style: ThemeProgressStyle::BarSharp,
+                divider_style: ThemeDividerStyle::DoubleRule,
+                chart_geometry: ThemeChartGeometry::Stepped,
+                elevation_model: ThemeElevationModel::HardOffset,
+            },
+            Self::CyberTelemetry => ResolvedThemeMorphology {
+                progress_style: ThemeProgressStyle::Ticks,
+                divider_style: ThemeDividerStyle::Dashed,
+                chart_geometry: ThemeChartGeometry::Crisp,
+                elevation_model: ThemeElevationModel::Recessed,
+            },
+            Self::BentoGlass => ResolvedThemeMorphology {
+                progress_style: ThemeProgressStyle::BarRounded,
+                divider_style: ThemeDividerStyle::Hairline,
+                chart_geometry: ThemeChartGeometry::Capsule,
+                elevation_model: ThemeElevationModel::Frosted,
+            },
+            Self::EinkMono => ResolvedThemeMorphology {
+                progress_style: ThemeProgressStyle::Segmented,
+                divider_style: ThemeDividerStyle::Dotted,
+                chart_geometry: ThemeChartGeometry::Hatched,
+                elevation_model: ThemeElevationModel::Flat,
+            },
+            Self::WashiJournal => ResolvedThemeMorphology {
+                progress_style: ThemeProgressStyle::InkBrush,
+                divider_style: ThemeDividerStyle::Dashed,
+                chart_geometry: ThemeChartGeometry::Smooth,
+                elevation_model: ThemeElevationModel::Flat,
+            },
+            Self::RetroArcade => ResolvedThemeMorphology {
+                progress_style: ThemeProgressStyle::Segmented,
+                divider_style: ThemeDividerStyle::Dashed,
+                chart_geometry: ThemeChartGeometry::Stepped,
+                elevation_model: ThemeElevationModel::HardOffset,
+            },
+            Self::FilmStudio => ResolvedThemeMorphology {
+                progress_style: ThemeProgressStyle::Ticks,
+                divider_style: ThemeDividerStyle::Hairline,
+                chart_geometry: ThemeChartGeometry::Crisp,
+                elevation_model: ThemeElevationModel::Recessed,
+            },
+            Self::BotanicalZen => ResolvedThemeMorphology {
+                progress_style: ThemeProgressStyle::BarRounded,
+                divider_style: ThemeDividerStyle::Spacer,
+                chart_geometry: ThemeChartGeometry::Smooth,
+                elevation_model: ThemeElevationModel::SoftShadow,
+            },
+            Self::BlueprintArch => ResolvedThemeMorphology {
+                progress_style: ThemeProgressStyle::Ticks,
+                divider_style: ThemeDividerStyle::Dotted,
+                chart_geometry: ThemeChartGeometry::Crisp,
+                elevation_model: ThemeElevationModel::Flat,
+            },
+            Self::WarmClay => ResolvedThemeMorphology {
+                progress_style: ThemeProgressStyle::BarRounded,
+                divider_style: ThemeDividerStyle::Spacer,
+                chart_geometry: ThemeChartGeometry::Capsule,
+                elevation_model: ThemeElevationModel::SoftShadow,
+            },
+        }
+    }
+}
+
+/// Concrete morphological tokens resolved from [`ThemeSpec`] (never `auto`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ResolvedThemeMorphology {
+    pub progress_style: ThemeProgressStyle,
+    pub divider_style: ThemeDividerStyle,
+    pub chart_geometry: ThemeChartGeometry,
+    pub elevation_model: ThemeElevationModel,
+}
+
+/// Progress bar geometry token for [`ThemeSpec`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeProgressStyle {
+    #[default]
+    Auto,
+    BarRounded,
+    BarSharp,
+    Segmented,
+    Ticks,
+    InkBrush,
+}
+
+/// Divider rule geometry token for [`ThemeSpec`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeDividerStyle {
+    #[default]
+    Auto,
+    Hairline,
+    Dashed,
+    DoubleRule,
+    Dotted,
+    Spacer,
+}
+
+/// Chart line/bar geometry token for [`ThemeSpec`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeChartGeometry {
+    #[default]
+    Auto,
+    Smooth,
+    Crisp,
+    Stepped,
+    Capsule,
+    Hatched,
+}
+
+/// Surface elevation model token for [`ThemeSpec`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeElevationModel {
+    #[default]
+    Auto,
+    Flat,
+    SoftShadow,
+    HardOffset,
+    Frosted,
+    Recessed,
 }
 
 /// Optional surface treatment paired with a [`ThemeStyle`].
@@ -228,6 +411,22 @@ const fn is_default_theme_banner(v: &ThemeBanner) -> bool {
     matches!(v, ThemeBanner::None)
 }
 
+const fn is_default_theme_progress_style(v: &ThemeProgressStyle) -> bool {
+    matches!(v, ThemeProgressStyle::Auto)
+}
+
+const fn is_default_theme_divider_style(v: &ThemeDividerStyle) -> bool {
+    matches!(v, ThemeDividerStyle::Auto)
+}
+
+const fn is_default_theme_chart_geometry(v: &ThemeChartGeometry) -> bool {
+    matches!(v, ThemeChartGeometry::Auto)
+}
+
+const fn is_default_theme_elevation_model(v: &ThemeElevationModel) -> bool {
+    matches!(v, ThemeElevationModel::Auto)
+}
+
 /// Declarative visual theme specification attached to [`IslandIr::theme`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThemeSpec {
@@ -245,6 +444,44 @@ pub struct ThemeSpec {
     pub banner: ThemeBanner,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pack_palette: Option<ThemePackPalette>,
+    #[serde(default, skip_serializing_if = "is_default_theme_progress_style")]
+    pub progress_style: ThemeProgressStyle,
+    #[serde(default, skip_serializing_if = "is_default_theme_divider_style")]
+    pub divider_style: ThemeDividerStyle,
+    #[serde(default, skip_serializing_if = "is_default_theme_chart_geometry")]
+    pub chart_geometry: ThemeChartGeometry,
+    #[serde(default, skip_serializing_if = "is_default_theme_elevation_model")]
+    pub elevation_model: ThemeElevationModel,
+}
+
+impl ThemeSpec {
+    /// Resolves any `auto` morphological tokens against [`Self::style`].
+    #[must_use]
+    pub const fn resolved_morphology(&self) -> ResolvedThemeMorphology {
+        let base = self.style.default_morphology();
+        ResolvedThemeMorphology {
+            progress_style: if matches!(self.progress_style, ThemeProgressStyle::Auto) {
+                base.progress_style
+            } else {
+                self.progress_style
+            },
+            divider_style: if matches!(self.divider_style, ThemeDividerStyle::Auto) {
+                base.divider_style
+            } else {
+                self.divider_style
+            },
+            chart_geometry: if matches!(self.chart_geometry, ThemeChartGeometry::Auto) {
+                base.chart_geometry
+            } else {
+                self.chart_geometry
+            },
+            elevation_model: if matches!(self.elevation_model, ThemeElevationModel::Auto) {
+                base.elevation_model
+            } else {
+                self.elevation_model
+            },
+        }
+    }
 }
 
 const fn default_true() -> bool {
@@ -383,6 +620,432 @@ pub enum Tone {
     Danger,
 }
 
+impl Tone {
+    /// Parses a `tone_expr` evaluation result into a [`Tone`].
+    /// Maps `"critical"` and `"danger"` to [`Tone::Danger`].
+    #[must_use]
+    pub fn from_expr_str(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "neutral" => Some(Self::Neutral),
+            "accent" => Some(Self::Accent),
+            "positive" => Some(Self::Positive),
+            "warning" => Some(Self::Warning),
+            "critical" | "danger" => Some(Self::Danger),
+            _ => None,
+        }
+    }
+}
+
+/// Macro layout archetype for [`ViewNodeKind::Page`] (IR v1.0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PageArchetype {
+    #[default]
+    HeroCockpit,
+    EditorialMagazine,
+    ArtifactCard,
+    JourneyPath,
+    WorkbenchSplit,
+}
+
+/// Orthogonal surface treatment for [`NodeStyle`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeSurface {
+    #[default]
+    Inherit,
+    Card,
+    Tinted,
+    Translucent,
+    Outlined,
+    Inverted,
+}
+
+/// Orthogonal visual emphasis level for [`NodeStyle`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeEmphasis {
+    Subtle,
+    #[default]
+    Default,
+    Elevated,
+    Hero,
+}
+
+/// Orthogonal corner shape modifier for [`NodeStyle`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeShape {
+    #[default]
+    ThemeDefault,
+    Sharp,
+    Rounded,
+    Pill,
+    Chamfer,
+}
+
+/// Orthogonal column span modifier for [`NodeStyle`] inside `BentoGrid`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum NodeSpan {
+    #[default]
+    #[serde(rename = "1")]
+    One,
+    #[serde(rename = "2")]
+    Two,
+    #[serde(rename = "full")]
+    Full,
+}
+
+/// Pure CSS/Canvas procedural background texture for [`NodeStyle`] (zero `url(` / external assets).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodePattern {
+    #[default]
+    None,
+    Dots,
+    Grid,
+    Diagonal,
+    PaperGrain,
+    LinenWeave,
+    HalftoneSoft,
+    TerrazzoSubtle,
+}
+
+/// Motion accent for [`NodeStyle`] (strictly obeys reduced-motion preferences).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeMotion {
+    #[default]
+    None,
+    Spring,
+    Float,
+    Pulse,
+}
+
+/// Node-level orthogonal styling modifiers attached to [`ViewNode`] (IR v1.0).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeStyle {
+    #[serde(default)]
+    pub surface: NodeSurface,
+    #[serde(default)]
+    pub emphasis: NodeEmphasis,
+    #[serde(default)]
+    pub shape: NodeShape,
+    #[serde(default)]
+    pub span: NodeSpan,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_span: Option<u8>,
+    #[serde(default)]
+    pub pattern: NodePattern,
+    #[serde(default)]
+    pub motion: NodeMotion,
+}
+
+/// Ephemeral in-memory cross-filter wiring between sibling view nodes (zero SQLite writes).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "role", rename_all = "snake_case")]
+pub enum CrossFilterSpec {
+    Source {
+        channel: String,
+        value_field: String,
+    },
+    Target {
+        channel: String,
+        match_field: String,
+    },
+}
+
+/// Visual variant for [`ViewNodeKind::MetricCard`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MetricCardVariant {
+    #[default]
+    Tile,
+    Hero,
+    Gauge,
+    Ring,
+    Spark,
+    Ticker,
+}
+
+/// Visual variant for [`ViewNodeKind::RecordRow`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordRowVariant {
+    #[default]
+    List,
+    Ticket,
+    Card,
+    Bubble,
+    Compact,
+}
+
+/// Visual variant for [`ViewNodeKind::Section`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SectionVariant {
+    #[default]
+    Card,
+    Bare,
+    Notebook,
+    Terminal,
+}
+
+/// Meter rendering kind for [`MicroAtomNode::MicroMeter`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MicroMeterKind {
+    #[default]
+    Bar,
+    Ring,
+    Dots,
+}
+
+/// Thumbnail aspect ratio for [`MicroAtomNode::MicroThumb`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MicroThumbAspect {
+    #[default]
+    Square,
+    Portrait,
+    Landscape,
+}
+
+/// Sparkline mark for [`MicroAtomNode::MicroSpark`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SparkMark {
+    #[default]
+    Line,
+    Bar,
+    Area,
+}
+
+/// Bounded micro-atom card layout tree (depth `<= 3`, children `<= 6`, total nodes `<= 16`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "atom", rename_all = "snake_case")]
+pub enum MicroAtomNode {
+    Row {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spacing: Option<u8>,
+        #[serde(default)]
+        children: Vec<MicroAtomNode>,
+    },
+    Col {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spacing: Option<u8>,
+        #[serde(default)]
+        children: Vec<MicroAtomNode>,
+    },
+    MicroText {
+        value: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<TextStyle>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_lines: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone_expr: Option<String>,
+    },
+    MicroBadge {
+        label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone_expr: Option<String>,
+    },
+    MicroMeter {
+        current: String,
+        target: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<MicroMeterKind>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone_expr: Option<String>,
+    },
+    MicroThumb {
+        field: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        aspect: Option<MicroThumbAspect>,
+    },
+    MicroSpark {
+        data: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mark: Option<SparkMark>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone_expr: Option<String>,
+    },
+    MicroSpacer {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        weight: Option<u8>,
+    },
+}
+
+/// Kind of [`ViewNodeKind::LayoutFrame`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayoutFrameKind {
+    BentoGrid,
+    Tabs,
+    Carousel,
+    ViewLens,
+}
+
+/// Tab entry for `LayoutFrame(tabs)`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrameTabSpec {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
+/// Lens projection mode for `LayoutFrame(view_lens)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViewLensMode {
+    Kanban,
+    Quadrant,
+    Shelf,
+    Timeline,
+    List,
+}
+
+/// One lens specification inside `LayoutFrame(view_lens)`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ViewLensSpec {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    pub mode: ViewLensMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_field: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_field: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y_field: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_field: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_field: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
+}
+
+/// Grammar-of-graphics mark for [`ViewNodeKind::VisualPlot`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlotMark {
+    Bar,
+    Line,
+    Area,
+    Point,
+    Arc,
+    Lollipop,
+    Band,
+}
+
+/// Horizontal reference line on [`ViewNodeKind::VisualPlot`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlotReferenceLine {
+    pub value: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
+    #[serde(default)]
+    pub dashed: bool,
+}
+
+/// Declarative annotation rule on [`ViewNodeKind::VisualPlot`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "rule", rename_all = "snake_case")]
+pub enum PlotAnnotation {
+    Peak {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+    },
+    Trough {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+    },
+    Anomaly {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        z_threshold: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+    },
+    PointIndex {
+        index: usize,
+        label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+    },
+}
+
+/// Container silhouette for [`ViewNodeKind::PebbleJar`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JarShape {
+    #[default]
+    Mason,
+    Flask,
+    Pill,
+}
+
+/// Scene variant for [`ViewNodeKind::LivingScene`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LivingSceneKind {
+    LiveVector,
+    LivingDiorama,
+}
+
+/// Whitelisted data-bound vector preset for `LivingScene(live_vector)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LiveVectorPreset {
+    LiquidCup,
+    SproutPot,
+    BudgetOrb,
+}
+
+/// Controlled environment aspect for `LivingScene(living_diorama)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DioramaAspect {
+    Flourish,
+    Weather,
+    Warmth,
+    Activity,
+}
+
+/// Declarative rule driving a [`LivingScene`](ViewNodeKind::LivingScene) diorama.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DioramaRule {
+    pub aspect: DioramaAspect,
+    pub expr: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_state: Option<String>,
+}
+
+/// Canvas variant for [`ViewNodeKind::CreativeCanvas`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CreativeCanvasKind {
+    Moodboard,
+    NativeSketch,
+}
+
 /// Desktop layout hint for [`ViewNodeKind::Page`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -504,6 +1167,12 @@ pub struct ViewNode {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column: Option<DesktopColumn>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_style: Option<NodeStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone_expr: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cross_filter: Option<CrossFilterSpec>,
     #[serde(flatten)]
     pub kind: ViewNodeKind,
 }
@@ -518,6 +1187,8 @@ pub enum ViewNodeKind {
         subtitle: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         desktop_layout: Option<DesktopLayout>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        archetype: Option<PageArchetype>,
         #[serde(default)]
         toolbar: Vec<ViewNode>,
         #[serde(default)]
@@ -528,6 +1199,8 @@ pub enum ViewNodeKind {
         title: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         subtitle: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        variant: Option<SectionVariant>,
         #[serde(default)]
         children: Vec<ViewNode>,
     },
@@ -562,6 +1235,12 @@ pub enum ViewNodeKind {
         subtitle: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tone: Option<Tone>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        variant: Option<MetricCardVariant>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spark_data: Option<String>,
     },
     Chart {
         chart_type: ChartType,
@@ -583,6 +1262,8 @@ pub enum ViewNodeKind {
         empty_state: Box<ViewNode>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on_delete: Option<ActionBinding>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        card_layout: Option<MicroAtomNode>,
     },
     RecordRow {
         title: String,
@@ -598,6 +1279,10 @@ pub enum ViewNodeKind {
         progress: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on_tap: Option<ActionBinding>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        variant: Option<RecordRowVariant>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        card_layout: Option<MicroAtomNode>,
     },
     EmptyState {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -738,6 +1423,8 @@ pub enum ViewNodeKind {
         on_tap: Option<ActionBinding>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         empty_state: Option<Box<ViewNode>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        card_layout: Option<MicroAtomNode>,
     },
     // --- v0.4.0 WS-C: Space & Showcase primitives ---
     CoverShelf {
@@ -759,6 +1446,8 @@ pub enum ViewNodeKind {
         on_tap: Option<ActionBinding>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         empty_state: Option<Box<ViewNode>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        card_layout: Option<MicroAtomNode>,
     },
     KanbanBoard {
         data: String,
@@ -773,6 +1462,8 @@ pub enum ViewNodeKind {
         on_move: ActionBinding,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on_tap: Option<ActionBinding>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        card_layout: Option<MicroAtomNode>,
     },
     QuadrantBoard {
         data: String,
@@ -914,6 +1605,114 @@ pub enum ViewNodeKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on_change: Option<ActionBinding>,
     },
+    // --- v0.6.0 / IR v1.0 sealed primitives (33 + 5 = 38 <= 38) ---
+    LayoutFrame {
+        frame_kind: LayoutFrameKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        columns: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        state_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        data: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tabs: Vec<FrameTabSpec>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        lenses: Vec<ViewLensSpec>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        snap: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        card_layout: Option<MicroAtomNode>,
+        #[serde(default)]
+        children: Vec<ViewNode>,
+    },
+    VisualPlot {
+        mark: PlotMark,
+        data: String,
+        x: String,
+        y: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        band_low: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        band_high: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        reference_lines: Vec<PlotReferenceLine>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        annotations: Vec<PlotAnnotation>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y_label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cross_filter_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_select: Option<ActionBinding>,
+    },
+    PebbleJar {
+        data: String,
+        label_field: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        date_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        capacity: Option<u16>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        jar_shape: Option<JarShape>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shake_enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_pebble_tap: Option<ActionBinding>,
+    },
+    LivingScene {
+        scene_kind: LivingSceneKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vector_preset: Option<LiveVectorPreset>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value_expr: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_expr: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        secondary_expr: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        diorama_rules: Vec<DioramaRule>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<Tone>,
+    },
+    CreativeCanvas {
+        canvas_kind: CreativeCanvasKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        data: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        media_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        angle_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sticker_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_attachment_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_save_sketch: Option<ActionBinding>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_move_item: Option<ActionBinding>,
+    },
 }
 
 impl ViewNode {
@@ -938,7 +1737,8 @@ impl ViewNode {
             | ViewNodeKind::HStack { children, .. }
             | ViewNodeKind::MetricGrid { children, .. }
             | ViewNodeKind::ActionChips { children }
-            | ViewNodeKind::Form { children, .. } => children
+            | ViewNodeKind::Form { children, .. }
+            | ViewNodeKind::LayoutFrame { children, .. } => children
                 .iter()
                 .map(|node| (ContainerSlot::Children, node))
                 .collect(),
@@ -992,7 +1792,11 @@ impl ViewNode {
             | ViewNodeKind::ImagePinboard { .. }
             | ViewNodeKind::Filmstrip { .. }
             | ViewNodeKind::CompareSlider { .. }
-            | ViewNodeKind::TactileDial { .. } => Vec::new(),
+            | ViewNodeKind::TactileDial { .. }
+            | ViewNodeKind::VisualPlot { .. }
+            | ViewNodeKind::PebbleJar { .. }
+            | ViewNodeKind::LivingScene { .. }
+            | ViewNodeKind::CreativeCanvas { .. } => Vec::new(),
         }
     }
 
@@ -1007,7 +1811,10 @@ impl ViewNode {
             | (ViewNodeKind::HStack { children, .. }, ContainerSlot::Children)
             | (ViewNodeKind::MetricGrid { children, .. }, ContainerSlot::Children)
             | (ViewNodeKind::ActionChips { children }, ContainerSlot::Children)
-            | (ViewNodeKind::Form { children, .. }, ContainerSlot::Children) => Some(children),
+            | (ViewNodeKind::Form { children, .. }, ContainerSlot::Children)
+            | (ViewNodeKind::LayoutFrame { children, .. }, ContainerSlot::Children) => {
+                Some(children)
+            }
             _ => None,
         }
     }
@@ -1022,7 +1829,10 @@ impl ViewNode {
             | (ViewNodeKind::HStack { children, .. }, ContainerSlot::Children)
             | (ViewNodeKind::MetricGrid { children, .. }, ContainerSlot::Children)
             | (ViewNodeKind::ActionChips { children }, ContainerSlot::Children)
-            | (ViewNodeKind::Form { children, .. }, ContainerSlot::Children) => Some(children),
+            | (ViewNodeKind::Form { children, .. }, ContainerSlot::Children)
+            | (ViewNodeKind::LayoutFrame { children, .. }, ContainerSlot::Children) => {
+                Some(children)
+            }
             _ => None,
         }
     }
@@ -1077,7 +1887,8 @@ impl ViewNode {
             | ViewNodeKind::HStack { children, .. }
             | ViewNodeKind::MetricGrid { children, .. }
             | ViewNodeKind::ActionChips { children }
-            | ViewNodeKind::Form { children, .. } => {
+            | ViewNodeKind::Form { children, .. }
+            | ViewNodeKind::LayoutFrame { children, .. } => {
                 for child in children {
                     if let Some(found) = child.find_node_mut(id) {
                         return Some(found);
@@ -1134,7 +1945,11 @@ impl ViewNode {
             | ViewNodeKind::ImagePinboard { .. }
             | ViewNodeKind::Filmstrip { .. }
             | ViewNodeKind::CompareSlider { .. }
-            | ViewNodeKind::TactileDial { .. } => None,
+            | ViewNodeKind::TactileDial { .. }
+            | ViewNodeKind::VisualPlot { .. }
+            | ViewNodeKind::PebbleJar { .. }
+            | ViewNodeKind::LivingScene { .. }
+            | ViewNodeKind::CreativeCanvas { .. } => None,
         }
     }
 
@@ -1156,7 +1971,11 @@ impl ViewNode {
             | ViewNodeKind::RandomPicker { title, .. }
             | ViewNodeKind::ImagePinboard { title, .. }
             | ViewNodeKind::Filmstrip { title, .. }
-            | ViewNodeKind::CompareSlider { title, .. } => title.as_deref(),
+            | ViewNodeKind::CompareSlider { title, .. }
+            | ViewNodeKind::VisualPlot { title, .. }
+            | ViewNodeKind::PebbleJar { title, .. }
+            | ViewNodeKind::LivingScene { title, .. }
+            | ViewNodeKind::CreativeCanvas { title, .. } => title.as_deref(),
             ViewNodeKind::MetricCard { label, .. }
             | ViewNodeKind::ChipItem { label, .. }
             | ViewNodeKind::Button { label, .. }
@@ -1174,7 +1993,8 @@ impl ViewNode {
             ViewNodeKind::VStack { .. }
             | ViewNodeKind::HStack { .. }
             | ViewNodeKind::MetricGrid { .. }
-            | ViewNodeKind::ActionChips { .. } => None,
+            | ViewNodeKind::ActionChips { .. }
+            | ViewNodeKind::LayoutFrame { .. } => None,
         }
     }
 }
@@ -1217,6 +2037,11 @@ impl ViewNodeKind {
             Self::Filmstrip { .. } => "filmstrip",
             Self::CompareSlider { .. } => "compare_slider",
             Self::TactileDial { .. } => "tactile_dial",
+            Self::LayoutFrame { .. } => "layout_frame",
+            Self::VisualPlot { .. } => "visual_plot",
+            Self::PebbleJar { .. } => "pebble_jar",
+            Self::LivingScene { .. } => "living_scene",
+            Self::CreativeCanvas { .. } => "creative_canvas",
         }
     }
 
@@ -1257,6 +2082,11 @@ impl ViewNodeKind {
             Self::Filmstrip { .. } => "时间胶片",
             Self::CompareSlider { .. } => "前后对比滑块",
             Self::TactileDial { .. } => "刻度旋钮",
+            Self::LayoutFrame { .. } => "布局容器",
+            Self::VisualPlot { .. } => "图形图表",
+            Self::PebbleJar { .. } => "弹珠罐",
+            Self::LivingScene { .. } => "灵动场景",
+            Self::CreativeCanvas { .. } => "创意画布",
         }
     }
 
@@ -1265,11 +2095,19 @@ impl ViewNodeKind {
     #[must_use]
     pub const fn allowed_patch_fields(&self) -> &'static [&'static str] {
         match self {
-            Self::Page { .. } => &["title", "subtitle", "desktop_layout"],
-            Self::Section { .. } => &["title", "subtitle"],
+            Self::Page { .. } => &["title", "subtitle", "desktop_layout", "archetype"],
+            Self::Section { .. } => &["title", "subtitle", "variant"],
             Self::VStack { .. } | Self::HStack { .. } => &["spacing", "alignment"],
             Self::MetricGrid { .. } => &["columns"],
-            Self::MetricCard { .. } => &["label", "value", "subtitle", "tone"],
+            Self::MetricCard { .. } => &[
+                "label",
+                "value",
+                "subtitle",
+                "tone",
+                "variant",
+                "target",
+                "spark_data",
+            ],
             Self::Chart { .. } => &[
                 "chart_type",
                 "data",
@@ -1280,9 +2118,17 @@ impl ViewNodeKind {
                 "threshold_line",
                 "tone",
             ],
-            Self::List { .. } => &["data", "on_delete"],
+            Self::List { .. } => &["data", "on_delete", "card_layout"],
             Self::RecordRow { .. } => &[
-                "title", "subtitle", "trailing", "badge", "tone", "progress", "on_tap",
+                "title",
+                "subtitle",
+                "trailing",
+                "badge",
+                "tone",
+                "progress",
+                "on_tap",
+                "variant",
+                "card_layout",
             ],
             Self::EmptyState { .. } => &["icon", "title", "subtitle", "action", "action_label"],
             Self::Text { .. } => &["content", "style", "tone"],
@@ -1335,6 +2181,7 @@ impl ViewNodeKind {
                 "media_field",
                 "tone",
                 "on_tap",
+                "card_layout",
             ],
             Self::CoverShelf { .. } => &[
                 "data",
@@ -1346,6 +2193,7 @@ impl ViewNodeKind {
                 "columns",
                 "tone",
                 "on_tap",
+                "card_layout",
             ],
             Self::KanbanBoard { .. } => &[
                 "data",
@@ -1356,6 +2204,7 @@ impl ViewNodeKind {
                 "tone",
                 "on_move",
                 "on_tap",
+                "card_layout",
             ],
             Self::QuadrantBoard { .. } => &[
                 "data",
@@ -1441,6 +2290,68 @@ impl ViewNodeKind {
                 "unit",
                 "tone",
                 "on_change",
+            ],
+            Self::LayoutFrame { .. } => &[
+                "frame_kind",
+                "columns",
+                "state_key",
+                "data",
+                "tabs",
+                "lenses",
+                "snap",
+                "card_layout",
+            ],
+            Self::VisualPlot { .. } => &[
+                "mark",
+                "data",
+                "x",
+                "y",
+                "band_low",
+                "band_high",
+                "reference_lines",
+                "annotations",
+                "title",
+                "y_label",
+                "tone",
+                "cross_filter_key",
+                "on_select",
+            ],
+            Self::PebbleJar { .. } => &[
+                "data",
+                "label_field",
+                "value_field",
+                "date_field",
+                "tone_field",
+                "capacity",
+                "jar_shape",
+                "title",
+                "shake_enabled",
+                "on_pebble_tap",
+            ],
+            Self::LivingScene { .. } => &[
+                "scene_kind",
+                "vector_preset",
+                "value_expr",
+                "max_expr",
+                "secondary_expr",
+                "diorama_rules",
+                "title",
+                "caption",
+                "tone",
+            ],
+            Self::CreativeCanvas { .. } => &[
+                "canvas_kind",
+                "data",
+                "media_field",
+                "caption_field",
+                "x_field",
+                "y_field",
+                "angle_field",
+                "sticker_field",
+                "base_attachment_id",
+                "title",
+                "on_save_sketch",
+                "on_move_item",
             ],
         }
     }

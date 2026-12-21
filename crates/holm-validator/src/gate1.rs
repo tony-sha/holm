@@ -148,7 +148,7 @@ pub fn run_gate1(ir: &IslandIr, errors: &mut Vec<DiagnosticError>) {
             "unsupported_ir_version",
             "\"0.5\" or \"1.0\"",
             ir.ir_version.clone(),
-            "Set `ir_version` to \"0.5\"",
+            "Set `ir_version` to \"0.5\" or \"1.0\"",
         ));
     }
 
@@ -193,6 +193,10 @@ pub fn run_gate1(ir: &IslandIr, errors: &mut Vec<DiagnosticError>) {
             "Use one of the standard Holm accent color tokens",
         ));
     }
+    crate::primitives_v10::validate_cover_attachment_id_gate1(
+        ir.meta.cover_attachment_id.as_deref(),
+        errors,
+    );
 
     // 2.5 Optional ThemeSpec accent & pack_palette validation (closed #RRGGBB + WCAG AA >= 4.5:1)
     if let Some(theme) = ir.theme.as_ref() {
@@ -646,6 +650,8 @@ fn validate_view_node_gate1(
         }
         _ => {}
     }
+
+    crate::primitives_v10::validate_v10_node_gate1(&path, node, errors);
 
     for (_, child) in node.all_child_nodes() {
         validate_view_node_gate1(view_id, child, seen_node_ids, errors);

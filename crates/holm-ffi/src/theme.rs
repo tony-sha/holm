@@ -221,6 +221,10 @@ impl From<FfiThemeSpec> for ThemeSpec {
             density: v.density.into(),
             banner: v.banner.into(),
             pack_palette: None,
+            chart_geometry: Default::default(),
+            divider_style: Default::default(),
+            elevation_model: Default::default(),
+            progress_style: Default::default(),
         }
     }
 }

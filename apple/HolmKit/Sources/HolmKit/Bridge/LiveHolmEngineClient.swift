@@ -2244,6 +2244,63 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 ),
                 onChange: onChange.map(Self.mapActionBinding)
             )
+        case let .layoutFrame(frameKind, columns, stateKey, data, snap):
+            kind = .layoutFrame(
+                LayoutFrameProps(
+                    frameKind: frameKind,
+                    columns: columns,
+                    stateKey: stateKey,
+                    data: data,
+                    snap: snap
+                )
+            )
+        case let .visualPlot(mark, title, yLabel, tone, crossFilterKey, points, onSelect):
+            kind = .visualPlot(
+                VisualPlotProps(
+                    mark: mark,
+                    title: title,
+                    yLabel: yLabel,
+                    tone: tone.map(Self.mapTone),
+                    crossFilterKey: crossFilterKey,
+                    points: points.map {
+                        ChartPoint(
+                            x: $0.xLabel,
+                            y: $0.y,
+                            label: $0.xLabel
+                        )
+                    }
+                ),
+                onSelect: onSelect.map(Self.mapActionBinding)
+            )
+        case let .pebbleJar(title, jarShape, shakeEnabled, overflowCount, onPebbleTap):
+            kind = .pebbleJar(
+                PebbleJarProps(
+                    title: title,
+                    jarShape: jarShape,
+                    shakeEnabled: shakeEnabled,
+                    overflowCount: overflowCount
+                ),
+                onPebbleTap: onPebbleTap.map(Self.mapActionBinding)
+            )
+        case let .livingScene(sceneKind, title, caption, tone):
+            kind = .livingScene(
+                LivingSceneProps(
+                    sceneKind: sceneKind,
+                    title: title,
+                    caption: caption,
+                    tone: tone.map(Self.mapTone)
+                )
+            )
+        case let .creativeCanvas(canvasKind, title, baseAttachmentId, onSaveSketch, onMoveItem):
+            kind = .creativeCanvas(
+                CreativeCanvasProps(
+                    canvasKind: canvasKind,
+                    title: title,
+                    baseAttachmentId: baseAttachmentId
+                ),
+                onSaveSketch: onSaveSketch.map(Self.mapActionBinding),
+                onMoveItem: onMoveItem.map(Self.mapActionBinding)
+            )
         }
 
         return FlatResolvedNode(

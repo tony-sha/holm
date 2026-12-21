@@ -117,6 +117,9 @@ fn sample_themed_ir(theme: Option<ThemeSpec>) -> IslandIr {
                         }),
                         tone: Some(Tone::Accent),
                     },
+                    cross_filter: None,
+                    node_style: None,
+                    tone_expr: None,
                 },
                 ViewNode {
                     id: "ch_area".to_string(),
@@ -131,9 +134,16 @@ fn sample_themed_ir(theme: Option<ThemeSpec>) -> IslandIr {
                         threshold_line: None,
                         tone: Some(Tone::Accent),
                     },
+                    cross_filter: None,
+                    node_style: None,
+                    tone_expr: None,
                 },
             ],
+            archetype: None,
         },
+        cross_filter: None,
+        node_style: None,
+        tone_expr: None,
     };
 
     let mut views = BTreeMap::new();
@@ -156,6 +166,7 @@ fn sample_themed_ir(theme: Option<ThemeSpec>) -> IslandIr {
             icon: "sparkles".to_string(),
             accent: "blue".to_string(),
             capabilities: vec!["local_storage".to_string()],
+            cover_attachment_id: None,
         },
         schema: SchemaSpec { entities },
         state: BTreeMap::new(),
@@ -223,6 +234,10 @@ fn all_6_themes_export_isomorphic_html_with_strict_csp_and_no_external_urls() {
             density: ThemeDensity::Compact,
             banner: ThemeBanner::Grid,
             pack_palette: None,
+            chart_geometry: Default::default(),
+            divider_style: Default::default(),
+            elevation_model: Default::default(),
+            progress_style: Default::default(),
         };
         let ir = sample_themed_ir(Some(theme.clone()));
         let res = export_island_html_from_ir(
@@ -399,6 +414,9 @@ fn time_rhythm_primitives_export_cleanly_with_all_new_themes() {
                 tone: Some(Tone::Accent),
                 on_day_tap: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         });
         children.push(ViewNode {
             id: "tm_1".into(),
@@ -411,6 +429,9 @@ fn time_rhythm_primitives_export_cleanly_with_all_new_themes() {
                 tone: Some(Tone::Positive),
                 on_complete: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         });
         children.push(ViewNode {
             id: "tl_1".into(),
@@ -425,7 +446,11 @@ fn time_rhythm_primitives_export_cleanly_with_all_new_themes() {
                 tone: Some(Tone::Neutral),
                 on_tap: None,
                 empty_state: None,
+                card_layout: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         });
     }
 

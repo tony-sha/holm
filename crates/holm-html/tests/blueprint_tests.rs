@@ -473,6 +473,9 @@ fn sanitizer_strips_local_media_paths_and_sha256_refs_from_v040_primitives() {
                 on_add: None,
                 empty_state: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         });
         children.push(ViewNode {
             id: "tl_1".to_string(),
@@ -487,7 +490,11 @@ fn sanitizer_strips_local_media_paths_and_sha256_refs_from_v040_primitives() {
                 tone: None,
                 on_tap: None,
                 empty_state: None,
+                card_layout: None,
             },
+            cross_filter: None,
+            node_style: None,
+            tone_expr: None,
         });
     }
 
