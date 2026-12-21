@@ -1,17 +1,23 @@
 package app.holm.primitives
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -35,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,10 +49,27 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -53,8 +77,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.holm.theme.LocalHolmTheme
+import app.holm.theme.ThemeStyle
+import app.holm.ui.HolmSensoryCue
+import app.holm.ui.rememberHolmReducedMotion
+import app.holm.ui.rememberHolmSensoryEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
 import kotlin.random.Random
 
 // --- Standalone models mirroring FlatNodeKind::{StampGrid, RandomPicker, MediaGallery} ---
@@ -114,6 +147,133 @@ data class MediaGalleryModel(
     val clampedColumns: Int get() = columns.coerceIn(2, 4)
 }
 
+// --- Shared v0.5.0 WS-F Celebration Confetti (<= 28 pieces, 1200ms, Reduce Motion aware) ---
+
+object HolmCelebrationConstants {
+    const val MAX_CONFETTI_PIECES = 28
+    const val CONFETTI_DURATION_MS = 1_200
+    const val STAMP_HOLD_CHARGE_MS = 350L
+}
+
+private data class ConfettiPieceSpec(
+    val angle: Double,
+    val speedDp: Float,
+    val spinDegPerSec: Float,
+    val widthDp: Float,
+    val heightDp: Float,
+    val colorIndex: Int,
+    val driftDp: Float,
+)
+
+private val CONFETTI_PIECES: List<ConfettiPieceSpec> = List(HolmCelebrationConstants.MAX_CONFETTI_PIECES) { i ->
+    val frac = i.toDouble() / HolmCelebrationConstants.MAX_CONFETTI_PIECES.toDouble()
+    val angle = -PI * 0.88 + frac * PI * 0.76 + ((i * 17) % 11) * 0.025
+    val speedDp = 78f + ((i * 37) % 64).toFloat()
+    val spinDeg = (if (i % 2 == 0) 1f else -1f) * (180f + ((i * 23) % 180).toFloat())
+    val w = if (i % 3 == 0) 7f else 5.5f
+    val h = if (i % 3 == 0) 3.5f else 5.5f
+    val driftDp = ((i % 7) - 3) * 14f
+    ConfettiPieceSpec(angle, speedDp, spinDeg, w, h, i % 5, driftDp)
+}
+
+/**
+ * Lightweight pure-vector confetti celebration overlay (<= 28 pieces, 1.2s, non-blocking).
+ * Shared by `HolmStampGrid` target completion and `HolmLiveTimer` completion.
+ * Automatically degrades to a subtle zero-particle opacity fade when Reduce Motion is enabled.
+ */
+@Composable
+fun HolmConfettiBurst(
+    triggerToken: Int,
+    tint: Color,
+    message: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    val reduceMotion = rememberHolmReducedMotion()
+    val progress = remember { Animatable(0f) }
+    val fadeAlpha = remember { Animatable(0f) }
+    var isVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(triggerToken) {
+        if (triggerToken <= 0) return@LaunchedEffect
+        isVisible = true
+        if (reduceMotion) {
+            fadeAlpha.snapTo(0f)
+            fadeAlpha.animateTo(1f, tween(180))
+            delay(850L)
+            fadeAlpha.animateTo(0f, tween(240))
+            isVisible = false
+        } else {
+            progress.snapTo(0f)
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = HolmCelebrationConstants.CONFETTI_DURATION_MS,
+                    easing = LinearEasing,
+                ),
+            )
+            isVisible = false
+        }
+    }
+
+    if (!isVisible) return
+
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (reduceMotion) {
+            if (!message.isNullOrBlank()) {
+                Surface(
+                    color = tint.copy(alpha = 0.16f),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .alpha(fadeAlpha.value)
+                        .border(1.dp, tint.copy(alpha = 0.5f), CircleShape),
+                ) {
+                    Text(
+                        text = message,
+                        color = tint,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        } else {
+            val t = progress.value
+            val elapsedSec = t * (HolmCelebrationConstants.CONFETTI_DURATION_MS / 1000f)
+            val alpha = (1f - t.pow(1.8f)).coerceIn(0f, 1f)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val originX = size.width * 0.5f
+                val originY = size.height * 0.42f
+                val gravityPx = 195.dp.toPx()
+
+                for (piece in CONFETTI_PIECES) {
+                    val paletteColor = when (piece.colorIndex) {
+                        0 -> tint
+                        1 -> Color(0xFFF59E0B)
+                        2 -> Color(0xFF10B981)
+                        3 -> Color(0xFFFACC15)
+                        else -> Color(0xFFEC4899)
+                    }
+                    val speedPx = piece.speedDp.dp.toPx()
+                    val driftPx = piece.driftDp.dp.toPx()
+                    val vx = cos(piece.angle).toFloat() * speedPx
+                    val vy = sin(piece.angle).toFloat() * speedPx
+                    val x = originX + vx * elapsedSec + driftPx * t
+                    val y = originY + vy * elapsedSec + 0.5f * gravityPx * elapsedSec * elapsedSec
+                    val wPx = piece.widthDp.dp.toPx()
+                    val hPx = piece.heightDp.dp.toPx()
+                    rotate(degrees = piece.spinDegPerSec * elapsedSec, pivot = Offset(x, y)) {
+                        drawRect(
+                            color = paletteColor.copy(alpha = alpha),
+                            topLeft = Offset(x - wPx * 0.5f, y - hPx * 0.5f),
+                            size = Size(wPx, hPx),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 // --- StampGrid Composable ---
 
 @Composable
@@ -124,123 +284,279 @@ fun HolmStampGrid(
     modifier: Modifier = Modifier,
 ) {
     val theme = LocalHolmTheme.current
-    val tint = if (model.tone != null) theme.toneColor(model.tone) else theme.accent
-    var recentlyStamped by remember { mutableStateOf<String?>(null) }
+    val reduceMotion = rememberHolmReducedMotion()
+    val sensory = rememberHolmSensoryEngine()
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(theme.cornerRadius))
-            .background(theme.bgCard)
-            .border(theme.borderWidth, theme.border, RoundedCornerShape(theme.cornerRadius))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+    val isMono = theme.spec.style == ThemeStyle.EINK_MONO
+    val tint = if (isMono) {
+        theme.textPrimary
+    } else if (model.tone != null) {
+        theme.toneColor(model.tone)
+    } else {
+        theme.accent
+    }
+
+    var localStamped by remember { mutableStateOf(emptySet<String>()) }
+    var chargingDate by remember { mutableStateOf<String?>(null) }
+    val chargeAnim = remember { Animatable(0f) }
+    var impactDate by remember { mutableStateOf<String?>(null) }
+    val impactScale = remember { Animatable(1f) }
+    val haloProgress = remember { Animatable(0f) }
+    var celebrationToken by remember { mutableIntStateOf(0) }
+
+    val totalStamped = model.cells.count { it.stamped || it.dateIso in localStamped }
+
+    fun commitStamp(cell: StampCellModel) {
+        val wasUnderTarget = totalStamped < model.clampedTargetCount
+        localStamped = localStamped + cell.dateIso
+        impactDate = cell.dateIso
+        sensory.play(HolmSensoryCue.STAMP, view)
+
+        if (!reduceMotion) {
+            scope.launch {
+                // Rebound sequence: 1.45 -> 0.96 -> 1.0
+                impactScale.snapTo(1.45f)
+                impactScale.animateTo(0.96f, tween(95))
+                impactScale.animateTo(1.0f, spring(dampingRatio = 0.58f, stiffness = 420f))
+            }
+            scope.launch {
+                haloProgress.snapTo(0f)
+                haloProgress.animateTo(1f, tween(420))
+                if (impactDate == cell.dateIso) {
+                    impactDate = null
+                }
+            }
+        } else {
+            impactDate = null
+        }
+
+        onStamp(cell)
+
+        val newCount = model.cells.count { it.stamped || it.dateIso in localStamped || it.dateIso == cell.dateIso }
+        if (wasUnderTarget && newCount >= model.clampedTargetCount) {
+            celebrationToken += 1
+            sensory.play(HolmSensoryCue.CHIME, view)
+        }
+    }
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(theme.cornerRadius))
+                .background(theme.bgCard)
+                .border(theme.borderWidth, theme.border, RoundedCornerShape(theme.cornerRadius))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = model.title ?: "印章打卡墙",
-                style = MaterialTheme.typography.titleMedium,
-                color = theme.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StampBadge(
-                    text = "连击 ${model.currentStreak} 天",
-                    bg = theme.positive.copy(alpha = 0.14f),
-                    fg = theme.positive,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = model.title ?: "印章打卡墙",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = theme.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
-                StampBadge(
-                    text = "${model.stampedCount}/${model.clampedTargetCount}",
-                    bg = tint.copy(alpha = 0.14f),
-                    fg = tint,
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StampBadge(
+                        text = "连击 ${model.currentStreak} 天",
+                        bg = (if (isMono) theme.textPrimary else theme.positive).copy(alpha = 0.14f),
+                        fg = if (isMono) theme.textPrimary else theme.positive,
+                    )
+                    StampBadge(
+                        text = "$totalStamped/${model.clampedTargetCount}",
+                        bg = tint.copy(alpha = 0.14f),
+                        fg = tint,
+                    )
+                }
+            }
+
+            if (model.longestStreak > 0) {
+                Text(
+                    text = "最长连续 ${model.longestStreak} 天 · 轻点或长按蓄力盖章",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = theme.textSecondary,
                 )
             }
-        }
 
-        if (model.longestStreak > 0) {
-            Text(
-                text = "最长连续 ${model.longestStreak} 天 · 点击空白格立即盖章",
-                style = MaterialTheme.typography.labelSmall,
-                color = theme.textSecondary,
-            )
-        }
+            val cols = 6
+            val rows = model.cells.chunked(cols)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                rows.forEach { rowCells ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowCells.forEach { cell ->
+                            val isActive = cell.stamped || cell.dateIso in localStamped
+                            val isCharging = chargingDate == cell.dateIso
+                            val isImpacting = impactDate == cell.dateIso
+                            val a11yText = if (isActive) "${cell.dateIso} 已盖章" else "给 ${cell.dateIso} 盖章"
 
-        val cols = 6
-        val rows = model.cells.chunked(cols)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            rows.forEach { rowCells ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    rowCells.forEach { cell ->
-                        val isActive = cell.stamped || recentlyStamped == cell.dateIso
-                        val scale by animateFloatAsState(
-                            targetValue = if (recentlyStamped == cell.dateIso) 1.08f else 1f,
-                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                            label = "stampScale",
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(1f)
-                                .scale(scale)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (isActive) tint.copy(alpha = 0.15f) else theme.bgSurface,
-                                )
-                                .border(
-                                    width = if (isActive) 1.5.dp else 1.dp,
-                                    color = if (isActive) tint.copy(alpha = 0.65f) else theme.border,
-                                    shape = RoundedCornerShape(10.dp),
-                                )
-                                .clickable(enabled = !isPreviewMode && !cell.stamped) {
-                                    recentlyStamped = cell.dateIso
-                                    onStamp(cell)
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isActive) tint.copy(alpha = 0.15f) else theme.bgSurface)
+                                    .border(
+                                        width = if (isActive) 1.5.dp else 1.dp,
+                                        color = if (isActive) tint.copy(alpha = 0.65f) else theme.border,
+                                        shape = RoundedCornerShape(10.dp),
+                                    )
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = a11yText
+                                        if (!isPreviewMode && !isActive) {
+                                            onClick {
+                                                commitStamp(cell)
+                                                true
+                                            }
+                                        }
+                                    }
+                                    .pointerInput(isPreviewMode, isActive, cell.dateIso, reduceMotion) {
+                                        if (isPreviewMode || isActive) return@pointerInput
+                                        detectTapGestures(
+                                            onTap = { commitStamp(cell) },
+                                            onPress = {
+                                                var completed = false
+                                                val chargeJob = scope.launch {
+                                                    chargingDate = cell.dateIso
+                                                    if (!reduceMotion) {
+                                                        chargeAnim.snapTo(0f)
+                                                        chargeAnim.animateTo(
+                                                            1f,
+                                                            tween(
+                                                                HolmCelebrationConstants.STAMP_HOLD_CHARGE_MS.toInt(),
+                                                                easing = LinearEasing,
+                                                            ),
+                                                        )
+                                                    } else {
+                                                        delay(HolmCelebrationConstants.STAMP_HOLD_CHARGE_MS)
+                                                    }
+                                                    completed = true
+                                                    chargingDate = null
+                                                    commitStamp(cell)
+                                                }
+                                                try {
+                                                    tryAwaitRelease()
+                                                } catch (_: CancellationException) {
+                                                } finally {
+                                                    if (!completed) {
+                                                        chargeJob.cancel()
+                                                        if (chargingDate == cell.dateIso) {
+                                                            chargingDate = null
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = if (isActive) Icons.Outlined.Verified else Icons.Outlined.Add,
-                                    contentDescription = if (isActive) "${cell.dateIso} 已盖章" else "给 ${cell.dateIso} 盖章",
-                                    tint = if (isActive) tint else theme.textSecondary.copy(alpha = 0.55f),
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = cell.label,
-                                    fontSize = 9.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = if (isActive) tint else theme.textSecondary,
-                                    maxLines = 1,
-                                )
+                                // Long-press 0.35s charge ring (Canvas uses toPx inside drawScope only).
+                                if (isCharging && !reduceMotion) {
+                                    Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+                                        drawArc(
+                                            color = tint,
+                                            startAngle = -90f,
+                                            sweepAngle = 360f * chargeAnim.value,
+                                            useCenter = false,
+                                            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
+                                        )
+                                    }
+                                }
+
+                                // Ink-bloom halo & 6 radial sparks on impact.
+                                if (isImpacting && !reduceMotion) {
+                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                        val p = haloProgress.value
+                                        val fade = (1f - p).coerceIn(0f, 1f)
+                                        val center = Offset(size.width * 0.5f, size.height * 0.44f)
+                                        drawCircle(
+                                            color = tint.copy(alpha = fade * 0.36f),
+                                            radius = (8.dp.toPx() + p * 18.dp.toPx()),
+                                            center = center,
+                                            style = Stroke(width = 2.dp.toPx()),
+                                        )
+                                        for (i in 0 until 6) {
+                                            val angle = i * (2.0 * PI / 6.0) + 0.3
+                                            val r1 = 10.dp.toPx() + p * 12.dp.toPx()
+                                            val r2 = r1 + 4.dp.toPx() * fade
+                                            drawLine(
+                                                color = tint.copy(alpha = fade * 0.85f),
+                                                start = Offset(
+                                                    center.x + cos(angle).toFloat() * r1,
+                                                    center.y + sin(angle).toFloat() * r1,
+                                                ),
+                                                end = Offset(
+                                                    center.x + cos(angle).toFloat() * r2,
+                                                    center.y + sin(angle).toFloat() * r2,
+                                                ),
+                                                strokeWidth = 1.6.dp.toPx(),
+                                                cap = StrokeCap.Round,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Centered icon + date label with zero clipping (INV-11).
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.padding(horizontal = 2.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isActive) Icons.Outlined.Verified else Icons.Outlined.Add,
+                                        contentDescription = null,
+                                        tint = if (isActive) tint else theme.textSecondary.copy(alpha = 0.55f),
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .scale(if (isImpacting && !reduceMotion) impactScale.value else 1f)
+                                            .rotate(if (isImpacting && !reduceMotion) -10f else 0f),
+                                    )
+                                    Text(
+                                        text = cell.label,
+                                        fontSize = 9.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = if (isActive) tint else theme.textSecondary,
+                                        maxLines = 1,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                             }
                         }
-                    }
-                    repeat(cols - rowCells.size) {
-                        Spacer(modifier = Modifier.weight(1f))
+                        repeat(cols - rowCells.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }
         }
+
+        HolmConfettiBurst(
+            triggerToken = celebrationToken,
+            tint = tint,
+            message = "达成打卡目标",
+            modifier = Modifier.matchParentSize(),
+        )
     }
 }
 
 @Composable
 private fun StampBadge(
     text: String,
-    bg: androidx.compose.ui.graphics.Color,
-    fg: androidx.compose.ui.graphics.Color,
+    bg: Color,
+    fg: Color,
 ) {
     Surface(
         color = bg,
@@ -266,17 +582,33 @@ fun HolmRandomPicker(
     modifier: Modifier = Modifier,
 ) {
     val theme = LocalHolmTheme.current
-    val tint = if (model.tone != null) theme.toneColor(model.tone) else theme.accent
+    val reduceMotion = rememberHolmReducedMotion()
+    val sensory = rememberHolmSensoryEngine()
+    val view = LocalView.current
+    val density = LocalDensity.current.density
+
+    val isMono = theme.spec.style == ThemeStyle.EINK_MONO
+    val tint = if (isMono) {
+        theme.textPrimary
+    } else if (model.tone != null) {
+        theme.toneColor(model.tone)
+    } else {
+        theme.accent
+    }
     val candidates = model.boundedCandidates
     val scope = rememberCoroutineScope()
 
     var isSpinning by remember { mutableStateOf(false) }
     var spinStep by remember { mutableIntStateOf(0) }
     var picked by remember { mutableStateOf<PickerCandidateModel?>(null) }
+    var showRevealedFace by remember { mutableStateOf(false) }
+    val flipAnim = remember { Animatable(0f) }
 
     LaunchedEffect(candidates) {
         if (picked != null && candidates.none { it.id == picked?.id }) {
             picked = null
+            showRevealedFace = false
+            flipAnim.snapTo(0f)
         }
     }
 
@@ -286,6 +618,12 @@ fun HolmRandomPicker(
         picked != null -> picked!!.label
         else -> "点击下方开始抽取"
     }
+
+    val wheelIconRotation by animateFloatAsState(
+        targetValue = if (isSpinning && !reduceMotion) 18f else 0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "wheelSpinIcon",
+    )
 
     Column(
         modifier = modifier
@@ -320,32 +658,103 @@ fun HolmRandomPicker(
             )
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(tint.copy(alpha = if (picked != null) 0.14f else 0.06f))
-                .border(1.dp, tint.copy(alpha = if (picked != null) 0.55f else 0.2f), RoundedCornerShape(12.dp))
-                .padding(horizontal = 16.dp, vertical = 22.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        if (model.style == PickerStyleKind.BLIND_BOX) {
+            // Y-axis 3D card flip reveal for blind_box mode; degrades to fade when Reduce Motion is on.
+            val currentRotation = if (reduceMotion) 0f else flipAnim.value
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        rotationY = currentRotation
+                        cameraDistance = 12f * density
+                    }
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(tint.copy(alpha = if (showRevealedFace) 0.15f else 0.08f))
+                    .border(
+                        width = if (showRevealedFace) 1.5.dp else 1.dp,
+                        color = tint.copy(alpha = if (showRevealedFace) 0.62f else 0.25f),
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    .padding(horizontal = 16.dp, vertical = 22.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = if (model.style == PickerStyleKind.BLIND_BOX) Icons.Outlined.Casino else Icons.Outlined.AutoAwesome,
-                    contentDescription = null,
-                    tint = tint,
-                )
-                Text(
-                    text = stageLabel,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = theme.textPrimary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (showRevealedFace && picked != null) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.graphicsLayer {
+                            // Un-mirror back face after 180° Y-axis rotation.
+                            scaleX = if (reduceMotion) 1f else -1f
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = picked!!.label,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = theme.textPrimary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Casino,
+                            contentDescription = null,
+                            tint = tint,
+                        )
+                        Text(
+                            text = when {
+                                candidates.isEmpty() -> "先添加候选选项"
+                                isSpinning -> "翻牌揭晓中…"
+                                else -> "点击下方翻开盲盒"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = theme.textSecondary,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(tint.copy(alpha = if (picked != null) 0.14f else 0.06f))
+                    .border(1.dp, tint.copy(alpha = if (picked != null) 0.55f else 0.2f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 22.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.rotate(wheelIconRotation),
+                    )
+                    Text(
+                        text = stageLabel,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = theme.textPrimary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
@@ -359,16 +768,49 @@ fun HolmRandomPicker(
                     val winner = candidates[Random.nextInt(candidates.size)]
                     isSpinning = true
                     scope.launch {
-                        for (tick in 0 until 8) {
-                            spinStep = tick
-                            delay(55L + tick * 18L)
+                        if (model.style == PickerStyleKind.BLIND_BOX) {
+                            sensory.play(HolmSensoryCue.FLIP, view)
+                            if (reduceMotion) {
+                                picked = winner
+                                showRevealedFace = true
+                                isSpinning = false
+                                sensory.play(HolmSensoryCue.CHIME, view)
+                                return@launch
+                            }
+                            if (showRevealedFace) {
+                                flipAnim.animateTo(90f, tween(140))
+                                showRevealedFace = false
+                                flipAnim.snapTo(0f)
+                            }
+                            flipAnim.animateTo(90f, tween(210))
+                            picked = winner
+                            showRevealedFace = true
+                            flipAnim.animateTo(180f, spring(dampingRatio = 0.72f, stiffness = 280f))
+                            isSpinning = false
+                            sensory.play(HolmSensoryCue.CHIME, view)
+                        } else {
+                            if (reduceMotion) {
+                                picked = winner
+                                isSpinning = false
+                                sensory.play(HolmSensoryCue.CHIME, view)
+                                return@launch
+                            }
+                            for (tick in 0 until 8) {
+                                spinStep = tick
+                                sensory.play(HolmSensoryCue.TICK, view)
+                                delay(55L + tick * 18L)
+                            }
+                            picked = winner
+                            isSpinning = false
+                            sensory.play(HolmSensoryCue.CHIME, view)
                         }
-                        picked = winner
-                        isSpinning = false
                     }
                 },
                 enabled = !isPreviewMode && !isSpinning && candidates.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(containerColor = tint),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tint,
+                    contentColor = if (isMono) theme.bgSurface else Color.White,
+                ),
                 modifier = Modifier.weight(1f),
             ) {
                 Text(text = if (isSpinning) "抽取中…" else model.buttonLabel)
