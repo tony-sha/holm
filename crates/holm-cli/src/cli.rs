@@ -6,8 +6,9 @@ use serde_json::json;
 use crate::error::CliError;
 use crate::mcp::run_mcp_stdio;
 use crate::tools::{
-    resolve_db_path, tool_add_record, tool_export_html, tool_list_islands, tool_query_records,
-    AddRecordArgs, ExportHtmlArgs, QueryRecordsArgs, ToolConfig,
+    resolve_db_path, tool_add_record, tool_export_html, tool_get_ir_guide, tool_list_islands,
+    tool_query_records, AddRecordArgs, ExportHtmlArgs, QueryRecordsArgs, ToolConfig,
+    DEFAULT_CLIENT_NAME,
 };
 
 #[derive(Debug, Clone)]
@@ -18,6 +19,7 @@ pub enum Command {
     QueryRecords(QueryRecordsArgs),
     AddRecord(AddRecordArgs),
     ExportHtml(ExportHtmlArgs),
+    IrGuide,
     Mcp,
 }
 
@@ -34,16 +36,20 @@ USAGE:
   holm <COMMAND> [OPTIONS]
 
 COMMANDS:
-  list-islands (alias: islands)     List active islands (read-only metadata)
+  list-islands (alias: islands)     List readable active islands (read-only metadata)
   query-records (alias: query)      Query active records or an IR query (read-only)
   add-record (alias: add)           Add a validated record (requires --allow-write)
   export-html                       Export single-file offline HTML (default: template)
-  mcp                               Run stdio JSON-RPC 2.0 MCP server (default: read-only)
+  ir-guide                          Print concise Holm IR v0.5 schema & primitive guide
+  mcp                               Run stdio JSON-RPC 2.0 MCP server (default: read-only, 0 DB writes)
 
 GLOBAL OPTIONS:
   --db <path>                       SQLite database path (env: HOLM_DB_PATH)
-  --allow-write                     Enable add-record / MCP add_record tool
+  --allow-write                     Enable record write tools (requires per-island can_write_data=1)
+  --allow-shape                     Enable create_island / patch_island (requires can_shape_island=1 to patch)
   --allow-archive-export            Allow full_archive HTML export (real user records)
+  --audit-db                        Explicitly persist read-only audit events to mcp_audit_log
+  --client-name <name>              Optional audit client label (default: holm-mcp)
   -h, --help                        Show help
   -V, --version                     Show version
 
@@ -53,6 +59,7 @@ EXAMPLES:
   holm add-record --allow-write --island-id caffeine_tracker --entity entry --fields '{\"drink\":\"Espresso\",\"mg\":80}'
   holm export-html --island-id caffeine_tracker --mode template --locale en --output-path ./out.html
   holm mcp --db ~/path/to/holm.sqlite
+  holm mcp --db ~/path/to/holm.sqlite --allow-write --allow-shape
 ";
 
 /// Parses CLI arguments deterministically without external argument-parser crates.
@@ -70,7 +77,10 @@ where
 
     let mut db_arg: Option<PathBuf> = None;
     let mut allow_write = false;
+    let mut allow_shape = false;
     let mut allow_archive_export = false;
+    let mut audit_db = false;
+    let mut client_name: Option<String> = None;
     let mut subcommand: Option<String> = None;
 
     let mut island_id: Option<String> = None;
@@ -103,7 +113,12 @@ where
                 });
             }
             "--allow-write" => allow_write = true,
+            "--allow-shape" => allow_shape = true,
             "--allow-archive-export" => allow_archive_export = true,
+            "--audit-db" => audit_db = true,
+            "--client-name" => {
+                client_name = Some(next_value(&raw, &mut i, "--client-name")?);
+            }
             "--db" => {
                 db_arg = Some(PathBuf::from(next_value(&raw, &mut i, "--db")?));
             }
@@ -159,6 +174,9 @@ where
             }
             other if other.starts_with("--db=") => {
                 db_arg = Some(PathBuf::from(&other["--db=".len()..]));
+            }
+            other if other.starts_with("--client-name=") => {
+                client_name = Some(other["--client-name=".len()..].to_string());
             }
             other if other.starts_with("--island-id=") => {
                 island_id = Some(other["--island-id=".len()..].to_string());
@@ -228,15 +246,24 @@ where
 
     let Some(cmd_name) = subcommand else {
         return Err(CliError::invalid_params(
-            "Missing command (expected: list-islands, query-records, add-record, export-html, mcp)",
+            "Missing command (expected: list-islands, query-records, add-record, export-html, ir-guide, mcp)",
         ));
     };
 
-    let db_path = resolve_db_path(db_arg.as_deref())?;
+    let db_path = if cmd_name == "ir-guide" && db_arg.is_none() {
+        PathBuf::new()
+    } else {
+        resolve_db_path(db_arg.as_deref())?
+    };
     let config = ToolConfig {
         db_path,
         allow_write,
+        allow_shape,
         allow_archive_export,
+        audit_db,
+        // Keep one-shot CLI stderr clean (single JSON error line); MCP mode emits JSON audit lines to stderr.
+        emit_stderr_audit: cmd_name == "mcp",
+        client_name: client_name.unwrap_or_else(|| DEFAULT_CLIENT_NAME.to_string()),
     };
 
     let command = match cmd_name.as_str() {
@@ -306,10 +333,11 @@ where
             }
             Command::ExportHtml(ExportHtmlArgs::from_json(&serde_json::Value::Object(obj))?)
         }
+        "ir-guide" => Command::IrGuide,
         "mcp" => Command::Mcp,
         other => {
             return Err(CliError::invalid_params(format!(
-                "Unknown command '{other}' (expected: list-islands, query-records, add-record, export-html, mcp)"
+                "Unknown command '{other}' (expected: list-islands, query-records, add-record, export-html, ir-guide, mcp)"
             )));
         }
     };
@@ -346,6 +374,7 @@ pub fn execute_cli(parsed: ParsedCli) -> Result<(), CliError> {
         Command::QueryRecords(args) => tool_query_records(&parsed.config, args)?,
         Command::AddRecord(args) => tool_add_record(&parsed.config, args)?,
         Command::ExportHtml(args) => tool_export_html(&parsed.config, args)?,
+        Command::IrGuide => tool_get_ir_guide(),
     };
 
     let encoded = serde_json::to_string_pretty(&value).map_err(CliError::internal)?;

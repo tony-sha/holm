@@ -6,15 +6,37 @@ use serde_json::{json, Value};
 use crate::error::CliError;
 use crate::redact::sanitize_error_message;
 use crate::tools::{
-    tool_add_record, tool_export_html, tool_list_islands, tool_query_records, AddRecordArgs,
-    ExportHtmlArgs, QueryRecordsArgs, ToolConfig,
+    tool_add_record, tool_batch_add_records, tool_create_island, tool_delete_record,
+    tool_export_html, tool_get_ir_guide, tool_get_island_spec, tool_list_islands,
+    tool_patch_island, tool_query_records, tool_quick_capture, tool_update_record,
+    tool_validate_island, AddRecordArgs, BatchAddRecordsArgs, CreateIslandArgs, DeleteRecordArgs,
+    ExportHtmlArgs, GetIslandSpecArgs, PatchIslandArgs, QueryRecordsArgs, QuickCaptureArgs,
+    ToolConfig, UpdateRecordArgs, ValidateIslandArgs,
 };
 
 pub const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 pub const MCP_SERVER_NAME: &str = "holm-mcp";
 
-/// Strict 4-tool whitelist exposed by `holm mcp`.
-pub const ALLOWED_TOOLS: &[&str] = &["list_islands", "query_records", "export_html", "add_record"];
+/// Strict 13-tool whitelist exposed by `holm mcp` (Design v2 §3.1).
+pub const ALLOWED_TOOLS: &[&str] = &[
+    // Existing read-only (3)
+    "list_islands",
+    "query_records",
+    "export_html",
+    // Existing write (1)
+    "add_record",
+    // New guide & shaping (5)
+    "get_ir_guide",
+    "get_island_spec",
+    "validate_island",
+    "create_island",
+    "patch_island",
+    // New CRUD & capture (4)
+    "batch_add_records",
+    "update_record",
+    "delete_record",
+    "quick_capture",
+];
 
 /// Runs the synchronous line-delimited stdio JSON-RPC 2.0 MCP server loop.
 /// Guarantees that `writer` (`stdout`) receives only valid single-line JSON-RPC 2.0 frames.
@@ -27,11 +49,13 @@ pub fn run_mcp_stdio(config: &ToolConfig) -> io::Result<()> {
 }
 
 /// Runs the MCP server loop over arbitrary `BufRead` / `Write` streams (testable without spawning).
+/// Captures `params.clientInfo.name` during `initialize` for redacted audit logging.
 pub fn run_mcp_loop<R: BufRead, W: Write>(
     mut reader: R,
     mut writer: W,
     config: &ToolConfig,
 ) -> io::Result<()> {
+    let mut session_config = config.clone();
     let mut line = String::new();
     loop {
         line.clear();
@@ -43,7 +67,10 @@ pub fn run_mcp_loop<R: BufRead, W: Write>(
         if trimmed.is_empty() {
             continue;
         }
-        if let Some(response) = handle_json_rpc_line(trimmed, config) {
+        if let Some(client_name) = extract_initialize_client_name(trimmed) {
+            session_config = session_config.with_client_name(client_name);
+        }
+        if let Some(response) = handle_json_rpc_line(trimmed, &session_config) {
             let encoded = serde_json::to_string(&response).unwrap_or_else(|_| {
                 r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"INTERNAL_ERROR"}}"#
                     .to_string()
@@ -54,6 +81,19 @@ pub fn run_mcp_loop<R: BufRead, W: Write>(
         }
     }
     Ok(())
+}
+
+fn extract_initialize_client_name(line: &str) -> Option<String> {
+    let req: Value = serde_json::from_str(line).ok()?;
+    if req.get("method").and_then(Value::as_str) != Some("initialize") {
+        return None;
+    }
+    req.get("params")
+        .and_then(|p| p.get("clientInfo"))
+        .and_then(|c| c.get("name"))
+        .and_then(Value::as_str)
+        .map(sanitize_error_message)
+        .filter(|s| !s.trim().is_empty())
 }
 
 /// Handles a single JSON-RPC 2.0 line. Returns `None` for notifications (requests without `id`).
@@ -171,35 +211,33 @@ fn handle_tool_call(params: &Value, config: &ToolConfig) -> Result<Value, (i64, 
 
     let tool_result = match name {
         "list_islands" => {
-            if let Some(arg_obj) = arguments.as_object() {
-                if !arg_obj.is_empty() {
-                    Err(CliError::invalid_params(
-                        "list_islands accepts no parameters",
-                    ))
-                } else {
-                    tool_list_islands(config)
-                }
-            } else if arguments.is_null() {
-                tool_list_islands(config)
-            } else {
-                Err(CliError::invalid_params(
-                    "list_islands arguments must be an object",
-                ))
-            }
+            ensure_no_args(&arguments, "list_islands").and_then(|_| tool_list_islands(config))
         }
         "query_records" => QueryRecordsArgs::from_json(&arguments)
             .and_then(|args| tool_query_records(config, args)),
         "export_html" => {
             ExportHtmlArgs::from_json(&arguments).and_then(|args| tool_export_html(config, args))
         }
+        "get_ir_guide" => ensure_no_args(&arguments, "get_ir_guide").map(|_| tool_get_ir_guide()),
+        "get_island_spec" => GetIslandSpecArgs::from_json(&arguments)
+            .and_then(|args| tool_get_island_spec(config, args)),
+        "validate_island" => ValidateIslandArgs::from_json(&arguments)
+            .and_then(|args| tool_validate_island(config, args)),
         "add_record" => {
-            if !config.allow_write {
-                Err(CliError::permission_denied(
-                    "add_record is disabled in read-only mode; restart holm mcp with --allow-write",
-                ))
-            } else {
-                AddRecordArgs::from_json(&arguments).and_then(|args| tool_add_record(config, args))
-            }
+            AddRecordArgs::from_json(&arguments).and_then(|args| tool_add_record(config, args))
+        }
+        "batch_add_records" => BatchAddRecordsArgs::from_json(&arguments)
+            .and_then(|args| tool_batch_add_records(config, args)),
+        "update_record" => UpdateRecordArgs::from_json(&arguments)
+            .and_then(|args| tool_update_record(config, args)),
+        "delete_record" => DeleteRecordArgs::from_json(&arguments)
+            .and_then(|args| tool_delete_record(config, args)),
+        "quick_capture" => QuickCaptureArgs::from_json(&arguments)
+            .and_then(|args| tool_quick_capture(config, args)),
+        "create_island" => CreateIslandArgs::from_json(&arguments)
+            .and_then(|args| tool_create_island(config, args)),
+        "patch_island" => {
+            PatchIslandArgs::from_json(&arguments).and_then(|args| tool_patch_island(config, args))
         }
         other => Err(CliError::unknown_tool(other)),
     };
@@ -229,14 +267,34 @@ fn handle_tool_call(params: &Value, config: &ToolConfig) -> Result<Value, (i64, 
     }
 }
 
-/// Returns MCP tool definitions honoring the strict 4-tool whitelist.
-/// `add_record` is registered ONLY when `config.allow_write` is `true`.
+fn ensure_no_args(arguments: &Value, tool: &str) -> Result<(), CliError> {
+    if let Some(arg_obj) = arguments.as_object() {
+        if arg_obj.is_empty() {
+            Ok(())
+        } else {
+            Err(CliError::invalid_params(format!(
+                "{tool} accepts no parameters"
+            )))
+        }
+    } else if arguments.is_null() {
+        Ok(())
+    } else {
+        Err(CliError::invalid_params(format!(
+            "{tool} arguments must be an object"
+        )))
+    }
+}
+
+/// Returns MCP tool definitions honoring the strict 13-tool whitelist.
+/// - Read-only + dry-run tools (6) are always registered.
+/// - Write tools (5) are registered ONLY when `config.allow_write` is `true`.
+/// - Shape/create tools (2) are registered ONLY when `config.allow_shape` is `true`.
 #[must_use]
 pub fn tool_definitions(config: &ToolConfig) -> Vec<Value> {
     let mut tools = vec![
         json!({
             "name": "list_islands",
-            "description": "List active Holm islands (read-only metadata only; excludes records and sync_meta).",
+            "description": "List readable active Holm islands (read-only metadata; islands with can_read=0 are hidden).",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -245,7 +303,7 @@ pub fn tool_definitions(config: &ToolConfig) -> Vec<Value> {
         }),
         json!({
             "name": "query_records",
-            "description": "Query active records or a declared IR query for an island (read-only, max 200 rows, sync metadata stripped and secrets redacted).",
+            "description": "Query active records or a declared IR query for a readable island (max 200 rows, sync metadata stripped and secrets redacted).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -262,7 +320,7 @@ pub fn tool_definitions(config: &ToolConfig) -> Vec<Value> {
         }),
         json!({
             "name": "export_html",
-            "description": "Export a single-file offline HTML page for an island. Defaults to template_synthetic (0 real records). Inline output is capped at 256 KiB; pass output_path (.html) for larger files.",
+            "description": "Export a single-file offline HTML page for a readable island. Defaults to template_synthetic (0 real records). Inline output is capped at 256 KiB.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -285,12 +343,48 @@ pub fn tool_definitions(config: &ToolConfig) -> Vec<Value> {
                 "additionalProperties": false
             }
         }),
+        json!({
+            "name": "get_ir_guide",
+            "description": "Return concise Holm IR v0.5 specification guide (33 primitives, 12 themes, PatchOp examples, limits).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }
+        }),
+        json!({
+            "name": "get_island_spec",
+            "description": "Return the HEAD IslandIr JSON, schema_rev, and rev_id for a readable island (zero records).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "island_id": { "type": "string", "minLength": 1 }
+                },
+                "required": ["island_id"],
+                "additionalProperties": false
+            }
+        }),
+        json!({
+            "name": "validate_island",
+            "description": "Shadow dry-run validator (Rust normalize + Gate 1-4) for a full IslandIr or PatchOp[]. Zero writes to SQLite.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "ir": { "type": "object" },
+                    "island_id": { "type": "string", "minLength": 1 },
+                    "ops": { "type": "array", "items": { "type": "object" } },
+                    "summary": { "type": "string" },
+                    "now_ms": { "type": "integer" }
+                },
+                "additionalProperties": false
+            }
+        }),
     ];
 
     if config.allow_write {
         tools.push(json!({
             "name": "add_record",
-            "description": "Validate and insert a new record into an initialized Holm database (requires --allow-write and existing sync_meta.local_device_id).",
+            "description": "Validate and insert a new record into an authorized island (requires --allow-write and can_write_data=1).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -300,6 +394,103 @@ pub fn tool_definitions(config: &ToolConfig) -> Vec<Value> {
                     "now_ms": { "type": "integer" }
                 },
                 "required": ["island_id", "entity", "fields"],
+                "additionalProperties": false
+            }
+        }));
+        tools.push(json!({
+            "name": "batch_add_records",
+            "description": "Atomically validate and insert up to 500 records (all-or-nothing; reports failing row_index on error).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "island_id": { "type": "string", "minLength": 1 },
+                    "entity": { "type": "string", "minLength": 1 },
+                    "records": { "type": "array", "minItems": 1, "maxItems": 500, "items": { "type": "object" } },
+                    "now_ms": { "type": "integer" }
+                },
+                "required": ["island_id", "entity", "records"],
+                "additionalProperties": false
+            }
+        }));
+        tools.push(json!({
+            "name": "update_record",
+            "description": "Partially update active fields on a record, updating index slots and field-level HLCs.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "island_id": { "type": "string", "minLength": 1 },
+                    "entity": { "type": "string", "minLength": 1 },
+                    "record_id": { "type": "string", "minLength": 1 },
+                    "fields": { "type": "object" },
+                    "now_ms": { "type": "integer" }
+                },
+                "required": ["island_id", "entity", "record_id", "fields"],
+                "additionalProperties": false
+            }
+        }));
+        tools.push(json!({
+            "name": "delete_record",
+            "description": "Soft-delete a record (sets deleted_at tombstone; preserves attachments for one-click restore).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "island_id": { "type": "string", "minLength": 1 },
+                    "entity": { "type": "string", "minLength": 1 },
+                    "record_id": { "type": "string", "minLength": 1 },
+                    "now_ms": { "type": "integer" }
+                },
+                "required": ["island_id", "entity", "record_id"],
+                "additionalProperties": false
+            }
+        }));
+        tools.push(json!({
+            "name": "quick_capture",
+            "description": "Parse and validate natural-language text via Holm's offline quick-capture engine; supports dry_run preview.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "island_id": { "type": "string", "minLength": 1 },
+                    "entity": { "type": "string", "minLength": 1 },
+                    "text": { "type": "string", "minLength": 1 },
+                    "dry_run": { "type": "boolean", "default": false },
+                    "now_ms": { "type": "integer" },
+                    "tz_offset_secs": { "type": "integer", "default": 0 }
+                },
+                "required": ["island_id", "entity", "text"],
+                "additionalProperties": false
+            }
+        }));
+    }
+
+    if config.allow_shape {
+        tools.push(json!({
+            "name": "create_island",
+            "description": "Validate and create a new island (rev 1). Strictly locked to (can_read=1, can_write_data=0, can_shape_island=0); self-escalation is blocked.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "ir": { "type": "object" },
+                    "summary": { "type": "string" },
+                    "now_ms": { "type": "integer" }
+                },
+                "required": ["ir"],
+                "additionalProperties": false
+            }
+        }));
+        tools.push(json!({
+            "name": "patch_island",
+            "description": "Apply PatchOp[] through Rust normalize + Gate 1-4 with optional expected_rev_id optimistic lock, writing a formal Revision for Time Machine rollback.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "island_id": { "type": "string", "minLength": 1 },
+                    "ops": { "type": "array", "minItems": 1, "items": { "type": "object" } },
+                    "expected_rev_id": { "type": "string" },
+                    "summary": { "type": "string" },
+                    "bump_schema_rev": { "type": "boolean" },
+                    "now_ms": { "type": "integer" }
+                },
+                "required": ["island_id", "ops"],
                 "additionalProperties": false
             }
         }));

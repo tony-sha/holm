@@ -274,7 +274,11 @@ fn add_record_enforces_allow_write_local_device_id_validation_and_index_slots() 
     let missing_cfg = ToolConfig {
         db_path: dir.path().join("does-not-exist.sqlite"),
         allow_write: true,
+        allow_shape: false,
         allow_archive_export: false,
+        audit_db: false,
+        emit_stderr_audit: true,
+        client_name: "test".to_string(),
     };
     let err = tool_add_record(
         &missing_cfg,
@@ -298,7 +302,11 @@ fn add_record_enforces_allow_write_local_device_id_validation_and_index_slots() 
     let empty_cfg = ToolConfig {
         db_path: empty_db,
         allow_write: true,
+        allow_shape: false,
         allow_archive_export: false,
+        audit_db: false,
+        emit_stderr_audit: true,
+        client_name: "test".to_string(),
     };
     let err = tool_add_record(
         &empty_cfg,
@@ -322,7 +330,11 @@ fn add_record_enforces_allow_write_local_device_id_validation_and_index_slots() 
     let blank_cfg = ToolConfig {
         db_path: blank_db,
         allow_write: true,
+        allow_shape: false,
         allow_archive_export: false,
+        audit_db: false,
+        emit_stderr_audit: true,
+        client_name: "test".to_string(),
     };
     let err = tool_add_record(
         &blank_cfg,
@@ -336,11 +348,22 @@ fn add_record_enforces_allow_write_local_device_id_validation_and_index_slots() 
     .expect_err("must reject blank DB");
     assert_eq!(err.code, "UNINITIALIZED_DATABASE");
 
+    // Grant per-island write permission for valid write tests (P0-4 least-privilege default is 0).
+    {
+        let st = HolmStorage::open(&db_path).expect("open to grant write");
+        st.set_mcp_island_permission("vault_notes", true, true, false, 1_766_200_000_000, None)
+            .expect("grant write");
+    }
+
     // 5. Validation failures never echo sensitive field values
     let rw_config = ToolConfig {
         db_path: db_path.clone(),
         allow_write: true,
+        allow_shape: false,
         allow_archive_export: false,
+        audit_db: false,
+        emit_stderr_audit: true,
+        client_name: "test".to_string(),
     };
     let err = tool_add_record(
         &rw_config,
@@ -422,6 +445,11 @@ fn add_record_enforces_allow_write_local_device_id_validation_and_index_slots() 
 fn concurrent_wal_writes_and_reads_never_hit_sqlite_busy() {
     let dir = TempDir::new("wal-concurrent");
     let (db_path, ir) = create_custom_ir_db(dir.path(), sensitive_island_ir());
+    {
+        let st = HolmStorage::open(&db_path).expect("open to grant write");
+        st.set_mcp_island_permission("vault_notes", true, true, false, 1_766_200_000_000, None)
+            .expect("grant write");
+    }
 
     let writer_db = db_path.clone();
     let binding = ir_entity_binding(&ir, "note");
@@ -450,7 +478,11 @@ fn concurrent_wal_writes_and_reads_never_hit_sqlite_busy() {
         let cfg = ToolConfig {
             db_path: cli_db,
             allow_write: true,
+            allow_shape: false,
             allow_archive_export: false,
+            audit_db: false,
+            emit_stderr_audit: true,
+            client_name: "test".to_string(),
         };
         for i in 0..15_i64 {
             tool_add_record(
@@ -554,7 +586,11 @@ fn export_html_enforces_template_default_payload_limit_and_safe_output_path() {
     let archive_cfg = ToolConfig {
         db_path: db_path.clone(),
         allow_write: false,
+        allow_shape: false,
         allow_archive_export: true,
+        audit_db: false,
+        emit_stderr_audit: true,
+        client_name: "test".to_string(),
     };
     let archived = tool_export_html(
         &archive_cfg,
@@ -774,7 +810,14 @@ fn mcp_stdio_subprocess_enforces_stdout_purity_whitelist_and_roundtrip() {
         .collect();
     assert_eq!(
         ro_tools,
-        vec!["list_islands", "query_records", "export_html"]
+        vec![
+            "list_islands",
+            "query_records",
+            "export_html",
+            "get_ir_guide",
+            "get_island_spec",
+            "validate_island",
+        ]
     );
 
     // add_record rejected in read-only mode
@@ -815,13 +858,26 @@ fn mcp_stdio_subprocess_enforces_stdout_purity_whitelist_and_roundtrip() {
     assert_eq!(ro_lines[6]["id"], 6);
     assert_eq!(ro_lines[6]["result"], json!({}));
 
-    // --- Pass 2: --allow-write mode exposes exactly 4 whitelisted tools ---
+    // --- Pass 2: --allow-write --allow-shape mode exposes exactly 13 whitelisted tools ---
+    {
+        let st = HolmStorage::open(&db_path).expect("open to grant write");
+        st.set_mcp_island_permission(
+            "caffeine_tracker",
+            true,
+            true,
+            false,
+            1_766_200_000_000,
+            None,
+        )
+        .expect("grant write");
+    }
     let mut rw_child = Command::new(bin)
         .args([
             "mcp",
             "--db",
             db_path.to_str().expect("utf8"),
             "--allow-write",
+            "--allow-shape",
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -883,7 +939,7 @@ fn mcp_stdio_subprocess_enforces_stdout_purity_whitelist_and_roundtrip() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(rw_tools.len(), 4);
+    assert_eq!(rw_tools.len(), 13);
     for expected in ALLOWED_TOOLS {
         assert!(rw_tools.contains(expected));
     }

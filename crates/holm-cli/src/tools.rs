@@ -4,29 +4,59 @@ use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use holm_agent_bridge::{
+    auto_repair_candidate_ir, normalize_value, AppliedRepair, NormalizeContext,
+};
 use holm_html::{export_island_html, HtmlExportMode, HtmlExportOptions, HtmlLocale};
-use holm_ir::{HolmValue, IslandIr};
+use holm_ir::{
+    apply_patch_bundle, HolmValue, IslandIr, PatchBundle, PatchDiagnostic, PatchOp, IR_VERSION_V0_5,
+};
+use holm_runtime::quick_capture::{parse_quick_capture, validate_quick_capture_draft};
 use holm_runtime::value::{
     coerce_and_validate_field, holm_to_storage_json, ir_entity_binding, json_to_holm,
 };
 use holm_runtime::{evaluate_queries, EvalClock};
-use holm_storage::{HolmStorage, RecordFilter};
+use holm_storage::{HolmStorage, RecordFilter, StorageError};
+use holm_validator::{validate_candidate, DiagnosticError};
 use serde_json::{json, Map, Value};
 
+use crate::audit::{action_kind, record_audit, status, AuditEvent};
 use crate::error::CliError;
+use crate::permissions::{
+    check_read_permission, check_shape_permission, check_write_permission, is_island_readable,
+    lock_new_island_permissions,
+};
 use crate::redact::{redact_and_strip_row, MAX_INLINE_BYTES};
 
 /// Default row limit for `query_records`.
 pub const DEFAULT_QUERY_LIMIT: usize = 50;
 /// Hard upper bound for `query_records` `limit`.
 pub const MAX_QUERY_LIMIT: usize = 200;
+/// Hard upper bound for `batch_add_records` per atomic transaction (Design v2 §3.1).
+pub const MAX_BATCH_RECORDS: usize = 500;
+/// Default client identifier when none is provided via CLI flag or MCP `initialize`.
+pub const DEFAULT_CLIENT_NAME: &str = "holm-mcp";
 
-/// Runtime configuration controlling read/write and privacy boundaries.
+/// Permission request fields ignored during `create_island` to block self-escalation (P0-4).
+const IGNORED_PERMISSION_KEYS: &[&str] = &[
+    "permissions",
+    "can_read",
+    "can_write_data",
+    "can_shape_island",
+    "write_data",
+    "shape_island",
+];
+
+/// Runtime configuration controlling read/write, shaping, audit, and privacy boundaries.
 #[derive(Debug, Clone)]
 pub struct ToolConfig {
     pub db_path: PathBuf,
     pub allow_write: bool,
+    pub allow_shape: bool,
     pub allow_archive_export: bool,
+    pub audit_db: bool,
+    pub emit_stderr_audit: bool,
+    pub client_name: String,
 }
 
 impl ToolConfig {
@@ -35,12 +65,26 @@ impl ToolConfig {
         Self {
             db_path,
             allow_write: false,
+            allow_shape: false,
             allow_archive_export: false,
+            audit_db: false,
+            emit_stderr_audit: true,
+            client_name: DEFAULT_CLIENT_NAME.to_string(),
         }
+    }
+
+    #[must_use]
+    pub fn with_client_name(mut self, client_name: impl Into<String>) -> Self {
+        let raw = client_name.into();
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            self.client_name = trimmed.to_string();
+        }
+        self
     }
 }
 
-/// Resolves the database path using Design v2 §6.1 precedence:
+/// Resolves the database path using Design v2 precedence:
 /// 1. explicit `--db <path>`
 /// 2. `HOLM_DB_PATH` environment variable
 /// 3. platform default (`~/Library/Application Support/Holm/holm.sqlite` on macOS)
@@ -104,6 +148,12 @@ fn open_read_only_checked(db_path: &Path) -> Result<HolmStorage, CliError> {
     })
 }
 
+fn open_rw_checked(db_path: &Path) -> Result<HolmStorage, CliError> {
+    ensure_initialized_db_for_write(db_path)?;
+    HolmStorage::open(db_path)
+        .map_err(|err| CliError::storage(format!("Failed to open database for writing: {err}")))
+}
+
 /// Guards against CLI `device_id` split-brain with `HolmApp` Keychain `device_id`:
 /// refuses to write to a missing database or one lacking `sync_meta.local_device_id`.
 pub fn ensure_initialized_db_for_write(db_path: &Path) -> Result<(), CliError> {
@@ -135,7 +185,66 @@ pub fn ensure_initialized_db_for_write(db_path: &Path) -> Result<(), CliError> {
     }
 }
 
+/// Helper to emit audit events concisely.
+#[allow(clippy::too_many_arguments)]
+fn log_audit(
+    config: &ToolConfig,
+    storage: Option<&HolmStorage>,
+    tool_name: &str,
+    island_id: Option<&str>,
+    target_id: Option<&str>,
+    kind: &str,
+    before_rev_id: Option<&str>,
+    after_rev_id: Option<&str>,
+    st: &str,
+    summary: &str,
+    error_code: Option<&str>,
+) {
+    let event = AuditEvent {
+        ts_ms: current_unix_ms(),
+        client_name: &config.client_name,
+        tool_name,
+        island_id,
+        target_id,
+        action_kind: kind,
+        before_rev_id,
+        after_rev_id,
+        status: st,
+        summary,
+        error_code,
+    };
+    record_audit(config, storage, &event);
+}
+
+fn storage_err_to_cli(err: StorageError) -> CliError {
+    match err {
+        StorageError::RecordNotFound {
+            island_id,
+            entity,
+            record_id,
+        } => CliError::not_found(
+            "RECORD_NOT_FOUND",
+            format!("Record '{record_id}' in entity '{entity}' of island '{island_id}' was not found or is already deleted"),
+        ),
+        StorageError::IslandNotFound(id) => {
+            CliError::not_found("ISLAND_NOT_FOUND", format!("Island '{id}' was not found"))
+        }
+        StorageError::IslandAlreadyExists(id) => {
+            CliError::new("ISLAND_ALREADY_EXISTS", format!("Island '{id}' already exists"))
+        }
+        StorageError::RevisionNotFound(id) => {
+            CliError::not_found("REVISION_NOT_FOUND", format!("Revision '{id}' was not found"))
+        }
+        other => CliError::storage(other),
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Tool 1: list_islands (read-only, hides can_read = 0 islands completely)
+// -----------------------------------------------------------------------------
+
 /// Implementation of `list_islands` (strictly read-only, zero records or `sync_meta`).
+/// Islands with `can_read = 0` are completely omitted (name, description, and record count hidden).
 pub fn tool_list_islands(config: &ToolConfig) -> Result<Value, CliError> {
     let storage = open_read_only_checked(&config.db_path)?;
     let rows = storage.list_islands().map_err(CliError::storage)?;
@@ -145,6 +254,9 @@ pub fn tool_list_islands(config: &ToolConfig) -> Result<Value, CliError> {
 
     let mut islands = Vec::with_capacity(rows.len());
     for row in rows {
+        if !is_island_readable(&storage, &row.island_id)? {
+            continue;
+        }
         let head = storage
             .get_head_revision(&row.island_id)
             .map_err(CliError::storage)?;
@@ -160,13 +272,32 @@ pub fn tool_list_islands(config: &ToolConfig) -> Result<Value, CliError> {
             "name": row.name,
             "description": ir.meta.description,
             "schema_rev": head.schema_rev,
+            "rev_id": head.rev_id,
             "record_count": record_count,
             "updated_at": row.updated_at,
         }));
     }
 
+    log_audit(
+        config,
+        None,
+        "list_islands",
+        None,
+        None,
+        action_kind::READ,
+        None,
+        None,
+        status::OK,
+        &format!("listed {} readable islands", islands.len()),
+        None,
+    );
+
     Ok(pack_truncated_list("islands", islands, Map::new()))
 }
+
+// -----------------------------------------------------------------------------
+// Tool 2: query_records (read-only, enforces can_read = 1, redacts secrets)
+// -----------------------------------------------------------------------------
 
 /// Arguments for `query_records`.
 #[derive(Debug, Clone)]
@@ -255,6 +386,23 @@ impl QueryRecordsArgs {
 /// Implementation of `query_records` (strictly read-only, strips internal sync metadata, redacts secrets).
 pub fn tool_query_records(config: &ToolConfig, args: QueryRecordsArgs) -> Result<Value, CliError> {
     let storage = open_read_only_checked(&config.db_path)?;
+    if let Err(err) = check_read_permission(&storage, &args.island_id) {
+        log_audit(
+            config,
+            None,
+            "query_records",
+            Some(&args.island_id),
+            None,
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "read denied (can_read=0)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
     if storage
         .get_island(&args.island_id)
         .map_err(CliError::storage)?
@@ -370,6 +518,23 @@ pub fn tool_query_records(config: &ToolConfig, args: QueryRecordsArgs) -> Result
         .take(args.limit)
         .collect();
 
+    log_audit(
+        config,
+        None,
+        "query_records",
+        Some(&args.island_id),
+        None,
+        action_kind::READ,
+        None,
+        None,
+        status::OK,
+        &format!(
+            "queried {source_kind}={source_name} returned={}",
+            page.len()
+        ),
+        None,
+    );
+
     let mut meta = Map::new();
     meta.insert("island_id".to_string(), Value::String(args.island_id));
     meta.insert(
@@ -393,166 +558,9 @@ fn row_matches_filter(row: &Map<String, Value>, lower_needle: &str) -> bool {
     })
 }
 
-/// Arguments for `add_record`.
-#[derive(Debug, Clone)]
-pub struct AddRecordArgs {
-    pub island_id: String,
-    pub entity: String,
-    pub fields: Map<String, Value>,
-    pub now_ms: Option<i64>,
-}
-
-impl AddRecordArgs {
-    pub fn from_json(args: &Value) -> Result<Self, CliError> {
-        let obj = expect_object(args, "add_record")?;
-        reject_unknown_keys(obj, &["island_id", "entity", "fields", "now_ms"])?;
-
-        let island_id = require_non_empty_string(obj, "island_id")?;
-        let entity = require_non_empty_string(obj, "entity")?;
-        let fields = match obj.get("fields") {
-            Some(Value::Object(map)) => map.clone(),
-            _ => {
-                return Err(CliError::invalid_params(
-                    "'fields' must be a JSON object mapping field names to values",
-                ));
-            }
-        };
-        let now_ms = optional_i64(obj, "now_ms")?;
-
-        Ok(Self {
-            island_id,
-            entity,
-            fields,
-            now_ms,
-        })
-    }
-}
-
-/// Implementation of `add_record`: requires `--allow-write`, checks `local_device_id`,
-/// validates fields through `holm-runtime`, projects index slots via `ir_entity_binding`,
-/// and atomically writes `records` + `oplog`.
-pub fn tool_add_record(config: &ToolConfig, args: AddRecordArgs) -> Result<Value, CliError> {
-    if !config.allow_write {
-        return Err(CliError::permission_denied(
-            "add_record is disabled in read-only mode; restart with --allow-write to permit record creation",
-        ));
-    }
-
-    ensure_initialized_db_for_write(&config.db_path)?;
-
-    let storage = HolmStorage::open(&config.db_path)
-        .map_err(|err| CliError::storage(format!("Failed to open database for writing: {err}")))?;
-
-    if storage
-        .get_island(&args.island_id)
-        .map_err(CliError::storage)?
-        .is_none()
-    {
-        return Err(CliError::not_found(
-            "ISLAND_NOT_FOUND",
-            format!("Island '{}' was not found", args.island_id),
-        ));
-    }
-
-    let head = storage
-        .get_head_revision(&args.island_id)
-        .map_err(CliError::storage)?;
-    let ir: IslandIr = serde_json::from_str(&head.ir_json).map_err(|err| {
-        CliError::internal(format!(
-            "Failed to parse head IR for island '{}': {err}",
-            args.island_id
-        ))
-    })?;
-
-    let entity_spec = ir.schema.entities.get(&args.entity).ok_or_else(|| {
-        CliError::not_found(
-            "ENTITY_NOT_FOUND",
-            format!(
-                "Entity '{}' does not exist in island '{}'",
-                args.entity, args.island_id
-            ),
-        )
-    })?;
-
-    // Reject unknown fields so callers cannot bypass schema validation.
-    for key in args.fields.keys() {
-        if !entity_spec.fields.contains_key(key) {
-            let allowed: Vec<&str> = entity_spec.fields.keys().map(String::as_str).collect();
-            return Err(CliError::validation_failed(format!(
-                "Unknown field '{key}' for entity '{}'; allowed fields: {}",
-                args.entity,
-                allowed.join(", ")
-            )));
-        }
-    }
-
-    let mut validated_payload: BTreeMap<String, Value> = BTreeMap::new();
-    for (field_name, field_spec) in &entity_spec.fields {
-        let raw_opt = args.fields.get(field_name);
-        if raw_opt.is_none() && field_spec.deprecated_at.is_some() {
-            continue;
-        }
-        let holm_input = match raw_opt {
-            Some(raw) => json_to_holm(raw, &args.entity, field_name, Some(field_spec.field_type))
-                .map_err(|err| {
-                CliError::validation_failed(format!(
-                    "Field '{field_name}' failed type conversion: {}",
-                    err_without_value(&err)
-                ))
-            })?,
-            None => HolmValue::Null,
-        };
-        let validated = coerce_and_validate_field(&args.entity, field_name, field_spec, holm_input)
-            .map_err(|err| {
-                CliError::validation_failed(format!(
-                    "Field '{field_name}' failed validation: {}",
-                    err_without_value(&err)
-                ))
-            })?;
-        if !validated.is_null() {
-            let json_val = holm_to_storage_json(&validated).map_err(|err| {
-                CliError::validation_failed(format!(
-                    "Field '{field_name}' failed serialization: {}",
-                    err_without_value(&err)
-                ))
-            })?;
-            validated_payload.insert(field_name.clone(), json_val);
-        }
-    }
-
-    // Explicitly project index slots via ir_entity_binding so pushdown queries never miss CLI records.
-    let binding = ir_entity_binding(&ir, &args.entity);
-    let now_ms = args.now_ms.unwrap_or_else(current_unix_ms);
-
-    let stored = storage
-        .insert_record(
-            &args.island_id,
-            &args.entity,
-            head.schema_rev,
-            validated_payload,
-            &binding,
-            now_ms,
-        )
-        .map_err(CliError::storage)?;
-
-    Ok(json!({
-        "record_id": stored.record_id,
-        "island_id": stored.island_id,
-        "entity": stored.entity,
-        "schema_rev": stored.schema_rev,
-        "created_at": stored.created_at,
-        "indexed_slots": {
-            "text_1": stored.idx_text_1.is_some(),
-            "num_1": stored.idx_num_1.is_some(),
-            "ts_1": stored.idx_ts_1.is_some(),
-        }
-    }))
-}
-
-fn err_without_value(err: &holm_runtime::RuntimeError) -> String {
-    // holm-runtime error Display strings describe entity/field/type/constraint without echoing raw values.
-    err.to_string()
-}
+// -----------------------------------------------------------------------------
+// Tool 3: export_html (read-only, enforces can_read = 1 & archive flag)
+// -----------------------------------------------------------------------------
 
 /// Arguments for `export_html`.
 #[derive(Debug, Clone)]
@@ -632,17 +640,48 @@ impl ExportHtmlArgs {
     }
 }
 
-/// Implementation of `export_html`: strictly read-only, defaults to `TemplateSynthetic`,
-/// returns `PAYLOAD_TOO_LARGE` when inline HTML exceeds 256 KiB, and enforces canonicalized
-/// no-symlink `.html` writes for `output_path`.
+/// Implementation of `export_html`: strictly read-only, enforces `can_read = 1`, defaults to
+/// `TemplateSynthetic`, returns `PAYLOAD_TOO_LARGE` when inline HTML exceeds 256 KiB, and
+/// enforces canonicalized no-symlink `.html` writes for `output_path`.
 pub fn tool_export_html(config: &ToolConfig, args: ExportHtmlArgs) -> Result<Value, CliError> {
     if args.mode == HtmlExportMode::FullArchive && !config.allow_archive_export {
-        return Err(CliError::permission_denied(
+        let err = CliError::permission_denied(
             "full_archive export is disabled; restart with --allow-archive-export to export real records",
-        ));
+        );
+        log_audit(
+            config,
+            None,
+            "export_html",
+            Some(&args.island_id),
+            None,
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "full_archive export denied",
+            Some(err.code),
+        );
+        return Err(err);
     }
 
     let storage = open_read_only_checked(&config.db_path)?;
+    if let Err(err) = check_read_permission(&storage, &args.island_id) {
+        log_audit(
+            config,
+            None,
+            "export_html",
+            Some(&args.island_id),
+            None,
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "read denied (can_read=0)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
     if storage
         .get_island(&args.island_id)
         .map_err(CliError::storage)?
@@ -671,6 +710,19 @@ pub fn tool_export_html(config: &ToolConfig, args: ExportHtmlArgs) -> Result<Val
 
     if let Some(ref raw_output_path) = args.output_path {
         let canonical_target = safe_write_html_file(raw_output_path, &exported.html_content)?;
+        log_audit(
+            config,
+            None,
+            "export_html",
+            Some(&args.island_id),
+            None,
+            action_kind::READ,
+            None,
+            None,
+            status::OK,
+            &format!("exported mode={mode_str} bytes={}", exported.byte_len),
+            None,
+        );
         return Ok(json!({
             "island_id": args.island_id,
             "mode": mode_str,
@@ -687,6 +739,20 @@ pub fn tool_export_html(config: &ToolConfig, args: ExportHtmlArgs) -> Result<Val
         return Err(CliError::payload_too_large(byte_len, MAX_INLINE_BYTES));
     }
 
+    log_audit(
+        config,
+        None,
+        "export_html",
+        Some(&args.island_id),
+        None,
+        action_kind::READ,
+        None,
+        None,
+        status::OK,
+        &format!("exported inline mode={mode_str} bytes={byte_len}"),
+        None,
+    );
+
     Ok(json!({
         "island_id": args.island_id,
         "mode": mode_str,
@@ -696,6 +762,1934 @@ pub fn tool_export_html(config: &ToolConfig, args: ExportHtmlArgs) -> Result<Val
         "included_record_count": exported.included_record_count,
         "html_content": exported.html_content,
     }))
+}
+
+// -----------------------------------------------------------------------------
+// Tool 4: add_record (requires --allow-write + can_write_data = 1)
+// -----------------------------------------------------------------------------
+
+/// Arguments for `add_record`.
+#[derive(Debug, Clone)]
+pub struct AddRecordArgs {
+    pub island_id: String,
+    pub entity: String,
+    pub fields: Map<String, Value>,
+    pub now_ms: Option<i64>,
+}
+
+impl AddRecordArgs {
+    pub fn from_json(args: &Value) -> Result<Self, CliError> {
+        let obj = expect_object(args, "add_record")?;
+        reject_unknown_keys(obj, &["island_id", "entity", "fields", "now_ms"])?;
+
+        let island_id = require_non_empty_string(obj, "island_id")?;
+        let entity = require_non_empty_string(obj, "entity")?;
+        let fields = match obj.get("fields") {
+            Some(Value::Object(map)) => map.clone(),
+            _ => {
+                return Err(CliError::invalid_params(
+                    "'fields' must be a JSON object mapping field names to values",
+                ));
+            }
+        };
+        let now_ms = optional_i64(obj, "now_ms")?;
+
+        Ok(Self {
+            island_id,
+            entity,
+            fields,
+            now_ms,
+        })
+    }
+}
+
+/// Implementation of `add_record`: requires `--allow-write`, checks `local_device_id`,
+/// checks `can_write_data = 1`, validates fields through `holm-runtime`, projects index slots
+/// via `ir_entity_binding`, and atomically writes `records` + `oplog` + audit log.
+pub fn tool_add_record(config: &ToolConfig, args: AddRecordArgs) -> Result<Value, CliError> {
+    if !config.allow_write {
+        let err = CliError::permission_denied(
+            "add_record is disabled in read-only mode; restart with --allow-write to permit record creation",
+        );
+        log_audit(
+            config,
+            None,
+            "add_record",
+            Some(&args.island_id),
+            None,
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "write disabled (--allow-write missing)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let storage = open_rw_checked(&config.db_path)?;
+    if let Err(err) = check_write_permission(config, &storage, &args.island_id) {
+        log_audit(
+            config,
+            Some(&storage),
+            "add_record",
+            Some(&args.island_id),
+            None,
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "write denied (can_write_data=0)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let (head, ir) = load_island_head_ir(&storage, &args.island_id)?;
+    let entity_spec = ir.schema.entities.get(&args.entity).ok_or_else(|| {
+        CliError::not_found(
+            "ENTITY_NOT_FOUND",
+            format!(
+                "Entity '{}' does not exist in island '{}'",
+                args.entity, args.island_id
+            ),
+        )
+    })?;
+
+    let validated_payload = validate_full_record_payload(&args.entity, entity_spec, &args.fields)
+        .map_err(|(_field, err)| {
+        log_audit(
+            config,
+            Some(&storage),
+            "add_record",
+            Some(&args.island_id),
+            None,
+            action_kind::ERROR,
+            None,
+            None,
+            status::ERROR,
+            &format!("validation failed entity={}", args.entity),
+            Some(err.code),
+        );
+        err
+    })?;
+
+    let binding = ir_entity_binding(&ir, &args.entity);
+    let now_ms = args.now_ms.unwrap_or_else(current_unix_ms);
+
+    let stored = storage
+        .insert_record(
+            &args.island_id,
+            &args.entity,
+            head.schema_rev,
+            validated_payload,
+            &binding,
+            now_ms,
+        )
+        .map_err(storage_err_to_cli)?;
+
+    log_audit(
+        config,
+        Some(&storage),
+        "add_record",
+        Some(&args.island_id),
+        Some(&stored.record_id),
+        action_kind::WRITE_DATA,
+        None,
+        None,
+        status::OK,
+        &format!("added record entity={}", args.entity),
+        None,
+    );
+
+    Ok(json!({
+        "record_id": stored.record_id,
+        "island_id": stored.island_id,
+        "entity": stored.entity,
+        "schema_rev": stored.schema_rev,
+        "created_at": stored.created_at,
+        "indexed_slots": {
+            "text_1": stored.idx_text_1.is_some(),
+            "num_1": stored.idx_num_1.is_some(),
+            "ts_1": stored.idx_ts_1.is_some(),
+        }
+    }))
+}
+
+// -----------------------------------------------------------------------------
+// Tool 5: get_ir_guide (no permission required, zero privacy static guide)
+// -----------------------------------------------------------------------------
+
+/// Returns a concise static Holm IR v0.5 specification guide (33 primitives, 12 themes, PatchOp).
+pub fn tool_get_ir_guide() -> Value {
+    json!({
+        "ir_version": IR_VERSION_V0_5,
+        "limits": {
+            "max_batch_records": MAX_BATCH_RECORDS,
+            "max_query_limit": MAX_QUERY_LIMIT,
+            "max_inline_bytes": MAX_INLINE_BYTES,
+        },
+        "permission_model": {
+            "default_new_island": {
+                "can_read": true,
+                "can_write_data": false,
+                "can_shape_island": false
+            },
+            "note": "External MCP clients can never self-grant write or shape permissions; enable them in Holm Settings -> External Assistants."
+        },
+        "themes": [
+            "native",
+            "editorial_paper",
+            "swiss_brutal",
+            "cyber_telemetry",
+            "bento_glass",
+            "eink_mono",
+            "washi_journal",
+            "retro_arcade",
+            "film_studio",
+            "botanical_zen",
+            "blueprint_arch",
+            "warm_clay"
+        ],
+        "primitives_count": 33,
+        "primitives": [
+            "page", "section", "v_stack", "h_stack", "metric_grid", "metric_card",
+            "chart", "list", "record_row", "empty_state", "text", "action_chips",
+            "chip_item", "button", "icon_button", "search_bar", "progress_bar",
+            "segmented_control", "form", "field_input",
+            "heatmap_grid", "live_timer", "timeline", "cover_shelf", "kanban_board",
+            "quadrant_board", "stamp_grid", "random_picker", "media_gallery",
+            "image_pinboard", "filmstrip", "compare_slider", "tactile_dial"
+        ],
+        "v050_primitives": {
+            "image_pinboard": "Spatial pin overlay on a base image (normalized x,y in [0,1], prefer {{item._id}})",
+            "filmstrip": "Horizontal chronological media filmstrip with caption and on_tap",
+            "compare_slider": "Before/after image comparison (single-record dual field or two-record picker)",
+            "tactile_dial": "Precision rotary/detent numeric dial bound to field or state_key (min < max, step > 0)"
+        },
+        "field_types": ["text", "number", "timestamp", "enum", "bool"],
+        "index_slots": ["text_1", "num_1", "ts_1"],
+        "patch_ops": [
+            "ui.insert_node", "ui.update_node", "ui.move_node", "ui.replace_node", "ui.remove_node",
+            "schema.add_entity", "schema.add_field", "schema.deprecate_field",
+            "state.upsert", "state.remove",
+            "query.upsert", "query.remove",
+            "action.upsert", "action.remove",
+            "meta.update"
+        ],
+        "patch_example": {
+            "op": "ui.update_node",
+            "view_id": "home",
+            "node_id": "main_chart",
+            "props_patch": { "chart_type": "pie" }
+        },
+        "theme_pack_schema": "holm.theme-pack/v1 (light + dark x 6 #RRGGBB colors, WCAG AA >= 4.5:1)"
+    })
+}
+
+// -----------------------------------------------------------------------------
+// Tool 6: get_island_spec (requires can_read = 1, zero records)
+// -----------------------------------------------------------------------------
+
+/// Arguments for `get_island_spec`.
+#[derive(Debug, Clone)]
+pub struct GetIslandSpecArgs {
+    pub island_id: String,
+}
+
+impl GetIslandSpecArgs {
+    pub fn from_json(args: &Value) -> Result<Self, CliError> {
+        let obj = expect_object(args, "get_island_spec")?;
+        reject_unknown_keys(obj, &["island_id"])?;
+        Ok(Self {
+            island_id: require_non_empty_string(obj, "island_id")?,
+        })
+    }
+}
+
+/// Returns HEAD `IslandIr` JSON, `schema_rev`, and `rev_id` with zero records and zero `sync_meta`.
+pub fn tool_get_island_spec(
+    config: &ToolConfig,
+    args: GetIslandSpecArgs,
+) -> Result<Value, CliError> {
+    let storage = open_read_only_checked(&config.db_path)?;
+    if let Err(err) = check_read_permission(&storage, &args.island_id) {
+        log_audit(
+            config,
+            None,
+            "get_island_spec",
+            Some(&args.island_id),
+            None,
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "read denied (can_read=0)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let (head, ir_value): (_, Value) = {
+        let row = storage
+            .get_island(&args.island_id)
+            .map_err(CliError::storage)?
+            .ok_or_else(|| {
+                CliError::not_found(
+                    "ISLAND_NOT_FOUND",
+                    format!("Island '{}' was not found", args.island_id),
+                )
+            })?;
+        let head = storage
+            .get_head_revision(&row.island_id)
+            .map_err(CliError::storage)?;
+        let ir_value: Value = serde_json::from_str(&head.ir_json).map_err(|err| {
+            CliError::internal(format!(
+                "Failed to parse head IR for island '{}': {err}",
+                args.island_id
+            ))
+        })?;
+        (head, ir_value)
+    };
+
+    log_audit(
+        config,
+        None,
+        "get_island_spec",
+        Some(&args.island_id),
+        None,
+        action_kind::READ,
+        None,
+        Some(&head.rev_id),
+        status::OK,
+        "read island spec",
+        None,
+    );
+
+    Ok(json!({
+        "island_id": head.island_id,
+        "rev_id": head.rev_id,
+        "schema_rev": head.schema_rev,
+        "summary": head.summary,
+        "ir": ir_value,
+    }))
+}
+
+// -----------------------------------------------------------------------------
+// Tool 7: validate_island (shadow dry-run, 0 DB writes)
+// -----------------------------------------------------------------------------
+
+/// Arguments for `validate_island`.
+#[derive(Debug, Clone)]
+pub struct ValidateIslandArgs {
+    pub ir: Option<Value>,
+    pub island_id: Option<String>,
+    pub ops: Option<Vec<Value>>,
+    pub summary: String,
+    pub now_ms: Option<i64>,
+}
+
+impl ValidateIslandArgs {
+    pub fn from_json(args: &Value) -> Result<Self, CliError> {
+        let obj = expect_object(args, "validate_island")?;
+        reject_unknown_keys(obj, &["ir", "island_id", "ops", "summary", "now_ms"])?;
+
+        let ir = match obj.get("ir") {
+            None | Some(Value::Null) => None,
+            Some(v @ Value::Object(_)) => Some(v.clone()),
+            Some(_) => {
+                return Err(CliError::invalid_params("'ir' must be a JSON object"));
+            }
+        };
+        let island_id = optional_non_empty_string(obj, "island_id")?;
+        let ops = match obj.get("ops") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(arr)) => Some(arr.clone()),
+            Some(_) => {
+                return Err(CliError::invalid_params(
+                    "'ops' must be a JSON array of PatchOp objects",
+                ));
+            }
+        };
+
+        if ir.is_some() && ops.is_some() {
+            return Err(CliError::invalid_params(
+                "Specify either 'ir' or ('island_id' + 'ops'), not both",
+            ));
+        }
+        if ir.is_none() && ops.is_none() {
+            return Err(CliError::invalid_params(
+                "Provide either 'ir' (full IslandIr) or 'island_id' + 'ops' (PatchOp[])",
+            ));
+        }
+        if ops.is_some() && island_id.is_none() {
+            return Err(CliError::invalid_params(
+                "'island_id' is required when validating 'ops'",
+            ));
+        }
+
+        let summary = optional_non_empty_string(obj, "summary")?
+            .unwrap_or_else(|| "dry-run validation".to_string());
+        let now_ms = optional_i64(obj, "now_ms")?;
+
+        Ok(Self {
+            ir,
+            island_id,
+            ops,
+            summary,
+            now_ms,
+        })
+    }
+}
+
+/// Shadow dry-run validation through `holm-agent-bridge` normalize + `holm-ir` patch + Gates 1–4.
+/// Strictly zero writes to SQLite.
+pub fn tool_validate_island(
+    config: &ToolConfig,
+    args: ValidateIslandArgs,
+) -> Result<Value, CliError> {
+    let now_ms = args.now_ms.unwrap_or_else(current_unix_ms);
+
+    if let Some(raw_ir) = args.ir {
+        let (mut ir, repairs) = normalize_and_parse_create_ir(raw_ir)?;
+        let auto_repairs = auto_repair_candidate_ir(None, &mut ir);
+        let all_repairs = format_repairs(&repairs, &auto_repairs);
+
+        // Optional read-only storage handle for Gate 3 shadow backup dry-run when DB exists.
+        let ro_storage = if config.db_path.exists() {
+            HolmStorage::open_read_only(&config.db_path).ok()
+        } else {
+            None
+        };
+        let report = validate_candidate(None, &ir, ro_storage.as_ref(), now_ms, 0);
+        let valid = report.is_valid();
+        let errors = format_validation_errors(&report.errors);
+
+        log_audit(
+            config,
+            None,
+            "validate_island",
+            Some(&ir.meta.island_id),
+            None,
+            action_kind::READ,
+            None,
+            None,
+            if valid { status::OK } else { status::ERROR },
+            &format!("dry_run create valid={valid} errors={}", errors.len()),
+            if valid {
+                None
+            } else {
+                Some("VALIDATION_FAILED")
+            },
+        );
+
+        return Ok(json!({
+            "valid": valid,
+            "mode": "create",
+            "island_id": ir.meta.island_id,
+            "repairs": all_repairs,
+            "errors": errors,
+        }));
+    }
+
+    // Patch validation path
+    let island_id = args
+        .island_id
+        .ok_or_else(|| CliError::invalid_params("'island_id' is required when validating 'ops'"))?;
+    let raw_ops = args.ops.unwrap_or_default();
+    let storage = open_read_only_checked(&config.db_path)?;
+    if let Err(err) = check_read_permission(&storage, &island_id) {
+        log_audit(
+            config,
+            None,
+            "validate_island",
+            Some(&island_id),
+            None,
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "read denied (can_read=0)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let (head, base_ir) = load_island_head_ir(&storage, &island_id)?;
+    let (bundle, norm_repairs) = match normalize_and_parse_patch(&base_ir, &args.summary, raw_ops) {
+        Ok(res) => res,
+        Err(err) => {
+            return Ok(json!({
+                "valid": false,
+                "mode": "patch",
+                "island_id": island_id,
+                "base_rev_id": head.rev_id,
+                "repairs": [],
+                "errors": [{
+                    "gate": 1,
+                    "code": err.code,
+                    "path": "ops",
+                    "hint": err.message,
+                }],
+            }));
+        }
+    };
+
+    let mut candidate = match apply_patch_bundle(&base_ir, &bundle) {
+        Ok(ir) => ir,
+        Err(diags) => {
+            let errors = format_patch_diagnostics(&diags);
+            return Ok(json!({
+                "valid": false,
+                "mode": "patch",
+                "island_id": island_id,
+                "base_rev_id": head.rev_id,
+                "repairs": format_repairs(&norm_repairs, &[]),
+                "errors": errors,
+            }));
+        }
+    };
+    let auto_repairs = auto_repair_candidate_ir(Some(&base_ir), &mut candidate);
+    let report = validate_candidate(Some(&base_ir), &candidate, Some(&storage), now_ms, 0);
+    let valid = report.is_valid();
+    let errors = format_validation_errors(&report.errors);
+
+    log_audit(
+        config,
+        None,
+        "validate_island",
+        Some(&island_id),
+        None,
+        action_kind::READ,
+        Some(&head.rev_id),
+        None,
+        if valid { status::OK } else { status::ERROR },
+        &format!("dry_run patch valid={valid} errors={}", errors.len()),
+        if valid {
+            None
+        } else {
+            Some("VALIDATION_FAILED")
+        },
+    );
+
+    Ok(json!({
+        "valid": valid,
+        "mode": "patch",
+        "island_id": island_id,
+        "base_rev_id": head.rev_id,
+        "repairs": format_repairs(&norm_repairs, &auto_repairs),
+        "errors": errors,
+    }))
+}
+
+// -----------------------------------------------------------------------------
+// Tool 8: create_island (requires --allow-shape, locks permissions to (1,0,0))
+// -----------------------------------------------------------------------------
+
+/// Arguments for `create_island`.
+#[derive(Debug, Clone)]
+pub struct CreateIslandArgs {
+    pub ir: Value,
+    pub summary: String,
+    pub now_ms: Option<i64>,
+    pub ignored_permission_requests: bool,
+}
+
+impl CreateIslandArgs {
+    pub fn from_json(args: &Value) -> Result<Self, CliError> {
+        let obj = expect_object(args, "create_island")?;
+        let mut allowed = vec!["ir", "summary", "now_ms"];
+        allowed.extend_from_slice(IGNORED_PERMISSION_KEYS);
+        reject_unknown_keys(obj, &allowed)?;
+
+        let ignored_permission_requests =
+            IGNORED_PERMISSION_KEYS.iter().any(|k| obj.contains_key(*k));
+
+        let ir = match obj.get("ir") {
+            Some(v @ Value::Object(_)) => v.clone(),
+            _ => {
+                return Err(CliError::invalid_params(
+                    "'ir' must be a JSON object representing an IslandIr",
+                ));
+            }
+        };
+        let summary = optional_non_empty_string(obj, "summary")?
+            .unwrap_or_else(|| "创建小岛（外部助手）".to_string());
+        let now_ms = optional_i64(obj, "now_ms")?;
+
+        Ok(Self {
+            ir,
+            summary,
+            now_ms,
+            ignored_permission_requests,
+        })
+    }
+}
+
+/// Validates and creates a new island at rev 1, strictly locking MCP permissions to
+/// `(can_read = true, can_write_data = false, can_shape_island = false)` (P0-4 anti-self-escalation).
+pub fn tool_create_island(config: &ToolConfig, args: CreateIslandArgs) -> Result<Value, CliError> {
+    if !config.allow_shape {
+        let err = CliError::permission_denied(
+            "create_island is disabled; restart holm mcp with --allow-shape",
+        );
+        log_audit(
+            config,
+            None,
+            "create_island",
+            None,
+            None,
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "create_island denied (--allow-shape missing)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let storage = open_rw_checked(&config.db_path)?;
+    let now_ms = args.now_ms.unwrap_or_else(current_unix_ms);
+
+    let (mut ir, norm_repairs) = match normalize_and_parse_create_ir(args.ir) {
+        Ok(res) => res,
+        Err(err) => {
+            log_audit(
+                config,
+                Some(&storage),
+                "create_island",
+                None,
+                None,
+                action_kind::ERROR,
+                None,
+                None,
+                status::ERROR,
+                "create_island parse/normalize failed",
+                Some(err.code),
+            );
+            return Err(err);
+        }
+    };
+    let auto_repairs = auto_repair_candidate_ir(None, &mut ir);
+
+    let report = validate_candidate(None, &ir, Some(&storage), now_ms, 0);
+    if !report.is_valid() {
+        let errors = format_validation_errors(&report.errors);
+        let err = CliError::validation_failed_with_details(
+            "Candidate island IR failed validation gates",
+            json!({ "errors": errors }),
+        );
+        log_audit(
+            config,
+            Some(&storage),
+            "create_island",
+            Some(&ir.meta.island_id),
+            None,
+            action_kind::ERROR,
+            None,
+            None,
+            status::ERROR,
+            "create_island failed validation gates",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let ir_json = serde_json::to_string(&ir).map_err(CliError::internal)?;
+    let rev = storage
+        .create_island(
+            &ir.meta.island_id,
+            &ir.meta.name,
+            &ir_json,
+            &args.summary,
+            now_ms,
+        )
+        .map_err(|err| {
+            let cli_err = storage_err_to_cli(err);
+            log_audit(
+                config,
+                Some(&storage),
+                "create_island",
+                Some(&ir.meta.island_id),
+                None,
+                action_kind::ERROR,
+                None,
+                None,
+                status::ERROR,
+                "create_island storage failed",
+                Some(cli_err.code),
+            );
+            cli_err
+        })?;
+
+    // P0-4 hard security invariant: unconditionally lock new island to (1, 0, 0).
+    lock_new_island_permissions(&storage, &ir.meta.island_id, now_ms)?;
+
+    log_audit(
+        config,
+        Some(&storage),
+        "create_island",
+        Some(&ir.meta.island_id),
+        Some(&rev.rev_id),
+        action_kind::CREATE_ISLAND,
+        None,
+        Some(&rev.rev_id),
+        status::OK,
+        &format!(
+            "created island locked_perms=(1,0,0) ignored_escalation={}",
+            args.ignored_permission_requests
+        ),
+        None,
+    );
+
+    Ok(json!({
+        "island_id": rev.island_id,
+        "name": ir.meta.name,
+        "rev_id": rev.rev_id,
+        "schema_rev": rev.schema_rev,
+        "permissions": {
+            "can_read": true,
+            "can_write_data": false,
+            "can_shape_island": false,
+        },
+        "ignored_permission_requests": args.ignored_permission_requests,
+        "permission_policy": "New islands created via MCP are locked to (can_read=1, can_write_data=0, can_shape_island=0). Grant write/shape access in Holm Settings -> External Assistants.",
+        "repairs": format_repairs(&norm_repairs, &auto_repairs),
+    }))
+}
+
+// -----------------------------------------------------------------------------
+// Tool 9: patch_island (requires --allow-shape + can_shape_island = 1)
+// -----------------------------------------------------------------------------
+
+/// Arguments for `patch_island`.
+#[derive(Debug, Clone)]
+pub struct PatchIslandArgs {
+    pub island_id: String,
+    pub ops: Vec<Value>,
+    pub expected_rev_id: Option<String>,
+    pub summary: String,
+    pub bump_schema_rev: Option<bool>,
+    pub now_ms: Option<i64>,
+}
+
+impl PatchIslandArgs {
+    pub fn from_json(args: &Value) -> Result<Self, CliError> {
+        let obj = expect_object(args, "patch_island")?;
+        reject_unknown_keys(
+            obj,
+            &[
+                "island_id",
+                "ops",
+                "expected_rev_id",
+                "summary",
+                "bump_schema_rev",
+                "now_ms",
+            ],
+        )?;
+
+        let island_id = require_non_empty_string(obj, "island_id")?;
+        let ops = match obj.get("ops") {
+            Some(Value::Array(arr)) if !arr.is_empty() => arr.clone(),
+            _ => {
+                return Err(CliError::invalid_params(
+                    "'ops' must be a non-empty JSON array of PatchOp objects",
+                ));
+            }
+        };
+        let expected_rev_id = optional_non_empty_string(obj, "expected_rev_id")?;
+        let summary = optional_non_empty_string(obj, "summary")?
+            .unwrap_or_else(|| "调整小岛结构（外部助手）".to_string());
+        let bump_schema_rev = match obj.get("bump_schema_rev") {
+            None | Some(Value::Null) => None,
+            Some(Value::Bool(b)) => Some(*b),
+            Some(_) => {
+                return Err(CliError::invalid_params(
+                    "'bump_schema_rev' must be a boolean",
+                ));
+            }
+        };
+        let now_ms = optional_i64(obj, "now_ms")?;
+
+        Ok(Self {
+            island_id,
+            ops,
+            expected_rev_id,
+            summary,
+            bump_schema_rev,
+            now_ms,
+        })
+    }
+}
+
+/// Applies normalized `PatchOp[]` with optimistic locking (`expected_rev_id`), Gates 1–4 +
+/// Shadow Dry-Run (including non-empty page guard), and commits a formal `RevisionRow`
+/// supporting Time Machine rollback.
+pub fn tool_patch_island(config: &ToolConfig, args: PatchIslandArgs) -> Result<Value, CliError> {
+    if !config.allow_shape {
+        let err = CliError::permission_denied(
+            "patch_island is disabled; restart holm mcp with --allow-shape",
+        );
+        log_audit(
+            config,
+            None,
+            "patch_island",
+            Some(&args.island_id),
+            None,
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "patch_island denied (--allow-shape missing)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let storage = open_rw_checked(&config.db_path)?;
+    if let Err(err) = check_shape_permission(config, &storage, &args.island_id) {
+        log_audit(
+            config,
+            Some(&storage),
+            "patch_island",
+            Some(&args.island_id),
+            None,
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "shape denied (can_shape_island=0)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let now_ms = args.now_ms.unwrap_or_else(current_unix_ms);
+    let (head, base_ir) = load_island_head_ir(&storage, &args.island_id)?;
+
+    if let Some(ref expected) = args.expected_rev_id {
+        if head.rev_id != *expected {
+            let err = CliError::revision_conflict(expected, &head.rev_id);
+            log_audit(
+                config,
+                Some(&storage),
+                "patch_island",
+                Some(&args.island_id),
+                None,
+                action_kind::ERROR,
+                Some(&head.rev_id),
+                None,
+                status::ERROR,
+                "optimistic lock conflict",
+                Some(err.code),
+            );
+            return Err(err);
+        }
+    }
+
+    let (bundle, norm_repairs) = match normalize_and_parse_patch(&base_ir, &args.summary, args.ops)
+    {
+        Ok(res) => res,
+        Err(err) => {
+            log_audit(
+                config,
+                Some(&storage),
+                "patch_island",
+                Some(&args.island_id),
+                None,
+                action_kind::ERROR,
+                Some(&head.rev_id),
+                None,
+                status::ERROR,
+                "patch parse/normalize failed",
+                Some(err.code),
+            );
+            return Err(err);
+        }
+    };
+
+    let mut candidate = match apply_patch_bundle(&base_ir, &bundle) {
+        Ok(ir) => ir,
+        Err(diags) => {
+            let errors = format_patch_diagnostics(&diags);
+            let err = CliError::validation_failed_with_details(
+                "Patch operations failed to apply cleanly",
+                json!({ "errors": errors }),
+            );
+            log_audit(
+                config,
+                Some(&storage),
+                "patch_island",
+                Some(&args.island_id),
+                None,
+                action_kind::ERROR,
+                Some(&head.rev_id),
+                None,
+                status::ERROR,
+                "patch apply failed",
+                Some(err.code),
+            );
+            return Err(err);
+        }
+    };
+
+    let auto_repairs = auto_repair_candidate_ir(Some(&base_ir), &mut candidate);
+    let report = validate_candidate(Some(&base_ir), &candidate, Some(&storage), now_ms, 0);
+    if !report.is_valid() {
+        let errors = format_validation_errors(&report.errors);
+        let err = CliError::validation_failed_with_details(
+            "Patched island failed validation gates",
+            json!({ "errors": errors }),
+        );
+        log_audit(
+            config,
+            Some(&storage),
+            "patch_island",
+            Some(&args.island_id),
+            None,
+            action_kind::ERROR,
+            Some(&head.rev_id),
+            None,
+            status::ERROR,
+            "patch failed validation gates",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let has_schema_op = bundle.ops.iter().any(|op| {
+        matches!(
+            op,
+            PatchOp::SchemaAddEntity { .. }
+                | PatchOp::SchemaAddField { .. }
+                | PatchOp::SchemaDeprecateField { .. }
+        )
+    });
+    let bump_schema_rev = args.bump_schema_rev.unwrap_or(has_schema_op);
+
+    let ir_json = serde_json::to_string(&candidate).map_err(CliError::internal)?;
+    let patch_json = serde_json::to_string(&bundle).map_err(CliError::internal)?;
+    let name_opt = if candidate.meta.name != base_ir.meta.name {
+        Some(candidate.meta.name.as_str())
+    } else {
+        None
+    };
+
+    let new_rev = storage
+        .commit_revision(
+            &args.island_id,
+            name_opt,
+            &ir_json,
+            Some(&patch_json),
+            &args.summary,
+            bump_schema_rev,
+            now_ms,
+        )
+        .map_err(storage_err_to_cli)?;
+
+    log_audit(
+        config,
+        Some(&storage),
+        "patch_island",
+        Some(&args.island_id),
+        Some(&new_rev.rev_id),
+        action_kind::SHAPE_ISLAND,
+        Some(&head.rev_id),
+        Some(&new_rev.rev_id),
+        status::OK,
+        &format!("patched island ops={}", bundle.ops.len()),
+        None,
+    );
+
+    Ok(json!({
+        "island_id": new_rev.island_id,
+        "before_rev_id": head.rev_id,
+        "after_rev_id": new_rev.rev_id,
+        "schema_rev": new_rev.schema_rev,
+        "summary": new_rev.summary,
+        "repairs": format_repairs(&norm_repairs, &auto_repairs),
+    }))
+}
+
+// -----------------------------------------------------------------------------
+// Tool 10: batch_add_records (max 500 atomic tx, requires --allow-write + can_write_data=1)
+// -----------------------------------------------------------------------------
+
+/// Arguments for `batch_add_records`.
+#[derive(Debug, Clone)]
+pub struct BatchAddRecordsArgs {
+    pub island_id: String,
+    pub entity: String,
+    pub records: Vec<Map<String, Value>>,
+    pub now_ms: Option<i64>,
+}
+
+impl BatchAddRecordsArgs {
+    pub fn from_json(args: &Value) -> Result<Self, CliError> {
+        let obj = expect_object(args, "batch_add_records")?;
+        reject_unknown_keys(obj, &["island_id", "entity", "records", "now_ms"])?;
+
+        let island_id = require_non_empty_string(obj, "island_id")?;
+        let entity = require_non_empty_string(obj, "entity")?;
+        let raw_records = match obj.get("records") {
+            Some(Value::Array(arr)) => arr,
+            _ => {
+                return Err(CliError::invalid_params(
+                    "'records' must be a JSON array of field objects",
+                ));
+            }
+        };
+        if raw_records.is_empty() {
+            return Err(CliError::invalid_params(
+                "'records' must contain at least 1 record",
+            ));
+        }
+
+        let mut records = Vec::with_capacity(raw_records.len());
+        for (idx, item) in raw_records.iter().enumerate() {
+            match item {
+                Value::Object(map) => records.push(map.clone()),
+                _ => {
+                    return Err(CliError::validation_failed_with_details(
+                        format!("Row {idx} must be a JSON object"),
+                        json!({ "row_index": idx }),
+                    ));
+                }
+            }
+        }
+        let now_ms = optional_i64(obj, "now_ms")?;
+
+        Ok(Self {
+            island_id,
+            entity,
+            records,
+            now_ms,
+        })
+    }
+}
+
+/// Atomically validates and inserts up to 500 records. If any single row fails validation,
+/// zero rows are written and the failing `row_index` is returned.
+pub fn tool_batch_add_records(
+    config: &ToolConfig,
+    args: BatchAddRecordsArgs,
+) -> Result<Value, CliError> {
+    if !config.allow_write {
+        let err = CliError::permission_denied(
+            "batch_add_records is disabled in read-only mode; restart with --allow-write",
+        );
+        log_audit(
+            config,
+            None,
+            "batch_add_records",
+            Some(&args.island_id),
+            None,
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "write disabled (--allow-write missing)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let storage = open_rw_checked(&config.db_path)?;
+    if let Err(err) = check_write_permission(config, &storage, &args.island_id) {
+        log_audit(
+            config,
+            Some(&storage),
+            "batch_add_records",
+            Some(&args.island_id),
+            None,
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "write denied (can_write_data=0)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    if args.records.len() > MAX_BATCH_RECORDS {
+        let err = CliError::batch_limit_exceeded(args.records.len(), MAX_BATCH_RECORDS);
+        log_audit(
+            config,
+            Some(&storage),
+            "batch_add_records",
+            Some(&args.island_id),
+            None,
+            action_kind::ERROR,
+            None,
+            None,
+            status::ERROR,
+            &format!("batch limit exceeded count={}", args.records.len()),
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let (head, ir) = load_island_head_ir(&storage, &args.island_id)?;
+    let entity_spec = ir.schema.entities.get(&args.entity).ok_or_else(|| {
+        CliError::not_found(
+            "ENTITY_NOT_FOUND",
+            format!(
+                "Entity '{}' does not exist in island '{}'",
+                args.entity, args.island_id
+            ),
+        )
+    })?;
+
+    // Validate ALL rows before writing any row (strict all-or-nothing atomicity).
+    let mut validated_batch = Vec::with_capacity(args.records.len());
+    for (row_index, row_fields) in args.records.iter().enumerate() {
+        match validate_full_record_payload(&args.entity, entity_spec, row_fields) {
+            Ok(payload) => validated_batch.push(payload),
+            Err((field, base_err)) => {
+                let err = CliError::validation_failed_with_details(
+                    format!(
+                        "Batch aborted at row_index={row_index}: {}",
+                        base_err.message
+                    ),
+                    json!({
+                        "row_index": row_index,
+                        "field": field,
+                        "reason": base_err.message,
+                    }),
+                );
+                log_audit(
+                    config,
+                    Some(&storage),
+                    "batch_add_records",
+                    Some(&args.island_id),
+                    None,
+                    action_kind::ERROR,
+                    None,
+                    None,
+                    status::ERROR,
+                    &format!(
+                        "batch rolled back entity={} row_index={row_index}",
+                        args.entity
+                    ),
+                    Some(err.code),
+                );
+                return Err(err);
+            }
+        }
+    }
+
+    let binding = ir_entity_binding(&ir, &args.entity);
+    let now_ms = args.now_ms.unwrap_or_else(current_unix_ms);
+    let stored = storage
+        .insert_records_batch(
+            &args.island_id,
+            &args.entity,
+            head.schema_rev,
+            validated_batch,
+            &binding,
+            now_ms,
+        )
+        .map_err(storage_err_to_cli)?;
+
+    let count = stored.len();
+    let sample_ids: Vec<String> = stored
+        .iter()
+        .take(20)
+        .map(|r| r.record_id.clone())
+        .collect();
+
+    log_audit(
+        config,
+        Some(&storage),
+        "batch_add_records",
+        Some(&args.island_id),
+        None,
+        action_kind::WRITE_DATA,
+        None,
+        None,
+        status::OK,
+        &format!("batch inserted entity={} count={count}", args.entity),
+        None,
+    );
+
+    Ok(json!({
+        "island_id": args.island_id,
+        "entity": args.entity,
+        "schema_rev": head.schema_rev,
+        "inserted_count": count,
+        "sample_record_ids": sample_ids,
+    }))
+}
+
+// -----------------------------------------------------------------------------
+// Tool 11: update_record (partial update, requires --allow-write + can_write_data=1)
+// -----------------------------------------------------------------------------
+
+/// Arguments for `update_record`.
+#[derive(Debug, Clone)]
+pub struct UpdateRecordArgs {
+    pub island_id: String,
+    pub entity: String,
+    pub record_id: String,
+    pub fields: Map<String, Value>,
+    pub now_ms: Option<i64>,
+}
+
+impl UpdateRecordArgs {
+    pub fn from_json(args: &Value) -> Result<Self, CliError> {
+        let obj = expect_object(args, "update_record")?;
+        reject_unknown_keys(
+            obj,
+            &["island_id", "entity", "record_id", "fields", "now_ms"],
+        )?;
+
+        let island_id = require_non_empty_string(obj, "island_id")?;
+        let entity = require_non_empty_string(obj, "entity")?;
+        let record_id = require_non_empty_string(obj, "record_id")?;
+        let fields = match obj.get("fields") {
+            Some(Value::Object(map)) if !map.is_empty() => map.clone(),
+            _ => {
+                return Err(CliError::invalid_params(
+                    "'fields' must be a non-empty JSON object of fields to update",
+                ));
+            }
+        };
+        let now_ms = optional_i64(obj, "now_ms")?;
+
+        Ok(Self {
+            island_id,
+            entity,
+            record_id,
+            fields,
+            now_ms,
+        })
+    }
+}
+
+/// Partially updates an existing active record, recomputing index slots and changed field HLCs.
+pub fn tool_update_record(config: &ToolConfig, args: UpdateRecordArgs) -> Result<Value, CliError> {
+    if !config.allow_write {
+        let err = CliError::permission_denied(
+            "update_record is disabled in read-only mode; restart with --allow-write",
+        );
+        log_audit(
+            config,
+            None,
+            "update_record",
+            Some(&args.island_id),
+            Some(&args.record_id),
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "write disabled (--allow-write missing)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let storage = open_rw_checked(&config.db_path)?;
+    if let Err(err) = check_write_permission(config, &storage, &args.island_id) {
+        log_audit(
+            config,
+            Some(&storage),
+            "update_record",
+            Some(&args.island_id),
+            Some(&args.record_id),
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "write denied (can_write_data=0)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let (head, ir) = load_island_head_ir(&storage, &args.island_id)?;
+    let entity_spec = ir.schema.entities.get(&args.entity).ok_or_else(|| {
+        CliError::not_found(
+            "ENTITY_NOT_FOUND",
+            format!(
+                "Entity '{}' does not exist in island '{}'",
+                args.entity, args.island_id
+            ),
+        )
+    })?;
+
+    let mut partial_payload: BTreeMap<String, Value> = BTreeMap::new();
+    let mut updated_fields: Vec<String> = Vec::with_capacity(args.fields.len());
+    for (field_name, raw_val) in &args.fields {
+        let Some(field_spec) = entity_spec.fields.get(field_name) else {
+            let allowed: Vec<&str> = entity_spec.fields.keys().map(String::as_str).collect();
+            return Err(CliError::validation_failed(format!(
+                "Unknown field '{field_name}' for entity '{}'; allowed fields: {}",
+                args.entity,
+                allowed.join(", ")
+            )));
+        };
+        let holm_input = json_to_holm(
+            raw_val,
+            &args.entity,
+            field_name,
+            Some(field_spec.field_type),
+        )
+        .map_err(|err| {
+            CliError::validation_failed(format!(
+                "Field '{field_name}' failed type conversion: {}",
+                err_without_value(&err)
+            ))
+        })?;
+        let validated = coerce_and_validate_field(&args.entity, field_name, field_spec, holm_input)
+            .map_err(|err| {
+                CliError::validation_failed(format!(
+                    "Field '{field_name}' failed validation: {}",
+                    err_without_value(&err)
+                ))
+            })?;
+        let json_val = holm_to_storage_json(&validated).map_err(|err| {
+            CliError::validation_failed(format!(
+                "Field '{field_name}' failed serialization: {}",
+                err_without_value(&err)
+            ))
+        })?;
+        partial_payload.insert(field_name.clone(), json_val);
+        updated_fields.push(field_name.clone());
+    }
+
+    let binding = ir_entity_binding(&ir, &args.entity);
+    let now_ms = args.now_ms.unwrap_or_else(current_unix_ms);
+
+    let updated = storage
+        .update_record(
+            &args.island_id,
+            &args.entity,
+            &args.record_id,
+            head.schema_rev,
+            partial_payload,
+            &binding,
+            now_ms,
+        )
+        .map_err(storage_err_to_cli)?;
+
+    log_audit(
+        config,
+        Some(&storage),
+        "update_record",
+        Some(&args.island_id),
+        Some(&updated.record_id),
+        action_kind::WRITE_DATA,
+        None,
+        None,
+        status::OK,
+        &format!(
+            "updated entity={} fields={}",
+            args.entity,
+            updated_fields.join(",")
+        ),
+        None,
+    );
+
+    Ok(json!({
+        "record_id": updated.record_id,
+        "island_id": updated.island_id,
+        "entity": updated.entity,
+        "schema_rev": updated.schema_rev,
+        "updated_at": updated.updated_at,
+        "updated_fields": updated_fields,
+    }))
+}
+
+// -----------------------------------------------------------------------------
+// Tool 12: delete_record (soft delete, requires --allow-write + can_write_data=1)
+// -----------------------------------------------------------------------------
+
+/// Arguments for `delete_record`.
+#[derive(Debug, Clone)]
+pub struct DeleteRecordArgs {
+    pub island_id: String,
+    pub entity: String,
+    pub record_id: String,
+    pub now_ms: Option<i64>,
+}
+
+impl DeleteRecordArgs {
+    pub fn from_json(args: &Value) -> Result<Self, CliError> {
+        let obj = expect_object(args, "delete_record")?;
+        reject_unknown_keys(obj, &["island_id", "entity", "record_id", "now_ms"])?;
+
+        Ok(Self {
+            island_id: require_non_empty_string(obj, "island_id")?,
+            entity: require_non_empty_string(obj, "entity")?,
+            record_id: require_non_empty_string(obj, "record_id")?,
+            now_ms: optional_i64(obj, "now_ms")?,
+        })
+    }
+}
+
+/// Soft-deletes a record (`deleted_at`/`deleted_hlc` tombstone), preserving attachments for restore.
+pub fn tool_delete_record(config: &ToolConfig, args: DeleteRecordArgs) -> Result<Value, CliError> {
+    if !config.allow_write {
+        let err = CliError::permission_denied(
+            "delete_record is disabled in read-only mode; restart with --allow-write",
+        );
+        log_audit(
+            config,
+            None,
+            "delete_record",
+            Some(&args.island_id),
+            Some(&args.record_id),
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "write disabled (--allow-write missing)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let storage = open_rw_checked(&config.db_path)?;
+    if let Err(err) = check_write_permission(config, &storage, &args.island_id) {
+        log_audit(
+            config,
+            Some(&storage),
+            "delete_record",
+            Some(&args.island_id),
+            Some(&args.record_id),
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "write denied (can_write_data=0)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let now_ms = args.now_ms.unwrap_or_else(current_unix_ms);
+    storage
+        .soft_delete_record(&args.island_id, &args.entity, &args.record_id, now_ms)
+        .map_err(storage_err_to_cli)?;
+
+    // Encode `entity=<entity>` in summary so Settings UI one-click restore resolves entity deterministically.
+    log_audit(
+        config,
+        Some(&storage),
+        "delete_record",
+        Some(&args.island_id),
+        Some(&args.record_id),
+        action_kind::WRITE_DATA,
+        None,
+        None,
+        status::OK,
+        &format!("soft_delete entity={}", args.entity),
+        None,
+    );
+
+    Ok(json!({
+        "record_id": args.record_id,
+        "island_id": args.island_id,
+        "entity": args.entity,
+        "deleted_at": now_ms,
+        "soft_deleted": true,
+    }))
+}
+
+// -----------------------------------------------------------------------------
+// Tool 13: quick_capture (deterministic offline parser + validation)
+// -----------------------------------------------------------------------------
+
+/// Arguments for `quick_capture`.
+#[derive(Debug, Clone)]
+pub struct QuickCaptureArgs {
+    pub island_id: String,
+    pub entity: String,
+    pub text: String,
+    pub dry_run: bool,
+    pub now_ms: Option<i64>,
+    pub tz_offset_secs: i32,
+}
+
+impl QuickCaptureArgs {
+    pub fn from_json(args: &Value) -> Result<Self, CliError> {
+        let obj = expect_object(args, "quick_capture")?;
+        reject_unknown_keys(
+            obj,
+            &[
+                "island_id",
+                "entity",
+                "text",
+                "dry_run",
+                "now_ms",
+                "tz_offset_secs",
+            ],
+        )?;
+
+        let dry_run = match obj.get("dry_run") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => {
+                return Err(CliError::invalid_params("'dry_run' must be a boolean"));
+            }
+        };
+        let tz_offset_secs = match obj.get("tz_offset_secs") {
+            None | Some(Value::Null) => 0,
+            Some(Value::Number(n)) => {
+                n.as_i64()
+                    .and_then(|v| i32::try_from(v).ok())
+                    .ok_or_else(|| {
+                        CliError::invalid_params("'tz_offset_secs' must be a 32-bit integer")
+                    })?
+            }
+            Some(_) => {
+                return Err(CliError::invalid_params(
+                    "'tz_offset_secs' must be an integer",
+                ));
+            }
+        };
+
+        Ok(Self {
+            island_id: require_non_empty_string(obj, "island_id")?,
+            entity: require_non_empty_string(obj, "entity")?,
+            text: require_non_empty_string(obj, "text")?,
+            dry_run,
+            now_ms: optional_i64(obj, "now_ms")?,
+            tz_offset_secs,
+        })
+    }
+}
+
+/// Parses natural-language text via Holm's offline deterministic quick-capture engine, validates
+/// the resulting draft, and optionally commits it (unless `dry_run: true`).
+pub fn tool_quick_capture(config: &ToolConfig, args: QuickCaptureArgs) -> Result<Value, CliError> {
+    let now_ms = args.now_ms.unwrap_or_else(current_unix_ms);
+
+    if args.dry_run {
+        let storage = open_read_only_checked(&config.db_path)?;
+        if let Err(err) = check_read_permission(&storage, &args.island_id) {
+            log_audit(
+                config,
+                None,
+                "quick_capture",
+                Some(&args.island_id),
+                None,
+                action_kind::DENIED,
+                None,
+                None,
+                status::DENIED,
+                "dry_run read denied (can_read=0)",
+                Some(err.code),
+            );
+            return Err(err);
+        }
+        let (_head, ir) = load_island_head_ir(&storage, &args.island_id)?;
+        let entity_spec = ir.schema.entities.get(&args.entity).ok_or_else(|| {
+            CliError::not_found(
+                "ENTITY_NOT_FOUND",
+                format!(
+                    "Entity '{}' does not exist in island '{}'",
+                    args.entity, args.island_id
+                ),
+            )
+        })?;
+        let draft = parse_quick_capture(
+            &args.entity,
+            entity_spec,
+            &args.text,
+            now_ms,
+            args.tz_offset_secs,
+        );
+        let validation = validate_quick_capture_draft(
+            &args.entity,
+            entity_spec,
+            &draft.fields,
+            now_ms,
+            args.tz_offset_secs,
+        );
+        let preview_fields = holm_map_to_json_map(&validation.sanitized_fields)?;
+        let cleaned = redact_and_strip_row(preview_fields);
+
+        log_audit(
+            config,
+            None,
+            "quick_capture",
+            Some(&args.island_id),
+            None,
+            action_kind::READ,
+            None,
+            None,
+            status::OK,
+            &format!(
+                "quick_capture dry_run entity={} valid={}",
+                args.entity, validation.valid
+            ),
+            None,
+        );
+
+        return Ok(json!({
+            "dry_run": true,
+            "island_id": args.island_id,
+            "entity": args.entity,
+            "valid": validation.valid,
+            "confidence": draft.confidence,
+            "fields": cleaned,
+            "missing_required": validation.missing_required,
+            "field_errors": validation.field_errors,
+            "warnings": draft.warnings,
+        }));
+    }
+
+    if !config.allow_write {
+        let err = CliError::permission_denied(
+            "quick_capture write is disabled in read-only mode; pass dry_run=true or restart with --allow-write",
+        );
+        log_audit(
+            config,
+            None,
+            "quick_capture",
+            Some(&args.island_id),
+            None,
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "write disabled (--allow-write missing)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let storage = open_rw_checked(&config.db_path)?;
+    if let Err(err) = check_write_permission(config, &storage, &args.island_id) {
+        log_audit(
+            config,
+            Some(&storage),
+            "quick_capture",
+            Some(&args.island_id),
+            None,
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "write denied (can_write_data=0)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let (head, ir) = load_island_head_ir(&storage, &args.island_id)?;
+    let entity_spec = ir.schema.entities.get(&args.entity).ok_or_else(|| {
+        CliError::not_found(
+            "ENTITY_NOT_FOUND",
+            format!(
+                "Entity '{}' does not exist in island '{}'",
+                args.entity, args.island_id
+            ),
+        )
+    })?;
+
+    let draft = parse_quick_capture(
+        &args.entity,
+        entity_spec,
+        &args.text,
+        now_ms,
+        args.tz_offset_secs,
+    );
+    let validation = validate_quick_capture_draft(
+        &args.entity,
+        entity_spec,
+        &draft.fields,
+        now_ms,
+        args.tz_offset_secs,
+    );
+    if !validation.valid {
+        let err = CliError::validation_failed_with_details(
+            "Quick capture draft failed validation",
+            json!({
+                "missing_required": validation.missing_required,
+                "field_errors": validation.field_errors,
+                "warnings": draft.warnings,
+            }),
+        );
+        log_audit(
+            config,
+            Some(&storage),
+            "quick_capture",
+            Some(&args.island_id),
+            None,
+            action_kind::ERROR,
+            None,
+            None,
+            status::ERROR,
+            &format!("quick_capture validation failed entity={}", args.entity),
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let mut payload = BTreeMap::new();
+    for (k, v) in &validation.sanitized_fields {
+        if !v.is_null() {
+            let jv = holm_to_storage_json(v).map_err(|err| {
+                CliError::validation_failed(format!(
+                    "Field '{k}' failed serialization: {}",
+                    err_without_value(&err)
+                ))
+            })?;
+            payload.insert(k.clone(), jv);
+        }
+    }
+
+    let binding = ir_entity_binding(&ir, &args.entity);
+    let stored = storage
+        .insert_record(
+            &args.island_id,
+            &args.entity,
+            head.schema_rev,
+            payload,
+            &binding,
+            now_ms,
+        )
+        .map_err(storage_err_to_cli)?;
+
+    log_audit(
+        config,
+        Some(&storage),
+        "quick_capture",
+        Some(&args.island_id),
+        Some(&stored.record_id),
+        action_kind::WRITE_DATA,
+        None,
+        None,
+        status::OK,
+        &format!("quick_capture inserted entity={}", args.entity),
+        None,
+    );
+
+    Ok(json!({
+        "dry_run": false,
+        "record_id": stored.record_id,
+        "island_id": stored.island_id,
+        "entity": stored.entity,
+        "schema_rev": stored.schema_rev,
+        "confidence": draft.confidence,
+        "created_at": stored.created_at,
+        "warnings": draft.warnings,
+    }))
+}
+
+// -----------------------------------------------------------------------------
+// Shared internal helpers
+// -----------------------------------------------------------------------------
+
+fn load_island_head_ir(
+    storage: &HolmStorage,
+    island_id: &str,
+) -> Result<(holm_storage::RevisionRow, IslandIr), CliError> {
+    if storage
+        .get_island(island_id)
+        .map_err(CliError::storage)?
+        .is_none()
+    {
+        return Err(CliError::not_found(
+            "ISLAND_NOT_FOUND",
+            format!("Island '{island_id}' was not found"),
+        ));
+    }
+    let head = storage
+        .get_head_revision(island_id)
+        .map_err(CliError::storage)?;
+    let ir: IslandIr = serde_json::from_str(&head.ir_json).map_err(|err| {
+        CliError::internal(format!(
+            "Failed to parse head IR for island '{island_id}': {err}"
+        ))
+    })?;
+    Ok((head, ir))
+}
+
+fn validate_full_record_payload(
+    entity: &str,
+    entity_spec: &holm_ir::EntitySpec,
+    fields: &Map<String, Value>,
+) -> Result<BTreeMap<String, Value>, (String, CliError)> {
+    // Reject unknown fields so callers cannot bypass schema validation.
+    for key in fields.keys() {
+        if !entity_spec.fields.contains_key(key) {
+            let allowed: Vec<&str> = entity_spec.fields.keys().map(String::as_str).collect();
+            return Err((
+                key.clone(),
+                CliError::validation_failed(format!(
+                    "Unknown field '{key}' for entity '{entity}'; allowed fields: {}",
+                    allowed.join(", ")
+                )),
+            ));
+        }
+    }
+
+    let mut validated_payload: BTreeMap<String, Value> = BTreeMap::new();
+    for (field_name, field_spec) in &entity_spec.fields {
+        let raw_opt = fields.get(field_name);
+        if raw_opt.is_none() && field_spec.deprecated_at.is_some() {
+            continue;
+        }
+        let holm_input = match raw_opt {
+            Some(raw) => json_to_holm(raw, entity, field_name, Some(field_spec.field_type))
+                .map_err(|err| {
+                    (
+                        field_name.clone(),
+                        CliError::validation_failed(format!(
+                            "Field '{field_name}' failed type conversion: {}",
+                            err_without_value(&err)
+                        )),
+                    )
+                })?,
+            None => HolmValue::Null,
+        };
+        let validated = coerce_and_validate_field(entity, field_name, field_spec, holm_input)
+            .map_err(|err| {
+                (
+                    field_name.clone(),
+                    CliError::validation_failed(format!(
+                        "Field '{field_name}' failed validation: {}",
+                        err_without_value(&err)
+                    )),
+                )
+            })?;
+        if !validated.is_null() {
+            let json_val = holm_to_storage_json(&validated).map_err(|err| {
+                (
+                    field_name.clone(),
+                    CliError::validation_failed(format!(
+                        "Field '{field_name}' failed serialization: {}",
+                        err_without_value(&err)
+                    )),
+                )
+            })?;
+            validated_payload.insert(field_name.clone(), json_val);
+        }
+    }
+    Ok(validated_payload)
+}
+
+fn normalize_and_parse_create_ir(
+    raw_ir: Value,
+) -> Result<(IslandIr, Vec<AppliedRepair>), CliError> {
+    let wrapped = json!({
+        "kind": "create_island",
+        "ir": raw_ir,
+    });
+    let normalized = normalize_value(wrapped, &NormalizeContext::new(None));
+    let ir_val = normalized
+        .value
+        .get("ir")
+        .cloned()
+        .unwrap_or(normalized.value);
+    let ir: IslandIr = serde_json::from_value(ir_val).map_err(|err| {
+        CliError::validation_failed(format!("Failed to parse IslandIr JSON: {err}"))
+    })?;
+    Ok((ir, normalized.repairs))
+}
+
+fn normalize_and_parse_patch(
+    base_ir: &IslandIr,
+    summary: &str,
+    raw_ops: Vec<Value>,
+) -> Result<(PatchBundle, Vec<AppliedRepair>), CliError> {
+    let wrapped = json!({
+        "kind": "patch",
+        "summary": summary,
+        "ops": raw_ops,
+    });
+    let normalized = normalize_value(wrapped, &NormalizeContext::new(Some(base_ir)));
+    let ops_val =
+        normalized.value.get("ops").cloned().ok_or_else(|| {
+            CliError::validation_failed("Normalized patch is missing 'ops' array")
+        })?;
+    let ops: Vec<PatchOp> = serde_json::from_value(ops_val).map_err(|err| {
+        CliError::validation_failed(format!("Failed to parse PatchOp array: {err}"))
+    })?;
+    let norm_summary = normalized
+        .value
+        .get("summary")
+        .and_then(Value::as_str)
+        .unwrap_or(summary)
+        .to_string();
+    Ok((
+        PatchBundle {
+            summary: norm_summary,
+            ops,
+        },
+        normalized.repairs,
+    ))
+}
+
+fn format_repairs(a: &[AppliedRepair], b: &[AppliedRepair]) -> Vec<Value> {
+    a.iter()
+        .chain(b.iter())
+        .map(|r| {
+            json!({
+                "code": r.code,
+                "path": r.path,
+                "from_kind": r.from_kind,
+                "to_kind": r.to_kind,
+            })
+        })
+        .collect()
+}
+
+fn format_validation_errors(errors: &[DiagnosticError]) -> Vec<Value> {
+    errors
+        .iter()
+        .map(|d| {
+            json!({
+                "gate": d.gate,
+                "code": d.code,
+                "path": d.path,
+                "expected": d.expected,
+                "actual": d.actual,
+                "hint": d.hint,
+            })
+        })
+        .collect()
+}
+
+fn format_patch_diagnostics(diags: &[PatchDiagnostic]) -> Vec<Value> {
+    diags
+        .iter()
+        .map(|d| {
+            json!({
+                "gate": 1,
+                "op_index": d.op_index,
+                "code": format!("{:?}", d.code),
+                "path": d.path,
+                "hint": d.message,
+            })
+        })
+        .collect()
+}
+
+fn holm_map_to_json_map(map: &BTreeMap<String, HolmValue>) -> Result<Map<String, Value>, CliError> {
+    let mut out = Map::with_capacity(map.len());
+    for (k, v) in map {
+        if !v.is_null() {
+            let jv = holm_to_storage_json(v).map_err(|err| {
+                CliError::internal(format!(
+                    "Failed to encode field '{k}': {}",
+                    err_without_value(&err)
+                ))
+            })?;
+            out.insert(k.clone(), jv);
+        }
+    }
+    Ok(out)
+}
+
+fn err_without_value(err: &holm_runtime::RuntimeError) -> String {
+    // holm-runtime error Display strings describe entity/field/type/constraint without echoing raw values.
+    err.to_string()
 }
 
 /// Validates `raw_path` and writes HTML content safely:
