@@ -34,7 +34,7 @@ public enum BlueprintThemeStyle: String, CaseIterable, Codable, Sendable, Equata
     public func displayName(isEnglish: Bool) -> String {
         switch self {
         case .native:
-            return isEnglish ? "Native Minimal" : "原声极简"
+            return isEnglish ? "Native Minimal" : "原生极简"
         case .editorialPaper:
             return isEnglish ? "Editorial Paper" : "纸墨志"
         case .swissBrutal:

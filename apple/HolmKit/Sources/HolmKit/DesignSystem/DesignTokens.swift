@@ -42,7 +42,7 @@ public enum HolmThemeStyle: String, CaseIterable, Identifiable, Sendable, Equata
 
     public var chineseName: String {
         switch self {
-        case .native: return "原声极简"
+        case .native: return "原生极简"
         case .editorialPaper: return "纸墨志"
         case .swissBrutal: return "波普野兽派"
         case .cyberTelemetry: return "暗夜遥测"

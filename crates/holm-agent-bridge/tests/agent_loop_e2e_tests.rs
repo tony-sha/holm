@@ -1116,11 +1116,8 @@ fn tc_v050_ag_15_16_dry_run_preview_detects_enum_mismatch_unresolved_binding_and
     );
 
     // Round 1b: wrong enum filter on a List view (empty_state is mandatory on List IR).
-    // NOTE (real Phase-0 finding in dry_run_preview.rs:68-70): `count_rendered_rows` adds
-    // `node.children_indices.len()` even when `FlatNodeKind::List { is_empty: true, .. }`
-    // contains the single `empty_state` placeholder, so `matched_rows` reports 1 and
-    // `empty_data_warnings` is suppressed on List-only views. `enum_filter_mismatches` still
-    // flags the mismatch and sets `passed == false`.
+    // With the dry_run_preview.rs fix, empty_state placeholders are no longer counted as data
+    // rows, so BOTH `enum_filter_mismatches` AND `empty_data_warnings` fire on empty List views.
     let bad_ir = minimal_ledger_ir(Some("category == \"expense\""));
     let bad_out = dispatch_agent_tool(
         &storage,
@@ -1136,6 +1133,18 @@ fn tc_v050_ag_15_16_dry_run_preview_detects_enum_mismatch_unresolved_binding_and
     assert!(bad_out.ok);
     let bad_report: Value = serde_json::from_str(&bad_out.payload_json).unwrap();
     assert_eq!(bad_report["passed"].as_bool(), Some(false));
+    assert_eq!(
+        bad_report["view_hits"][0]["matched_rows"].as_u64(),
+        Some(0),
+        "empty List view must report matched_rows == 0 (excluding empty_state placeholder)"
+    );
+    assert!(
+        !bad_report["empty_data_warnings"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "expected empty_data_warnings on empty List view, got: {bad_report}"
+    );
     let mismatches = bad_report["enum_filter_mismatches"].as_array().unwrap();
     assert_eq!(mismatches.len(), 1);
     assert_eq!(mismatches[0]["filter_value"].as_str(), Some("expense"));

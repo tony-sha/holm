@@ -521,9 +521,8 @@ public final class HolmAppModel {
     private func configureAgentController() {
         agentController.attachmentsRootProvider = {
             guard let dbPath = try? Self.defaultDatabasePath() else { return nil }
-            let dir = URL(fileURLWithPath: dbPath).deletingLastPathComponent()
-                .appendingPathComponent("attachments", isDirectory: true)
-            return dir.path
+            // `rel_path` in `media_attachments` already starts with `"attachments/"`, so pass DB parent dir.
+            return URL(fileURLWithPath: dbPath).deletingLastPathComponent().path
         }
         agentController.isModelReadyProvider = { [weak self] in
             guard let self else { return false }
@@ -1772,6 +1771,22 @@ public final class HolmAppModel {
     }
 
     // MARK: - v0.3.0 Integration (Theme Studio / Reminders / Archipelago / Blueprints)
+
+    /// Builds a live `SmartFormFillHandler` wired to `HolmAgentSession`, local attachment storage,
+    /// and Model Hub navigation for every `HolmFormView` (home, pushed pages, create/edit sheets).
+    public func makeSmartFormFillHandler() -> SmartFormFillHandler {
+        let attachmentsRoot = agentController.attachmentsRootProvider?()
+        let modelConfigured = agentController.isModelReadyProvider?() ?? false
+        return SmartFormFillHandler.from(
+            session: agentController.session,
+            engine: engineService.client,
+            attachmentsRoot: attachmentsRoot,
+            isModelConfigured: { modelConfigured },
+            onOpenModelHub: { [weak self] in
+                self?.isSettingsPresented = true
+            }
+        )
+    }
 
     public func refreshActiveTheme(for islandId: String) async {
         if let theme = try? await engineService.getIslandTheme(islandId: islandId) {

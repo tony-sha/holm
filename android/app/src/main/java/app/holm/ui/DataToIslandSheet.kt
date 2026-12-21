@@ -121,7 +121,7 @@ private data class DropChoiceOption(
 )
 
 private val kThemeOptions = listOf(
-    DropChoiceOption("native", "原声极简", "Native"),
+    DropChoiceOption("native", "原生极简", "Native"),
     DropChoiceOption("swiss_brutal", "波普野兽派", "Swiss Brutal"),
     DropChoiceOption("editorial_paper", "纸墨志", "Editorial Paper"),
     DropChoiceOption("cyber_telemetry", "暗夜遥测", "Cyber Telemetry"),

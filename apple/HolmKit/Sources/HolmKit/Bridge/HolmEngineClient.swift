@@ -1799,7 +1799,7 @@ public extension HolmEngineClient {
 /// Actor wrapper around `HolmEngineClient` guaranteeing serialized request sequence allocation
 /// prior to `await` so late responses never overtake newer requests across the bridge boundary.
 public actor HolmEngineService: ReminderEngineProtocol, CrossIslandGrantManaging, QuickCaptureEngineProtocol {
-    private let client: any HolmEngineClient
+    public nonisolated let client: any HolmEngineClient
     private var nextRequestSeq: UInt64 = 1
 
     public init(client: any HolmEngineClient) {

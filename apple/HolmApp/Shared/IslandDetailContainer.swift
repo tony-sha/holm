@@ -440,6 +440,7 @@ public struct IslandDetailContainer: View {
             }
         }
         .holmTheme(effectiveDisplayTheme)
+        .holmSmartFormFill(appModel.makeSmartFormFillHandler())
         .onChange(of: appModel.isPointToEditModalBlocked, initial: true) { _, isBlocked in
             appModel.pointToEdit.setModalBlocked(isBlocked)
         }
@@ -487,6 +488,7 @@ public struct IslandDetailContainer: View {
                                 },
                                 pointToEdit: appModel.pointToEdit
                             )
+                            .holmSmartFormFill(appModel.makeSmartFormFillHandler())
                         } else {
                             ProgressView("加载表单...")
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1023,6 +1025,7 @@ public struct IslandDetailContainer: View {
                 },
                 pointToEdit: appModel.pointToEdit
             )
+            .holmSmartFormFill(appModel.makeSmartFormFillHandler())
         } else {
             ProgressView("加载页面...")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

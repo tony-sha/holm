@@ -65,8 +65,10 @@ fn count_rendered_rows(nodes: &[FlatResolvedNode]) -> usize {
     let mut rows = 0usize;
     for node in nodes {
         match &node.kind {
-            FlatNodeKind::List { .. } => {
-                rows += node.children_indices.len();
+            FlatNodeKind::List { is_empty, .. } => {
+                if !*is_empty {
+                    rows += node.children_indices.len();
+                }
             }
             FlatNodeKind::Chart { points, .. } => rows += points.len(),
             FlatNodeKind::HeatmapGrid { cells, .. } => rows += cells.len(),

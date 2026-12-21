@@ -130,7 +130,7 @@ pub const GALLERY_TEMPLATES: &[GalleryTemplateMeta] = &[
         slug: "sub_manager",
         style: ThemeStyle::Native,
         accent: "blue",
-        zh_name: "原声极简订阅管家",
+        zh_name: "原生极简订阅管家",
         en_name: "Subscription Manager",
         zh_json: include_str!("../../../site/gallery/specs/sub_manager.zh.json"),
         en_json: include_str!("../../../site/gallery/specs/sub_manager.en.json"),

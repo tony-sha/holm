@@ -52,11 +52,11 @@ fn memory_key_slug_is_short_and_digit_free() {
     assert!(slug.bytes().all(|b| !b.is_ascii_digit()));
     validate_memory_input(&slug, "偏好紧凑布局").unwrap();
 
-    let global_slug = format_memory_key_slug(None, "喜欢原声极简");
+    let global_slug = format_memory_key_slug(None, "喜欢原生极简");
     assert_eq!(global_slug.len(), 14);
     assert!(global_slug.starts_with("g:"));
     assert!(global_slug.bytes().all(|b| !b.is_ascii_digit()));
-    validate_memory_input(&global_slug, "喜欢原声极简").unwrap();
+    validate_memory_input(&global_slug, "喜欢原生极简").unwrap();
 }
 
 #[test]

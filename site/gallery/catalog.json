@@ -113,8 +113,8 @@
         "preview_label": "Open read-only preview"
       },
       "zh": {
-        "name": "原声极简订阅管家",
-        "style_label": "原声极简",
+        "name": "原生极简订阅管家",
+        "style_label": "原生极简",
         "tagline": "水平条形月费分类排行，周期续费汇总与提前 3 天到期提醒。",
         "highlight": "水平条形图 · 提前 3 天",
         "preview_label": "打开只读预览"

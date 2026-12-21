@@ -2,7 +2,7 @@
   "ir_version": "0.5",
   "meta": {
     "island_id": "sub_manager",
-    "name": "原声极简订阅管家",
+    "name": "原生极简订阅管家",
     "description": "水平条形月费排行、周期续费汇总与提前 3 天到期本地提醒",
     "icon": "calendar",
     "accent": "blue",
@@ -99,7 +99,7 @@
     "home": {
       "id": "sub_home_page",
       "type": "page",
-      "title": "原声极简订阅管家",
+      "title": "原生极简订阅管家",
       "subtitle": "提前 3 天续费提醒 · 清晰掌控固定支出",
       "desktop_layout": "two_column",
       "toolbar": [

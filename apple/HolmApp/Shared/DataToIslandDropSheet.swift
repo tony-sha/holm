@@ -148,7 +148,7 @@ private struct DropPrimitiveOption: Identifiable, Sendable {
 }
 
 private let kDropThemeOptions: [DropThemeOption] = [
-    .init(id: "native", labelZh: "原声极简", labelEn: "Native"),
+    .init(id: "native", labelZh: "原生极简", labelEn: "Native"),
     .init(id: "swiss_brutal", labelZh: "波普野兽派", labelEn: "Swiss Brutal"),
     .init(id: "editorial_paper", labelZh: "纸墨志", labelEn: "Editorial Paper"),
     .init(id: "cyber_telemetry", labelZh: "暗夜遥测", labelEn: "Cyber Telemetry"),

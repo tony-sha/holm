@@ -255,7 +255,7 @@ fn diff_meta(before: &IslandIr, after: &IslandIr, summary: &mut Vec<ChangeSummar
 
 fn theme_style_label_zh(style: ThemeStyle) -> &'static str {
     match style {
-        ThemeStyle::Native => "原声极简",
+        ThemeStyle::Native => "原生极简",
         ThemeStyle::EditorialPaper => "纸墨志",
         ThemeStyle::SwissBrutal => "波普野兽派",
         ThemeStyle::CyberTelemetry => "暗夜遥测",

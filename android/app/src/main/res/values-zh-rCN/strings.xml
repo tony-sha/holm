@@ -64,7 +64,7 @@
     <string name="theme_mode_system">跟随系统</string>
     <string name="theme_mode_light">浅色</string>
     <string name="theme_mode_dark">深色</string>
-    <string name="theme_style_native">原声极简</string>
+    <string name="theme_style_native">原生极简</string>
     <string name="theme_style_editorial_paper">纸墨志</string>
     <string name="theme_style_swiss_brutal">波普野兽派</string>
     <string name="theme_style_cyber_telemetry">暗夜遥测</string>

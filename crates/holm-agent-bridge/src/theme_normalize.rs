@@ -101,7 +101,7 @@ pub fn normalize_theme_style(raw: &str) -> Option<&'static str> {
             Some("warm_clay")
         }
         _ => match raw.trim() {
-            "原声" | "原声极简" | "极简" => Some("native"),
+            "原生" | "原生极简" | "原声" | "原声极简" | "极简" => Some("native"),
             "纸墨" | "纸墨志" | "报刊" => Some("editorial_paper"),
             "波普" | "野兽派" | "波普野兽派" | "瑞士野兽派" => Some("swiss_brutal"),
             "暗夜" | "遥测" | "暗夜遥测" | "终端" => Some("cyber_telemetry"),
@@ -282,6 +282,7 @@ mod tests {
         let cases = [
             ("native", "native"),
             ("Apple", "native"),
+            ("原生极简", "native"),
             ("原声极简", "native"),
             ("paper", "editorial_paper"),
             ("Editorial", "editorial_paper"),
