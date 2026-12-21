@@ -277,7 +277,7 @@ const SECRET_PREFIXES: &[(&str, usize)] = &[
 /// Redacts obvious secret/PII-shaped tokens (emails, `Bearer ` credentials, common API/token
 /// prefixes such as `sk-`/`ghp_`/`github_pat_`/`AIza`/`AKIA`/`xox`, and 6+ consecutive digits)
 /// without disturbing JSON punctuation or structural keys.
-pub(crate) fn redact_snippet_tokens(window: &str) -> String {
+pub fn redact_snippet_tokens(window: &str) -> String {
     redact_snippet_tokens_with_caret(window, None).0
 }
 
@@ -3892,7 +3892,10 @@ fn rewrite_action_steps_idents(
             }
             holm_ir::ActionStep::Dismiss
             | holm_ir::ActionStep::Toast { .. }
-            | holm_ir::ActionStep::Haptic { .. } => {}
+            | holm_ir::ActionStep::Haptic { .. }
+            | holm_ir::ActionStep::NavigateIsland { .. }
+            | holm_ir::ActionStep::DispatchIslandAction { .. }
+            | holm_ir::ActionStep::InsertCrossIslandRecord { .. } => {}
         }
     }
 }

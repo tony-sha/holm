@@ -222,6 +222,8 @@ impl HolmEngine {
                 route_params,
                 clock: EvalClock::new(req.now_ms, req.tz_offset_secs),
                 snapshot_seq: req.snapshot_seq,
+                dry_run: false,
+                cross_island_depth: 0,
             },
         )?;
 

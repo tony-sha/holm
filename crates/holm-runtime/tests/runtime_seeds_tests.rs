@@ -70,6 +70,8 @@ fn caffeine_tracker_end_to_end() {
             route_params: BTreeMap::new(),
             clock,
             snapshot_seq: 1,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .expect("quick_add succeeds");
@@ -100,6 +102,8 @@ fn caffeine_tracker_end_to_end() {
             route_params: BTreeMap::new(),
             clock: five_hours_ago,
             snapshot_seq: 2,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .expect("create_entry succeeds");
@@ -127,6 +131,8 @@ fn caffeine_tracker_end_to_end() {
             route_params: BTreeMap::new(),
             clock: three_days_ago,
             snapshot_seq: 3,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .expect("old create_entry succeeds");
@@ -205,6 +211,8 @@ fn caffeine_tracker_end_to_end() {
             route_params: BTreeMap::new(),
             clock,
             snapshot_seq: 5,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .expect("validation outcome");
@@ -282,6 +290,8 @@ fn caffeine_tracker_end_to_end() {
             route_params: edit_params.clone(),
             clock,
             snapshot_seq: 7,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .expect("update_entry");
@@ -305,6 +315,8 @@ fn caffeine_tracker_end_to_end() {
             route_params: BTreeMap::new(),
             clock,
             snapshot_seq: 8,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .expect("delete_entry");
@@ -346,6 +358,8 @@ fn daily_ledger_month_paging_search_and_cross_query_shares() {
                 route_params: BTreeMap::new(),
                 clock,
                 snapshot_seq: 1,
+                dry_run: false,
+                cross_island_depth: 0,
             },
         )
         .expect("create_tx");
@@ -376,6 +390,8 @@ fn daily_ledger_month_paging_search_and_cross_query_shares() {
             route_params: BTreeMap::new(),
             clock,
             snapshot_seq: 2,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .expect("prev month tx");
@@ -435,6 +451,8 @@ fn daily_ledger_month_paging_search_and_cross_query_shares() {
             route_params: BTreeMap::new(),
             clock,
             snapshot_seq: 4,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .expect("prev_month");
@@ -530,6 +548,8 @@ fn habit_pulse_streak_and_branch_toggle() {
             route_params: BTreeMap::new(),
             clock,
             snapshot_seq: 1,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .expect("toggle on");
@@ -560,6 +580,8 @@ fn habit_pulse_streak_and_branch_toggle() {
             route_params: BTreeMap::new(),
             clock,
             snapshot_seq: 2,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .expect("toggle off");
@@ -592,6 +614,8 @@ fn habit_pulse_streak_and_branch_toggle() {
             route_params: BTreeMap::new(),
             clock,
             snapshot_seq: 3,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .expect("select_habit");
@@ -695,6 +719,8 @@ fn query_cycle_is_rejected_and_default_limit_500_applies() {
     ir.queries.insert(
         "all_entries".to_string(),
         QuerySpec {
+            source_island_id: None,
+            fallback_empty_label: None,
             entity: "entry".to_string(),
             filter: None,
             group_by: None,
@@ -721,6 +747,8 @@ fn query_cycle_is_rejected_and_default_limit_500_applies() {
     ir.queries.insert(
         "cycle_a".to_string(),
         QuerySpec {
+            source_island_id: None,
+            fallback_empty_label: None,
             entity: "entry".to_string(),
             filter: None,
             group_by: None,
@@ -735,6 +763,8 @@ fn query_cycle_is_rejected_and_default_limit_500_applies() {
     ir.queries.insert(
         "cycle_b".to_string(),
         QuerySpec {
+            source_island_id: None,
+            fallback_empty_label: None,
             entity: "entry".to_string(),
             filter: None,
             group_by: None,
@@ -827,6 +857,8 @@ fn desktop_column_propagation_and_menubar_snapshot_extraction() {
             route_params: BTreeMap::new(),
             clock,
             snapshot_seq: 8,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .unwrap();
@@ -876,6 +908,8 @@ fn desktop_column_propagation_and_menubar_snapshot_extraction() {
             route_params: BTreeMap::new(),
             clock,
             snapshot_seq: 10,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .unwrap();
@@ -1022,6 +1056,8 @@ fn action_outcome_reports_exact_inserted_records_and_had_delete() {
             route_params: BTreeMap::new(),
             clock,
             snapshot_seq: 1,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .unwrap();
@@ -1052,6 +1088,8 @@ fn action_outcome_reports_exact_inserted_records_and_had_delete() {
             route_params: BTreeMap::new(),
             clock,
             snapshot_seq: 2,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .unwrap();
@@ -1183,6 +1221,8 @@ fn end_to_end_crud_form_blank_optional_string_number_quick_add_undo_delete_islan
             route_params: BTreeMap::new(),
             clock,
             snapshot_seq: 1,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .unwrap();
@@ -1217,6 +1257,8 @@ fn end_to_end_crud_form_blank_optional_string_number_quick_add_undo_delete_islan
             route_params: edit_params,
             clock,
             snapshot_seq: 2,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .unwrap();
@@ -1236,6 +1278,8 @@ fn end_to_end_crud_form_blank_optional_string_number_quick_add_undo_delete_islan
             route_params: BTreeMap::new(),
             clock,
             snapshot_seq: 3,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .unwrap();
@@ -1297,6 +1341,8 @@ fn end_to_end_crud_form_blank_optional_string_number_quick_add_undo_delete_islan
             route_params: BTreeMap::new(),
             clock,
             snapshot_seq: 4,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .unwrap();

@@ -13,8 +13,9 @@ pub use ir::{
     ActionBinding, ActionDef, ActionStep, BucketFillSpec, ButtonStyle, ChartType, ConfirmSpec,
     ContainerSlot, DesktopColumn, DesktopLayout, EntitySpec, FieldSpec, FieldType, FormMode,
     HapticStyle, IndexSlot, IslandIr, IslandMeta, OrderSpec, PresentationMode, QuerySpec,
-    SchemaSpec, SortDirection, StackAlignment, StateFieldSpec, TextStyle, ThresholdLine, Tone,
-    ViewNode, ViewNodeKind, IR_VERSION_V0_5,
+    ReminderRule, ReminderSpec, SchemaSpec, SortDirection, StackAlignment, StateFieldSpec,
+    TextStyle, ThemeBanner, ThemeDensity, ThemeSpec, ThemeStyle, ThemeSurface, ThemeTypography,
+    ThresholdLine, ThresholdOperator, Tone, ViewNode, ViewNodeKind, IR_VERSION_V0_5,
 };
 pub use patch::{
     apply_patch_bundle, PatchBundle, PatchDiagnostic, PatchErrorCode, PatchOp, PositionAnchor,

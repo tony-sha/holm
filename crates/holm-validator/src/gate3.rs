@@ -521,6 +521,8 @@ fn dry_run_forms_and_quick_actions(
                 route_params,
                 clock,
                 snapshot_seq: 100,
+                dry_run: true,
+                cross_island_depth: 0,
             },
         );
 
@@ -616,6 +618,8 @@ fn dry_run_forms_and_quick_actions(
                 route_params: BTreeMap::new(),
                 clock,
                 snapshot_seq: 101,
+                dry_run: true,
+                cross_island_depth: 0,
             },
         ) {
             Ok(res) if res.succeeded && res.field_errors.is_empty() => {}

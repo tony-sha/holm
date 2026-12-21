@@ -24,6 +24,10 @@ pub struct IslandIr {
         deserialize_with = "deserialize_optional_json_string"
     )]
     pub integrations: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<ThemeSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reminders: Vec<ReminderSpec>,
 }
 
 fn deserialize_optional_json_string<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
@@ -119,9 +123,182 @@ pub struct StateFieldSpec {
     pub default: HolmValue,
 }
 
+/// Curated visual theme preset for an Island (no arbitrary CSS or hex strings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeStyle {
+    #[default]
+    Native,
+    EditorialPaper,
+    SwissBrutal,
+    CyberTelemetry,
+    BentoGlass,
+    EinkMono,
+}
+
+impl ThemeStyle {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Native => "native",
+            Self::EditorialPaper => "editorial_paper",
+            Self::SwissBrutal => "swiss_brutal",
+            Self::CyberTelemetry => "cyber_telemetry",
+            Self::BentoGlass => "bento_glass",
+            Self::EinkMono => "eink_mono",
+        }
+    }
+}
+
+/// Optional surface treatment paired with a [`ThemeStyle`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeSurface {
+    #[default]
+    Auto,
+    Clean,
+    Textured,
+    Glass,
+    Flat,
+}
+
+/// Optional typography pairing for an Island theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeTypography {
+    #[default]
+    Auto,
+    Sans,
+    Serif,
+    Mono,
+    Rounded,
+}
+
+/// Layout spacing density for an Island theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeDensity {
+    #[default]
+    Comfortable,
+    Compact,
+}
+
+/// Optional declarative ambient header banner style for an Island.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeBanner {
+    #[default]
+    None,
+    Horizon,
+    Grid,
+    Dots,
+    Wash,
+}
+
+const fn is_default_theme_style(v: &ThemeStyle) -> bool {
+    matches!(v, ThemeStyle::Native)
+}
+
+const fn is_default_theme_surface(v: &ThemeSurface) -> bool {
+    matches!(v, ThemeSurface::Auto)
+}
+
+const fn is_default_theme_typography(v: &ThemeTypography) -> bool {
+    matches!(v, ThemeTypography::Auto)
+}
+
+const fn is_default_theme_density(v: &ThemeDensity) -> bool {
+    matches!(v, ThemeDensity::Comfortable)
+}
+
+const fn is_default_theme_banner(v: &ThemeBanner) -> bool {
+    matches!(v, ThemeBanner::None)
+}
+
+/// Declarative visual theme specification attached to [`IslandIr::theme`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThemeSpec {
+    #[serde(default, skip_serializing_if = "is_default_theme_style")]
+    pub style: ThemeStyle,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent: Option<String>,
+    #[serde(default, skip_serializing_if = "is_default_theme_surface")]
+    pub surface: ThemeSurface,
+    #[serde(default, skip_serializing_if = "is_default_theme_typography")]
+    pub typography: ThemeTypography,
+    #[serde(default, skip_serializing_if = "is_default_theme_density")]
+    pub density: ThemeDensity,
+    #[serde(default, skip_serializing_if = "is_default_theme_banner")]
+    pub banner: ThemeBanner,
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+/// Comparison operator for [`ReminderRule::LocalThreshold`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThresholdOperator {
+    Gt,
+    Gte,
+    Lt,
+    Lte,
+}
+
+/// Local-only declarative trigger rule for [`ReminderSpec`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ReminderRule {
+    RecurringSchedule {
+        hour: u8,
+        minute: u8,
+        /// ISO weekdays (`1..=7`); empty means every day.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        weekdays: Vec<u8>,
+    },
+    RecordDateLeadTime {
+        entity: String,
+        date_field: String,
+        /// Lead days before the timestamp field (`0..=90`).
+        lead_days: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        filter_expr: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hour: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        minute: Option<u8>,
+    },
+    LocalThreshold {
+        query_id: String,
+        metric_field: String,
+        operator: ThresholdOperator,
+        threshold: f64,
+        cooldown_bucket: String,
+    },
+}
+
+/// Declarative local reminder rule attached to [`IslandIr::reminders`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReminderSpec {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_view_id: Option<String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    pub rule: ReminderRule,
+}
+
 /// Parameterized query specification evaluated by `holm-runtime`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuerySpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_island_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_empty_label: Option<String>,
     pub entity: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<String>,
@@ -823,7 +1000,7 @@ pub enum HapticStyle {
     Error,
 }
 
-/// Ten non-blocking declarative action step operations.
+/// Thirteen non-blocking declarative action step operations.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum ActionStep {
@@ -870,5 +1047,26 @@ pub enum ActionStep {
     },
     Haptic {
         style: HapticStyle,
+    },
+    /// Read-only navigation deep link to another island (no write grant required).
+    NavigateIsland {
+        target_island_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        view_id: Option<String>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        params: BTreeMap<String, String>,
+    },
+    /// Dispatch an action on another island (requires explicit local `dispatch_action` grant).
+    DispatchIslandAction {
+        target_island_id: String,
+        action_id: String,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        args: BTreeMap<String, String>,
+    },
+    /// Insert a record into another island's entity (requires explicit local `write_record` grant).
+    InsertCrossIslandRecord {
+        target_island_id: String,
+        entity: String,
+        data: BTreeMap<String, String>,
     },
 }

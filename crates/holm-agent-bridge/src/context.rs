@@ -880,6 +880,41 @@ fn compact_step(step: &ActionStep) -> Option<serde_json::Value> {
             "presentation": presentation,
             "params": params,
         }),
+        ActionStep::NavigateIsland {
+            target_island_id,
+            view_id,
+            params,
+        } => {
+            let mut v = json!({
+                "op": "navigate_island",
+                "target_island_id": target_island_id,
+                "params": params,
+            });
+            if let Some(view_id) = view_id {
+                v["view_id"] = json!(view_id);
+            }
+            v
+        }
+        ActionStep::DispatchIslandAction {
+            target_island_id,
+            action_id,
+            args,
+        } => json!({
+            "op": "dispatch_island_action",
+            "target_island_id": target_island_id,
+            "action_id": action_id,
+            "args": args,
+        }),
+        ActionStep::InsertCrossIslandRecord {
+            target_island_id,
+            entity,
+            data,
+        } => json!({
+            "op": "insert_cross_island_record",
+            "target_island_id": target_island_id,
+            "entity": entity,
+            "data": data,
+        }),
         ActionStep::Dismiss | ActionStep::Haptic { .. } | ActionStep::Toast { .. } => {
             return None;
         }

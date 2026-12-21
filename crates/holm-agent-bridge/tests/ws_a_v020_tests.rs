@@ -70,6 +70,8 @@ fn minimal_ir(declare_record_id_field: bool) -> IslandIr {
     queries.insert(
         "all_entries".to_string(),
         QuerySpec {
+            source_island_id: None,
+            fallback_empty_label: None,
             entity: "entry".to_string(),
             filter: None,
             group_by: None,
@@ -197,6 +199,8 @@ fn minimal_ir(declare_record_id_field: bool) -> IslandIr {
         actions,
         views,
         integrations: None,
+        theme: None,
+        reminders: Vec::new(),
     }
 }
 

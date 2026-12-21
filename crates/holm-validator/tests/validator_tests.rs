@@ -142,6 +142,8 @@ fn gate2_rejects_cyclic_query_dag_and_bad_args_and_missing_default_on_required_a
     cycle_ir.queries.insert(
         "q_a".to_string(),
         QuerySpec {
+            source_island_id: None,
+            fallback_empty_label: None,
             entity: "entry".to_string(),
             filter: None,
             group_by: None,
@@ -156,6 +158,8 @@ fn gate2_rejects_cyclic_query_dag_and_bad_args_and_missing_default_on_required_a
     cycle_ir.queries.insert(
         "q_b".to_string(),
         QuerySpec {
+            source_island_id: None,
+            fallback_empty_label: None,
             entity: "entry".to_string(),
             filter: None,
             group_by: None,
@@ -1264,6 +1268,8 @@ fn gate3_static_args_skip_dynamic_calls_and_edit_form_receives_record_id_across_
             route_params: std::collections::BTreeMap::new(),
             clock: holm_runtime::EvalClock::new(NOW_MS, TZ_OFFSET_SECS),
             snapshot_seq: 1,
+            dry_run: false,
+            cross_island_depth: 0,
         },
     )
     .expect_err("empty record_id must fail");

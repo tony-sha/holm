@@ -10,7 +10,7 @@ pub mod value;
 
 pub use action::{
     execute_action, ActionOutcome, ActionRequest, InsertedRecordRef, NavigationInstruction,
-    ToastEffect,
+    ToastEffect, MAX_CROSS_ISLAND_DEPTH,
 };
 pub use arena::{
     build_resolved_arena, build_resolved_arena_with_queries, ChartPoint, DiffStatus, FlatNodeKind,

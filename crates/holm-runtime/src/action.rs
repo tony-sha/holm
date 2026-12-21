@@ -18,6 +18,9 @@ use crate::value::{
     holm_to_storage_json, resolve_view_state, validate_clock,
 };
 
+/// Maximum cross-island action dispatch recursion depth (`0` = caller island, `1` = direct target).
+pub const MAX_CROSS_ISLAND_DEPTH: u8 = 1;
+
 /// Input bundle passed to [`execute_action`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActionRequest<'a> {
@@ -30,6 +33,10 @@ pub struct ActionRequest<'a> {
     pub route_params: BTreeMap<String, HolmValue>,
     pub clock: EvalClock,
     pub snapshot_seq: u64,
+    /// When `true` (e.g. Gate 3 shadow dry-run), cross-island side effects must not write target data.
+    pub dry_run: bool,
+    /// Current cross-island dispatch depth; values above [`MAX_CROSS_ISLAND_DEPTH`] are rejected.
+    pub cross_island_depth: u8,
 }
 
 /// Declarative navigation instruction emitted by an executed action.
@@ -462,6 +469,10 @@ impl<'a> ActionRunner<'a> {
                 ActionStep::Haptic { style } => {
                     self.haptics.push(*style);
                 }
+                // Cross-island execution & grant enforcement land in WS-B.
+                ActionStep::NavigateIsland { .. }
+                | ActionStep::DispatchIslandAction { .. }
+                | ActionStep::InsertCrossIslandRecord { .. } => {}
             }
         }
         Ok(())

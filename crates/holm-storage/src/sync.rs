@@ -384,6 +384,18 @@ impl SyncTx<'_> {
             params![island_id],
         )?;
         self.conn().execute(
+            "DELETE FROM cross_island_grants WHERE source_island_id = ?1 OR target_island_id = ?1",
+            params![island_id],
+        )?;
+        self.conn().execute(
+            "DELETE FROM reminder_fire_log WHERE island_id = ?1",
+            params![island_id],
+        )?;
+        self.conn().execute(
+            "DELETE FROM island_reminder_prefs WHERE scope_id = ?1",
+            params![island_id],
+        )?;
+        self.conn().execute(
             "DELETE FROM islands WHERE island_id = ?1",
             params![island_id],
         )?;

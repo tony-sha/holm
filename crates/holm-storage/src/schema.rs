@@ -4,7 +4,7 @@ use crate::error::Result;
 use crate::hlc::HlcClock;
 
 /// Current `PRAGMA user_version` of the Holm SQLite schema.
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 /// Phase-1 base DDL (schema v1). Always executed idempotently; schema v2 is layered on top by
 /// [`migrate_to_v2`] so that legacy databases created before the E2EE sync work open unchanged.
@@ -152,6 +152,42 @@ CREATE INDEX IF NOT EXISTS idx_shaper_memories_active_cat
     ON shaper_memories (deleted_at, enabled, category, updated_at DESC);
 "#;
 
+/// Schema v4 additions (local-only cross-island capability grants, reminder fire deduplication,
+/// and per-island/global reminder preferences). None of these tables enter E2EE sync blobs.
+pub const SCHEMA_V4_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS cross_island_grants (
+    source_island_id  TEXT NOT NULL,
+    target_island_id  TEXT NOT NULL,
+    capability        TEXT NOT NULL,
+    granted_at        INTEGER NOT NULL,
+    revoked_at        INTEGER,
+    note              TEXT,
+    PRIMARY KEY (source_island_id, target_island_id, capability)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cross_island_grants_active
+    ON cross_island_grants (source_island_id, revoked_at);
+
+CREATE TABLE IF NOT EXISTS reminder_fire_log (
+    dedup_key         TEXT PRIMARY KEY,
+    island_id         TEXT NOT NULL,
+    reminder_id       TEXT NOT NULL,
+    fired_at          INTEGER NOT NULL,
+    window_bucket     TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_reminder_fire_island_time
+    ON reminder_fire_log (island_id, fired_at DESC);
+
+CREATE TABLE IF NOT EXISTS island_reminder_prefs (
+    scope_id          TEXT PRIMARY KEY,
+    enabled           INTEGER NOT NULL DEFAULT 1,
+    quiet_start_min   INTEGER,
+    quiet_end_min     INTEGER,
+    updated_at        INTEGER NOT NULL
+);
+"#;
+
 /// Configure required SQLite pragmas (WAL, Foreign Keys, busy timeout), run base DDL, then migrate.
 pub(crate) fn initialize_connection(conn: &Connection) -> Result<()> {
     conn.execute_batch(
@@ -163,6 +199,7 @@ pub(crate) fn initialize_connection(conn: &Connection) -> Result<()> {
     conn.execute_batch(SCHEMA_DDL)?;
     migrate_to_v2(conn)?;
     migrate_to_v3(conn)?;
+    migrate_to_v4(conn)?;
     Ok(())
 }
 
@@ -270,15 +307,44 @@ pub(crate) fn migrate_to_v2(conn: &Connection) -> Result<()> {
 /// Adds the independent `shaper_memories` table inside an atomic `BEGIN IMMEDIATE` transaction
 /// without modifying any existing v1/v2 tables or columns.
 pub(crate) fn migrate_to_v3(conn: &Connection) -> Result<()> {
+    const V3: i64 = 3;
     let version: i64 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
-    if version >= SCHEMA_VERSION {
+    if version >= V3 {
         return Ok(());
     }
 
     conn.execute_batch("BEGIN IMMEDIATE;")?;
     let result = (|| -> Result<()> {
         conn.execute_batch(SCHEMA_V3_DDL)?;
-        conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
+        conn.execute_batch(&format!("PRAGMA user_version = {V3};"))?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            conn.execute_batch("COMMIT;")?;
+            Ok(())
+        }
+        Err(err) => {
+            let _ = conn.execute_batch("ROLLBACK;");
+            Err(err)
+        }
+    }
+}
+
+/// Idempotent, backward-compatible migration `v3 -> v4` gated by `PRAGMA user_version`.
+/// Adds local-only `cross_island_grants`, `reminder_fire_log`, and `island_reminder_prefs` tables
+/// inside an atomic `BEGIN IMMEDIATE` transaction without modifying any existing v1/v2/v3 tables.
+pub(crate) fn migrate_to_v4(conn: &Connection) -> Result<()> {
+    const V4: i64 = 4;
+    let version: i64 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
+    if version >= V4 {
+        return Ok(());
+    }
+
+    conn.execute_batch("BEGIN IMMEDIATE;")?;
+    let result = (|| -> Result<()> {
+        conn.execute_batch(SCHEMA_V4_DDL)?;
+        conn.execute_batch(&format!("PRAGMA user_version = {V4};"))?;
         Ok(())
     })();
     match result {
@@ -300,4 +366,41 @@ pub(crate) fn configure_cloned_memory_connection(conn: &Connection) -> Result<()
          PRAGMA busy_timeout = 5000;",
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migration_chain_advances_user_version_step_by_step_v1_v2_v3_v4() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA_DDL).unwrap();
+
+        let ver = |c: &Connection| -> i64 {
+            c.query_row("PRAGMA user_version;", [], |row| row.get(0))
+                .unwrap()
+        };
+        assert_eq!(ver(&conn), 0);
+
+        migrate_to_v2(&conn).unwrap();
+        assert_eq!(ver(&conn), 2);
+
+        migrate_to_v3(&conn).unwrap();
+        assert_eq!(
+            ver(&conn),
+            3,
+            "migrate_to_v3 must write fixed V3=3, not SCHEMA_VERSION"
+        );
+
+        migrate_to_v4(&conn).unwrap();
+        assert_eq!(ver(&conn), 4);
+        assert_eq!(SCHEMA_VERSION, 4);
+
+        // Re-running all migrations is idempotent.
+        migrate_to_v2(&conn).unwrap();
+        migrate_to_v3(&conn).unwrap();
+        migrate_to_v4(&conn).unwrap();
+        assert_eq!(ver(&conn), 4);
+    }
 }

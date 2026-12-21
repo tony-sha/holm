@@ -691,6 +691,10 @@ fn validate_action_steps_gate2(
                 }
             }
             ActionStep::Dismiss | ActionStep::Haptic { .. } => {}
+            // Cross-island static checks (self-reference / depth) land in WS-B.
+            ActionStep::NavigateIsland { .. }
+            | ActionStep::DispatchIslandAction { .. }
+            | ActionStep::InsertCrossIslandRecord { .. } => {}
         }
     }
 }

@@ -109,6 +109,8 @@ fn build_all_20_primitives_ir() -> IslandIr {
     queries.insert(
         "all_items".to_string(),
         QuerySpec {
+            source_island_id: None,
+            fallback_empty_label: None,
             entity: "item".to_string(),
             filter: None,
             group_by: None,
@@ -126,6 +128,8 @@ fn build_all_20_primitives_ir() -> IslandIr {
     queries.insert(
         "summary".to_string(),
         QuerySpec {
+            source_island_id: None,
+            fallback_empty_label: None,
             entity: "item".to_string(),
             filter: None,
             group_by: None,
@@ -142,6 +146,8 @@ fn build_all_20_primitives_ir() -> IslandIr {
     queries.insert(
         "by_cat".to_string(),
         QuerySpec {
+            source_island_id: None,
+            fallback_empty_label: None,
             entity: "item".to_string(),
             filter: None,
             group_by: Some("category".to_string()),
@@ -447,6 +453,8 @@ fn build_all_20_primitives_ir() -> IslandIr {
         views,
         actions,
         integrations: None,
+        theme: None,
+        reminders: Vec::new(),
     }
 }
 
