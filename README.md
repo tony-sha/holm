@@ -1,27 +1,33 @@
 <div align="center">
 
-<img src="./docs/assets/holm-icon.svg" alt="Holm icon" width="116" height="116" />
+<img src="./docs/assets/holm-icon.svg" alt="Holm icon" width="84" height="84" />
 
 # Holm
 
-**Personal native apps that grow around your workflow — powered by a single Rust core and AI.**
+**Small tools. Made yours. Local-first, AI-malleable native apps for macOS & iOS.**
 
-`Single Rust Core · Declarative JSON IR · UniFFI Flat Arena · 4-Gate Static Validator · Local-First SQLite WAL`
-
+[![Release](https://img.shields.io/github/v/release/tony-sha/holm?style=flat-square&label=Release&color=15584d)](https://github.com/tony-sha/holm/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/tony-sha/holm/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/tony-sha/holm/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)](./LICENSE)
+[![Platforms](https://img.shields.io/badge/Platforms-macOS%2015%2B%20%26%20iOS%2018%2B-0EA5E9?style=flat-square)](#quick-start)
+[![Website](https://img.shields.io/badge/Website-Holm-14B8A6?style=flat-square)](https://tony-sha.github.io/holm/)
 [![简体中文](https://img.shields.io/badge/Docs-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-10B981?style=flat-square)](./README.zh-CN.md)
-![Platforms](https://img.shields.io/badge/Preview-macOS%20arm64%20%C2%B7%20iOS%20developer-0EA5E9?style=flat-square)
-![Core](https://img.shields.io/badge/Core-Rust%20%2B%20UniFFI-F97316?style=flat-square)
-![Storage](https://img.shields.io/badge/Storage-SQLite%20WAL-6366F1?style=flat-square)
-![Status](https://img.shields.io/badge/Status-Early%20Preview-14B8A6?style=flat-square)
-![License](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)
 
-[Why True Native](#why-true-native) · [Quick Start](#quick-start) · [Built-in Islands](#built-in-islands) · [Website Preview](./site/README.md) · [Privacy](#privacy) · [Roadmap](#roadmap)
+<p>
+  <a href="https://tony-sha.github.io/holm/">
+    <img src="./site/assets/og-card.png" alt="Holm — Small tools. Made yours. Local-first, AI-malleable native apps for macOS and iOS built with SwiftUI + Rust, SQLite E2EE, Offline HTML, and Local MCP, showing a Caffeine Tracker island preview." width="880" />
+  </a>
+</p>
+
+`SwiftUI + Rust · Declarative JSON IR · SQLite E2EE · Offline Single-File HTML · Local MCP Server · BYOK`
+
+[Why True Native](#why-true-native) · [Quick Start](#quick-start) · [Built-in Islands](#built-in-islands) · [Website](https://tony-sha.github.io/holm/) · [Privacy](#privacy) · [Roadmap](#roadmap)
 
 </div>
 
 ---
 
-**Holm** (*Old Norse for "small island"*) is a local-first, cross-platform malleable native app runtime built for the AI agent era. Instead of forcing users into rigid SaaS templates—or shipping fragile embedded WebViews—Holm renders personal tools (**"Islands"**) using true platform-native UI (SwiftUI today, Jetpack Compose next) driven by declarative JSON IR (`ir_version: "0.5"`) and a single synchronous Rust engine (`holm-core`).
+**Holm** (*Old Norse for "small island"*) is a **local-first**, **malleable software** runtime built with **SwiftUI + Rust** for the AI agent era. Instead of forcing you into rigid SaaS templates or embedded WebViews, Holm renders personal tools (**"Islands"**) as true native apps (SwiftUI today, Jetpack Compose next) backed by **SQLite E2EE** sync, **offline single-file HTML** export/import, a zero-network **local MCP server** (`holm-cli`), and explicit **BYOK** AI shaping over declarative JSON IR (`ir_version: "0.5"`).
 
 ---
 
@@ -38,7 +44,7 @@
 
 ## Quick Start
 
-**Early preview (MIT License):** macOS 15+ on Apple silicon is the primary packaging target, and the repository includes a checked-in multiplatform Xcode project (`apple/Holm.xcodeproj`) for macOS and iOS 18+. There are no published binary Release, App Store, or TestFlight assets yet. See the [installation guide](./docs/launch/INSTALL.md) for source builds and iPhone developer signing, or [preview the bilingual website locally](./site/README.md).
+**v0.2.0 preview (MIT License):** macOS 15+ on Apple silicon is available as an experimental ad hoc signed DMG on the [latest GitHub Release](https://github.com/tony-sha/holm/releases/latest) (not notarized — review the Gatekeeper notes before launching), and the repository includes a checked-in multiplatform Xcode project (`apple/Holm.xcodeproj`) for macOS and iOS 18+. There are no App Store or TestFlight builds yet. See the [installation guide](./docs/launch/INSTALL.md) for source builds and iPhone developer signing, or visit the [bilingual website](https://tony-sha.github.io/holm/).
 
 ### Launch the macOS App Immediately (Zero API Key Required)
 
@@ -55,7 +61,7 @@ cd holm
 ./scripts/run-macos.sh
 ```
 
-The local package is **ad hoc signed, not Developer ID signed or notarized**. A source build does not establish Gatekeeper approval for a downloaded binary. The initial build downloads dependencies and compiles Apple targets; no fixed installation time is promised. While the repository remains private, cloning requires access.
+The local package is **ad hoc signed, not Developer ID signed or notarized**. A source build does not establish Gatekeeper approval for a downloaded binary. The initial build downloads dependencies and compiles Apple targets; no fixed installation time is promised.
 
 Common packaging & launch options:
 

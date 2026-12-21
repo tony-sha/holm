@@ -1,7 +1,9 @@
 {
   "en": {
     "lang": "en", "other_lang": "zh-CN", "language_label": "简体中文", "title": "Holm — Small tools. Made yours.",
-    "description": "Personal native tools that you can shape around your day. Explore Holm's local SQLite islands, native SwiftUI interface, and preview-before-apply editing.",
+    "description": "Local-first, AI-malleable native apps for macOS and iOS. Built with SwiftUI, Rust, local SQLite E2EE sync, offline HTML export, and a local MCP server.",
+    "og_locale": "en_US", "og_locale_alternate": "zh_CN",
+    "og_image_alt": "Holm — Small tools. Made yours. Local-first, AI-malleable native apps for macOS and iOS with a Caffeine Tracker island preview.",
     "skip": "Skip to content", "home": "Holm home", "navigation": "Main navigation", "nav_demo": "How it works", "nav_platforms": "Platforms", "nav_start": "Get started",
     "eyebrow": "PERSONAL TOOLS, ON YOUR TERMS", "headline_a": "Small tools.", "headline_b": "Made yours.",
     "hero_description": "A habit tracker. A little ledger. Your daily caffeine radar. Holm turns everyday routines into native islands you can shape, with your data kept locally.",
@@ -35,7 +37,9 @@
   },
   "zh": {
     "lang": "zh-CN", "other_lang": "en", "language_label": "English", "title": "Holm — 小小工具，随你而变。",
-    "description": "随日常工作流生长的原生个人工具。了解 Holm 的本地 SQLite 小岛、SwiftUI 界面，以及先预览再应用的点选编辑。",
+    "description": "随日常工作流生长的本地优先、AI 可塑原生应用（macOS 与 iOS）。基于 SwiftUI 与 Rust，支持本地 SQLite E2EE 同步、离线单文件 HTML 与本地 MCP。",
+    "og_locale": "zh_CN", "og_locale_alternate": "en_US",
+    "og_image_alt": "Holm — 小小工具，随你而变。支持 macOS 与 iOS 的本地优先、AI 可塑原生应用，附咖啡因雷达小岛预览。",
     "skip": "跳到正文", "home": "Holm 首页", "navigation": "主导航", "nav_demo": "产品演示", "nav_platforms": "平台状态", "nav_start": "开始使用",
     "eyebrow": "让日常工具，长成你的样子", "headline_a": "小小工具，", "headline_b": "随你而变。",
     "hero_description": "习惯打卡、随手记账、每日咖啡因雷达。Holm 把日常需求变成可以亲手塑造的原生小岛，数据留在本地。",

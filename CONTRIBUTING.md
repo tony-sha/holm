@@ -43,7 +43,7 @@ Before opening a pull request, run the full check script:
 - Byte-for-byte parity between `./seeds/*.json` and `./apple/HolmKit/Sources/HolmKit/Resources/Seeds/*.json`
 - `cargo fmt --all -- --check`
 - `cargo clippy --workspace --all-targets -- -D warnings`
-- `cargo test --workspace` (10 crates, including 10 deterministic eval cases and 20 Golden Eval v2 cases; use test output for current counts)
+- `cargo test --workspace` (12 crates, including 10 deterministic eval cases and 20 Golden Eval v2 cases; use test output for current counts)
 - `swift test --package-path apple -Xswiftc -warnings-as-errors` (Swift 6 strict-concurrency tests)
 - `HolmMacApp` (macOS 15), `HolmKit` (iOS 18 Simulator), `HolmApp` (iOS 18 Simulator) Swift 6 builds/typechecks, `scripts/gen_xcodeproj.py --check`, and `xcodebuild` builds for `HolmMac` and `Holm`
 
@@ -97,5 +97,10 @@ Please keep these core boundaries intact when contributing:
 - [ ] `./scripts/check.sh --with-xcframework` passes locally with zero warnings
 - [ ] New Rust or Swift functionality includes unit/integration tests
 - [ ] Seed JSON files (if modified) are synced between `./seeds/` and `apple/HolmKit/Sources/HolmKit/Resources/Seeds/`
+- [ ] Website changes (if any) pass `python3 scripts/build-site.py && python3 scripts/check-site.py`
 - [ ] No API keys, personal data, or local build artifacts (`build/`, `target/`, `*.sqlite`) are committed
-- [ ] Commit messages and PR description clearly explain the *why* and how to verify
+- [ ] Commit messages follow Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`) and clearly explain the *why* and how to verify
+
+## Questions & Community
+
+Use [GitHub Discussions](https://github.com/tony-sha/holm/discussions) for questions, workflow ideas, and sharing custom Island templates. File reproducible defects and focused feature proposals through the [issue templates](./.github/ISSUE_TEMPLATE/).

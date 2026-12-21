@@ -1,27 +1,33 @@
 <div align="center">
 
-<img src="./docs/assets/holm-icon.svg" alt="Holm 图标" width="116" height="116" />
+<img src="./docs/assets/holm-icon.svg" alt="Holm 图标" width="84" height="84" />
 
 # Holm
 
-**随你的工作流原生生长的个人应用引擎 —— 单一 Rust 内核驱动，真原生渲染。**
+**小小工具，随你而变 —— 面向 macOS 与 iOS 的本地优先、AI 可塑原生应用。**
 
-`单一 Rust 内核 · 声明式 JSON IR · UniFFI 扁平 Arena · 四道确定性闸门 · 本地优先 SQLite WAL`
-
+[![Release](https://img.shields.io/github/v/release/tony-sha/holm?style=flat-square&label=Release&color=15584d)](https://github.com/tony-sha/holm/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/tony-sha/holm/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/tony-sha/holm/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)](./LICENSE)
+[![Platforms](https://img.shields.io/badge/Platforms-macOS%2015%2B%20%26%20iOS%2018%2B-0EA5E9?style=flat-square)](#快速上手)
+[![Website](https://img.shields.io/badge/%E5%AE%98%E7%BD%91-Holm-14B8A6?style=flat-square)](https://tony-sha.github.io/holm/zh/)
 [![English](https://img.shields.io/badge/Docs-English-10B981?style=flat-square)](./README.md)
-![Platforms](https://img.shields.io/badge/Preview-macOS%20arm64%20%C2%B7%20iOS%20developer-0EA5E9?style=flat-square)
-![Core](https://img.shields.io/badge/Core-Rust%20%2B%20UniFFI-F97316?style=flat-square)
-![Storage](https://img.shields.io/badge/Storage-SQLite%20WAL-6366F1?style=flat-square)
-![Status](https://img.shields.io/badge/Status-Early%20Preview-14B8A6?style=flat-square)
-![License](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)
 
-[为什么选择真原生](#为什么选择真原生) · [快速上手](#快速上手) · [内置小岛与实时塑形](#内置小岛与实时塑形) · [官网本地预览](./site/README.md) · [本地优先隐私承诺](#本地优先隐私承诺) · [路线图](#路线图)
+<p>
+  <a href="https://tony-sha.github.io/holm/zh/">
+    <img src="./site/assets/og-card.png" alt="Holm — 小小工具，随你而变。基于 SwiftUI + Rust、SQLite E2EE、离线单文件 HTML 与本地 MCP 的 macOS 与 iOS 本地优先可塑原生应用，附咖啡因雷达小岛预览。" width="880" />
+  </a>
+</p>
+
+`SwiftUI + Rust · 声明式 JSON IR · SQLite E2EE · 离线单文件 HTML · 本地 MCP Server · BYOK`
+
+[为什么选择真原生](#为什么选择真原生) · [快速上手](#快速上手) · [内置小岛与实时塑形](#内置小岛与实时塑形) · [官方网站](https://tony-sha.github.io/holm/zh/) · [本地优先隐私承诺](#本地优先隐私承诺) · [路线图](#路线图)
 
 </div>
 
 ---
 
-**Holm**（古诺斯语：*水中小岛*）是一款本地优先、面向 AI Agent 时代的全平台可塑原生应用引擎。它既不强迫用户去迁就僵化的 SaaS 模板，也不依靠脆弱的 WebView 拼装，而是通过**声明式 JSON IR（`ir_version: "0.5"`）+ 单一同步 Rust 内核（`holm-core`）+ 真原生薄壳（今日 SwiftUI，二期 Jetpack Compose）**，让属于你的个人小工具（「小岛」）随着需求自然生长。
+**Holm**（古诺斯语：*水中小岛*）是一款基于 **SwiftUI + Rust**、**本地优先（Local-first）**且面向 AI Agent 时代的**可塑软件（Malleable Software）**原生应用引擎。它既不强迫用户迁就僵化的 SaaS 模板，也不依靠脆弱的 WebView 拼装，而是通过声明式 JSON IR（`ir_version: "0.5"`）+ 单一同步 Rust 内核（`holm-core`）渲染真原生个人小工具（「小岛」），原生支持 **SQLite E2EE** 增量同步、**离线单文件 HTML** 双向导入导出、零网络**本地 MCP Server**（`holm-cli`）与显式选模 **BYOK** AI 塑形。
 
 ---
 
@@ -38,7 +44,7 @@
 
 ## 快速上手
 
-**早期源码预览（MIT 协议）：** 当前打包目标为 Apple 芯片、macOS 15+，仓库已包含 macOS / iOS 18+ 多平台 Xcode 工程（`apple/Holm.xcodeproj`）。目前尚未发布公开二进制 Release、App Store 或 TestFlight 版本。请先阅读[安装说明](./docs/launch/INSTALL.md)或[本地预览双语官网](./site/README.md)。
+**v0.2.0 预览版（MIT 协议）：** macOS 15+（Apple 芯片）已在 [GitHub 最新 Release](https://github.com/tony-sha/holm/releases/latest) 提供实验性 ad hoc 签名 DMG（未公证，首次启动前请阅读 Gatekeeper 说明）；仓库同时内置 macOS / iOS 18+ 多平台 Xcode 工程（`apple/Holm.xcodeproj`）。尚无 App Store 或 TestFlight 版本。请先阅读[安装说明](./docs/launch/INSTALL.md)或访问[双语官方网站](https://tony-sha.github.io/holm/zh/)。
 
 ### 从源码启动 macOS 客户端（日常记录免 API Key）
 
@@ -54,7 +60,7 @@ cd holm
 ./scripts/run-macos.sh
 ```
 
-`build/Holm.app` 目前为 **ad hoc 本地签名，未经 Developer ID 签名或公证**。本机构建成功不代表下载后二进制通过 Gatekeeper。首次构建需下载依赖并编译 Apple targets，不承诺固定安装耗时；私库期间克隆仍需访问权限。
+`build/Holm.app` 目前为 **ad hoc 本地签名，未经 Developer ID 签名或公证**。本机构建成功不代表下载后二进制通过 Gatekeeper。首次构建需下载依赖并编译 Apple targets，不承诺固定安装耗时。
 
 常用打包与启动参数：
 
