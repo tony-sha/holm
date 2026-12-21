@@ -454,6 +454,25 @@ struct HolmMacAppSidebarTests {
         #expect(committed.islandId == "reading_log_parallel")
         #expect(appModel.newIslandDrafts.isEmpty)
         #expect(appModel.store.currentIslandId == "reading_log_parallel")
+        // Verify capacity cap (5 drafts) focuses latest draft WITHOUT overwriting its prompt.
+        var fifthId = ""
+        for idx in 1...5 {
+            await appModel.openShaperForNewIsland(prefillPrompt: "草稿编号 \(idx)")
+            if idx == 5 { fifthId = try #require(appModel.activeNewIslandDraftId) }
+        }
+        #expect(appModel.newIslandDrafts.count == HolmAppModel.maxConcurrentNewIslandDrafts)
+        let fifthScope = ShaperScopeKey.newIsland(fifthId)
+        let fifthCoord = appModel.coordinator(for: fifthScope)
+        await appModel.openShaperForNewIsland(prefillPrompt: "不应覆盖第五个草稿")
+        #expect(appModel.newIslandDrafts.count == HolmAppModel.maxConcurrentNewIslandDrafts)
+        #expect(appModel.activeNewIslandDraftId == fifthId)
+        #expect(fifthCoord.draftText(for: "\(fifthScope.draftPrefix)#__root__") == "草稿编号 5")
+        for draft in appModel.newIslandDrafts {
+            await appModel.discardNewIslandDraft(draft.id)
+        }
+        #expect(appModel.newIslandDrafts.isEmpty)
+        #expect(LlmHttpClient.shaperRequestTimeoutSecs == 240)
+        #expect(LlmHttpClient.shaperResourceTimeoutSecs == 300)
     }
 
     @Test("Applying a Shaper edit on an existing island exposes a 5-second rollback toast action")

@@ -1561,7 +1561,9 @@ public struct FallbackModelHubCoreClient: ModelHubCoreClient, Sendable {
             return false
         }
         let openAIPrefixTokens: Set<String> = ["o1", "o3", "o4"]
-        if tokens.contains(where: { openAIPrefixTokens.contains($0) }) || lower.contains("gpt-5") {
+        if tokens.contains(where: { openAIPrefixTokens.contains($0) })
+            || lower.contains("gpt-5")
+            || lower.contains("gpt-6") {
             return true
         }
         if let explicitFlag {

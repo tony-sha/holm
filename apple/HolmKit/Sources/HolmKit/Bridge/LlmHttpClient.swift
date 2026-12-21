@@ -19,10 +19,32 @@ public struct LlmHttpClient: LlmSessionProviding, Sendable {
         configuration: makeLoopbackSessionConfiguration()
     )
 
+    private static let shaperLoopbackSession = URLSession(
+        configuration: makeShaperSessionConfiguration(loopback: true)
+    )
+
+    private static let shaperRemoteSession = URLSession(
+        configuration: makeShaperSessionConfiguration(loopback: false)
+    )
+
+    public static let shaperRequestTimeoutSecs: TimeInterval = 240
+    public static let shaperResourceTimeoutSecs: TimeInterval = 300
+
     public static func makeLoopbackSessionConfiguration() -> URLSessionConfiguration {
         let config = URLSessionConfiguration.ephemeral
         config.connectionProxyDictionary = [:]
         config.waitsForConnectivity = false
+        return config
+    }
+
+    public static func makeShaperSessionConfiguration(loopback: Bool) -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.ephemeral
+        if loopback {
+            config.connectionProxyDictionary = [:]
+        }
+        config.waitsForConnectivity = false
+        config.timeoutIntervalForRequest = shaperRequestTimeoutSecs
+        config.timeoutIntervalForResource = shaperResourceTimeoutSecs
         return config
     }
 
@@ -46,6 +68,13 @@ public struct LlmHttpClient: LlmSessionProviding, Sendable {
             return customSession
         }
         return Self.isLoopbackURL(url) ? Self.defaultLoopbackSession : .shared
+    }
+
+    public func shaperSession(for url: URL?) -> URLSession {
+        if let customSession {
+            return customSession
+        }
+        return Self.isLoopbackURL(url) ? Self.shaperLoopbackSession : Self.shaperRemoteSession
     }
 
     public init(
@@ -104,7 +133,7 @@ public struct LlmHttpClient: LlmSessionProviding, Sendable {
                 userPrompt: user,
                 temperature: snapshot.temperature,
                 maxTokens: nil,
-                timeoutSecs: 60,
+                timeoutSecs: UInt32(Self.shaperRequestTimeoutSecs),
                 hasAPIKey: resolvedKey != nil,
                 isProbe: false,
                 isReasoningModel: nil
@@ -118,7 +147,11 @@ public struct LlmHttpClient: LlmSessionProviding, Sendable {
             sensitiveHeaderAccounts: snapshot.sensitiveHeaderAccounts
         )
 
-        let (data, httpResponse) = try await performRequest(request, protocolFamily: snapshot.protocolFamily)
+        let (data, httpResponse) = try await performRequest(
+            request,
+            protocolFamily: snapshot.protocolFamily,
+            useShaperSession: true
+        )
         let bodyString = String(data: data, encoding: .utf8) ?? ""
 
         guard (200..<300).contains(httpResponse.statusCode) else {
@@ -421,10 +454,13 @@ public struct LlmHttpClient: LlmSessionProviding, Sendable {
 
     private func performRequest(
         _ request: URLRequest,
-        protocolFamily: ProtocolFamily
+        protocolFamily: ProtocolFamily,
+        useShaperSession: Bool = false
     ) async throws -> (Data, HTTPURLResponse) {
         do {
-            let targetSession = session(for: request.url)
+            let targetSession = useShaperSession
+                ? shaperSession(for: request.url)
+                : session(for: request.url)
             let (data, response) = try await targetSession.data(for: request)
             try Task.checkCancellation()
             guard let http = response as? HTTPURLResponse else {

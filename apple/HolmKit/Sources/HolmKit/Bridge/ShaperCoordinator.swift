@@ -411,6 +411,7 @@ public final class ShaperCoordinator {
             promptDrafts[scopeKey] = preservedInstruction
         }
 
+        let runningTask = activeTask
         cancelRunningTask()
         let sessionToDiscard = activeSessionId ?? stashedPreviewBeforeRefine?.sessionId
         activeSessionId = nil
@@ -421,10 +422,18 @@ public final class ShaperCoordinator {
         isDemoMode = false
         injectMemoriesForNextRequest = true
         clearPreviewTarget()
+        // Wait for any cancelled in-flight task to exit so it cannot overwrite `activeSessionId`
+        // after `discardOrCancel` starts, then discard both captured and late-arriving sessions.
+        await runningTask?.value
+        let lateSessionId = activeSessionId
+        activeSessionId = nil
         if let sessionToDiscard {
             try? await engine.discardShape(sessionId: sessionToDiscard)
         } else if case let .preview(sessionId, _, _, _) = phase {
             try? await engine.discardShape(sessionId: sessionId)
+        }
+        if let lateSessionId, lateSessionId != sessionToDiscard {
+            try? await engine.discardShape(sessionId: lateSessionId)
         }
         phase = .idle
     }
@@ -515,7 +524,11 @@ public final class ShaperCoordinator {
                 currentStage = .generatingStructure
                 phase = .running(sessionId: sessionId, attempt: attempt, stageLabel: stageLabel)
 
-                let rawOutput = try await sessionClient.complete(system: systemPrompt, user: userPrompt)
+                let rawOutput = try await completeWithSingleTimeoutRetry(
+                    client: sessionClient,
+                    system: systemPrompt,
+                    user: userPrompt
+                )
                 try Task.checkCancellation()
 
                 currentStage = .validatingGates
@@ -569,6 +582,38 @@ public final class ShaperCoordinator {
         activeTask = nil
     }
 
+    private func completeWithSingleTimeoutRetry(
+        client: any LlmCompleting,
+        system: String,
+        user: String
+    ) async throws -> String {
+        do {
+            return try await client.complete(system: system, user: user)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            guard Self.isTransientTimeoutError(error) else {
+                throw error
+            }
+            try Task.checkCancellation()
+            return try await client.complete(system: system, user: user)
+        }
+    }
+
+    private static func isTransientTimeoutError(_ error: Error) -> Bool {
+        if let urlError = error as? URLError, urlError.code == .timedOut {
+            return true
+        }
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain && nsError.code == URLError.timedOut.rawValue {
+            return true
+        }
+        if let hubError = error as? LlmHubError, hubError.mapped.category == .timeout {
+            return true
+        }
+        return false
+    }
+
     private func runRefineLoop(
         sessionId: String,
         instruction: String,
@@ -594,7 +639,11 @@ public final class ShaperCoordinator {
                 currentStage = .generatingStructure
                 phase = .running(sessionId: stepSessionId, attempt: attempt, stageLabel: stageLabel)
 
-                let rawOutput = try await sessionClient.complete(system: systemPrompt, user: userPrompt)
+                let rawOutput = try await completeWithSingleTimeoutRetry(
+                    client: sessionClient,
+                    system: systemPrompt,
+                    user: userPrompt
+                )
                 try Task.checkCancellation()
 
                 currentStage = .validatingGates

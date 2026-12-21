@@ -43,7 +43,7 @@ class LlmHttpClient(
         systemPrompt: String,
         userPrompt: String,
         temperature: Double = 0.2,
-        timeoutSecs: UInt = 90u,
+        timeoutSecs: UInt = 240u,
     ): LlmCallResult = withContext(Dispatchers.IO) {
         val protocol = parseProtocol(config.protocolFamily)
         val spec = runCatching {
@@ -93,11 +93,13 @@ class LlmHttpClient(
         spec: FfiLlmHttpRequestSpec,
         apiKey: String,
     ): LlmCallResult {
-        val timeout = spec.timeoutSecs.toLong().coerceIn(5L, 180L)
+        val timeout = spec.timeoutSecs.toLong().coerceIn(5L, 300L)
+        val callTimeout = (timeout + 60L).coerceAtMost(360L)
         val client = baseClient.newBuilder()
             .connectTimeout(timeout, TimeUnit.SECONDS)
             .readTimeout(timeout, TimeUnit.SECONDS)
             .writeTimeout(timeout, TimeUnit.SECONDS)
+            .callTimeout(callTimeout, TimeUnit.SECONDS)
             .build()
 
         val reqBuilder = Request.Builder().url(spec.url)

@@ -32,8 +32,8 @@ pub const STALL_FINGERPRINT_LIMIT: u8 = 3;
 /// Maximum number of diagnostics embedded in one self-heal prompt (Gate order + path sorted).
 pub const MAX_HEAL_DIAGNOSTICS: usize = 8;
 
-/// Maximum bytes of the previous raw output embedded in a self-heal prompt.
-pub const MAX_HEAL_PREV_OUTPUT_BYTES: usize = 12_288;
+/// Maximum bytes of the previous raw output embedded in a self-heal prompt (24 KiB keeps full complex L3 dashboards).
+pub const MAX_HEAL_PREV_OUTPUT_BYTES: usize = 24_576;
 
 /// Self-heal escalation level (design §1.4.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1430,6 +1430,12 @@ fn build_self_heal_prompt(
         })
         .unwrap_or_default();
 
+    let is_create_mode = working_base_ir.is_none();
+    let kind_contract = if is_create_mode {
+        "注意：当前为新建小岛（L3），只允许输出 `kind: \"create_island\"` 的完整合法 JSON，严禁输出 `kind: \"patch\"`。"
+    } else {
+        "请严格根据以下结构化诊断信息修复所有错误并重新输出完整合法的 `ShapeOutput` JSON（切勿包含多余解释）。"
+    };
     let escalation = match level {
         HealLevel::L1 => String::new(),
         HealLevel::L2 => {
@@ -1447,8 +1453,13 @@ fn build_self_heal_prompt(
             } else {
                 format!("\n\n### 规范最小示例\n{examples}")
             };
+            let mode_rule = if is_create_mode {
+                "只允许修改下列诊断 `path` 指向的字段，其余部分尽量与上一轮保持一致，并始终保持 `kind: \"create_island\"`。"
+            } else {
+                "只允许修改下列诊断 `path` 指向的字段，其余内容必须与上一轮输出逐字保持一致，不要重写整棵 IR。"
+            };
             format!(
-                "\n\n### 最小改动模式（L3）\n只允许修改下列诊断 `path` 指向的字段，其余内容必须与上一轮输出逐字保持一致，不要重写整棵 IR。\n{}{extra_examples}",
+                "\n\n### 最小改动模式（L3）\n{mode_rule}\n{}{extra_examples}",
                 capped
                     .iter()
                     .map(|d| format!("- `{}`: {}", d.path, d.hint))
@@ -1459,7 +1470,7 @@ fn build_self_heal_prompt(
     };
 
     format!(
-        "【自动修复校验问题 ({heal_round}/{max_heals}) · {level_tag}】\n你上一次生成的输出未通过 Holm 确定性校验闸门。请严格根据以下结构化诊断信息修复所有错误并重新输出完整合法的 `ShapeOutput` JSON（切勿包含多余解释）：\n\n### 校验诊断（已脱敏，不含任何用户记录值；最多 {MAX_HEAL_DIAGNOSTICS} 条）\n```json\n{diag_json}\n```{syntax_context_block}{escalation}\n\n### 上一次输出（受控截断 ≤ {MAX_HEAL_PREV_OUTPUT_BYTES} 字节）\n```json\n{clipped_prev}\n```\n\n### 原始上下文与需求\n{initial_user_prompt}",
+        "【自动修复校验问题 ({heal_round}/{max_heals}) · {level_tag}】\n你上一次生成的输出未通过 Holm 确定性校验闸门。{kind_contract}\n\n### 校验诊断（已脱敏，不含任何用户记录值；最多 {MAX_HEAL_DIAGNOSTICS} 条）\n```json\n{diag_json}\n```{syntax_context_block}{escalation}\n\n### 上一次输出（受控截断 ≤ {MAX_HEAL_PREV_OUTPUT_BYTES} 字节）\n```json\n{clipped_prev}\n```\n\n### 原始上下文与需求\n{initial_user_prompt}",
         level_tag = level.tag(),
     )
 }

@@ -182,8 +182,15 @@ pub fn run_gate3(
             None,
         ) {
             Ok(arena) => {
-                for (_render_id, ir_node_id, placeholder_code, _msg) in arena.error_placeholders() {
-                    let (expected, hint) = describe_shadow_arena_error(placeholder_code);
+                for (_render_id, ir_node_id, placeholder_code, placeholder_msg) in
+                    arena.error_placeholders()
+                {
+                    let (expected, base_hint) = describe_shadow_arena_error(placeholder_code);
+                    let hint = if placeholder_msg.trim().is_empty() {
+                        base_hint.to_string()
+                    } else {
+                        format!("{base_hint} ({placeholder_msg})")
+                    };
                     errors.push(DiagnosticError::sanitized(
                         3,
                         format!("views.{view_id}.{ir_node_id}"),

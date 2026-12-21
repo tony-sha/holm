@@ -1250,7 +1250,7 @@ public struct ModelHubSettingsView: View {
 
     private func startNewProfileDraft() {
         let defaultPreset = store.officialPresets.first
-        draft = ModelProfileDraft(
+        let freshDraft = ModelProfileDraft(
             id: nil,
             name: "新配置 \(store.profiles.count + 1)",
             providerId: defaultPreset?.providerId ?? "openai",
@@ -1261,6 +1261,9 @@ public struct ModelHubSettingsView: View {
             secretAccount: nil,
             sourceKind: .manual
         )
+        draft = freshDraft
+        initialDraftSnapshot = freshDraft
+        initialApiKeySnapshot = ""
         draftProbeResult = nil
         sensitiveHeaderInputs = [:]
         headerValidationError = nil

@@ -111,8 +111,8 @@ public struct HolmIOSRootView: View {
                                         } label: {
                                             Label(
                                                 isEnglish
-                                                    ? "Export Template Package (.holm.json)…"
-                                                    : "导出纯模板包 (.holm.json)…",
+                                                    ? "Export Data Package (.holm.json)…"
+                                                    : "导出数据包 (.holm.json)…",
                                                 systemImage: "doc.badge.gearshape"
                                             )
                                         }
@@ -123,8 +123,8 @@ public struct HolmIOSRootView: View {
                                         } label: {
                                             Label(
                                                 isEnglish
-                                                    ? "Create Blueprint Poster (PNG & QR)…"
-                                                    : "生成创意蓝图海报 (PNG & 二维码)…",
+                                                    ? "Create Blueprint Poster…"
+                                                    : "生成创意蓝图海报…",
                                                 systemImage: "qrcode.viewfinder"
                                             )
                                         }
@@ -136,7 +136,7 @@ public struct HolmIOSRootView: View {
                                             appModel.isThemeStudioPresented = true
                                         } label: {
                                             Label(
-                                                isEnglish ? "Theme Studio…" : "外观主题 (Theme Studio)…",
+                                                isEnglish ? "Appearance & Theme…" : "外观主题…",
                                                 systemImage: "paintpalette"
                                             )
                                         }

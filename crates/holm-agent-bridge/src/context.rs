@@ -696,7 +696,12 @@ pub fn pack_other_islands_catalog_block(
                 .collect::<Vec<_>>()
                 .join("; ")
         };
-        let safe_name = entry.name.replace('\n', " ").trim().to_string();
+        let safe_name = entry
+            .name
+            .replace(['\r', '\n'], " ")
+            .replace('"', "'")
+            .trim()
+            .to_string();
         let line = format!(
             "\n- id={} name=\"{}\" entities={}",
             entry.island_id, safe_name, entity_desc
@@ -792,7 +797,7 @@ pub fn build_refine_user_prompt(
 pub fn build_create_user_prompt(instruction: &str) -> String {
     let theme_guide = theme_normalize::THEME_SELECTION_GUIDE;
     format!(
-        "请根据以下需求从零构建一个完整的 Holm 岛屿 IR v0.5，并输出合法的 `ShapeOutput` (`kind: \"create_island\"`) JSON：\n\n用户需求：{instruction}\n\n要求：\n1. 必须包含 `views.home`，且所有 `ViewNode.id` 全局唯一。\n2. `List` 必须提供非空 `empty_state`，且禁止 `List` 嵌套 `List`。\n3. `Form(create)` 必须覆盖实体所有无 `default` 的必填字段。\n4. 所有表达式与模板必须符合 `holm-expr` 白名单并在 Gate 1~4 一次通过。\n5. 动作表达式命名空间硬契约：Form 提交动作读取表单输入**必须**写 `form.<field>`（禁止裸字段名 `title`/`pages`/`amount`）；带参动作读取入参**必须**写 `args.<param>`（如 `args.record_id`）；状态读取**必须**写 `state.<key>`。\n6. {theme_guide}"
+        "请根据以下需求从零构建一个完整的 Holm 岛屿 IR v0.5，并输出合法的 `ShapeOutput` (`kind: \"create_island\"`) JSON：\n\n用户需求：{instruction}\n\n要求：\n1. 必须包含 `views.home`，且所有 `ViewNode.id` 全局唯一。\n2. `List` 必须提供非空 `empty_state`，且禁止 `List` 嵌套 `List`。\n3. `Form(create)` 必须覆盖实体所有无 `default` 的必填字段。\n4. 所有表达式与模板必须符合 `holm-expr` 白名单并在 Gate 1~4 一次通过；月份过滤请使用双参数 `in_month(ts, month_offset)`（`month_offset` 为整数偏移，如 `0` 本月、`-1` 上月）。\n5. 动作表达式命名空间硬契约：Form 提交动作读取表单输入**必须**写 `form.<field>`（禁止裸字段名 `title`/`pages`/`amount`）；带参动作读取入参**必须**写 `args.<param>`（如 `args.record_id`）；状态读取**必须**写 `state.<key>`。\n6. {theme_guide}"
     )
 }
 

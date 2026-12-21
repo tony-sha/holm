@@ -1914,9 +1914,9 @@ fn parse_layout_u32_token(raw: &str) -> Option<u32> {
     match collapse(raw).as_str() {
         "none" | "zero" => Some(0),
         "xs" | "xsmall" | "extrasmall" | "tiny" => Some(4),
-        "sm" | "small" | "compact" | "tight" => Some(8),
-        "md" | "medium" | "normal" | "regular" | "default" => Some(12),
-        "lg" | "large" | "relaxed" | "wide" => Some(16),
+        "s" | "sm" | "small" | "compact" | "tight" => Some(8),
+        "m" | "md" | "medium" | "normal" | "regular" | "default" => Some(12),
+        "l" | "lg" | "large" | "relaxed" | "wide" => Some(16),
         "xl" | "xlarge" | "extralarge" | "spacious" => Some(24),
         _ => None,
     }
@@ -1927,7 +1927,8 @@ const STRING_FROM_SCALAR_KEYS: &[&str] = &["current", "target", "progress", "dis
 fn tone_alias_value(raw: &str) -> Option<&'static str> {
     match collapse(raw).as_str() {
         "success" | "ok" | "good" | "green" | "emerald" | "mint" => Some("positive"),
-        "error" | "err" | "critical" | "fail" | "failed" | "red" | "pink" => Some("danger"),
+        "error" | "err" | "critical" | "fail" | "failed" | "negative" | "neg" | "bad" | "red"
+        | "pink" => Some("danger"),
         "info" | "primary" | "indigo" | "blue" | "teal" | "cyan" | "purple" => Some("accent"),
         "warn" | "caution" | "yellow" | "amber" | "orange" => Some("warning"),
         "muted" | "default" | "gray" | "grey" | "brown" => Some("neutral"),
@@ -2966,6 +2967,23 @@ fn normalize_action_step_json(
         return;
     };
 
+    // Unwrap externally wrapped validate step: `{"validate": {...}}` -> `{"op": "validate", ...}`
+    if obj.len() == 1 && !obj.contains_key("op") {
+        if let Some(Value::Object(inner)) = obj.remove("validate") {
+            if log.apply(
+                "unwrap_validate_step",
+                path,
+                "wrapped_object",
+                "validate_op",
+            ) {
+                *obj = inner;
+                obj.insert("op".to_string(), Value::String("validate".to_string()));
+            } else {
+                obj.insert("validate".to_string(), Value::Object(inner));
+            }
+        }
+    }
+
     let op_name = obj.get("op").and_then(Value::as_str).map(str::to_owned);
     unwrap_action_step_string_fields(obj, path, log);
     if matches!(op_name.as_deref(), Some("update_record" | "delete_record")) {
@@ -3597,24 +3615,29 @@ fn normalize_view_node_json(
             unwrap_string_wrapped_record_id(obj, &join_key(path, "record_id"), log);
             normalize_expr_punctuation_field(obj, "record_id", &join_key(path, "record_id"), log);
             if let Some(Value::Object(binding)) = obj.get("submit_action").cloned() {
-                let params_empty_or_absent = match binding.get("params") {
-                    None | Some(Value::Null) => true,
-                    Some(Value::Object(map)) => map.is_empty(),
-                    Some(_) => false,
-                };
-                if params_empty_or_absent {
-                    if let Some(Value::String(action_id)) = binding.get("action") {
-                        if log.apply(
+                if let Some(Value::String(action_id)) = binding.get("action") {
+                    let (can_unwrap, from_kind) = match binding.get("params") {
+                        None | Some(Value::Null) => (true, "action_binding"),
+                        Some(Value::Object(map)) if map.is_empty() => (true, "action_binding"),
+                        // Preserve `params.record_id` so Gate diagnostics catch misbound edit forms
+                        // instead of silently dropping identity params.
+                        Some(Value::Object(map)) if !map.contains_key("record_id") => {
+                            (true, "action_binding_non_id_params")
+                        }
+                        Some(_) => (false, "action_binding_with_record_id"),
+                    };
+                    if can_unwrap
+                        && log.apply(
                             "repair_envelope_fields",
                             &join_key(path, "submit_action"),
-                            "action_binding",
+                            from_kind,
                             "string",
-                        ) {
-                            obj.insert(
-                                "submit_action".to_string(),
-                                Value::String(action_id.clone()),
-                            );
-                        }
+                        )
+                    {
+                        obj.insert(
+                            "submit_action".to_string(),
+                            Value::String(action_id.clone()),
+                        );
                     }
                 }
             }
@@ -3728,6 +3751,7 @@ pub(crate) fn repair_candidate_ir(
     }
     clamp_segmented_defaults(base_ir, ir, &segmented_bindings, log);
     sync_blank_segmented_filters(ir, &segmented_bindings, log);
+    normalize_query_compute_refs_in_ir(ir, log);
     repair_action_data_literals(ir, log);
     repair_validate_field_ids(ir, log);
     repair_item_record_id_aliases(ir, log);
@@ -4574,6 +4598,8 @@ fn alias_icon(raw: &str) -> Option<&'static str> {
         "bar-chart" | "bar_chart" => "chart.bar.fill",
         "list" => "list.bullet",
         "settings" | "setting" => "gearshape.fill",
+        "tram" | "tram.fill" | "bus" | "bus.fill" | "car" | "car.fill" | "train" | "subway"
+        | "metro" | "bicycle" | "airplane" | "ferry" => "figure.walk",
         _ => return None,
     };
     debug_assert!(is_whitelisted_icon(mapped));
@@ -5197,6 +5223,158 @@ fn sync_blank_segmented_filters(
         if let Some(root) = ir.views.get_mut(&vid) {
             rewrite_blank_state_eq_all_in_node(root, &keys, &join_key("views", &vid), log);
         }
+    }
+}
+
+fn rewrite_query_compute_to_value(input: &str) -> Option<String> {
+    if !input.contains("queries.") || !input.contains(".compute") {
+        return None;
+    }
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut idx = 0usize;
+    let mut changed = false;
+
+    while idx < bytes.len() {
+        if input[idx..].starts_with("queries.") {
+            let prefix_end = idx + "queries.".len();
+            let mut id_end = prefix_end;
+            while id_end < bytes.len()
+                && (bytes[id_end].is_ascii_alphanumeric() || bytes[id_end] == b'_')
+            {
+                id_end += 1;
+            }
+            if id_end > prefix_end {
+                let tail = &input[id_end..];
+                let matched_suffix = if tail.starts_with(".computed") {
+                    Some(".computed")
+                } else if tail.starts_with(".compute") {
+                    Some(".compute")
+                } else {
+                    None
+                };
+                if let Some(suffix) = matched_suffix {
+                    let after = id_end + suffix.len();
+                    let boundary = after == bytes.len()
+                        || (!bytes[after].is_ascii_alphanumeric()
+                            && bytes[after] != b'_'
+                            && bytes[after] != b'.');
+                    if boundary {
+                        out.push_str(&input[idx..id_end]);
+                        out.push_str(".value");
+                        idx = after;
+                        changed = true;
+                        continue;
+                    }
+                }
+            }
+        }
+        let ch = input[idx..].chars().next()?;
+        out.push(ch);
+        idx += ch.len_utf8();
+    }
+
+    changed.then_some(out)
+}
+
+fn normalize_query_compute_refs_in_ir(ir: &mut IslandIr, log: &mut RepairLog) {
+    let view_ids: Vec<String> = ir.views.keys().cloned().collect();
+    for vid in view_ids {
+        if let Some(root) = ir.views.get_mut(&vid) {
+            normalize_query_compute_refs_in_node(root, &join_key("views", &vid), log);
+        }
+    }
+}
+
+fn normalize_query_compute_refs_in_node(node: &mut ViewNode, path: &str, log: &mut RepairLog) {
+    let mut rewrite_field = |field: &mut String, name: &str| {
+        if let Some(updated) = rewrite_query_compute_to_value(field) {
+            if log.apply(
+                "normalize_query_compute_ref",
+                &join_key(path, name),
+                "compute_ref",
+                "value_ref",
+            ) {
+                *field = updated;
+            }
+        }
+    };
+    match &mut node.kind {
+        ViewNodeKind::MetricCard {
+            label,
+            value,
+            subtitle,
+            ..
+        } => {
+            rewrite_field(label, "label");
+            rewrite_field(value, "value");
+            if let Some(s) = subtitle {
+                rewrite_field(s, "subtitle");
+            }
+        }
+        ViewNodeKind::Text { content, .. } => {
+            rewrite_field(content, "content");
+        }
+        ViewNodeKind::ProgressBar {
+            current,
+            target,
+            label,
+            subtitle,
+            ..
+        } => {
+            rewrite_field(current, "current");
+            rewrite_field(target, "target");
+            if let Some(s) = label {
+                rewrite_field(s, "label");
+            }
+            if let Some(s) = subtitle {
+                rewrite_field(s, "subtitle");
+            }
+        }
+        ViewNodeKind::RecordRow {
+            title,
+            subtitle,
+            trailing,
+            badge,
+            progress,
+            ..
+        } => {
+            rewrite_field(title, "title");
+            if let Some(s) = subtitle {
+                rewrite_field(s, "subtitle");
+            }
+            if let Some(s) = trailing {
+                rewrite_field(s, "trailing");
+            }
+            if let Some(s) = badge {
+                rewrite_field(s, "badge");
+            }
+            if let Some(s) = progress {
+                rewrite_field(s, "progress");
+            }
+        }
+        ViewNodeKind::Page {
+            title, subtitle, ..
+        } => {
+            rewrite_field(title, "title");
+            if let Some(s) = subtitle {
+                rewrite_field(s, "subtitle");
+            }
+        }
+        ViewNodeKind::Section {
+            title, subtitle, ..
+        } => {
+            if let Some(s) = title {
+                rewrite_field(s, "title");
+            }
+            if let Some(s) = subtitle {
+                rewrite_field(s, "subtitle");
+            }
+        }
+        _ => {}
+    }
+    for (suffix, child) in child_nodes_mut(node) {
+        normalize_query_compute_refs_in_node(child, &format!("{path}.{suffix}"), log);
     }
 }
 

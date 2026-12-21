@@ -90,7 +90,9 @@ fn is_openai_reasoning_model_id(model_id: &str) -> bool {
         return true;
     }
 
-    tokens.len() >= 2 && tokens[0] == "gpt" && tokens[1].starts_with('5')
+    tokens.len() >= 2
+        && tokens[0] == "gpt"
+        && (tokens[1].starts_with('5') || tokens[1].starts_with('6'))
 }
 
 fn reasoning_param_policy(

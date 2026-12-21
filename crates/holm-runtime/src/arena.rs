@@ -670,18 +670,41 @@ impl<'a> ArenaBuilder<'a> {
                     let (code, message, fix_prompt) = self.degradation_placeholder(deg);
                     return self.push_placeholder(ir_node_id, row_key, code, message, fix_prompt);
                 }
-                let (Ok(res_label), Ok(res_value), Ok(res_subtitle)) = (
-                    self.eval_tmpl(label, ctx),
-                    self.eval_tmpl(value, ctx),
-                    self.eval_opt_tmpl(subtitle.as_deref(), ctx),
-                ) else {
-                    return self.push_placeholder(
-                        ir_node_id,
-                        row_key,
-                        "metric_card_eval_error",
-                        format!("指标卡片「{ir_node_id}」表达式求值失败"),
-                        format!("请检查指标卡片 {ir_node_id} 的查询引用或模板语法"),
-                    );
+                let res_label = match self.eval_tmpl(label, ctx) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        return self.push_placeholder(
+                            ir_node_id,
+                            row_key,
+                            "metric_card_eval_error",
+                            format!("指标卡片「{ir_node_id}」label 求值失败：{e}"),
+                            format!("请检查指标卡片 {ir_node_id} 的查询引用或模板语法"),
+                        );
+                    }
+                };
+                let res_value = match self.eval_tmpl(value, ctx) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        return self.push_placeholder(
+                            ir_node_id,
+                            row_key,
+                            "metric_card_eval_error",
+                            format!("指标卡片「{ir_node_id}」value 求值失败：{e}"),
+                            format!("请检查指标卡片 {ir_node_id} 的查询引用或模板语法"),
+                        );
+                    }
+                };
+                let res_subtitle = match self.eval_opt_tmpl(subtitle.as_deref(), ctx) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        return self.push_placeholder(
+                            ir_node_id,
+                            row_key,
+                            "metric_card_eval_error",
+                            format!("指标卡片「{ir_node_id}」subtitle 求值失败：{e}"),
+                            format!("请检查指标卡片 {ir_node_id} 的查询引用或模板语法"),
+                        );
+                    }
                 };
                 self.push_node(
                     ir_node_id,
@@ -1005,14 +1028,17 @@ impl<'a> ArenaBuilder<'a> {
                     let (code, message, fix_prompt) = self.degradation_placeholder(deg);
                     return self.push_placeholder(ir_node_id, row_key, code, message, fix_prompt);
                 }
-                let Ok(res_content) = self.eval_tmpl(content, ctx) else {
-                    return self.push_placeholder(
-                        ir_node_id,
-                        row_key,
-                        "text_eval_error",
-                        format!("文本节点「{ir_node_id}」模板求值失败"),
-                        format!("请检查文本节点 {ir_node_id} 的 content 表达式"),
-                    );
+                let res_content = match self.eval_tmpl(content, ctx) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        return self.push_placeholder(
+                            ir_node_id,
+                            row_key,
+                            "text_eval_error",
+                            format!("文本节点「{ir_node_id}」模板求值失败：{e}"),
+                            format!("请检查文本节点 {ir_node_id} 的 content 表达式"),
+                        );
+                    }
                 };
                 self.push_node(
                     ir_node_id,
@@ -1234,17 +1260,29 @@ impl<'a> ArenaBuilder<'a> {
                 show_percentage,
                 tone,
             } => {
-                let (Ok(res_label), Ok(res_subtitle)) = (
-                    self.eval_opt_tmpl(label.as_deref(), ctx),
-                    self.eval_opt_tmpl(subtitle.as_deref(), ctx),
-                ) else {
-                    return self.push_placeholder(
-                        ir_node_id,
-                        row_key,
-                        "progress_bar_eval_error",
-                        format!("进度条「{ir_node_id}」文案模板求值失败"),
-                        format!("请检查进度条 {ir_node_id} 的 label / subtitle 模板"),
-                    );
+                let res_label = match self.eval_opt_tmpl(label.as_deref(), ctx) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        return self.push_placeholder(
+                            ir_node_id,
+                            row_key,
+                            "progress_bar_eval_error",
+                            format!("进度条「{ir_node_id}」label 求值失败：{e}"),
+                            format!("请检查进度条 {ir_node_id} 的 label / subtitle 模板"),
+                        );
+                    }
+                };
+                let res_subtitle = match self.eval_opt_tmpl(subtitle.as_deref(), ctx) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        return self.push_placeholder(
+                            ir_node_id,
+                            row_key,
+                            "progress_bar_eval_error",
+                            format!("进度条「{ir_node_id}」subtitle 求值失败：{e}"),
+                            format!("请检查进度条 {ir_node_id} 的 label / subtitle 模板"),
+                        );
+                    }
                 };
                 let (Ok(res_current), Ok(res_target)) = (
                     self.eval_numeric_spec(current, ctx, "progress_bar.current"),

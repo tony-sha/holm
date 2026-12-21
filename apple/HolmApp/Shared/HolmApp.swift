@@ -659,7 +659,16 @@ public final class HolmAppModel {
             newIslandDrafts.append(created)
             targetDraftId = created.id
         } else if let latest = newIslandDrafts.last {
-            targetDraftId = latest.id
+            // P1-3: Never overwrite the 5th draft's existing prompt when at capacity.
+            activeNewIslandDraftId = latest.id
+            activeShaperScope = .newIsland(latest.id)
+            shaperRequest = ShaperLaunchRequest(
+                islandId: nil,
+                targetIrNodeId: nil,
+                initialPrompt: latest.seedPrompt,
+                draftScopePrefix: ShaperScopeKey.newIsland(latest.id).draftPrefix
+            )
+            isShaperPresented = true
             store.showToast(
                 ToastMessage(
                     message: appLanguage.isEnglish()
@@ -669,6 +678,7 @@ public final class HolmAppModel {
                 ),
                 duration: .seconds(4)
             )
+            return
         } else {
             let created = NewIslandDraft(seedPrompt: trimmedPrefill)
             newIslandDrafts.append(created)
@@ -713,13 +723,13 @@ public final class HolmAppModel {
     }
 
     public func discardNewIslandDraft(_ draftId: String) async {
+        // P1-1: Mutate pool state & focus synchronously BEFORE awaiting async cancellation
+        // so concurrent opens can never observe or reuse a half-discarded draft slot.
         let wasActive = (activeShaperScope == .newIsland(draftId))
         if lastHiddenShaperScope == .newIsland(draftId) {
             lastHiddenShaperScope = nil
         }
-        if let doomed = newIslandShapers.removeValue(forKey: draftId) {
-            await doomed.discardOrCancel()
-        }
+        let doomed = newIslandShapers.removeValue(forKey: draftId)
         newIslandDrafts.removeAll { $0.id == draftId }
 
         if activeNewIslandDraftId == draftId {
@@ -739,6 +749,11 @@ public final class HolmAppModel {
                 shaperRequest = ShaperLaunchRequest(islandId: nil)
                 isShaperPresented = false
             }
+        }
+
+        // P1-2: Always cancel & discard the detached coordinator's Rust ShaperSession cleanly.
+        if let doomed {
+            await doomed.discardOrCancel()
         }
     }
 
@@ -792,6 +807,8 @@ public final class HolmAppModel {
         lastHiddenShaperScope = nil
 
         await store.loadIslands(selectFirstIfNeeded: false)
+        // P2: Only switch focus / close panel if the user hasn't moved to another scope while applying.
+        let isStillFocused = (activeShaperScope == scope)
         switch scope {
         case let .newIsland(draftId):
             newIslandShapers.removeValue(forKey: draftId)
@@ -800,7 +817,9 @@ public final class HolmAppModel {
                 activeNewIslandDraftId = newIslandDrafts.last?.id
             }
             if let newIslandId = rev.islandId ?? store.islands.max(by: { $0.updatedAtMs < $1.updatedAtMs })?.islandId {
-                await selectIsland(newIslandId)
+                if isStillFocused {
+                    await selectIsland(newIslandId)
+                }
                 let name = store.islands.first(where: { $0.islandId == newIslandId })?.name ?? newIslandId
                 store.showToast(
                     ToastMessage(
@@ -833,7 +852,9 @@ public final class HolmAppModel {
                 store.showToast(ToastMessage(message: message, tone: .positive), duration: .seconds(4))
             }
         }
-        isShaperPresented = false
+        if isStillFocused {
+            isShaperPresented = false
+        }
         if isMenuBarEnabled {
             await refreshMenuBarSnapshot()
         }
@@ -1773,14 +1794,15 @@ public struct HolmApp: App {
         }
 
         Settings {
+            let isEnglish = appModel.appLanguage.isEnglish()
             TabView {
                 PreferencesSettingsView(appModel: appModel)
-                    .tabItem { Label("偏好设置", systemImage: "gearshape") }
+                    .tabItem { Label(isEnglish ? "Preferences" : "偏好设置", systemImage: "gearshape") }
                 ModelHubSettingsView(store: appModel.modelHub)
-                    .tabItem { Label("模型与渠道", systemImage: "cpu") }
+                    .tabItem { Label(isEnglish ? "Models" : "模型与渠道", systemImage: "cpu") }
                 if let syncCoordinator = appModel.syncCoordinator {
                     SyncSettingsView(coordinator: syncCoordinator)
-                        .tabItem { Label("跨端同步", systemImage: "arrow.triangle.2.circlepath.icloud") }
+                        .tabItem { Label(isEnglish ? "Sync" : "跨端同步", systemImage: "arrow.triangle.2.circlepath.icloud") }
                 }
             }
             .frame(minWidth: 580, minHeight: 540)
