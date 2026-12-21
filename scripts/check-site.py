@@ -161,7 +161,7 @@ def check_page_seo(page, expected_canonical, expected_hreflangs, release):
     assert ld.get("@context") == "https://schema.org"
     assert ld.get("@type") == "SoftwareApplication"
     assert ld.get("name") == "Holm"
-    assert ld.get("operatingSystem") == "macOS 15+, iOS 18+"
+    assert ld.get("operatingSystem") == "macOS 15+, iOS 18+, Android 8+"
     assert ld.get("applicationCategory") == "ProductivityApplication"
     assert ld.get("license") == "https://opensource.org/licenses/MIT"
     assert ld.get("codeRepository") == "https://github.com/tony-sha/holm"

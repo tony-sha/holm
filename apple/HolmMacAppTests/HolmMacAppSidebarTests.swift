@@ -242,6 +242,14 @@ struct HolmMacAppSidebarTests {
         #expect(appModel.shaper.phase == draft)
         #expect(appModel.sidebarSelection == .newIslandDraft(draftId))
         #expect(appModel.isShaperPreviewVisible)
+
+        // Force-discarding a draft during an in-flight follow-up clears the session cleanly
+        // instead of restoring the previous preview.
+        let followUp2 = appModel.shaper.refineShaping(instruction: "将被强制关闭")
+        await appModel.discardNewIslandDraft(draftId)
+        await followUp2.value
+        #expect(appModel.newIslandDrafts.isEmpty)
+        #expect(appModel.newIslandShapers[draftId] == nil)
     }
 
     @Test("Creation and per-island edit sessions stay isolated with zero progress loss")

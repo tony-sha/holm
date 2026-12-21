@@ -6,10 +6,10 @@
 
 **Small tools. Made yours. Local-first, AI-malleable native apps for macOS & iOS.**
 
-[![Release](https://img.shields.io/github/v/release/tony-sha/holm?style=flat-square&label=Release&color=15584d)](https://github.com/tony-sha/holm/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v0.3.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/tony-sha/holm/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/tony-sha/holm/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)](./LICENSE)
-[![Platforms](https://img.shields.io/badge/Platforms-macOS%2015%2B%20%26%20iOS%2018%2B-0EA5E9?style=flat-square)](#quick-start)
+[![Platforms](https://img.shields.io/badge/Platforms-macOS%2015%2B%20%C2%B7%20iOS%2018%2B%20%C2%B7%20Android%208%2B-0EA5E9?style=flat-square)](#quick-start)
 [![Website](https://img.shields.io/badge/Website-Holm-14B8A6?style=flat-square)](https://tony-sha.github.io/holm/)
 [![简体中文](https://img.shields.io/badge/Docs-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-10B981?style=flat-square)](./README.zh-CN.md)
 
@@ -44,7 +44,16 @@
 
 ## Quick Start
 
-**v0.2.0 preview (MIT License):** macOS 15+ on Apple silicon is available as an experimental ad hoc signed DMG on the [latest GitHub Release](https://github.com/tony-sha/holm/releases/latest) (not notarized — review the Gatekeeper notes before launching), and the repository includes a checked-in multiplatform Xcode project (`apple/Holm.xcodeproj`) for macOS and iOS 18+. There are no App Store or TestFlight builds yet. See the [installation guide](./docs/launch/INSTALL.md) for source builds and iPhone developer signing, or visit the [bilingual website](https://tony-sha.github.io/holm/).
+**v0.3.0 preview (MIT License):** macOS 15+ on Apple silicon is available as an experimental ad hoc signed DMG (`Holm-0.3.0-macos-arm64.dmg`) alongside an Android preview APK (`Holm-0.3.0-android-preview.apk`) on the [latest GitHub Release](https://github.com/tony-sha/holm/releases/latest) (not Developer ID signed or notarized — review the Gatekeeper notes before launching). The repository includes the multiplatform Xcode project (`apple/Holm.xcodeproj`) for macOS and iOS 18+ plus the native Jetpack Compose Android app (`android/`). There are no App Store, TestFlight, or Play Store builds yet. See the [installation guide](./docs/launch/INSTALL.md) or visit the [bilingual website](https://tony-sha.github.io/holm/).
+
+### What's New in v0.3.0
+
+- **Native Android (Jetpack Compose)** — Full Kotlin + Jetpack Compose client sharing the exact same zero-network Rust core via UniFFI (`build-android-core.sh` + CI workflow).
+- **Archipelago Cross-Island Links** — Loose-coupled read-only cross-island aggregations (`source_island_id`), deep-link navigation (`navigate_island`), explicit device-local write grants (`insert_cross_island_record` / `dispatch_island_action`), and read-only schema catalog context for Shaper.
+- **Local Declarative Reminders** — Pure on-device scheduled, due-date, and threshold reminders with quiet hours and timezone-safe reconciliation (zero cloud push).
+- **Theme Studio (6 Curated Styles)** — Native SwiftUI / Compose and offline single-file HTML share the exact same 6 visual themes (`Native`, `Editorial Paper`, `Swiss Brutal`, `Cyber Telemetry`, `Bento Glass`, `E-Ink Mono`) with 4 safe fine-tuning knobs.
+- **Zero-Backend Gallery & Blueprint Posters** — 12 prebuilt EN/ZH offline template previews and an adaptive 3-tier blueprint poster generator (`holm://` deep links & QR codes).
+- **Zero-Key Local Discovery & Polish** — Automatic local model discovery (Ollama / LM Studio / MLX / Magpie), parallel new-island creation drafts (up to 5), slimmed 6-item macOS toolbar, clean Model Hub & Preferences split, plain-language EN/ZH copy, and 240s Shaper timeouts with upgraded L3 self-healing.
 
 ### Launch the macOS App Immediately (Zero API Key Required)
 
@@ -208,7 +217,8 @@ Holm treats local privacy as an architectural invariant, not a policy toggle. Se
   - Checked-in multiplatform `apple/Holm.xcodeproj` (macOS + iOS 18+, zero `xcodegen` dependency)
   - Explicit model selection with no built-in default model (`holm-model-hub`), dual-pane macOS shell, aligned sidebar actions, Menu Bar micro-view, and `⌘K` command palette
   - True Point-to-Edit with breadcrumb ascent, deterministic IR normalization/repair, `holm-eval` crate, and 20-case Golden Eval v2 suite
-- **v0.2.0 — Multi-Model Shaper Resilience, Portability & Local AI Memory** *(Current)*
+- **v0.2.0 — Multi-Model Shaper Resilience, Portability & Local AI Memory**
+- **v0.3.0 — Android (Compose), Cross-Island Archipelago, Local Reminders, Theme Studio & Gallery** *(Current)*
   - **Shaper stability & Gate 3 form dry-run**: Deterministic `form.*` / `args.*` scoping, bare template expression wrapping, layout `u32` token coercion, non-destructive `state.*` defaults, and real Shadow Arena dry-runs for `Form(create)`, `Form(edit)`, and static quick-add actions
   - **Background-persistent shaping & preview Point-to-Edit**: Independent per-scope sessions (`.newIsland` and `.island(id)`) keep generations and Ghost previews alive across island switches and panel close; Discard retains the prompt draft; direct Point-to-Edit works inside new-island previews
   - **Live contextual suggestions & E2EE preference memory**: SQLite v3 preference memories (optional opt-in v2 sync, isolated from v0.1.0 peers) and contextual prompt chips

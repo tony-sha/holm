@@ -1915,8 +1915,8 @@ fn parse_layout_u32_token(raw: &str) -> Option<u32> {
         "none" | "zero" => Some(0),
         "xs" | "xsmall" | "extrasmall" | "tiny" => Some(4),
         "s" | "sm" | "small" | "compact" | "tight" => Some(8),
-        "m" | "md" | "medium" | "normal" | "regular" | "default" => Some(12),
-        "l" | "lg" | "large" | "relaxed" | "wide" => Some(16),
+        "m" | "md" | "medium" | "normal" | "regular" | "default" | "cozy" => Some(12),
+        "l" | "lg" | "large" | "relaxed" | "wide" | "comfortable" => Some(16),
         "xl" | "xlarge" | "extralarge" | "spacious" => Some(24),
         _ => None,
     }

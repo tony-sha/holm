@@ -6,10 +6,10 @@
 
 **小小工具，随你而变 —— 面向 macOS 与 iOS 的本地优先、AI 可塑原生应用。**
 
-[![Release](https://img.shields.io/github/v/release/tony-sha/holm?style=flat-square&label=Release&color=15584d)](https://github.com/tony-sha/holm/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v0.3.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/tony-sha/holm/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/tony-sha/holm/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)](./LICENSE)
-[![Platforms](https://img.shields.io/badge/Platforms-macOS%2015%2B%20%26%20iOS%2018%2B-0EA5E9?style=flat-square)](#快速上手)
+[![Platforms](https://img.shields.io/badge/Platforms-macOS%2015%2B%20%C2%B7%20iOS%2018%2B%20%C2%B7%20Android%208%2B-0EA5E9?style=flat-square)](#快速上手)
 [![Website](https://img.shields.io/badge/%E5%AE%98%E7%BD%91-Holm-14B8A6?style=flat-square)](https://tony-sha.github.io/holm/zh/)
 [![English](https://img.shields.io/badge/Docs-English-10B981?style=flat-square)](./README.md)
 
@@ -44,7 +44,16 @@
 
 ## 快速上手
 
-**v0.2.0 预览版（MIT 协议）：** macOS 15+（Apple 芯片）已在 [GitHub 最新 Release](https://github.com/tony-sha/holm/releases/latest) 提供实验性 ad hoc 签名 DMG（未公证，首次启动前请阅读 Gatekeeper 说明）；仓库同时内置 macOS / iOS 18+ 多平台 Xcode 工程（`apple/Holm.xcodeproj`）。尚无 App Store 或 TestFlight 版本。请先阅读[安装说明](./docs/launch/INSTALL.md)或访问[双语官方网站](https://tony-sha.github.io/holm/zh/)。
+**v0.3.0 预览版（MIT 协议）：** macOS 15+（Apple 芯片）已在 [GitHub 最新 Release](https://github.com/tony-sha/holm/releases/latest) 提供实验性 ad hoc 签名 DMG（`Holm-0.3.0-macos-arm64.dmg`）并附带 Android 预览包（`Holm-0.3.0-android-preview.apk`）（未经 Developer ID 签名或公证，首次启动前请阅读 Gatekeeper 说明）。仓库同时包含 macOS / iOS 18+ 多平台 Xcode 工程（`apple/Holm.xcodeproj`）与原生 Jetpack Compose Android 工程（`android/`）。尚无 App Store、TestFlight 或 Play Store 版本。请先阅读[安装说明](./docs/launch/INSTALL.md)或访问[双语官方网站](https://tony-sha.github.io/holm/zh/)。
+
+### v0.3.0 新特性
+
+- **Android 原生端（Jetpack Compose）**：通过 UniFFI 完整复用同一套零网络 Rust 内核，配备 `build-android-core.sh` 与独立 CI 工作流。
+- **Archipelago 松耦合跨岛联动**：原生支持只读跨岛聚合（`source_island_id`）、跨岛跳转（`navigate_island`）与显式本机授权写动作（`insert_cross_island_record` / `dispatch_island_action`），并在 Shaper 用户侧注入精简 Schema 目录（零用户记录）。
+- **纯本地声明式提醒**：端侧定时、到期提前与阈值提醒，支持静默时段与跨时区重算，零云端推送。
+- **Theme Studio 6 套创意主题**：原生 SwiftUI / Compose 与离线单文件 HTML 同源渲染 6 套主题（原声极简 / 纸墨志 / 波普野兽派 / 暗夜遥测 / 柔光玻璃 / 墨水屏）及 4 项安全微调。
+- **官网零后端模板画廊与三层蓝图海报**：内置 12 份中英双语离线模板预览与三层自适应蓝图海报（`holm://` 深链与二维码）。
+- **零 API Key 本地模型发现与体验打磨**：支持自动探测本机 Ollama / LM Studio / MLX / Magpie，并行新建多座小岛（最多 5 个草稿）、精简 6 项 macOS 顶栏、拆分模型设置与偏好设置、全界面去黑话大白话文案，并将 Shaper 请求超时提升至 240s（强化 L3 自愈与归一）。
 
 ### 从源码启动 macOS 客户端（日常记录免 API Key）
 
@@ -207,7 +216,8 @@ Holm 将本地隐私视为不可妥协的架构不变量（详见 [`SECURITY.md`
   - 已入库的 `apple/Holm.xcodeproj` 多平台工程（macOS + iOS 18+，零 `xcodegen` 依赖）
   - 显式选模且无内置默认模型（`holm-model-hub`）、macOS 双栏外壳、对齐侧边栏操作、菜单栏微视图与 `⌘K` 命令面板
   - 真 Point-to-Edit 与面包屑上溯、确定性 IR 归一化/修复、`holm-eval` 评测引擎与 20 题 Golden Eval v2 套件
-- **v0.2.0：多模型稳态、离线 HTML 流转与本地偏好记忆** *（当前版本）*
+- **v0.2.0：多模型稳态、离线 HTML 流转与本地偏好记忆**
+- **v0.3.0：Android 原生端、Archipelago 跨岛联动、纯本地提醒、主题引擎与模板画廊** *（当前版本）*
   - **Shaper 稳态与 Gate 3 表单干跑门禁**：确定性 `form.*` / `args.*` 命名空间修复、裸模板表达式自动包裹、布局 `u32` 字符串 token 归一、非破坏性 `state.*` 默认值处理，以及对 `Form(create)`、`Form(edit)` 与静态快记动作的 Shadow Arena 真实干跑校验
   - **新建/修改后台保活塑形与预览期 Point-to-Edit**：按 `.newIsland` 与 `.island(id)` 隔离会话，切岛与关闭面板不丢后台生成进度与 Ghost 预览；放弃预览保留提示词草稿；新建小岛预览支持直接点选组件微调
   - **实时上下文推荐与本地 SQLite v3 E2EE 偏好记忆**：上下文感知推荐芯片，以及默认不自动同步（可选 v2 批次、隔离 v0.1.0 对端）的端侧加密偏好记忆

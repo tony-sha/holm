@@ -57,7 +57,7 @@ def dependency_inventory(destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="0.2.0")
+    parser.add_argument("--version", default="0.3.0")
     parser.add_argument("--skip-app-build", action="store_true", help="Use an already packaged build/Holm.app")
     parser.add_argument("--output-dir", default=None, help="Output directory for DMG/checksums (defaults to build/releases/<version>)")
     args = parser.parse_args()

@@ -97,7 +97,7 @@ def software_json_ld(copy, release, canonical_url):
         "name": "Holm",
         "description": copy["description"],
         "softwareVersion": version,
-        "operatingSystem": "macOS 15+, iOS 18+",
+        "operatingSystem": "macOS 15+, iOS 18+, Android 8+",
         "applicationCategory": "ProductivityApplication",
         "license": "https://opensource.org/licenses/MIT",
         "url": canonical_url,

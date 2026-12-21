@@ -753,7 +753,7 @@ public final class HolmAppModel {
 
         // P1-2: Always cancel & discard the detached coordinator's Rust ShaperSession cleanly.
         if let doomed {
-            await doomed.discardOrCancel()
+            await doomed.discardOrCancel(forceFullDiscard: true)
         }
     }
 
@@ -905,7 +905,7 @@ public final class HolmAppModel {
 
         // 1. Cleanly cancel & remove any background Shaper session scoped to the deleted island.
         if let doomedShaper = islandShapers.removeValue(forKey: target.islandId) {
-            await doomedShaper.discardOrCancel()
+            await doomedShaper.discardOrCancel(forceFullDiscard: true)
         }
         menuBarViewStates.removeValue(forKey: target.islandId)
         if lastHiddenShaperScope == .island(target.islandId) {

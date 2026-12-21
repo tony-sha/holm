@@ -391,9 +391,10 @@ public final class ShaperCoordinator {
 
     /// Discards any pending preview or cancels an in-flight LLM step loop while preserving the
     /// user's prompt draft so they can tweak a phrase and regenerate without retyping.
-    /// During an in-flight follow-up refinement, cancels only the refinement and restores the previous preview.
-    public func discardOrCancel() async {
-        if isRunning, stashedPreviewBeforeRefine != nil {
+    /// During an in-flight follow-up refinement, cancels only the refinement and restores the previous preview,
+    /// unless `forceFullDiscard` is `true` (used when closing a draft slot or deleting its island).
+    public func discardOrCancel(forceFullDiscard: Bool = false) async {
+        if !forceFullDiscard, isRunning, stashedPreviewBeforeRefine != nil {
             let runningTask = activeTask
             cancelRunningTask()
             await runningTask?.value

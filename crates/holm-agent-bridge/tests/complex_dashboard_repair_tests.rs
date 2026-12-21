@@ -181,3 +181,57 @@ fn catalog_block_escapes_carriage_return_and_quotes() {
     assert!(!block.contains('\r'));
     assert!(!block.contains("\"Quoted\""));
 }
+
+#[test]
+fn layout_spacing_supports_comfortable_and_cozy_aliases() {
+    let raw = json!({
+        "kind": "create_island",
+        "ir_version": "0.5",
+        "meta": {
+            "island_id": "spacing_test",
+            "name": "Spacing",
+            "icon": "list.bullet",
+            "accent": "blue",
+            "capabilities": ["local_storage"]
+        },
+        "schema": {
+            "entities": {
+                "item": {
+                    "fields": {
+                        "title": { "field_type": "text", "required": true }
+                    }
+                }
+            }
+        },
+        "state": {},
+        "queries": {},
+        "views": {
+            "home": {
+                "id": "home_page",
+                "type": "page",
+                "title": "Spacing",
+                "children": [
+                    {
+                        "id": "v1",
+                        "type": "v_stack",
+                        "spacing": "comfortable",
+                        "children": [
+                            { "id": "h1", "type": "h_stack", "spacing": "cozy", "children": [] }
+                        ]
+                    }
+                ]
+            }
+        },
+        "actions": {}
+    });
+    let normalized =
+        normalize_output(&raw.to_string(), &NormalizeContext { base_ir: None }).expect("normalize");
+    assert_eq!(
+        normalized.value["views"]["home"]["children"][0]["spacing"],
+        16
+    );
+    assert_eq!(
+        normalized.value["views"]["home"]["children"][0]["children"][0]["spacing"],
+        12
+    );
+}
