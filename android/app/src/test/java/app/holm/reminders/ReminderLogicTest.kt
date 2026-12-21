@@ -35,6 +35,44 @@ class ReminderLogicTest {
     }
 
     @Test
+    fun reconcileReschedulesWhenTriggerTimeTitleOrBodyChanges() {
+        val base = ReminderPlanItem("k1", "island_a", "Check in", "Drink water", 1000L, "home")
+        val existing = mapOf("k1" to ReminderLogic.fingerprint(base))
+
+        // Unchanged item is skipped.
+        val unchanged = ReminderLogic.reconcile(existing, listOf(base))
+        assertTrue(unchanged.toSchedule.isEmpty())
+        assertTrue(unchanged.toCancelKeys.isEmpty())
+
+        // Timezone / quiet-hours shift changes triggerAtMs -> must reschedule.
+        val shifted = base.copy(triggerAtMs = 4600L)
+        val afterShift = ReminderLogic.reconcile(existing, listOf(shifted))
+        assertEquals(listOf("k1"), afterShift.toSchedule.map { it.dedupKey })
+        assertTrue(afterShift.toCancelKeys.isEmpty())
+
+        // Updated title -> must reschedule.
+        val renamed = base.copy(title = "Evening check in")
+        val afterTitle = ReminderLogic.reconcile(existing, listOf(renamed))
+        assertEquals(listOf("k1"), afterTitle.toSchedule.map { it.dedupKey })
+
+        // Updated body -> must reschedule.
+        val editedBody = base.copy(body = "Stay hydrated")
+        val afterBody = ReminderLogic.reconcile(existing, listOf(editedBody))
+        assertEquals(listOf("k1"), afterBody.toSchedule.map { it.dedupKey })
+    }
+
+    @Test
+    fun keysForIslandReturnsOnlyDeletedIslandKeys() {
+        val ownership = mapOf(
+            "k1" to "island_a",
+            "k2" to "island_b",
+            "k3" to "island_a",
+        )
+        assertEquals(setOf("k1", "k3"), ReminderLogic.keysForIsland(ownership, "island_a"))
+        assertTrue(ReminderLogic.keysForIsland(ownership, "missing").isEmpty())
+    }
+
+    @Test
     fun formatsMinutesZeroPadded() {
         assertEquals("08:05", ReminderLogic.formatMinutes(8 * 60 + 5))
         assertEquals("22:00", ReminderLogic.formatMinutes(22 * 60))

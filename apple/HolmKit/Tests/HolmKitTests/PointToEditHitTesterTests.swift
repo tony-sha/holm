@@ -130,6 +130,8 @@ private func mount<V: View>(_ view: V, size: CGSize = CGSize(width: 420, height:
         backing: .buffered,
         defer: false
     )
+    window.isReleasedWhenClosed = false
+    window.animationBehavior = .none
     window.contentView = hosting
     window.orderFrontRegardless()
     hosting.layoutSubtreeIfNeeded()

@@ -21,16 +21,23 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import app.holm.MainActivity
 import app.holm.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
- * Pure local WorkManager + NotificationManager reminder scheduler skeleton.
- * Ready to accept schedules computed by Holm Core v0.3.0 `compute_reminder_schedule` once integrated.
+ * Pure local WorkManager + NotificationManager reminder scheduler.
+ * Persists content fingerprints and island ownership so timezone/quiet-hours/copy shifts
+ * force WorkManager rescheduling and island deletion cancels stale jobs immediately.
  */
 object ReminderScheduler {
     const val CHANNEL_ID = "holm_local_reminders"
     private const val PREF_KEYS = "holm_reminder_keys"
     private const val KEY_SET = "scheduled_keys"
+    private const val KEY_FINGERPRINTS = "scheduled_fingerprints_json"
+    private const val KEY_ISLAND_MAP = "scheduled_island_map_json"
 
     fun ensureNotificationChannel(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -55,8 +62,16 @@ object ReminderScheduler {
 
     fun reconcilePlan(context: Context, desiredPlan: List<ReminderPlanItem>, nowMs: Long = System.currentTimeMillis()) {
         val prefs = context.getSharedPreferences(PREF_KEYS, Context.MODE_PRIVATE)
-        val existing = prefs.getStringSet(KEY_SET, emptySet()).orEmpty().toSet()
-        val diff = ReminderLogic.reconcile(existing, desiredPlan)
+        val existingFingerprints = readStringMap(prefs.getString(KEY_FINGERPRINTS, null))
+        // Seed fingerprints map from legacy key-set if upgrading from older builds.
+        val legacyKeys = prefs.getStringSet(KEY_SET, emptySet()).orEmpty()
+        val effectiveFingerprints = if (existingFingerprints.isEmpty() && legacyKeys.isNotEmpty()) {
+            legacyKeys.associateWith { "" }
+        } else {
+            existingFingerprints
+        }
+
+        val diff = ReminderLogic.reconcile(effectiveFingerprints, desiredPlan)
         val wm = WorkManager.getInstance(context.applicationContext)
 
         for (staleKey in diff.toCancelKeys) {
@@ -80,12 +95,54 @@ object ReminderScheduler {
             wm.enqueueUniqueWork(workName(item.dedupKey), ExistingWorkPolicy.REPLACE, request)
         }
 
-        prefs.edit().putStringSet(KEY_SET, desiredPlan.map { it.dedupKey }.toSet()).apply()
+        val nextFingerprints = desiredPlan.associate { it.dedupKey to ReminderLogic.fingerprint(it) }
+        val nextIslandMap = desiredPlan.associate { it.dedupKey to it.islandId }
+        prefs.edit()
+            .putStringSet(KEY_SET, desiredPlan.map { it.dedupKey }.toSet())
+            .putString(KEY_FINGERPRINTS, writeStringMap(nextFingerprints))
+            .putString(KEY_ISLAND_MAP, writeStringMap(nextIslandMap))
+            .apply()
+    }
+
+    fun cancelForIsland(context: Context, islandId: String) {
+        val prefs = context.getSharedPreferences(PREF_KEYS, Context.MODE_PRIVATE)
+        val islandMap = readStringMap(prefs.getString(KEY_ISLAND_MAP, null))
+        val toCancel = ReminderLogic.keysForIsland(islandMap, islandId)
+        if (toCancel.isEmpty()) return
+
+        val wm = WorkManager.getInstance(context.applicationContext)
+        for (key in toCancel) {
+            wm.cancelUniqueWork(workName(key))
+        }
+
+        val remainingFingerprints = readStringMap(prefs.getString(KEY_FINGERPRINTS, null)) - toCancel
+        val remainingIslandMap = islandMap - toCancel
+        val remainingKeys = prefs.getStringSet(KEY_SET, emptySet()).orEmpty() - toCancel
+        prefs.edit()
+            .putStringSet(KEY_SET, remainingKeys)
+            .putString(KEY_FINGERPRINTS, writeStringMap(remainingFingerprints))
+            .putString(KEY_ISLAND_MAP, writeStringMap(remainingIslandMap))
+            .apply()
     }
 
     fun cancelAll(context: Context) {
         reconcilePlan(context, emptyList())
     }
+
+    private fun readStringMap(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                obj.keys().forEach { key -> put(key, obj.optString(key, "")) }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun writeStringMap(map: Map<String, String>): String =
+        JSONObject().apply {
+            map.forEach { (k, v) -> put(k, v) }
+        }.toString()
 
     private fun workName(dedupKey: String): String = "holm_reminder_$dedupKey"
 }
@@ -151,21 +208,29 @@ class ReminderBootReceiver : BroadcastReceiver() {
             action == Intent.ACTION_TIMEZONE_CHANGED ||
             action == Intent.ACTION_TIME_CHANGED
         ) {
-            ReminderScheduler.ensureNotificationChannel(context)
-            val app = context.applicationContext as? app.holm.HolmApplication ?: return
-            runCatching {
-                val items = app.engine.computeReminderSchedule()
-                    .map { item ->
-                        ReminderPlanItem(
-                            dedupKey = item.dedupKey,
-                            islandId = item.islandId,
-                            viewId = item.targetViewId,
-                            title = item.title,
-                            body = item.body,
-                            triggerAtMs = item.fireAtMs,
-                        )
-                    }
-                ReminderScheduler.reconcilePlan(context, items)
+            val appContext = context.applicationContext
+            ReminderScheduler.ensureNotificationChannel(appContext)
+            val app = appContext as? app.holm.HolmApplication ?: return
+            val pendingResult = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val items = runCatching {
+                        app.engine.computeReminderSchedule()
+                            .map { item ->
+                                ReminderPlanItem(
+                                    dedupKey = item.dedupKey,
+                                    islandId = item.islandId,
+                                    viewId = item.targetViewId,
+                                    title = item.title,
+                                    body = item.body,
+                                    triggerAtMs = item.fireAtMs,
+                                )
+                            }
+                    }.getOrDefault(emptyList())
+                    ReminderScheduler.reconcilePlan(appContext, items)
+                } finally {
+                    pendingResult.finish()
+                }
             }
         }
     }

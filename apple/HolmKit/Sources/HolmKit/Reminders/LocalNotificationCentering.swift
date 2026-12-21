@@ -58,8 +58,13 @@ public struct LocalNotificationRequest: Sendable, Equatable, Identifiable {
         let effectiveFireMs = triggered.deferredByQuietHours
             ? triggered.deliverAtMs
             : max(triggered.deliverAtMs, nowMs + 1_000)
+        // Use a dedicated threshold prefix carrying `islandId` so scheduled-plan reconciliation
+        // never cancels deferred threshold notifications, while island deletion removes them cleanly.
+        let thresholdId = triggered.identifier.hasPrefix(ReminderConstants.thresholdIdentifierPrefix)
+            ? triggered.identifier
+            : "\(ReminderConstants.thresholdIdentifierPrefix)\(triggered.islandId).\(triggered.dedupKey)"
         return LocalNotificationRequest(
-            identifier: triggered.identifier,
+            identifier: thresholdId,
             title: triggered.title,
             body: triggered.body,
             fireAtMs: effectiveFireMs,

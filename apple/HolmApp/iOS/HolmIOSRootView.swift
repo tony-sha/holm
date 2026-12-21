@@ -95,7 +95,7 @@ public struct HolmIOSRootView: View {
 
                                     Section(isEnglish ? "Share & Export" : "分享与导出") {
                                         Button {
-                                            Task { await appModel.exportCurrentIsland() }
+                                            Task { await appModel.exportCurrentIsland(initialFormat: .htmlTemplate) }
                                         } label: {
                                             Label(
                                                 isEnglish
@@ -107,7 +107,7 @@ public struct HolmIOSRootView: View {
                                         .disabled(!hasIsland)
 
                                         Button {
-                                            Task { await appModel.exportCurrentIsland() }
+                                            Task { await appModel.exportCurrentIsland(initialFormat: .packageJson) }
                                         } label: {
                                             Label(
                                                 isEnglish
@@ -119,7 +119,7 @@ public struct HolmIOSRootView: View {
                                         .disabled(!hasIsland)
 
                                         Button {
-                                            Task { await appModel.exportCurrentIsland() }
+                                            Task { await appModel.exportCurrentIsland(initialFormat: .htmlTemplate, openPosterInitially: true) }
                                         } label: {
                                             Label(
                                                 isEnglish

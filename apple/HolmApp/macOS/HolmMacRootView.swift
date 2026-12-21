@@ -110,7 +110,7 @@ public struct HolmMacRootView: View {
 
                             Menu {
                                 Button {
-                                    Task { await appModel.exportCurrentIsland() }
+                                    Task { await appModel.exportCurrentIsland(initialFormat: .htmlTemplate) }
                                 } label: {
                                     Label(
                                         isEnglish
@@ -122,7 +122,7 @@ public struct HolmMacRootView: View {
                                 .disabled(!hasIsland)
 
                                 Button {
-                                    Task { await appModel.exportCurrentIsland() }
+                                    Task { await appModel.exportCurrentIsland(initialFormat: .packageJson) }
                                 } label: {
                                     Label(
                                         isEnglish
@@ -134,7 +134,7 @@ public struct HolmMacRootView: View {
                                 .disabled(!hasIsland)
 
                                 Button {
-                                    Task { await appModel.exportCurrentIsland() }
+                                    Task { await appModel.exportCurrentIsland(initialFormat: .htmlTemplate, openPosterInitially: true) }
                                 } label: {
                                     Label(
                                         isEnglish

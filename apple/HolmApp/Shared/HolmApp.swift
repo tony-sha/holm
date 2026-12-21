@@ -63,6 +63,8 @@ public final class HolmAppModel {
     public var isCommandPalettePresented: Bool = false
     public var exportedJsonContent: String?
     public var isShareExportPresented: Bool = false
+    public var shareExportInitialFormat: IslandShareFormat = .defaultFormat
+    public var shareExportOpenPosterInitially: Bool = false
     public var currentIslandBlueprintData: BlueprintCardData?
     public var isThemeStudioPresented: Bool = false
     public var activeThemeSpec: HolmThemeSpec = .default
@@ -921,9 +923,14 @@ public final class HolmAppModel {
         }
     }
 
-    public func exportCurrentIsland() async {
+    public func exportCurrentIsland(
+        initialFormat: IslandShareFormat = .defaultFormat,
+        openPosterInitially: Bool = false
+    ) async {
         guard let islandId = store.currentIslandId else { return }
         pointToEdit.exitSelectionMode()
+        shareExportInitialFormat = initialFormat
+        shareExportOpenPosterInitially = openPosterInitially
         await refreshBlueprintData(for: islandId)
         isShareExportPresented = true
     }

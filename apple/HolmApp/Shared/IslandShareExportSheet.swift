@@ -15,17 +15,20 @@ public struct IslandShareExportSheet: View {
     public let islandName: String
     public let islandId: String
     public let preferredLocaleTag: String
+    public let initialFormat: IslandShareFormat
+    public let openPosterInitially: Bool
     public let blueprintData: BlueprintCardData?
     public let handlers: IslandShareExportHandlers
     public let onDismiss: () -> Void
 
-    @State private var selectedFormat: IslandShareFormat = .defaultFormat
+    @State private var selectedFormat: IslandShareFormat
     @State private var archiveConfirmed: Bool = false
     @State private var isExporting: Bool = false
     @State private var errorMessage: String?
     @State private var copied: Bool = false
     @State private var isFileExporterPresented: Bool = false
     @State private var isPosterSheetPresented: Bool = false
+    @State private var hasAppliedInitialPoster: Bool = false
     @State private var posterPngData: Data?
     @State private var isPosterExporterPresented: Bool = false
 
@@ -41,6 +44,8 @@ public struct IslandShareExportSheet: View {
         islandName: String,
         islandId: String,
         preferredLocaleTag: String = "zh-Hans",
+        initialFormat: IslandShareFormat = .defaultFormat,
+        openPosterInitially: Bool = false,
         blueprintData: BlueprintCardData? = nil,
         handlers: IslandShareExportHandlers,
         onDismiss: @escaping () -> Void
@@ -48,9 +53,12 @@ public struct IslandShareExportSheet: View {
         self.islandName = islandName
         self.islandId = islandId
         self.preferredLocaleTag = preferredLocaleTag
+        self.initialFormat = initialFormat
+        self.openPosterInitially = openPosterInitially
         self.blueprintData = blueprintData
         self.handlers = handlers
         self.onDismiss = onDismiss
+        self._selectedFormat = State(initialValue: initialFormat)
     }
 
     private var isEnglish: Bool {
@@ -163,7 +171,13 @@ public struct IslandShareExportSheet: View {
                 }
             }
             .task {
-                await generateExport(for: .htmlTemplate)
+                if openPosterInitially, !hasAppliedInitialPoster, blueprintData != nil {
+                    hasAppliedInitialPoster = true
+                    isPosterSheetPresented = true
+                }
+                if !selectedFormat.requiresPrivacyConfirmation {
+                    await generateExport(for: selectedFormat)
+                }
             }
         }
         #if os(macOS)

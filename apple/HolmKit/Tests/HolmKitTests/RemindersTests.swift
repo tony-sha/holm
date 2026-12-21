@@ -323,8 +323,24 @@ struct RemindersTests {
 
         let triggered = await scheduler.handleMutation(islandId: "budget")
         #expect(triggered.count == 1)
-        let stored = await center.requestsByID["holm.rem.th1"]
+        let thresholdId = "\(ReminderConstants.thresholdIdentifierPrefix)budget.th1"
+        let stored = await center.requestsByID[thresholdId]
         #expect(stored?.fireAtMs == 50_000)
+
+        // Deferred threshold notification must survive scheduled-plan reconciliation.
+        _ = await scheduler.reconcile(reason: .manual)
+        let stillPending = await center.pendingIdentifiers()
+        #expect(stillPending.contains(thresholdId))
+
+        // Deleting an unrelated island keeps budget's threshold alert intact.
+        _ = await scheduler.handleIslandDeleted(islandId: "habits")
+        let afterOtherDelete = await center.pendingIdentifiers()
+        #expect(afterOtherDelete.contains(thresholdId))
+
+        // Deleting budget removes both scheduled and deferred threshold alerts for budget.
+        _ = await scheduler.handleIslandDeleted(islandId: "budget")
+        let afterBudgetDelete = await center.pendingIdentifiers()
+        #expect(!afterBudgetDelete.contains(thresholdId))
 
         let parsed = scheduler.handleNotificationResponse(userInfo: [
             ReminderConstants.userInfoDeepLinkKey: "holm://island/budget?view=summary"

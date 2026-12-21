@@ -18,7 +18,12 @@ struct HolmNativeSidebarTests {
             styleMask: [.borderless], backing: .buffered, defer: false
         )
         window.isReleasedWhenClosed = false
-        defer { window.close() }
+        window.animationBehavior = .none
+        defer {
+            window.orderOut(nil)
+            window.contentView = nil
+            window.close()
+        }
         let host = NSHostingView(rootView: HolmHubListView(appModel: model).listStyle(.sidebar))
         window.contentView = host
         window.contentView?.frame = NSRect(x: 0, y: 0, width: width, height: 620)

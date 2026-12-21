@@ -150,17 +150,19 @@ public struct HolmChartView: View {
     }
 
     public var body: some View {
+        let theme = resolvedTheme
+        let usesCustomTheme = themeSpec != .default
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
             if let title = props.title, !title.isEmpty {
                 Text(title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .font(.system(.subheadline, design: theme.bodyFontDesign, weight: .medium))
+                    .foregroundStyle(usesCustomTheme ? theme.textSecondaryColor : .secondary)
             }
 
             if let message = Self.emptyMessage(for: props) {
                 Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.system(.footnote, design: theme.bodyFontDesign))
+                    .foregroundStyle(usesCustomTheme ? theme.textSecondaryColor : .secondary)
                     .frame(maxWidth: .infinity, minHeight: 96, alignment: .center)
             } else {
                 chartBody
@@ -498,6 +500,9 @@ public struct HolmRecordRowView: View {
     public let props: RecordRowProps
     public let context: RenderContext
 
+    @Environment(\.holmThemeSpec) private var themeSpec
+    @Environment(\.colorScheme) private var colorScheme
+
     public init(node: FlatResolvedNode, props: RecordRowProps, context: RenderContext) {
         self.node = node
         self.props = props
@@ -505,38 +510,53 @@ public struct HolmRecordRowView: View {
     }
 
     public var body: some View {
+        let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
+        let usesCustomTheme = themeSpec != .default
+        let rowAccent = usesCustomTheme ? theme.accentColor : context.accentColor
+        let badgeColor = usesCustomTheme
+            ? DesignTokens.toneColor(props.badgeTone ?? .accent, theme: theme)
+            : DesignTokens.toneColor(props.badgeTone ?? .accent, accent: context.accentColor)
+        let rowRadius = usesCustomTheme ? theme.radiusSM : DesignTokens.Radius.sm
+
         let rowContent = VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: DesignTokens.Spacing.sm) {
                 if let icon = props.icon {
                     Image(systemName: IconRegistry.symbolName(for: icon))
                         .font(.body)
-                        .foregroundStyle(context.accentColor)
+                        .foregroundStyle(rowAccent)
                         .frame(width: 24)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(props.title)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.primary)
+                            .font(.system(.subheadline, design: theme.bodyFontDesign, weight: .medium))
+                            .foregroundStyle(usesCustomTheme ? theme.textPrimaryColor : .primary)
 
                         if let badge = props.badge, !badge.isEmpty {
                             Text(badge)
-                                .font(.caption2.weight(.medium))
+                                .font(.system(.caption2, design: theme.bodyFontDesign, weight: .medium))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(
-                                    DesignTokens.toneColor(props.badgeTone ?? .accent, accent: context.accentColor).opacity(0.14),
+                                    usesCustomTheme ? theme.cardColor : badgeColor.opacity(0.14),
                                     in: Capsule()
                                 )
-                                .foregroundStyle(DesignTokens.toneColor(props.badgeTone ?? .accent, accent: context.accentColor))
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(
+                                            usesCustomTheme ? theme.borderColor.opacity(0.85) : .clear,
+                                            lineWidth: usesCustomTheme ? min(theme.borderWidth, 1) : 0
+                                        )
+                                )
+                                .foregroundStyle(badgeColor)
                         }
                     }
 
                     if let subtitle = props.subtitle, !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.system(.caption, design: theme.bodyFontDesign))
+                            .foregroundStyle(usesCustomTheme ? theme.textSecondaryColor : .secondary)
                     }
                 }
 
@@ -544,14 +564,14 @@ public struct HolmRecordRowView: View {
 
                 if let trailing = props.trailing, !trailing.isEmpty {
                     Text(trailing)
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.primary)
+                        .font(.system(.subheadline, design: themeSpec.style == .swissBrutal ? .monospaced : theme.bodyFontDesign, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(usesCustomTheme ? theme.textPrimaryColor : .primary)
                 }
 
                 if props.onTapAction != nil {
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(usesCustomTheme ? theme.textTertiaryColor : Color.secondary.opacity(0.6))
                 }
 
                 if !context.isPreviewMode, let del = props.onDeleteAction {
@@ -563,7 +583,7 @@ public struct HolmRecordRowView: View {
                     } label: {
                         Image(systemName: "trash")
                             .font(.caption)
-                            .foregroundStyle(.red.opacity(0.8))
+                            .foregroundStyle(usesCustomTheme ? DesignTokens.toneColor(.critical, theme: theme).opacity(0.85) : .red.opacity(0.8))
                             .padding(6)
                     }
                     .buttonStyle(.borderless)
@@ -575,13 +595,23 @@ public struct HolmRecordRowView: View {
 
             if let progress = props.progress {
                 ProgressView(value: min(max(progress, 0), 1))
-                    .tint(context.accentColor)
+                    .tint(rowAccent)
                     .controlSize(.small)
             }
         }
         .padding(.horizontal, DesignTokens.Spacing.md)
         .padding(.vertical, DesignTokens.Spacing.sm)
-        .background(DesignTokens.surfaceBackground.opacity(0.55), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+        .background(
+            usesCustomTheme ? theme.subtleColor : DesignTokens.surfaceBackground.opacity(0.55),
+            in: RoundedRectangle(cornerRadius: rowRadius)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: rowRadius)
+                .strokeBorder(
+                    usesCustomTheme ? theme.borderColor.opacity(themeSpec.style == .swissBrutal || themeSpec.style == .einkMono ? 0.9 : 0.55) : .clear,
+                    lineWidth: usesCustomTheme ? max(0.75, min(theme.borderWidth, 1.5)) : 0
+                )
+        )
 
         rowContent
             .contentShape(Rectangle())
@@ -625,21 +655,27 @@ public struct HolmEmptyStateView: View {
     public let props: EmptyStateProps
     public let context: RenderContext
 
+    @Environment(\.holmThemeSpec) private var themeSpec
+    @Environment(\.colorScheme) private var colorScheme
+
     public init(props: EmptyStateProps, context: RenderContext) {
         self.props = props
         self.context = context
     }
 
     public var body: some View {
+        let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
+        let usesCustomTheme = themeSpec != .default
         VStack(spacing: DesignTokens.Spacing.sm) {
             Image(systemName: IconRegistry.symbolName(for: props.icon))
                 .font(.title2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(usesCustomTheme ? theme.textSecondaryColor : .secondary)
             Text(props.title)
-                .font(.subheadline.weight(.semibold))
+                .font(.system(.subheadline, design: theme.bodyFontDesign, weight: .semibold))
+                .foregroundStyle(usesCustomTheme ? theme.textPrimaryColor : .primary)
             Text(props.message)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.system(.caption, design: theme.bodyFontDesign))
+                .foregroundStyle(usesCustomTheme ? theme.textSecondaryColor : .secondary)
                 .multilineTextAlignment(.center)
             if (props.actionLabel != nil && props.action != nil) || (!context.isPreviewMode && context.onOpenBatchImport != nil) {
                 HStack(spacing: DesignTokens.Spacing.sm) {
@@ -652,7 +688,7 @@ public struct HolmEmptyStateView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
-                        .tint(context.accentColor)
+                        .tint(usesCustomTheme ? theme.accentColor : context.accentColor)
                         .allowsHitTesting(!context.isSelectionMode)
                     }
                     if !context.isPreviewMode, let onOpenBatchImport = context.onOpenBatchImport {

@@ -416,7 +416,7 @@ fun HolmRootApp(
                         }
                     },
                     confirmButton = {
-                        Button(onClick = { viewModel.confirmDeleteIsland() }) {
+                        Button(onClick = { viewModel.confirmDeleteIsland(context) }) {
                             Text(stringResource(R.string.action_delete))
                         }
                     },

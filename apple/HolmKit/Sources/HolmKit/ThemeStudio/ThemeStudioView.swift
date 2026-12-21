@@ -133,7 +133,8 @@ public struct ThemeStudioView: View {
                     Image(systemName: "moon").tag(2)
                 }
                 .pickerStyle(.segmented)
-                .frame(maxWidth: 140)
+                .labelsHidden()
+                .fixedSize()
             }
 
             ZStack {

@@ -4,6 +4,7 @@ import Foundation
 public enum ReminderConstants {
     public static let globalScopeId = "__global__"
     public static let identifierPrefix = "holm.rem."
+    public static let thresholdIdentifierPrefix = "holm.rem.thr."
     public static let iosPendingQuota = 64
     public static let defaultHorizonDays: UInt32 = 7
     public static let maxHorizonDays: UInt32 = 90

@@ -33,13 +33,36 @@ public struct HolmChipItemView: View {
     public let props: ChipItemProps
     public let context: RenderContext
 
+    @Environment(\.holmThemeSpec) private var themeSpec
+    @Environment(\.colorScheme) private var colorScheme
+
     public init(props: ChipItemProps, context: RenderContext) {
         self.props = props
         self.context = context
     }
 
     public var body: some View {
-        let tone = DesignTokens.toneColor(props.tone, accent: context.accentColor)
+        let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
+        let usesCustomTheme = themeSpec != .default
+        let tone = usesCustomTheme
+            ? DesignTokens.toneColor(props.tone, theme: theme)
+            : DesignTokens.toneColor(props.tone, accent: context.accentColor)
+        let pillFill: Color = {
+            if props.selected { return usesCustomTheme ? theme.accentColor : tone }
+            return usesCustomTheme ? theme.subtleColor : tone.opacity(0.12)
+        }()
+        let pillInk: Color = {
+            if props.selected { return usesCustomTheme ? theme.accentForegroundColor : Color.white }
+            if usesCustomTheme {
+                return themeSpec.style == .einkMono ? theme.textPrimaryColor : tone
+            }
+            return tone
+        }()
+        let borderColor: Color = usesCustomTheme ? theme.borderColor : .clear
+        let borderWidth: CGFloat = usesCustomTheme ? max(0.8, min(theme.borderWidth, 1.5)) : 0
+        let cornerRadius: CGFloat = (usesCustomTheme && themeSpec.style == .swissBrutal) ? theme.radiusSM : 999
+        let shape = RoundedRectangle(cornerRadius: cornerRadius)
+
         Button {
             guard !context.blocksBusinessInteraction else { return }
             Task {
@@ -52,15 +75,13 @@ public struct HolmChipItemView: View {
                         .font(.caption)
                 }
                 Text(props.label)
-                    .font(.caption.weight(.medium))
+                    .font(.system(.caption, design: theme.bodyFontDesign, weight: themeSpec.style == .swissBrutal ? .bold : .medium))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .background(
-                props.selected ? tone : tone.opacity(0.12),
-                in: Capsule()
-            )
-            .foregroundStyle(props.selected ? Color.white : tone)
+            .background(pillFill, in: shape)
+            .overlay(shape.strokeBorder(borderColor, lineWidth: borderWidth))
+            .foregroundStyle(pillInk)
         }
         .buttonStyle(.plain)
         .allowsHitTesting(!context.isSelectionMode)
@@ -165,6 +186,8 @@ public struct HolmSearchBarView: View {
 
     @State private var localQuery: String
     @FocusState private var isFocused: Bool
+    @Environment(\.holmThemeSpec) private var themeSpec
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(renderId: String? = nil, props: SearchBarProps, context: RenderContext) {
         self.renderId = renderId ?? "search:\(props.stateKey)"
@@ -174,11 +197,16 @@ public struct HolmSearchBarView: View {
     }
 
     public var body: some View {
+        let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
+        let usesCustomTheme = themeSpec != .default
+        let fieldRadius = usesCustomTheme ? theme.radiusSM : DesignTokens.Radius.sm
         HStack(spacing: DesignTokens.Spacing.sm) {
             Image(systemName: IconRegistry.symbolName(for: "search"))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(usesCustomTheme ? theme.textSecondaryColor : .secondary)
 
             TextField(props.placeholder, text: $localQuery)
+                .font(.system(.body, design: theme.bodyFontDesign))
+                .foregroundStyle(usesCustomTheme ? theme.textPrimaryColor : .primary)
                 .textFieldStyle(.plain)
                 .focused($isFocused)
                 .onChange(of: isFocused) { _, focused in
@@ -204,17 +232,23 @@ public struct HolmSearchBarView: View {
                     }
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(usesCustomTheme ? theme.textSecondaryColor : .secondary)
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, DesignTokens.Spacing.md)
         .padding(.vertical, DesignTokens.Spacing.sm)
-        .background(DesignTokens.surfaceBackground, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+        .background(
+            usesCustomTheme ? theme.subtleColor : DesignTokens.surfaceBackground,
+            in: RoundedRectangle(cornerRadius: fieldRadius)
+        )
         .overlay(
-            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
+            RoundedRectangle(cornerRadius: fieldRadius)
+                .strokeBorder(
+                    usesCustomTheme ? theme.borderColor : DesignTokens.subtleBorder,
+                    lineWidth: usesCustomTheme ? max(0.8, min(theme.borderWidth, 1.5)) : 1
+                )
         )
         // Constant modifier chain: only the flag changes, so `localQuery` and IME state survive the toggle.
         .allowsHitTesting(!context.isSelectionMode)

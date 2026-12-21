@@ -452,7 +452,7 @@ class HolmViewModel(
         _state.update { it.copy(deleteTargetIsland = null) }
     }
 
-    fun confirmDeleteIsland() {
+    fun confirmDeleteIsland(context: Context? = null) {
         val target = _state.value.deleteTargetIsland ?: return
         _state.update { it.copy(deleteTargetIsland = null) }
         viewModelScope.launch {
@@ -460,6 +460,9 @@ class HolmViewModel(
                 runCatching { engine.deleteIsland(target.islandId) }
             }
             res.onSuccess {
+                if (context != null) {
+                    app.holm.reminders.ReminderScheduler.cancelForIsland(context, target.islandId)
+                }
                 refreshIslands()
             }.onFailure { err ->
                 _state.update { it.copy(errorMessage = err.message) }

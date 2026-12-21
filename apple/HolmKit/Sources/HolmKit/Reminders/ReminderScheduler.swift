@@ -24,6 +24,7 @@ public final class ReminderScheduler {
     private let isIOSQuotaEnforced: Bool
     private let horizonDays: UInt32
     private var lastScheduledFireTimes: [String: Int64] = [:]
+    private var thresholdIdentifiersByIsland: [String: Set<String>] = [:]
     private var timeZoneObserver: (any NSObjectProtocol)?
 
     #if os(iOS)
@@ -119,7 +120,12 @@ public final class ReminderScheduler {
         let desiredByID = Dictionary(uniqueKeysWithValues: desired.map { ($0.identifier, $0) })
 
         let existingPending = await notificationCenter.pendingIdentifiers()
-        let existingHolm = existingPending.filter { $0.hasPrefix(ReminderConstants.identifierPrefix) }
+        // Exclude dedicated threshold identifiers (`holm.rem.thr.`) so scheduled-plan reconciliation
+        // never cancels deferred quiet-hours threshold alerts; island deletion cleans them explicitly.
+        let existingHolm = existingPending.filter {
+            $0.hasPrefix(ReminderConstants.identifierPrefix)
+                && !$0.hasPrefix(ReminderConstants.thresholdIdentifierPrefix)
+        }
         let existingHolmSet = Set(existingHolm)
 
         let removed = existingHolm.filter { desiredByID[$0] == nil }.sorted()
@@ -182,7 +188,8 @@ public final class ReminderScheduler {
             for item in triggered {
                 let req = LocalNotificationRequest.from(triggered: item, nowMs: nowMs)
                 try await notificationCenter.add(req)
-                lastScheduledFireTimes[item.identifier] = req.fireAtMs
+                lastScheduledFireTimes[req.identifier] = req.fireAtMs
+                thresholdIdentifiersByIsland[item.islandId, default: []].insert(req.identifier)
             }
             lastErrorMessage = nil
             return triggered
@@ -193,10 +200,25 @@ public final class ReminderScheduler {
         }
     }
 
-    /// Reconciles pending notifications after an island is deleted, clearing all its stale reminders.
+    /// Reconciles pending notifications after an island is deleted, clearing both scheduled
+    /// (`holm.rem.`) and deferred threshold (`holm.rem.thr.<islandId>.`) reminders for that island.
     @discardableResult
     public func handleIslandDeleted(islandId: String) async -> ReminderReconcileReport {
-        await reconcile(reason: .islandDeleted(islandId))
+        let prefix = "\(ReminderConstants.thresholdIdentifierPrefix)\(islandId)."
+        let existingPending = await notificationCenter.pendingIdentifiers()
+        var thresholdToRemove = Set(existingPending.filter { $0.hasPrefix(prefix) })
+        if let tracked = thresholdIdentifiersByIsland.removeValue(forKey: islandId) {
+            thresholdToRemove.formUnion(tracked)
+        }
+        if !thresholdToRemove.isEmpty {
+            let sortedIds = thresholdToRemove.sorted()
+            await notificationCenter.removePending(identifiers: sortedIds)
+            await notificationCenter.removeDelivered(identifiers: sortedIds)
+            for id in sortedIds {
+                lastScheduledFireTimes.removeValue(forKey: id)
+            }
+        }
+        return await reconcile(reason: .islandDeleted(islandId))
     }
 
     /// Starts observing `NSSystemTimeZoneDidChange` so wall-clock reminders are recomputed across

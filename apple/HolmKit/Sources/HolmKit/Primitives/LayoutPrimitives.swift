@@ -6,6 +6,8 @@ public struct HolmPageView: View {
     public let context: RenderContext
 
     @State private var isWideLayout: Bool = false
+    @Environment(\.holmThemeSpec) private var themeSpec
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(node: FlatResolvedNode, props: PageProps, context: RenderContext) {
         self.node = node
@@ -15,6 +17,8 @@ public struct HolmPageView: View {
 
     public var body: some View {
         let childContext = context.entering(node)
+        let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
+        let usesCustomTheme = themeSpec != .default
         // The toolbar lives outside the content tree (system navigation bar): it gets an isolated,
         // selection-free context so its buttons stay usable and never report anchors.
         let toolbarContext = context.with(isSelectionMode: false)
@@ -26,11 +30,14 @@ public struct HolmPageView: View {
         )
 
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
+            LazyVStack(alignment: .leading, spacing: usesCustomTheme ? theme.sectionSpacing : DesignTokens.Spacing.lg) {
+                if usesCustomTheme && theme.spec.banner != .none {
+                    HolmAmbientBannerView(theme: theme)
+                }
                 if let subtitle = props.subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(.system(.subheadline, design: theme.bodyFontDesign))
+                        .foregroundStyle(usesCustomTheme ? theme.textSecondaryColor : .secondary)
                         .padding(.horizontal, DesignTokens.Spacing.xs)
                 }
                 ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
@@ -38,15 +45,15 @@ public struct HolmPageView: View {
                     case let .fullWidth(child):
                         ArenaNodeView(node: child, context: childContext)
                     case let .twoColumn(left, right):
-                        HStack(alignment: .top, spacing: DesignTokens.Spacing.lg) {
-                            LazyVStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
+                        HStack(alignment: .top, spacing: usesCustomTheme ? theme.sectionSpacing : DesignTokens.Spacing.lg) {
+                            LazyVStack(alignment: .leading, spacing: usesCustomTheme ? theme.sectionSpacing : DesignTokens.Spacing.lg) {
                                 ForEach(left, id: \.renderId) { child in
                                     ArenaNodeView(node: child, context: childContext)
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .topLeading)
 
-                            LazyVStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
+                            LazyVStack(alignment: .leading, spacing: usesCustomTheme ? theme.sectionSpacing : DesignTokens.Spacing.lg) {
                                 ForEach(right, id: \.renderId) { child in
                                     ArenaNodeView(node: child, context: childContext)
                                 }
@@ -56,7 +63,7 @@ public struct HolmPageView: View {
                     }
                 }
             }
-            .padding(DesignTokens.Spacing.lg)
+            .padding(usesCustomTheme ? theme.sectionSpacing : DesignTokens.Spacing.lg)
         }
         #if os(macOS)
         .onGeometryChange(for: Bool.self) { proxy in
@@ -65,7 +72,14 @@ public struct HolmPageView: View {
             isWideLayout = isWide
         }
         #endif
-        .background(DesignTokens.surfaceBackground)
+        .background {
+            if usesCustomTheme {
+                HolmThemeCanvasBackground(theme: theme)
+            } else {
+                DesignTokens.surfaceBackground
+            }
+        }
+        .scrollContentBackground(usesCustomTheme ? .hidden : .automatic)
         .navigationTitle(props.title)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -83,6 +97,8 @@ public struct HolmSectionView: View {
     public let context: RenderContext
 
     @State private var isExpanded: Bool = true
+    @Environment(\.holmThemeSpec) private var themeSpec
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(node: FlatResolvedNode, props: SectionProps, context: RenderContext) {
         self.node = node
@@ -92,18 +108,21 @@ public struct HolmSectionView: View {
 
     public var body: some View {
         let childContext = context.entering(node)
+        let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
+        let usesCustomTheme = themeSpec != .default
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
             if props.title != nil || props.subtitle != nil || (props.aiEditable && !context.isPreviewMode) {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
                         if let title = props.title {
                             Text(title)
-                                .font(.headline)
+                                .font(.system(.headline, design: theme.headingFontDesign, weight: themeSpec.style == .swissBrutal ? .heavy : .semibold))
+                                .foregroundStyle(usesCustomTheme ? theme.textPrimaryColor : .primary)
                         }
                         if let subtitle = props.subtitle {
                             Text(subtitle)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(.system(.caption, design: theme.bodyFontDesign))
+                                .foregroundStyle(usesCustomTheme ? theme.textSecondaryColor : .secondary)
                         }
                     }
 
@@ -115,8 +134,8 @@ public struct HolmSectionView: View {
                             handler(node.irNodeId, nil)
                         } label: {
                             Label("AI 修改", systemImage: "sparkles")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(context.accentColor)
+                                .font(.system(.caption, design: theme.bodyFontDesign, weight: .medium))
+                                .foregroundStyle(usesCustomTheme ? theme.accentColor : context.accentColor)
                         }
                         .buttonStyle(.plain)
                         .allowsHitTesting(!context.isSelectionMode)
@@ -132,7 +151,7 @@ public struct HolmSectionView: View {
                         } label: {
                             Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(usesCustomTheme ? theme.textSecondaryColor : .secondary)
                         }
                         .buttonStyle(.plain)
                         .allowsHitTesting(!context.isSelectionMode)
@@ -148,13 +167,27 @@ public struct HolmSectionView: View {
                 }
             }
         }
-        .padding(DesignTokens.Spacing.md)
-        .background(DesignTokens.cardBackground, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.md))
-        .overlay(
-            RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
-                .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
-        )
+        .padding(usesCustomTheme ? theme.cardPadding : DesignTokens.Spacing.md)
+        .modifier(ThemedSectionCardModifier(theme: theme, usesCustomTheme: usesCustomTheme))
         .holmAiModifiable(irNodeId: node.irNodeId, enabled: props.aiEditable, context: context)
+    }
+}
+
+private struct ThemedSectionCardModifier: ViewModifier {
+    let theme: HolmResolvedTheme
+    let usesCustomTheme: Bool
+
+    func body(content: Content) -> some View {
+        if usesCustomTheme {
+            content.holmThemedCard(theme: theme, radius: theme.radiusMD)
+        } else {
+            content
+                .background(DesignTokens.cardBackground, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.md))
+                .overlay(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                        .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
+                )
+        }
     }
 }
 

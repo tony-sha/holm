@@ -435,10 +435,14 @@ public struct IslandDetailContainer: View {
                     islandName: displayName,
                     islandId: islandId,
                     preferredLocaleTag: appModel.appLanguage.resolvedCode(),
+                    initialFormat: appModel.shareExportInitialFormat,
+                    openPosterInitially: appModel.shareExportOpenPosterInitially,
                     blueprintData: appModel.currentIslandBlueprintData,
                     handlers: appModel.makeShareExportHandlers(for: islandId)
                 ) {
                     appModel.isShareExportPresented = false
+                    appModel.shareExportInitialFormat = .defaultFormat
+                    appModel.shareExportOpenPosterInitially = false
                 }
                 #if os(macOS)
                 .frame(minWidth: 540, minHeight: 460)

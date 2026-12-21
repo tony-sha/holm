@@ -19,6 +19,13 @@ data class ReminderReconcileDiff(
  * Mirrors docs/v0.3.0-design.md §5.2.
  */
 object ReminderLogic {
+    /**
+     * Stable content fingerprint capturing fire time and visible copy so timezone shifts,
+     * quiet-hours changes, or edited titles/bodies force WorkManager rescheduling.
+     */
+    fun fingerprint(item: ReminderPlanItem): String =
+        "${item.triggerAtMs}|${item.title.length}:${item.title.hashCode()}|${item.body.length}:${item.body.hashCode()}|${item.viewId.orEmpty()}"
+
     fun reconcile(
         currentlyScheduledKeys: Set<String>,
         desiredPlan: List<ReminderPlanItem>,
@@ -31,6 +38,31 @@ object ReminderLogic {
             toCancelKeys = toCancel,
         )
     }
+
+    fun reconcile(
+        currentlyScheduledFingerprints: Map<String, String>,
+        desiredPlan: List<ReminderPlanItem>,
+    ): ReminderReconcileDiff {
+        val desiredKeys = desiredPlan.map { it.dedupKey }.toSet()
+        val toCancel = currentlyScheduledFingerprints.keys - desiredKeys
+        val toSchedule = desiredPlan.filter { item ->
+            val prevFp = currentlyScheduledFingerprints[item.dedupKey]
+            prevFp == null || prevFp != fingerprint(item)
+        }
+        return ReminderReconcileDiff(
+            toSchedule = toSchedule,
+            toCancelKeys = toCancel,
+        )
+    }
+
+    /**
+     * Returns all scheduled dedupKeys associated with [islandId] so island deletion can
+     * immediately cancel every residual WorkManager job without waiting for a full sync.
+     */
+    fun keysForIsland(
+        keyToIsland: Map<String, String>,
+        islandId: String,
+    ): Set<String> = keyToIsland.filterValues { it == islandId }.keys
 
     fun isInQuietHours(
         minuteOfDay: Int,

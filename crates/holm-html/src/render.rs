@@ -432,6 +432,50 @@ fn build_curated_seed_samples(
     let day = 24 * hour;
     let is_en = locale == HtmlLocale::En;
     match ir.meta.island_id.as_str() {
+        "monthly_budget" if ir.schema.entities.contains_key("expense") => {
+            // Anchor every sample expense inside the exact UTC calendar month of `now_ms` so
+            // `in_month(spent_at, state.month_offset)` includes all 5 rows even on the 1st day
+            // of the month (such as `GALLERY_FIXED_NOW_MS = 2026-01-01T00:00:00Z`).
+            let days_since_epoch = now_ms.div_euclid(day);
+            let z = days_since_epoch + 719_468;
+            let era = z.div_euclid(146_097);
+            let doe = z - era * 146_097;
+            let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+            let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+            let mp = (5 * doy + 2) / 153;
+            let dom = doy - (153 * mp + 2) / 5 + 1;
+            let month_start_ms = (days_since_epoch - (dom - 1)) * day;
+            let mut rows = Vec::new();
+            let items: &[(&str, &str, f64, i64)] = if is_en {
+                &[
+                    ("Monthly Rent", "Housing", 960.0, 2 * hour),
+                    ("Groceries & Meals", "Dining", 245.0, 6 * hour),
+                    ("Metro & Rides", "Transport", 115.0, 10 * hour),
+                    ("Weekend Lunch", "Dining", 65.0, 14 * hour),
+                    ("Apps & Subscriptions", "Fun", 60.0, 18 * hour),
+                ]
+            } else {
+                &[
+                    ("本月房租水电", "居住", 2400.0, 2 * hour),
+                    ("买菜与日常餐饮", "餐饮", 620.0, 6 * hour),
+                    ("地铁通勤与打车", "交通", 290.0, 10 * hour),
+                    ("周末朋友聚餐", "餐饮", 180.0, 14 * hour),
+                    ("数字订阅会员", "娱乐", 130.0, 18 * hour),
+                ]
+            };
+            for (title, category, amount, offset) in items {
+                let mut m = BTreeMap::new();
+                m.insert("title".to_string(), serde_json::json!(title));
+                m.insert("category".to_string(), serde_json::json!(category));
+                m.insert("amount".to_string(), serde_json::json!(amount));
+                m.insert(
+                    "spent_at".to_string(),
+                    serde_json::json!(month_start_ms + offset),
+                );
+                rows.push(m);
+            }
+            Some(vec![("expense".to_string(), rows)])
+        }
         "daily_ledger" if ir.schema.entities.contains_key("transaction") => {
             let mut rows = Vec::new();
             let items: &[(&str, &str, f64, &str, &str, &str, i64)] = if is_en {

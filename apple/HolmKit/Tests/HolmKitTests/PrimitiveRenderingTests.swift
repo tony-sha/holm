@@ -67,6 +67,8 @@ func mountForRendering<V: View>(_ view: V, size: CGSize) -> (NSWindow, NSHosting
         backing: .buffered,
         defer: false
     )
+    window.isReleasedWhenClosed = false
+    window.animationBehavior = .none
     window.contentView = hosting
     window.orderFrontRegardless()
     hosting.layoutSubtreeIfNeeded()
