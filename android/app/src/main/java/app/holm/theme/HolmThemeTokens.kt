@@ -1,12 +1,25 @@
 package app.holm.theme
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -119,6 +132,182 @@ enum class ChartVisualKind {
     CLAY_CAPSULE,
 }
 
+// ---------------------------------------------------------------------------
+// IR v1.0 Morphological Geometry Tokens (4 tokens x 12 themes)
+// ---------------------------------------------------------------------------
+
+enum class ThemeProgressStyle(val wireName: String) {
+    AUTO("auto"),
+    BAR_ROUNDED("bar_rounded"),
+    BAR_SHARP("bar_sharp"),
+    SEGMENTED("segmented"),
+    TICKS("ticks"),
+    INK_BRUSH("ink_brush"),
+    ;
+
+    companion object {
+        fun fromWire(value: String?): ThemeProgressStyle =
+            entries.firstOrNull { it.wireName.equals(value, ignoreCase = true) } ?: AUTO
+    }
+}
+
+enum class ThemeDividerStyle(val wireName: String) {
+    AUTO("auto"),
+    HAIRLINE("hairline"),
+    DASHED("dashed"),
+    DOUBLE_RULE("double_rule"),
+    DOTTED("dotted"),
+    SPACER("spacer"),
+    ;
+
+    companion object {
+        fun fromWire(value: String?): ThemeDividerStyle =
+            entries.firstOrNull { it.wireName.equals(value, ignoreCase = true) } ?: AUTO
+    }
+}
+
+enum class ThemeChartGeometry(val wireName: String) {
+    AUTO("auto"),
+    SMOOTH("smooth"),
+    CRISP("crisp"),
+    STEPPED("stepped"),
+    CAPSULE("capsule"),
+    HATCHED("hatched"),
+    ;
+
+    companion object {
+        fun fromWire(value: String?): ThemeChartGeometry =
+            entries.firstOrNull { it.wireName.equals(value, ignoreCase = true) } ?: AUTO
+    }
+}
+
+enum class ThemeElevationModel(val wireName: String) {
+    AUTO("auto"),
+    FLAT("flat"),
+    SOFT_SHADOW("soft_shadow"),
+    HARD_OFFSET("hard_offset"),
+    FROSTED("frosted"),
+    RECESSED("recessed"),
+    ;
+
+    companion object {
+        fun fromWire(value: String?): ThemeElevationModel =
+            entries.firstOrNull { it.wireName.equals(value, ignoreCase = true) } ?: AUTO
+    }
+}
+
+/** Concrete resolved morphological tokens (never AUTO). */
+@Immutable
+data class ResolvedThemeMorphology(
+    val progressStyle: ThemeProgressStyle,
+    val dividerStyle: ThemeDividerStyle,
+    val chartGeometry: ThemeChartGeometry,
+    val elevationModel: ThemeElevationModel,
+)
+
+/** 8 procedural offline surface patterns (zero bitmaps, zero external URLs). */
+enum class HolmPatternKind(val wireName: String) {
+    NONE("none"),
+    DOTS("dots"),
+    GRID("grid"),
+    DIAGONAL("diagonal"),
+    PAPER_GRAIN("paper_grain"),
+    LINEN_WEAVE("linen_weave"),
+    HALFTONE_SOFT("halftone_soft"),
+    TERRAZZO_SUBTLE("terrazzo_subtle"),
+    ;
+
+    companion object {
+        fun fromWire(value: String?): HolmPatternKind =
+            entries.firstOrNull { it.wireName.equals(value, ignoreCase = true) } ?: NONE
+    }
+}
+
+/**
+ * Curated offline vector sticker catalog (24 zero-bitmap path symbols) matching
+ * `crates/holm-ir/src/ir.rs::STICKER_WHITELIST`.
+ */
+object HolmVectorAssetsV10 {
+    val stickerWhitelist: List<String> = listOf(
+        "sticker_washi_mint",
+        "sticker_washi_kraft",
+        "sticker_seal_wax",
+        "sticker_star_spark",
+        "sticker_coffee_bean",
+        "sticker_leaf_pressed",
+        "sticker_paperclip",
+        "sticker_pushpin_red",
+        "sticker_tape_grid",
+        "sticker_stamp_ok",
+        "sticker_moon_crescent",
+        "sticker_sun_sketch",
+        "sticker_heart_doodle",
+        "sticker_bolt_ink",
+        "sticker_book_mini",
+        "sticker_note_corner",
+        "sticker_arrow_curl",
+        "sticker_award_ribbon",
+        "sticker_drop_dew",
+        "sticker_flower_daisy",
+        "sticker_mountain_peak",
+        "sticker_wave_line",
+        "sticker_clock_mini",
+        "sticker_cat_paw",
+    )
+
+    private val stickerSet: Set<String> = stickerWhitelist.toSet()
+
+    fun isAllowedSticker(id: String?): Boolean = !id.isNullOrBlank() && id in stickerSet
+
+    fun stickerAccentArgb(id: String): Long = when (id) {
+        "sticker_washi_mint" -> 0xB89EDAC4L
+        "sticker_washi_kraft" -> 0xC8DEC5A1L
+        "sticker_seal_wax" -> 0xFFAE3B3BL
+        "sticker_star_spark" -> 0xFFE5A93CL
+        "sticker_coffee_bean" -> 0xFF6A4834L
+        "sticker_leaf_pressed" -> 0xFF5D8A5AL
+        "sticker_paperclip" -> 0xFF7B8794L
+        "sticker_pushpin_red" -> 0xFFD94A38L
+        "sticker_tape_grid" -> 0xB8CBD5E1L
+        "sticker_stamp_ok" -> 0xFF2F855AL
+        "sticker_moon_crescent" -> 0xFF6D5D9EL
+        "sticker_sun_sketch" -> 0xFFEA9C2BL
+        "sticker_heart_doodle" -> 0xFFE05776L
+        "sticker_bolt_ink" -> 0xFFE07A1FL
+        "sticker_book_mini" -> 0xFF4F6D8AL
+        "sticker_note_corner" -> 0xFFE8CA7AL
+        "sticker_arrow_curl" -> 0xFF55606EL
+        "sticker_award_ribbon" -> 0xFFC84B31L
+        "sticker_drop_dew" -> 0xFF3E92CCL
+        "sticker_flower_daisy" -> 0xFFEDB458L
+        "sticker_mountain_peak" -> 0xFF4C6A7FL
+        "sticker_wave_line" -> 0xFF2B8AA3L
+        "sticker_clock_mini" -> 0xFF6E655FL
+        "sticker_cat_paw" -> 0xFFC78E8EL
+        else -> 0xB8CBD5E1L
+    }
+
+    /** Short symbol glyph fallback for compact inline chips (pure Unicode, zero bitmap). */
+    fun stickerSymbol(id: String): String = when (id) {
+        "sticker_star_spark" -> "✦"
+        "sticker_moon_crescent" -> "☾"
+        "sticker_sun_sketch" -> "☼"
+        "sticker_heart_doodle" -> "♡"
+        "sticker_bolt_ink" -> "⚡"
+        "sticker_leaf_pressed" -> "❦"
+        "sticker_flower_daisy" -> "✿"
+        "sticker_drop_dew" -> "◆"
+        "sticker_mountain_peak" -> "▲"
+        "sticker_wave_line" -> "≈"
+        "sticker_stamp_ok" -> "✓"
+        "sticker_arrow_curl" -> "↷"
+        "sticker_award_ribbon" -> "★"
+        "sticker_clock_mini" -> "◔"
+        "sticker_coffee_bean" -> "●"
+        else -> "▪"
+    }
+}
+
 @Immutable
 data class HolmThemeSpec(
     val style: ThemeStyle = ThemeStyle.NATIVE,
@@ -128,6 +317,10 @@ data class HolmThemeSpec(
     val density: DensityKnob = DensityKnob.COMFORTABLE,
     val banner: BannerStyle = BannerStyle.NONE,
     val colorMode: ColorModePreference = ColorModePreference.SYSTEM,
+    val progressStyle: ThemeProgressStyle = ThemeProgressStyle.AUTO,
+    val dividerStyle: ThemeDividerStyle = ThemeDividerStyle.AUTO,
+    val chartGeometry: ThemeChartGeometry = ThemeChartGeometry.AUTO,
+    val elevationModel: ThemeElevationModel = ThemeElevationModel.AUTO,
 ) {
     fun toJson(): String = JSONObject().apply {
         put("style", style.wireName)
@@ -137,6 +330,10 @@ data class HolmThemeSpec(
         put("density", density.wireName)
         put("banner", banner.wireName)
         put("color_mode", colorMode.wireName)
+        if (progressStyle != ThemeProgressStyle.AUTO) put("progress_style", progressStyle.wireName)
+        if (dividerStyle != ThemeDividerStyle.AUTO) put("divider_style", dividerStyle.wireName)
+        if (chartGeometry != ThemeChartGeometry.AUTO) put("chart_geometry", chartGeometry.wireName)
+        if (elevationModel != ThemeElevationModel.AUTO) put("elevation_model", elevationModel.wireName)
     }.toString()
 
     companion object {
@@ -152,6 +349,10 @@ data class HolmThemeSpec(
                     density = DensityKnob.fromWire(obj.optString("density")),
                     banner = BannerStyle.fromWire(obj.optString("banner")),
                     colorMode = ColorModePreference.fromWire(obj.optString("color_mode")),
+                    progressStyle = ThemeProgressStyle.fromWire(obj.optString("progress_style")),
+                    dividerStyle = ThemeDividerStyle.fromWire(obj.optString("divider_style")),
+                    chartGeometry = ThemeChartGeometry.fromWire(obj.optString("chart_geometry")),
+                    elevationModel = ThemeElevationModel.fromWire(obj.optString("elevation_model")),
                 )
             }.getOrDefault(HolmThemeSpec())
         }
@@ -646,6 +847,81 @@ object HolmThemeCatalog {
         }
     }
 
+    fun defaultMorphology(style: ThemeStyle): ResolvedThemeMorphology = when (style) {
+        ThemeStyle.NATIVE -> ResolvedThemeMorphology(
+            progressStyle = ThemeProgressStyle.BAR_ROUNDED,
+            dividerStyle = ThemeDividerStyle.HAIRLINE,
+            chartGeometry = ThemeChartGeometry.SMOOTH,
+            elevationModel = ThemeElevationModel.SOFT_SHADOW,
+        )
+        ThemeStyle.EDITORIAL_PAPER -> ResolvedThemeMorphology(
+            progressStyle = ThemeProgressStyle.INK_BRUSH,
+            dividerStyle = ThemeDividerStyle.DOUBLE_RULE,
+            chartGeometry = ThemeChartGeometry.SMOOTH,
+            elevationModel = ThemeElevationModel.FLAT,
+        )
+        ThemeStyle.SWISS_BRUTAL -> ResolvedThemeMorphology(
+            progressStyle = ThemeProgressStyle.BAR_SHARP,
+            dividerStyle = ThemeDividerStyle.DOUBLE_RULE,
+            chartGeometry = ThemeChartGeometry.STEPPED,
+            elevationModel = ThemeElevationModel.HARD_OFFSET,
+        )
+        ThemeStyle.CYBER_TELEMETRY -> ResolvedThemeMorphology(
+            progressStyle = ThemeProgressStyle.TICKS,
+            dividerStyle = ThemeDividerStyle.DASHED,
+            chartGeometry = ThemeChartGeometry.CRISP,
+            elevationModel = ThemeElevationModel.RECESSED,
+        )
+        ThemeStyle.BENTO_GLASS -> ResolvedThemeMorphology(
+            progressStyle = ThemeProgressStyle.BAR_ROUNDED,
+            dividerStyle = ThemeDividerStyle.HAIRLINE,
+            chartGeometry = ThemeChartGeometry.CAPSULE,
+            elevationModel = ThemeElevationModel.FROSTED,
+        )
+        ThemeStyle.EINK_MONO -> ResolvedThemeMorphology(
+            progressStyle = ThemeProgressStyle.SEGMENTED,
+            dividerStyle = ThemeDividerStyle.DOTTED,
+            chartGeometry = ThemeChartGeometry.HATCHED,
+            elevationModel = ThemeElevationModel.FLAT,
+        )
+        ThemeStyle.WASHI_JOURNAL -> ResolvedThemeMorphology(
+            progressStyle = ThemeProgressStyle.INK_BRUSH,
+            dividerStyle = ThemeDividerStyle.DASHED,
+            chartGeometry = ThemeChartGeometry.SMOOTH,
+            elevationModel = ThemeElevationModel.FLAT,
+        )
+        ThemeStyle.RETRO_ARCADE -> ResolvedThemeMorphology(
+            progressStyle = ThemeProgressStyle.SEGMENTED,
+            dividerStyle = ThemeDividerStyle.DASHED,
+            chartGeometry = ThemeChartGeometry.STEPPED,
+            elevationModel = ThemeElevationModel.HARD_OFFSET,
+        )
+        ThemeStyle.FILM_STUDIO -> ResolvedThemeMorphology(
+            progressStyle = ThemeProgressStyle.TICKS,
+            dividerStyle = ThemeDividerStyle.HAIRLINE,
+            chartGeometry = ThemeChartGeometry.CRISP,
+            elevationModel = ThemeElevationModel.RECESSED,
+        )
+        ThemeStyle.BOTANICAL_ZEN -> ResolvedThemeMorphology(
+            progressStyle = ThemeProgressStyle.BAR_ROUNDED,
+            dividerStyle = ThemeDividerStyle.SPACER,
+            chartGeometry = ThemeChartGeometry.SMOOTH,
+            elevationModel = ThemeElevationModel.SOFT_SHADOW,
+        )
+        ThemeStyle.BLUEPRINT_ARCH -> ResolvedThemeMorphology(
+            progressStyle = ThemeProgressStyle.TICKS,
+            dividerStyle = ThemeDividerStyle.DOTTED,
+            chartGeometry = ThemeChartGeometry.CRISP,
+            elevationModel = ThemeElevationModel.FLAT,
+        )
+        ThemeStyle.WARM_CLAY -> ResolvedThemeMorphology(
+            progressStyle = ThemeProgressStyle.BAR_ROUNDED,
+            dividerStyle = ThemeDividerStyle.SPACER,
+            chartGeometry = ThemeChartGeometry.CAPSULE,
+            elevationModel = ThemeElevationModel.SOFT_SHADOW,
+        )
+    }
+
     fun allPalettes(): List<RawThemePalette> =
         ThemeStyle.entries.flatMap { style ->
             listOf(rawPalette(style, isDark = false), rawPalette(style, isDark = true))
@@ -676,7 +952,13 @@ data class HolmThemeTokens(
     val fontFamily: FontFamily,
     val titleFontFamily: FontFamily,
     val bannerStyle: BannerStyle,
+    val morphology: ResolvedThemeMorphology = HolmThemeCatalog.defaultMorphology(spec.style),
 ) {
+    val progressStyle: ThemeProgressStyle get() = morphology.progressStyle
+    val dividerStyle: ThemeDividerStyle get() = morphology.dividerStyle
+    val chartGeometry: ThemeChartGeometry get() = morphology.chartGeometry
+    val elevationModel: ThemeElevationModel get() = morphology.elevationModel
+
     val heatmapCellRadius: Dp
         get() = when (spec.style) {
             ThemeStyle.RETRO_ARCADE, ThemeStyle.BLUEPRINT_ARCH, ThemeStyle.SWISS_BRUTAL, ThemeStyle.EINK_MONO -> 0.dp
@@ -815,6 +1097,13 @@ data class HolmThemeTokens(
 
             val isCompact = spec.density == DensityKnob.COMPACT
             val isMono = spec.style == ThemeStyle.EINK_MONO
+            val defaultMorph = HolmThemeCatalog.defaultMorphology(spec.style)
+            val resolvedMorph = ResolvedThemeMorphology(
+                progressStyle = if (spec.progressStyle == ThemeProgressStyle.AUTO) defaultMorph.progressStyle else spec.progressStyle,
+                dividerStyle = if (spec.dividerStyle == ThemeDividerStyle.AUTO) defaultMorph.dividerStyle else spec.dividerStyle,
+                chartGeometry = if (spec.chartGeometry == ThemeChartGeometry.AUTO) defaultMorph.chartGeometry else spec.chartGeometry,
+                elevationModel = if (spec.elevationModel == ThemeElevationModel.AUTO) defaultMorph.elevationModel else spec.elevationModel,
+            )
 
             return HolmThemeTokens(
                 spec = spec,
@@ -839,6 +1128,7 @@ data class HolmThemeTokens(
                 fontFamily = bodyFont,
                 titleFontFamily = titleFont,
                 bannerStyle = spec.banner,
+                morphology = resolvedMorph,
             )
         }
     }
@@ -846,4 +1136,251 @@ data class HolmThemeTokens(
 
 val LocalHolmTheme = staticCompositionLocalOf {
     HolmThemeTokens.resolve(HolmThemeSpec(), systemIsDark = false)
+}
+
+/**
+ * Pure Canvas renderer for the 8 offline procedural textures (zero bitmaps, zero URLs).
+ */
+@Composable
+fun HolmPatternOverlay(
+    pattern: HolmPatternKind,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    if (pattern == HolmPatternKind.NONE) return
+    Canvas(modifier = modifier) {
+        drawHolmPattern(pattern = pattern, tint = tint)
+    }
+}
+
+fun DrawScope.drawHolmPattern(pattern: HolmPatternKind, tint: Color) {
+    when (pattern) {
+        HolmPatternKind.NONE -> Unit
+        HolmPatternKind.DOTS -> {
+            val step = 12.dp.toPx()
+            val radius = 1.dp.toPx()
+            var y = step * 0.5f
+            while (y < size.height) {
+                var x = step * 0.5f
+                while (x < size.width) {
+                    drawCircle(tint.copy(alpha = 0.14f), radius = radius, center = Offset(x, y))
+                    x += step
+                }
+                y += step
+            }
+        }
+        HolmPatternKind.GRID -> {
+            val step = 16.dp.toPx()
+            val stroke = 0.6.dp.toPx()
+            var x = step
+            while (x < size.width) {
+                drawLine(tint.copy(alpha = 0.10f), Offset(x, 0f), Offset(x, size.height), stroke)
+                x += step
+            }
+            var y = step
+            while (y < size.height) {
+                drawLine(tint.copy(alpha = 0.10f), Offset(0f, y), Offset(size.width, y), stroke)
+                y += step
+            }
+        }
+        HolmPatternKind.DIAGONAL -> {
+            val step = 12.dp.toPx()
+            val stroke = 0.8.dp.toPx()
+            var offset = -size.height
+            while (offset < size.width + size.height) {
+                drawLine(
+                    color = tint.copy(alpha = 0.08f),
+                    start = Offset(offset, 0f),
+                    end = Offset(offset - size.height, size.height),
+                    strokeWidth = stroke,
+                )
+                offset += step
+            }
+        }
+        HolmPatternKind.PAPER_GRAIN -> {
+            val step = 9.dp.toPx()
+            val r = 0.7.dp.toPx()
+            var row = 0
+            var y = 0f
+            while (y < size.height) {
+                var col = 0
+                var x = 0f
+                while (x < size.width) {
+                    val hash = ((row * 73856093) xor (col * 19349663)) and 0xFF
+                    if (hash % 3 == 0) {
+                        val alpha = 0.03f + (hash / 255f) * 0.05f
+                        drawCircle(tint.copy(alpha = alpha), r, Offset(x + (hash % 5) * 0.6.dp.toPx(), y))
+                    }
+                    x += step
+                    col += 1
+                }
+                y += step
+                row += 1
+            }
+        }
+        HolmPatternKind.LINEN_WEAVE -> {
+            val step = 8.dp.toPx()
+            val stroke = 0.6.dp.toPx()
+            var x = 0f
+            while (x < size.width) {
+                drawLine(tint.copy(alpha = 0.06f), Offset(x, 0f), Offset(x, size.height), stroke)
+                x += step
+            }
+            var y = 0f
+            while (y < size.height) {
+                drawLine(tint.copy(alpha = 0.05f), Offset(0f, y), Offset(size.width, y), stroke)
+                y += step
+            }
+        }
+        HolmPatternKind.HALFTONE_SOFT -> {
+            val step = 10.dp.toPx()
+            val baseR = 1.6.dp.toPx()
+            var row = 0
+            var y = step * 0.5f
+            while (y < size.height) {
+                val shift = if (row % 2 == 0) 0f else step * 0.5f
+                val t = (y / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                val r = baseR * (1f - t * 0.65f)
+                var x = step * 0.5f + shift
+                while (x < size.width) {
+                    drawCircle(tint.copy(alpha = 0.12f * (1f - t * 0.5f)), r, Offset(x, y))
+                    x += step
+                }
+                y += step
+                row += 1
+            }
+        }
+        HolmPatternKind.TERRAZZO_SUBTLE -> {
+            val chip = 4.dp.toPx()
+            val step = 28.dp.toPx()
+            var row = 0
+            var y = 10.dp.toPx()
+            while (y < size.height) {
+                var col = 0
+                var x = 10.dp.toPx()
+                while (x < size.width) {
+                    val h = ((row.toLong() * 83492791L) xor (col.toLong() * 2971215073L)).toInt()
+                    val dx = ((h and 0x7) - 3) * 1.4.dp.toPx()
+                    val dy = (((h shr 3) and 0x7) - 3) * 1.4.dp.toPx()
+                    val ang = ((h shr 6) and 0xF) * 22f
+                    rotate(degrees = ang, pivot = Offset(x + dx, y + dy)) {
+                        drawRoundRect(
+                            color = tint.copy(alpha = 0.09f),
+                            topLeft = Offset(x + dx - chip * 0.5f, y + dy - chip * 0.3f),
+                            size = Size(chip, chip * 0.6f),
+                            cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
+                        )
+                    }
+                    x += step
+                    col += 1
+                }
+                y += step
+                row += 1
+            }
+        }
+    }
+}
+
+/**
+ * Pure vector path renderer for the 24 curated stickers (`STICKER_WHITELIST`).
+ */
+@Composable
+fun HolmVectorSticker(
+    stickerId: String,
+    modifier: Modifier = Modifier,
+) {
+    if (!HolmVectorAssetsV10.isAllowedSticker(stickerId)) return
+    val baseColor = Color(HolmVectorAssetsV10.stickerAccentArgb(stickerId))
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val strokeW = 1.6.dp.toPx()
+        when (stickerId) {
+            "sticker_washi_mint", "sticker_washi_kraft", "sticker_tape_grid" -> {
+                drawRoundRect(
+                    color = baseColor,
+                    topLeft = Offset.Zero,
+                    size = size,
+                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                )
+                if (stickerId == "sticker_tape_grid") {
+                    val step = 6.dp.toPx()
+                    var x = step
+                    while (x < w) {
+                        drawLine(Color.White.copy(alpha = 0.45f), Offset(x, 0f), Offset(x, h), 0.7.dp.toPx())
+                        x += step
+                    }
+                }
+            }
+            "sticker_seal_wax" -> {
+                drawCircle(baseColor, radius = kotlin.math.min(w, h) * 0.46f, center = Offset(w * 0.5f, h * 0.5f))
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.38f),
+                    radius = kotlin.math.min(w, h) * 0.30f,
+                    center = Offset(w * 0.5f, h * 0.5f),
+                    style = Stroke(width = strokeW * 0.7f),
+                )
+            }
+            "sticker_star_spark" -> {
+                val cx = w * 0.5f
+                val cy = h * 0.5f
+                val r = kotlin.math.min(w, h) * 0.44f
+                val path = Path().apply {
+                    moveTo(cx, cy - r)
+                    quadraticTo(cx, cy, cx + r, cy)
+                    quadraticTo(cx, cy, cx, cy + r)
+                    quadraticTo(cx, cy, cx - r, cy)
+                    quadraticTo(cx, cy, cx, cy - r)
+                    close()
+                }
+                drawPath(path, color = baseColor)
+            }
+            "sticker_pushpin_red" -> {
+                val cx = w * 0.5f
+                drawCircle(baseColor, radius = kotlin.math.min(w, h) * 0.32f, center = Offset(cx, h * 0.36f))
+                drawCircle(Color.White.copy(alpha = 0.45f), radius = kotlin.math.min(w, h) * 0.10f, center = Offset(cx - w * 0.08f, h * 0.28f))
+                drawLine(Color(0xFF475569), Offset(cx, h * 0.62f), Offset(cx, h * 0.90f), strokeW)
+            }
+            "sticker_heart_doodle" -> {
+                val path = Path().apply {
+                    moveTo(w * 0.5f, h * 0.80f)
+                    cubicTo(w * 0.10f, h * 0.55f, w * 0.10f, h * 0.20f, w * 0.5f, h * 0.34f)
+                    cubicTo(w * 0.90f, h * 0.20f, w * 0.90f, h * 0.55f, w * 0.5f, h * 0.80f)
+                    close()
+                }
+                drawPath(path, color = baseColor, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+            "sticker_moon_crescent" -> {
+                drawCircle(baseColor, radius = kotlin.math.min(w, h) * 0.38f, center = Offset(w * 0.48f, h * 0.5f))
+                drawCircle(Color.White.copy(alpha = 0.9f), radius = kotlin.math.min(w, h) * 0.30f, center = Offset(w * 0.62f, h * 0.42f))
+            }
+            "sticker_leaf_pressed" -> {
+                val path = Path().apply {
+                    moveTo(w * 0.2f, h * 0.82f)
+                    quadraticTo(w * 0.22f, h * 0.18f, w * 0.82f, h * 0.18f)
+                    quadraticTo(w * 0.78f, h * 0.78f, w * 0.2f, h * 0.82f)
+                    close()
+                }
+                drawPath(path, color = baseColor.copy(alpha = 0.85f))
+                drawLine(Color.White.copy(alpha = 0.55f), Offset(w * 0.25f, h * 0.78f), Offset(w * 0.76f, h * 0.24f), strokeW * 0.65f)
+            }
+            else -> {
+                // Clean soft stamp dot badge for remaining curated vector stickers.
+                val brush = Brush.linearGradient(listOf(baseColor, baseColor.copy(alpha = 0.72f)))
+                drawRoundRect(
+                    brush = brush,
+                    topLeft = Offset(w * 0.12f, h * 0.12f),
+                    size = Size(w * 0.76f, h * 0.76f),
+                    cornerRadius = CornerRadius(kotlin.math.min(w, h) * 0.22f),
+                )
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.45f),
+                    topLeft = Offset(w * 0.22f, h * 0.22f),
+                    size = Size(w * 0.56f, h * 0.56f),
+                    cornerRadius = CornerRadius(kotlin.math.min(w, h) * 0.14f),
+                    style = Stroke(width = strokeW * 0.6f),
+                )
+            }
+        }
+    }
 }

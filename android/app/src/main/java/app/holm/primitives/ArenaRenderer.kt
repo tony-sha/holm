@@ -110,13 +110,20 @@ fun ArenaRenderer(
     modifier: Modifier = Modifier,
 ) {
     val root = arena.nodes.getOrNull(arena.rootIndex.toInt()) ?: return
-    RenderNode(
-        nodes = arena.nodes,
-        node = root,
-        callbacks = callbacks,
-        serverFieldErrors = serverFieldErrors,
-        modifier = modifier,
-    )
+    val crossFilterState = remember(arena.rootIndex) { HolmCrossFilterState() }
+    val isEn = Locale.getDefault().language != "zh"
+    androidx.compose.runtime.CompositionLocalProvider(LocalHolmCrossFilter provides crossFilterState) {
+        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            HolmCrossFilterActiveBar(state = crossFilterState, isEnglish = isEn)
+            RenderNode(
+                nodes = arena.nodes,
+                node = root,
+                callbacks = callbacks,
+                serverFieldErrors = serverFieldErrors,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1292,24 +1299,131 @@ private fun RenderNode(
         }
 
         is FfiFlatNodeKind.LayoutFrame -> {
-            Column(modifier = modifier.fillMaxWidth()) {
-                children.forEach { child ->
-                    RenderNode(
-                        nodes = nodes,
-                        node = child,
-                        callbacks = callbacks,
-                        serverFieldErrors = serverFieldErrors,
-                    )
+            val isEn = Locale.getDefault().language != "zh"
+            if (kind.frameKind.equals("view_lens", ignoreCase = true)) {
+                val lensRecords = children.mapIndexed { idx, child ->
+                    val label = child.irNodeId.ifBlank { "${idx + 1}" }
+                    ViewLensRecord(recordId = child.irNodeId.ifBlank { "lens_$idx" }, title = label)
                 }
+                HolmViewLens(
+                    lenses = emptyList(),
+                    records = lensRecords,
+                    isEnglish = isEn,
+                    modifier = modifier,
+                )
+            } else {
+                HolmLayoutFrame(
+                    frameKind = kind.frameKind,
+                    columns = kind.columns?.toInt() ?: 2,
+                    tabs = children.mapIndexed { idx, child ->
+                        FrameTabItem(id = child.irNodeId.ifBlank { "tab_$idx" }, label = child.irNodeId.ifBlank { "${idx + 1}" })
+                    },
+                    childCount = children.size,
+                    modifier = modifier,
+                    renderChild = { index, childMod ->
+                        RenderNode(
+                            nodes = nodes,
+                            node = children[index],
+                            callbacks = callbacks,
+                            serverFieldErrors = serverFieldErrors,
+                            modifier = childMod,
+                        )
+                    },
+                )
             }
         }
 
-        is FfiFlatNodeKind.VisualPlot,
-        is FfiFlatNodeKind.PebbleJar,
-        is FfiFlatNodeKind.LivingScene,
-        is FfiFlatNodeKind.CreativeCanvas,
-        -> {
-            // Contract placeholder for WS-E full Compose rendering.
+        is FfiFlatNodeKind.VisualPlot -> {
+            HolmVisualPlot(
+                mark = VisualPlotMark.fromWire(kind.mark),
+                points = kind.points.map { VisualPlotPoint(label = it.xLabel, value = it.y) },
+                title = kind.title,
+                yLabel = kind.yLabel,
+                tone = kind.tone?.name?.lowercase(),
+                crossFilterKey = kind.crossFilterKey,
+                onSelectPoint = kind.onSelect?.let { binding ->
+                    { pt, _ ->
+                        val params = binding.params + mapOf(
+                            "label" to FfiHolmValue.Text(pt.label),
+                            "value" to FfiHolmValue.Float(pt.value),
+                        )
+                        callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
+                    }
+                },
+                modifier = modifier,
+            )
+        }
+
+        is FfiFlatNodeKind.PebbleJar -> {
+            val isEn = Locale.getDefault().language != "zh"
+            HolmPebbleJar(
+                items = emptyList(),
+                title = kind.title,
+                jarShape = kind.jarShape,
+                overflowCount = kind.overflowCount.toInt(),
+                shakeEnabled = kind.shakeEnabled,
+                isEnglish = isEn,
+                onPebbleTap = kind.onPebbleTap?.let { binding ->
+                    { pebble ->
+                        val params = binding.params + ("record_id" to FfiHolmValue.Text(pebble.recordId))
+                        callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
+                    }
+                },
+                modifier = modifier,
+            )
+        }
+
+        is FfiFlatNodeKind.LivingScene -> {
+            when (kind.sceneKind.lowercase()) {
+                "living_diorama" -> HolmLivingDiorama(
+                    state = DioramaSceneState.fromLocalClock(),
+                    title = kind.title,
+                    caption = kind.caption,
+                    modifier = modifier,
+                )
+                else -> HolmLiveVector(
+                    preset = LiveVectorPresetKind.LIQUID_CUP,
+                    value = 0.0,
+                    maxValue = 100.0,
+                    title = kind.title,
+                    caption = kind.caption,
+                    tone = kind.tone?.name?.lowercase(),
+                    modifier = modifier,
+                )
+            }
+        }
+
+        is FfiFlatNodeKind.CreativeCanvas -> {
+            val isEn = Locale.getDefault().language != "zh"
+            when (kind.canvasKind.lowercase()) {
+                "moodboard" -> HolmMoodboard(
+                    items = emptyList(),
+                    title = kind.title,
+                    isEnglish = isEn,
+                    thumbnailLoader = callbacks.thumbnailLoader,
+                    onMoveItem = kind.onMoveItem?.let { binding ->
+                        { recId, x, y ->
+                            val params = binding.params + mapOf(
+                                "record_id" to FfiHolmValue.Text(recId),
+                                "x" to FfiHolmValue.Float(x.toDouble()),
+                                "y" to FfiHolmValue.Float(y.toDouble()),
+                            )
+                            callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
+                        }
+                    },
+                    modifier = modifier,
+                )
+                else -> HolmNativeSketch(
+                    title = kind.title,
+                    baseAttachmentId = kind.baseAttachmentId,
+                    isEnglish = isEn,
+                    fullImageLoader = callbacks.fullImageLoader,
+                    onSaveSketch = kind.onSaveSketch?.let { binding ->
+                        { _ -> callbacks.onAction(binding, emptyMap()) }
+                    },
+                    modifier = modifier,
+                )
+            }
         }
 
         is FfiFlatNodeKind.ErrorPlaceholder -> {

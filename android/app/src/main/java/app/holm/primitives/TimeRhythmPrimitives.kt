@@ -104,9 +104,12 @@ fun HolmHeatmapGrid(
     cells: List<HeatmapCellModel>,
     modifier: Modifier = Modifier,
     isEnglish: Boolean = false,
+    crossFilterChannel: String? = null,
     onDayTap: ((HeatmapCellModel) -> Unit)? = null,
 ) {
     val theme = LocalHolmTheme.current
+    val crossFilter = LocalHolmCrossFilter.current
+    val activeFilterDate = crossFilterChannel?.let { crossFilter?.valueFor(it) }
     var selectedRange by remember(defaultDays) {
         mutableStateOf(
             when {
@@ -180,7 +183,7 @@ fun HolmHeatmapGrid(
                         val idx = col * rowCount + row
                         val cell = visible.getOrNull(idx)
                         if (cell != null) {
-                            val selected = cell.dateIso == selectedDateIso
+                            val selected = cell.dateIso == selectedDateIso || cell.dateIso == activeFilterDate
                             Box(
                                 modifier = Modifier
                                     .size(14.dp)
@@ -192,7 +195,10 @@ fun HolmHeatmapGrid(
                                         shape = cellShape,
                                     )
                                     .clickable {
-                                        selectedDateIso = cell.dateIso
+                                        selectedDateIso = if (selectedDateIso == cell.dateIso) null else cell.dateIso
+                                        if (!crossFilterChannel.isNullOrBlank()) {
+                                            crossFilter?.toggle(crossFilterChannel, cell.dateIso)
+                                        }
                                         onDayTap?.invoke(cell)
                                     },
                             )

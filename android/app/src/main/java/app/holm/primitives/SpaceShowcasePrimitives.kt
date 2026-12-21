@@ -829,9 +829,12 @@ fun HolmQuadrantBoard(
     modifier: Modifier = Modifier,
     quadrantLabels: List<String> = emptyList(),
     isEnglish: Boolean = false,
+    crossFilterChannel: String? = null,
     onPointClick: (QuadrantPointModel) -> Unit = {},
 ) {
     val theme = LocalHolmTheme.current
+    val crossFilter = LocalHolmCrossFilter.current
+    val activeFilterVal = crossFilterChannel?.let { crossFilter?.valueFor(it) }
     val shape = RoundedCornerShape(theme.cornerRadius)
     val labels = remember(quadrantLabels, isEnglish) {
         SpaceShowcaseLogic.resolvedQuadrantLabels(quadrantLabels, isEnglish)
@@ -987,11 +990,15 @@ fun HolmQuadrantBoard(
                         else -> 0
                     }
                     val labelOffsetY = if (yn < 0.22f) labelOffsetAbovePx else labelOffsetBelowPx
+                    val isFilteredMatch = activeFilterVal != null && activeFilterVal == pt.label
                     Box(
                         modifier = Modifier
                             .offset { IntOffset((px - dotRadiusPx).roundToInt(), (py - dotRadiusPx).roundToInt()) }
                             .clickable {
                                 inspectedPoint = if (inspectedPoint?.recordId == pt.recordId) null else pt
+                                if (!crossFilterChannel.isNullOrBlank()) {
+                                    crossFilter?.toggle(crossFilterChannel, pt.label)
+                                }
                                 onPointClick(pt)
                             },
                     ) {
@@ -999,10 +1006,16 @@ fun HolmQuadrantBoard(
                             modifier = Modifier
                                 .size(14.dp)
                                 .clip(CircleShape)
-                                .background(if (isMono) theme.bgCard else theme.accent)
+                                .background(
+                                    when {
+                                        isMono -> theme.bgCard
+                                        activeFilterVal != null && !isFilteredMatch -> theme.accent.copy(alpha = 0.35f)
+                                        else -> theme.accent
+                                    },
+                                )
                                 .border(
-                                    width = 2.dp,
-                                    color = if (isMono) theme.textPrimary else theme.bgCard,
+                                    width = if (isFilteredMatch) 2.5.dp else 2.dp,
+                                    color = if (isMono || isFilteredMatch) theme.textPrimary else theme.bgCard,
                                     shape = CircleShape,
                                 ),
                         )
