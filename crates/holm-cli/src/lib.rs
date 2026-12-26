@@ -14,8 +14,9 @@ pub use audit::{
 pub use cli::{execute_cli, parse_args, Command, ParsedCli};
 pub use error::CliError;
 pub use mcp::{
-    handle_json_rpc_line, run_mcp_loop, run_mcp_stdio, tool_definitions, ALLOWED_TOOLS,
-    MCP_PROTOCOL_VERSION, MCP_SERVER_NAME,
+    handle_json_rpc_line, rpc_id_matches, run_mcp_loop, run_mcp_loop_with_stdin_rx, run_mcp_stdio,
+    tool_definitions, StdinEvent, WaitContext, ALLOWED_TOOLS, MCP_PROTOCOL_VERSION,
+    MCP_SERVER_NAME,
 };
 pub use permissions::{
     check_read_permission, check_shape_permission, check_write_permission, is_island_readable,
@@ -30,9 +31,13 @@ pub use tools::{
     default_db_path, ensure_initialized_db_for_write, resolve_db_path, safe_write_html_file,
     tool_add_record, tool_batch_add_records, tool_create_island, tool_delete_record,
     tool_export_html, tool_get_ir_guide, tool_get_island_spec, tool_list_islands,
-    tool_patch_island, tool_query_records, tool_quick_capture, tool_update_record,
-    tool_validate_island, AddRecordArgs, BatchAddRecordsArgs, CreateIslandArgs, DeleteRecordArgs,
-    ExportHtmlArgs, GetIslandSpecArgs, PatchIslandArgs, QueryRecordsArgs, QuickCaptureArgs,
-    ToolConfig, UpdateRecordArgs, ValidateIslandArgs, DEFAULT_CLIENT_NAME, DEFAULT_QUERY_LIMIT,
-    MAX_BATCH_RECORDS, MAX_QUERY_LIMIT,
+    tool_list_resources, tool_patch_island, tool_query_records, tool_quick_capture,
+    tool_read_resource, tool_render_a2ui_island, tool_request_human_decision,
+    tool_request_human_decision_with_wait, tool_update_record, tool_validate_island, AddRecordArgs,
+    BatchAddRecordsArgs, CreateIslandArgs, DeleteRecordArgs, ExportHtmlArgs, GetIslandSpecArgs,
+    PanelWaitResult, PatchIslandArgs, QueryRecordsArgs, QuickCaptureArgs, RenderA2uiIslandArgs,
+    RequestHumanDecisionArgs, ToolConfig, UpdateRecordArgs, ValidateIslandArgs,
+    DEFAULT_CLIENT_NAME, DEFAULT_PANEL_TIMEOUT_SECS, DEFAULT_QUERY_LIMIT, MAX_A2UI_INITIAL_ROWS,
+    MAX_BATCH_RECORDS, MAX_MCP_RESOURCE_BYTES, MAX_PANEL_TIMEOUT_SECS, MAX_QUERY_LIMIT,
+    MIN_PANEL_TIMEOUT_SECS, PANEL_POLL_INTERVAL_MS,
 };

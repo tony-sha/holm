@@ -273,6 +273,7 @@ fn add_record_enforces_allow_write_local_device_id_validation_and_index_slots() 
     // 2. Missing DB refused
     let missing_cfg = ToolConfig {
         db_path: dir.path().join("does-not-exist.sqlite"),
+        allow_ui: false,
         allow_write: true,
         allow_shape: false,
         allow_archive_export: false,
@@ -301,6 +302,7 @@ fn add_record_enforces_allow_write_local_device_id_validation_and_index_slots() 
     }
     let empty_cfg = ToolConfig {
         db_path: empty_db,
+        allow_ui: false,
         allow_write: true,
         allow_shape: false,
         allow_archive_export: false,
@@ -329,6 +331,7 @@ fn add_record_enforces_allow_write_local_device_id_validation_and_index_slots() 
     }
     let blank_cfg = ToolConfig {
         db_path: blank_db,
+        allow_ui: false,
         allow_write: true,
         allow_shape: false,
         allow_archive_export: false,
@@ -358,6 +361,7 @@ fn add_record_enforces_allow_write_local_device_id_validation_and_index_slots() 
     // 5. Validation failures never echo sensitive field values
     let rw_config = ToolConfig {
         db_path: db_path.clone(),
+        allow_ui: false,
         allow_write: true,
         allow_shape: false,
         allow_archive_export: false,
@@ -477,6 +481,7 @@ fn concurrent_wal_writes_and_reads_never_hit_sqlite_busy() {
     let cli_writer = thread::spawn(move || {
         let cfg = ToolConfig {
             db_path: cli_db,
+            allow_ui: false,
             allow_write: true,
             allow_shape: false,
             allow_archive_export: false,
@@ -585,6 +590,7 @@ fn export_html_enforces_template_default_payload_limit_and_safe_output_path() {
     // 3. full_archive allowed with flag and includes real record
     let archive_cfg = ToolConfig {
         db_path: db_path.clone(),
+        allow_ui: false,
         allow_write: false,
         allow_shape: false,
         allow_archive_export: true,
@@ -858,7 +864,7 @@ fn mcp_stdio_subprocess_enforces_stdout_purity_whitelist_and_roundtrip() {
     assert_eq!(ro_lines[6]["id"], 6);
     assert_eq!(ro_lines[6]["result"], json!({}));
 
-    // --- Pass 2: --allow-write --allow-shape mode exposes exactly 13 whitelisted tools ---
+    // --- Pass 2: --allow-write --allow-shape mode exposes exactly 15 whitelisted tools ---
     {
         let st = HolmStorage::open(&db_path).expect("open to grant write");
         st.set_mcp_island_permission(
@@ -939,7 +945,7 @@ fn mcp_stdio_subprocess_enforces_stdout_purity_whitelist_and_roundtrip() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(rw_tools.len(), 13);
+    assert_eq!(rw_tools.len(), 15);
     for expected in ALLOWED_TOOLS {
         assert!(rw_tools.contains(expected));
     }

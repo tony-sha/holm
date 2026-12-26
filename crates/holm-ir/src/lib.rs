@@ -1,11 +1,18 @@
 //! Declarative IR v0.5, closed [`HolmValue`], anti-fragile typed patches, and view-tree diff for Holm.
 
+pub mod a2ui_adapter;
 pub mod diff;
 pub mod ir;
 pub mod patch;
 pub mod theme_pack;
 pub mod value;
 
+pub use a2ui_adapter::{
+    lower_a2ui_to_island_ir, lower_a2ui_to_panel_spec, slugify_island_id, A2uiError,
+    A2uiIslandLowering, A2uiIslandOptions, CanonicalPanelSpec, PanelAction, PanelField,
+    PanelFieldOption, PanelSection, PanelSectionItem, CANONICAL_PANEL_SCHEMA_VERSION,
+    MAX_A2UI_COMPONENTS, MAX_A2UI_DEPTH, MAX_A2UI_STRING_CHARS,
+};
 pub use diff::{
     count_diff_summary, diff_ir, format_one_line_summary, ChangeScope, ChangeSummaryItem,
     DiffSummaryCounts, IrDiff, NodeDiffEntry, NodeDiffKind,

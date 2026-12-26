@@ -109,6 +109,9 @@ UI_PATHS = [
     ROOT / "android/app/src/main/java/app/holm/modelhub/ModelSettingsSheet.kt",
     ROOT / "apple/HolmKit/Sources/HolmKit/Shaper/ShaperOverlayView.swift",
     ROOT / "apple/HolmKit/Sources/HolmKit/Shaper/MemoryStatusCapsule.swift",
+    ROOT / "apple/HolmKit/Sources/HolmKit/Mcp/McpDecisionPanelView.swift",
+    ROOT / "apple/HolmKit/Sources/HolmKit/Mcp/McpDecisionPanelModels.swift",
+    ROOT / "apple/HolmKit/Sources/HolmKit/Mcp/McpDecisionPanelCoordinator.swift",
     ROOT / "android/app/src/main/java/app/holm/shaper/ShaperSheet.kt",
     ROOT / "android/app/src/main/java/app/holm/theme/ThemeStudioSheet.kt",
 ]

@@ -40,14 +40,15 @@ COMMANDS:
   query-records (alias: query)      Query active records or an IR query (read-only)
   add-record (alias: add)           Add a validated record (requires --allow-write)
   export-html                       Export single-file offline HTML (default: template)
-  ir-guide                          Print concise Holm IR v0.5 schema & primitive guide
+  ir-guide                          Print concise Holm IR v1.0 schema & 38-primitive guide
   mcp                               Run stdio JSON-RPC 2.0 MCP server (default: read-only, 0 DB writes)
 
 GLOBAL OPTIONS:
   --db <path>                       SQLite database path (env: HOLM_DB_PATH)
+  --allow-ui                        Enable native interactive decision panels (request_human_decision)
   --allow-write                     Enable record write tools (requires per-island can_write_data=1)
-  --allow-shape                     Enable create_island / patch_island (requires can_shape_island=1 to patch)
-  --allow-archive-export            Allow full_archive HTML export (real user records)
+  --allow-shape                     Enable create_island / patch_island / render_a2ui_island
+  --allow-archive-export            Allow full_archive HTML export and ui:// resource real records
   --audit-db                        Explicitly persist read-only audit events to mcp_audit_log
   --client-name <name>              Optional audit client label (default: holm-mcp)
   -h, --help                        Show help
@@ -59,7 +60,7 @@ EXAMPLES:
   holm add-record --allow-write --island-id caffeine_tracker --entity entry --fields '{\"drink\":\"Espresso\",\"mg\":80}'
   holm export-html --island-id caffeine_tracker --mode template --locale en --output-path ./out.html
   holm mcp --db ~/path/to/holm.sqlite
-  holm mcp --db ~/path/to/holm.sqlite --allow-write --allow-shape
+  holm mcp --db ~/path/to/holm.sqlite --allow-ui --allow-write --allow-shape
 ";
 
 /// Parses CLI arguments deterministically without external argument-parser crates.
@@ -76,6 +77,7 @@ where
     }
 
     let mut db_arg: Option<PathBuf> = None;
+    let mut allow_ui = false;
     let mut allow_write = false;
     let mut allow_shape = false;
     let mut allow_archive_export = false;
@@ -112,6 +114,7 @@ where
                     command: Command::Version,
                 });
             }
+            "--allow-ui" => allow_ui = true,
             "--allow-write" => allow_write = true,
             "--allow-shape" => allow_shape = true,
             "--allow-archive-export" => allow_archive_export = true,
@@ -257,6 +260,7 @@ where
     };
     let config = ToolConfig {
         db_path,
+        allow_ui,
         allow_write,
         allow_shape,
         allow_archive_export,

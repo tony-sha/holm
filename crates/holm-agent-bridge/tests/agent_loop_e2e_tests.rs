@@ -1842,7 +1842,7 @@ fn tc_v050_ag_36_37_smart_form_estimation_manual_protection_enum_guard_and_offli
 
 #[test]
 fn tc_v050_ag_02_03_05_20_sqlite_v7_sessions_todos_reminders_cascade_gc_and_zero_oplog() {
-    assert_eq!(SCHEMA_VERSION, 8);
+    assert_eq!(SCHEMA_VERSION, 9);
     let dir = TempDirGuard::new("holm-ws5-v7-lifecycle");
     let db_path = dir.path.join("holm.sqlite");
 

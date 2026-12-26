@@ -16,6 +16,7 @@ public struct AgentMcpSettingsView: View {
     @State private var cliStatusMessage: String?
 
     @State private var selectedClient: McpClientPreset = .claudeDesktop
+    @State private var includeAllowUi = true
     @State private var includeAllowWrite = false
     @State private var includeAllowShape = false
     @State private var didCopyConfig = false
@@ -159,13 +160,15 @@ public struct AgentMcpSettingsView: View {
                 .pickerStyle(.segmented)
 
                 HStack(spacing: 16) {
+                    Toggle(isEnglish ? "Allow decision panels" : "允许交互决策弹窗", isOn: $includeAllowUi)
+                        .toggleStyle(.checkbox)
                     Toggle(isEnglish ? "Allow record writes" : "允许读写记录", isOn: $includeAllowWrite)
                         .toggleStyle(.checkbox)
                     Toggle(isEnglish ? "Allow structure edits" : "允许调整结构", isOn: $includeAllowShape)
                         .toggleStyle(.checkbox)
                     Spacer()
                     Button {
-                        copyToPasteboard(selectedClient.configSnippet(command: commandPath, dbPath: dbPath, allowWrite: includeAllowWrite, allowShape: includeAllowShape))
+                        copyToPasteboard(selectedClient.configSnippet(command: commandPath, dbPath: dbPath, allowUi: includeAllowUi, allowWrite: includeAllowWrite, allowShape: includeAllowShape))
                         didCopyConfig = true
                         resetAfterDelay { didCopyConfig = false }
                     } label: {
@@ -183,7 +186,7 @@ public struct AgentMcpSettingsView: View {
                     .foregroundStyle(.secondary)
 
                 ScrollView(.horizontal, showsIndicators: true) {
-                    Text(selectedClient.configSnippet(command: commandPath, dbPath: dbPath, allowWrite: includeAllowWrite, allowShape: includeAllowShape))
+                    Text(selectedClient.configSnippet(command: commandPath, dbPath: dbPath, allowUi: includeAllowUi, allowWrite: includeAllowWrite, allowShape: includeAllowShape))
                         .font(.system(size: 11.5, design: .monospaced))
                         .textSelection(.enabled)
                         .padding(10)
@@ -609,6 +612,8 @@ public struct AgentMcpSettingsView: View {
             case "export_html": "Export page"
             case "get_island_spec": "Read structure"
             case "validate_island": "Preview check"
+            case "request_human_decision": "Request decision"
+            case "render_a2ui_island": "Create visual island"
             default: "Assistant action"
             }
         }
@@ -625,6 +630,8 @@ public struct AgentMcpSettingsView: View {
         case "export_html": "导出页面"
         case "get_island_spec": "读取结构"
         case "validate_island": "预览校验"
+        case "request_human_decision": "请求人工决策"
+        case "render_a2ui_island": "渲染可视化小岛"
         default: "助手操作"
         }
     }
@@ -712,8 +719,11 @@ private enum McpClientPreset: String, CaseIterable, Identifiable {
         }
     }
 
-    func configSnippet(command: String, dbPath: String, allowWrite: Bool, allowShape: Bool) -> String {
+    func configSnippet(command: String, dbPath: String, allowUi: Bool, allowWrite: Bool, allowShape: Bool) -> String {
         var args = ["\"mcp\"", "\"--db\"", jsonStringLiteral(dbPath)]
+        if allowUi {
+            args.append("\"--allow-ui\"")
+        }
         if allowWrite {
             args.append("\"--allow-write\"")
         }

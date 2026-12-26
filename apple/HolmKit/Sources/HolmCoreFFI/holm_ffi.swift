@@ -780,6 +780,12 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      */
     func discardShape(sessionId: String) 
     
+    /**
+     * Atomically marks all expired pending MCP panel requests (`expires_at_ms <= now_ms`)
+     * as `'timed_out'`. Returns the number of expired rows. Never writes to `oplog`.
+     */
+    func dismissAllExpiredMcpPanelRequests(nowMs: Int64) throws  -> UInt32
+    
     func dispatchAgentTool(ctx: FfiAgentToolContext, toolName: String, argsJson: String) throws  -> FfiAgentToolOutput
     
     /**
@@ -876,6 +882,12 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func getActionConfirm(islandId: String, actionId: String) throws  -> FfiConfirmSpec?
     
     func getActiveAgentSession(islandId: String?) throws  -> FfiAgentSession?
+    
+    /**
+     * Returns a deterministic read-only watermark over synced/content tables (`oplog`, `islands`,
+     * `records`, `revisions`), strictly excluding local-only `mcp_panel_requests` and `mcp_audit_log`.
+     */
+    func getContentChangeWatermark() throws  -> String
     
     /**
      * Computes a zero-PII structural summary of an island for local prompt recommendations.
@@ -986,6 +998,12 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      * Lists all explicitly stored local MCP permission rows.
      */
     func listMcpIslandPermissions() throws  -> [FfiMcpIslandPermission]
+    
+    /**
+     * Lists all active (`status = 'pending' AND expires_at_ms > now_ms`) MCP decision panel
+     * requests in FIFO order (`created_at_ms ASC`). Strictly read-only.
+     */
+    func listPendingMcpPanelRequests(nowMs: Int64) throws  -> [FfiMcpPanelRequest]
     
     /**
      * Lists recent fire-log entries for `island_id` (newest first).
@@ -1129,6 +1147,13 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
      * Never writes to `oplog`.
      */
     func resetMcpIslandPermissions(islandId: String, nowMs: Int64) throws  -> FfiMcpIslandPermission
+    
+    /**
+     * Atomically transitions a `'pending'` MCP panel request to a terminal status
+     * (`'submitted' | 'cancelled' | 'timed_out' | 'superseded'`). Returns `true` iff this call
+     * won the single-resolution transition (anti-replay). Never writes to `oplog`.
+     */
+    func resolveMcpPanelRequest(requestId: String, status: String, responseJson: String?, nowMs: Int64) throws  -> Bool
     
     /**
      * Restores a previously soft-deleted record by clearing `deleted_at`/`deleted_hlc`
@@ -1879,6 +1904,18 @@ open func discardShape(sessionId: String)  {try! rustCall() {
 }
 }
     
+    /**
+     * Atomically marks all expired pending MCP panel requests (`expires_at_ms <= now_ms`)
+     * as `'timed_out'`. Returns the number of expired rows. Never writes to `oplog`.
+     */
+open func dismissAllExpiredMcpPanelRequests(nowMs: Int64)throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_dismiss_all_expired_mcp_panel_requests(self.uniffiClonePointer(),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
 open func dispatchAgentTool(ctx: FfiAgentToolContext, toolName: String, argsJson: String)throws  -> FfiAgentToolOutput  {
     return try  FfiConverterTypeFfiAgentToolOutput_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_method_holmengine_dispatch_agent_tool(self.uniffiClonePointer(),
@@ -2122,6 +2159,17 @@ open func getActiveAgentSession(islandId: String?)throws  -> FfiAgentSession?  {
     return try  FfiConverterOptionTypeFfiAgentSession.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_method_holmengine_get_active_agent_session(self.uniffiClonePointer(),
         FfiConverterOptionString.lower(islandId),$0
+    )
+})
+}
+    
+    /**
+     * Returns a deterministic read-only watermark over synced/content tables (`oplog`, `islands`,
+     * `records`, `revisions`), strictly excluding local-only `mcp_panel_requests` and `mcp_audit_log`.
+     */
+open func getContentChangeWatermark()throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_get_content_change_watermark(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -2377,6 +2425,18 @@ open func listMcpAuditLogsPaged(islandId: String?, offset: UInt32, limit: UInt32
 open func listMcpIslandPermissions()throws  -> [FfiMcpIslandPermission]  {
     return try  FfiConverterSequenceTypeFfiMcpIslandPermission.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_method_holmengine_list_mcp_island_permissions(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Lists all active (`status = 'pending' AND expires_at_ms > now_ms`) MCP decision panel
+     * requests in FIFO order (`created_at_ms ASC`). Strictly read-only.
+     */
+open func listPendingMcpPanelRequests(nowMs: Int64)throws  -> [FfiMcpPanelRequest]  {
+    return try  FfiConverterSequenceTypeFfiMcpPanelRequest.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_list_pending_mcp_panel_requests(self.uniffiClonePointer(),
+        FfiConverterInt64.lower(nowMs),$0
     )
 })
 }
@@ -2757,6 +2817,22 @@ open func resetMcpIslandPermissions(islandId: String, nowMs: Int64)throws  -> Ff
     return try  FfiConverterTypeFfiMcpIslandPermission_lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_method_holmengine_reset_mcp_island_permissions(self.uniffiClonePointer(),
         FfiConverterString.lower(islandId),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Atomically transitions a `'pending'` MCP panel request to a terminal status
+     * (`'submitted' | 'cancelled' | 'timed_out' | 'superseded'`). Returns `true` iff this call
+     * won the single-resolution transition (anti-replay). Never writes to `oplog`.
+     */
+open func resolveMcpPanelRequest(requestId: String, status: String, responseJson: String?, nowMs: Int64)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_resolve_mcp_panel_request(self.uniffiClonePointer(),
+        FfiConverterString.lower(requestId),
+        FfiConverterString.lower(status),
+        FfiConverterOptionString.lower(responseJson),
         FfiConverterInt64.lower(nowMs),$0
     )
 })
@@ -11386,6 +11462,143 @@ public func FfiConverterTypeFfiMcpIslandPermission_lift(_ buf: RustBuffer) throw
 #endif
 public func FfiConverterTypeFfiMcpIslandPermission_lower(_ value: FfiMcpIslandPermission) -> RustBuffer {
     return FfiConverterTypeFfiMcpIslandPermission.lower(value)
+}
+
+
+/**
+ * Flat UniFFI representation of a pending `mcp_panel_requests` row.
+ */
+public struct FfiMcpPanelRequest {
+    public var requestId: String
+    public var clientName: String
+    public var panelKind: String
+    public var title: String
+    public var summary: String
+    public var islandId: String?
+    public var payloadJson: String
+    public var status: String
+    public var createdAtMs: Int64
+    public var expiresAtMs: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(requestId: String, clientName: String, panelKind: String, title: String, summary: String, islandId: String?, payloadJson: String, status: String, createdAtMs: Int64, expiresAtMs: Int64) {
+        self.requestId = requestId
+        self.clientName = clientName
+        self.panelKind = panelKind
+        self.title = title
+        self.summary = summary
+        self.islandId = islandId
+        self.payloadJson = payloadJson
+        self.status = status
+        self.createdAtMs = createdAtMs
+        self.expiresAtMs = expiresAtMs
+    }
+}
+
+#if compiler(>=6)
+extension FfiMcpPanelRequest: Sendable {}
+#endif
+
+
+extension FfiMcpPanelRequest: Equatable, Hashable {
+    public static func ==(lhs: FfiMcpPanelRequest, rhs: FfiMcpPanelRequest) -> Bool {
+        if lhs.requestId != rhs.requestId {
+            return false
+        }
+        if lhs.clientName != rhs.clientName {
+            return false
+        }
+        if lhs.panelKind != rhs.panelKind {
+            return false
+        }
+        if lhs.title != rhs.title {
+            return false
+        }
+        if lhs.summary != rhs.summary {
+            return false
+        }
+        if lhs.islandId != rhs.islandId {
+            return false
+        }
+        if lhs.payloadJson != rhs.payloadJson {
+            return false
+        }
+        if lhs.status != rhs.status {
+            return false
+        }
+        if lhs.createdAtMs != rhs.createdAtMs {
+            return false
+        }
+        if lhs.expiresAtMs != rhs.expiresAtMs {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(requestId)
+        hasher.combine(clientName)
+        hasher.combine(panelKind)
+        hasher.combine(title)
+        hasher.combine(summary)
+        hasher.combine(islandId)
+        hasher.combine(payloadJson)
+        hasher.combine(status)
+        hasher.combine(createdAtMs)
+        hasher.combine(expiresAtMs)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiMcpPanelRequest: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiMcpPanelRequest {
+        return
+            try FfiMcpPanelRequest(
+                requestId: FfiConverterString.read(from: &buf), 
+                clientName: FfiConverterString.read(from: &buf), 
+                panelKind: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                summary: FfiConverterString.read(from: &buf), 
+                islandId: FfiConverterOptionString.read(from: &buf), 
+                payloadJson: FfiConverterString.read(from: &buf), 
+                status: FfiConverterString.read(from: &buf), 
+                createdAtMs: FfiConverterInt64.read(from: &buf), 
+                expiresAtMs: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiMcpPanelRequest, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.requestId, into: &buf)
+        FfiConverterString.write(value.clientName, into: &buf)
+        FfiConverterString.write(value.panelKind, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.summary, into: &buf)
+        FfiConverterOptionString.write(value.islandId, into: &buf)
+        FfiConverterString.write(value.payloadJson, into: &buf)
+        FfiConverterString.write(value.status, into: &buf)
+        FfiConverterInt64.write(value.createdAtMs, into: &buf)
+        FfiConverterInt64.write(value.expiresAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiMcpPanelRequest_lift(_ buf: RustBuffer) throws -> FfiMcpPanelRequest {
+    return try FfiConverterTypeFfiMcpPanelRequest.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiMcpPanelRequest_lower(_ value: FfiMcpPanelRequest) -> RustBuffer {
+    return FfiConverterTypeFfiMcpPanelRequest.lower(value)
 }
 
 
@@ -27450,6 +27663,31 @@ fileprivate struct FfiConverterSequenceTypeFfiMcpIslandPermission: FfiConverterR
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiMcpPanelRequest: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiMcpPanelRequest]
+
+    public static func write(_ value: [FfiMcpPanelRequest], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiMcpPanelRequest.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiMcpPanelRequest] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiMcpPanelRequest]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiMcpPanelRequest.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiMediaGalleryItem: FfiConverterRustBuffer {
     typealias SwiftType = [FfiMediaGalleryItem]
 
@@ -28863,6 +29101,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_holm_ffi_checksum_method_holmengine_discard_shape() != 44837) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_holm_ffi_checksum_method_holmengine_dismiss_all_expired_mcp_panel_requests() != 54630) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_holm_ffi_checksum_method_holmengine_dispatch_agent_tool() != 17802) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -28921,6 +29162,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_get_active_agent_session() != 48807) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_get_content_change_watermark() != 26808) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_get_island_suggestion_context() != 44634) {
@@ -28990,6 +29234,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_list_mcp_island_permissions() != 25516) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_list_pending_mcp_panel_requests() != 50431) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_list_reminder_fire_log() != 44646) {
@@ -29071,6 +29318,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_reset_mcp_island_permissions() != 63294) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_resolve_mcp_panel_request() != 34716) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_restore_deleted_record() != 19958) {

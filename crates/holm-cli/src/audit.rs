@@ -1,8 +1,8 @@
 //! Read/write separated audit logging for `holm` CLI and `holm mcp` (Design v2 P0-1).
 //!
-//! - Default read-only mode (`!allow_write && !allow_shape && !audit_db`): **strictly 0 SQLite writes**;
+//! - Default read-only mode (`!allow_ui && !allow_write && !allow_shape && !audit_db`): **strictly 0 SQLite writes**;
 //!   emits single-line redacted JSON audit events exclusively to `stderr` (never `stdout`).
-//! - Write / shape / explicit `--audit-db` modes: persists redacted events into `mcp_audit_log`
+//! - Interactive UI / write / shape / explicit `--audit-db` modes: persists redacted events into `mcp_audit_log`
 //!   (rolling retention `MAX_MCP_AUDIT_LOG_ROWS = 5_000` enforced in storage).
 
 use std::io::{self, Write};
@@ -19,6 +19,7 @@ pub mod action_kind {
     pub const WRITE_DATA: &str = "write_data";
     pub const SHAPE_ISLAND: &str = "shape_island";
     pub const CREATE_ISLAND: &str = "create_island";
+    pub const INTERACT: &str = "interact";
     pub const DENIED: &str = "denied";
     pub const ERROR: &str = "error";
 }
@@ -48,10 +49,10 @@ pub struct AuditEvent<'a> {
 }
 
 /// Returns `true` when audit events may be persisted to SQLite `mcp_audit_log`.
-/// Strict read-only mode (`!allow_write && !allow_shape && !audit_db`) always returns `false`.
+/// Strict read-only mode (`!allow_ui && !allow_write && !allow_shape && !audit_db`) always returns `false`.
 #[must_use]
 pub fn should_persist_audit(config: &ToolConfig) -> bool {
-    config.allow_write || config.allow_shape || config.audit_db
+    config.allow_ui || config.allow_write || config.allow_shape || config.audit_db
 }
 
 /// Emits a single-line redacted JSON audit record to `stderr` (never pollutes `stdout`).

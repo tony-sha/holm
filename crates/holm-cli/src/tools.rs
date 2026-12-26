@@ -1,30 +1,37 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use holm_agent_bridge::{
     auto_repair_candidate_ir, normalize_value, AppliedRepair, NormalizeContext,
 };
 use holm_html::{export_island_html, HtmlExportMode, HtmlExportOptions, HtmlLocale};
 use holm_ir::{
-    apply_patch_bundle, HolmValue, IslandIr, PatchBundle, PatchDiagnostic, PatchOp, IR_VERSION_V0_5,
+    apply_patch_bundle, lower_a2ui_to_island_ir, lower_a2ui_to_panel_spec, A2uiIslandOptions,
+    CanonicalPanelSpec, HolmValue, IslandIr, PanelAction, PanelField, PanelFieldOption,
+    PanelSection, PanelSectionItem, PatchBundle, PatchDiagnostic, PatchOp,
+    CANONICAL_PANEL_SCHEMA_VERSION, IR_VERSION_V1_0,
 };
 use holm_runtime::quick_capture::{parse_quick_capture, validate_quick_capture_draft};
 use holm_runtime::value::{
     coerce_and_validate_field, holm_to_storage_json, ir_entity_binding, json_to_holm,
 };
 use holm_runtime::{evaluate_queries, EvalClock};
-use holm_storage::{HolmStorage, RecordFilter, StorageError};
+use holm_storage::{
+    HolmStorage, NewMcpPanelRequest, RecordFilter, StorageError, MAX_MCP_PANEL_PAYLOAD_BYTES,
+    MCP_PANEL_QUEUE_FULL_PREFIX,
+};
 use holm_validator::{validate_candidate, DiagnosticError};
 use serde_json::{json, Map, Value};
 
 use crate::audit::{action_kind, record_audit, status, AuditEvent};
 use crate::error::CliError;
+use crate::mcp::{rpc_id_matches, StdinEvent, WaitContext};
 use crate::permissions::{
     check_read_permission, check_shape_permission, check_write_permission, is_island_readable,
-    lock_new_island_permissions,
+    lock_new_island_permissions, NEW_ISLAND_LOCK_NOTE,
 };
 use crate::redact::{redact_and_strip_row, MAX_INLINE_BYTES};
 
@@ -34,6 +41,18 @@ pub const DEFAULT_QUERY_LIMIT: usize = 50;
 pub const MAX_QUERY_LIMIT: usize = 200;
 /// Hard upper bound for `batch_add_records` per atomic transaction (Design v2 §3.1).
 pub const MAX_BATCH_RECORDS: usize = 500;
+/// Hard upper bound for `resources/read` MCP Apps HTML payload (1 MiB, Design v2.1 §3.4.1).
+pub const MAX_MCP_RESOURCE_BYTES: usize = 1024 * 1024;
+/// Hard upper bound for initial seed rows inserted by `render_a2ui_island(mode="create")`.
+pub const MAX_A2UI_INITIAL_ROWS: usize = 100;
+/// Default timeout in seconds for `request_human_decision`.
+pub const DEFAULT_PANEL_TIMEOUT_SECS: u64 = 180;
+/// Minimum clamped timeout in seconds for `request_human_decision`.
+pub const MIN_PANEL_TIMEOUT_SECS: u64 = 5;
+/// Maximum clamped timeout in seconds for `request_human_decision`.
+pub const MAX_PANEL_TIMEOUT_SECS: u64 = 600;
+/// Production read-only SQLite poll interval in milliseconds during `request_human_decision`.
+pub const PANEL_POLL_INTERVAL_MS: u64 = 150;
 /// Default client identifier when none is provided via CLI flag or MCP `initialize`.
 pub const DEFAULT_CLIENT_NAME: &str = "holm-mcp";
 
@@ -47,10 +66,11 @@ const IGNORED_PERMISSION_KEYS: &[&str] = &[
     "shape_island",
 ];
 
-/// Runtime configuration controlling read/write, shaping, audit, and privacy boundaries.
+/// Runtime configuration controlling read/write, UI panel, shaping, audit, and privacy boundaries.
 #[derive(Debug, Clone)]
 pub struct ToolConfig {
     pub db_path: PathBuf,
+    pub allow_ui: bool,
     pub allow_write: bool,
     pub allow_shape: bool,
     pub allow_archive_export: bool,
@@ -64,6 +84,7 @@ impl ToolConfig {
     pub fn read_only(db_path: PathBuf) -> Self {
         Self {
             db_path,
+            allow_ui: false,
             allow_write: false,
             allow_shape: false,
             allow_archive_export: false,
@@ -71,6 +92,12 @@ impl ToolConfig {
             emit_stderr_audit: true,
             client_name: DEFAULT_CLIENT_NAME.to_string(),
         }
+    }
+
+    /// Returns `true` when bidirectional interactive native panels (`request_human_decision`) are enabled.
+    #[must_use]
+    pub fn allows_ui(&self) -> bool {
+        self.allow_ui || self.allow_write || self.allow_shape
     }
 
     #[must_use]
@@ -931,14 +958,16 @@ pub fn tool_add_record(config: &ToolConfig, args: AddRecordArgs) -> Result<Value
 // Tool 5: get_ir_guide (no permission required, zero privacy static guide)
 // -----------------------------------------------------------------------------
 
-/// Returns a concise static Holm IR v0.5 specification guide (33 primitives, 12 themes, PatchOp).
+/// Returns a concise static Holm IR v1.0 specification guide (38 frozen primitives, 12 themes, PatchOp, A2UI & MCP Apps).
 pub fn tool_get_ir_guide() -> Value {
     json!({
-        "ir_version": IR_VERSION_V0_5,
+        "ir_version": IR_VERSION_V1_0,
         "limits": {
             "max_batch_records": MAX_BATCH_RECORDS,
             "max_query_limit": MAX_QUERY_LIMIT,
             "max_inline_bytes": MAX_INLINE_BYTES,
+            "max_mcp_resource_bytes": MAX_MCP_RESOURCE_BYTES,
+            "max_a2ui_initial_rows": MAX_A2UI_INITIAL_ROWS,
         },
         "permission_model": {
             "default_new_island": {
@@ -962,7 +991,7 @@ pub fn tool_get_ir_guide() -> Value {
             "blueprint_arch",
             "warm_clay"
         ],
-        "primitives_count": 33,
+        "primitives_count": 38,
         "primitives": [
             "page", "section", "v_stack", "h_stack", "metric_grid", "metric_card",
             "chart", "list", "record_row", "empty_state", "text", "action_chips",
@@ -970,13 +999,21 @@ pub fn tool_get_ir_guide() -> Value {
             "segmented_control", "form", "field_input",
             "heatmap_grid", "live_timer", "timeline", "cover_shelf", "kanban_board",
             "quadrant_board", "stamp_grid", "random_picker", "media_gallery",
-            "image_pinboard", "filmstrip", "compare_slider", "tactile_dial"
+            "image_pinboard", "filmstrip", "compare_slider", "tactile_dial",
+            "layout_frame", "visual_plot", "pebble_jar", "living_scene", "creative_canvas"
         ],
-        "v050_primitives": {
-            "image_pinboard": "Spatial pin overlay on a base image (normalized x,y in [0,1], prefer {{item._id}})",
-            "filmstrip": "Horizontal chronological media filmstrip with caption and on_tap",
-            "compare_slider": "Before/after image comparison (single-record dual field or two-record picker)",
-            "tactile_dial": "Precision rotary/detent numeric dial bound to field or state_key (min < max, step > 0)"
+        "v100_primitives": {
+            "layout_frame": "BentoGrid / Tabs / Carousel / ViewLens multi-projection layout container",
+            "visual_plot": "Grammar-of-graphics plot with bar/line/area/point/arc/lollipop/band marks, reference lines, and annotations",
+            "pebble_jar": "Tactile jar visualization holding up to 60 record pebbles with shake and tap callbacks",
+            "living_scene": "Data-bound live_vector or living_diorama scene driven by declarative rules",
+            "creative_canvas": "Moodboard or native_sketch canvas bound to local attachments"
+        },
+        "v110_mcp_extensions": {
+            "allow_ui_flag": "Pass --allow-ui (or --allow-write / --allow-shape) to enable request_human_decision native macOS panels",
+            "request_human_decision": "Blocks until human approves/edits/cancels in Holm macOS floating panel; supports canonical schema or A2UI v0.8/v0.9/v1.0",
+            "render_a2ui_island": "Lowers declarative A2UI JSON into Gate 1-4 validated Holm IR v1.0 (dry_run default; mode='create' requires --allow-shape)",
+            "mcp_apps_resources": "Read-only ui://holm/islands/<island_id> HTML resources (text/html;profile=mcp-app, TemplateSynthetic by default, 1 MiB cap)"
         },
         "field_types": ["text", "number", "timestamp", "enum", "bool"],
         "index_slots": ["text_1", "num_1", "ts_1"],
@@ -2926,4 +2963,1095 @@ fn optional_i64(obj: &Map<String, Value>, key: &str) -> Result<Option<i64>, CliE
             "'{key}' must be an integer"
         ))),
     }
+}
+
+// -----------------------------------------------------------------------------
+// Tool 14: request_human_decision (requires --allow-ui / --allow-write / --allow-shape)
+// -----------------------------------------------------------------------------
+
+/// Outcome of waiting for a native panel decision.
+#[derive(Debug, Clone)]
+pub enum PanelWaitResult {
+    /// Structured MCP tool payload JSON (always `isError: false` for submitted/cancelled/timed_out).
+    Response(Value),
+    /// Stdin reached EOF mid-wait; caller should exit the stdio loop without writing to stdout.
+    Eof,
+}
+
+/// Validated arguments for `request_human_decision`.
+#[derive(Debug, Clone)]
+pub struct RequestHumanDecisionArgs {
+    pub spec: CanonicalPanelSpec,
+    pub timeout_sec: u64,
+}
+
+fn is_valid_panel_field_id(id: &str) -> bool {
+    let len = id.len();
+    (1..=48).contains(&len) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+impl RequestHumanDecisionArgs {
+    pub fn from_json(args: &Value) -> Result<Self, CliError> {
+        let obj = expect_object(args, "request_human_decision")?;
+        reject_unknown_keys(
+            obj,
+            &[
+                "kind",
+                "title",
+                "summary",
+                "island_id",
+                "sections",
+                "fields",
+                "actions",
+                "allow_comment",
+                "timeout_sec",
+                "a2ui",
+            ],
+        )?;
+
+        let timeout_sec = match obj.get("timeout_sec") {
+            None | Some(Value::Null) => DEFAULT_PANEL_TIMEOUT_SECS,
+            Some(Value::Number(n)) => {
+                let raw = n.as_u64().ok_or_else(|| {
+                    CliError::invalid_params("'timeout_sec' must be a positive integer")
+                })?;
+                raw.clamp(MIN_PANEL_TIMEOUT_SECS, MAX_PANEL_TIMEOUT_SECS)
+            }
+            Some(_) => {
+                return Err(CliError::invalid_params("'timeout_sec' must be an integer"));
+            }
+        };
+
+        let island_id = optional_non_empty_string(obj, "island_id")?;
+
+        let spec = if let Some(a2ui_val) = obj.get("a2ui").filter(|v| !v.is_null()) {
+            let fallback_title = optional_non_empty_string(obj, "title")?;
+            let mut lowered =
+                lower_a2ui_to_panel_spec(a2ui_val, fallback_title.as_deref(), island_id)
+                    .map_err(|err| CliError::new(err.code(), err.to_string()))?;
+            if let Some(allow_comment) = obj.get("allow_comment").and_then(Value::as_bool) {
+                lowered.allow_comment = allow_comment;
+            }
+            lowered
+        } else {
+            let kind =
+                optional_non_empty_string(obj, "kind")?.unwrap_or_else(|| "approval".to_string());
+            if !matches!(
+                kind.as_str(),
+                "approval" | "decision" | "form" | "a2ui_panel"
+            ) {
+                return Err(CliError::invalid_params(format!(
+                    "Invalid 'kind' '{kind}'; expected one of approval, decision, form, a2ui_panel"
+                )));
+            }
+
+            let title = require_non_empty_string(obj, "title")?;
+            let title_trimmed = title.trim().to_string();
+            let title_len = title_trimmed.chars().count();
+            if !(1..=120).contains(&title_len) {
+                return Err(CliError::invalid_params(
+                    "'title' must be between 1 and 120 characters",
+                ));
+            }
+
+            let summary = match obj.get("summary") {
+                None | Some(Value::Null) => String::new(),
+                Some(Value::String(s)) => {
+                    if s.chars().count() > 2000 {
+                        return Err(CliError::invalid_params(
+                            "'summary' must be at most 2000 characters",
+                        ));
+                    }
+                    s.clone()
+                }
+                Some(_) => {
+                    return Err(CliError::invalid_params("'summary' must be a string"));
+                }
+            };
+
+            let sections = parse_panel_sections(obj.get("sections"))?;
+            let fields = parse_panel_fields(obj.get("fields"))?;
+            let actions = parse_panel_actions(obj.get("actions"))?;
+            let allow_comment = match obj.get("allow_comment") {
+                None | Some(Value::Null) => true,
+                Some(Value::Bool(b)) => *b,
+                Some(_) => {
+                    return Err(CliError::invalid_params(
+                        "'allow_comment' must be a boolean",
+                    ));
+                }
+            };
+
+            CanonicalPanelSpec {
+                schema_version: CANONICAL_PANEL_SCHEMA_VERSION,
+                kind,
+                title: title_trimmed,
+                summary,
+                island_id,
+                sections,
+                fields,
+                actions,
+                allow_comment,
+                degraded_components: Vec::new(),
+            }
+        };
+
+        let encoded_len = serde_json::to_vec(&spec)
+            .map(|b| b.len())
+            .map_err(CliError::internal)?;
+        if encoded_len > MAX_MCP_PANEL_PAYLOAD_BYTES {
+            return Err(CliError::payload_too_large(
+                encoded_len,
+                MAX_MCP_PANEL_PAYLOAD_BYTES,
+            ));
+        }
+
+        Ok(Self { spec, timeout_sec })
+    }
+}
+
+fn parse_panel_sections(val: Option<&Value>) -> Result<Vec<PanelSection>, CliError> {
+    let Some(v) = val.filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let arr = v
+        .as_array()
+        .ok_or_else(|| CliError::invalid_params("'sections' must be an array"))?;
+    if arr.len() > 8 {
+        return Err(CliError::invalid_params(
+            "'sections' must contain at most 8 items",
+        ));
+    }
+    let mut out = Vec::with_capacity(arr.len());
+    for (idx, sec) in arr.iter().enumerate() {
+        let sec_obj = sec.as_object().ok_or_else(|| {
+            CliError::invalid_params(format!("sections[{idx}] must be an object"))
+        })?;
+        let title = require_non_empty_string(sec_obj, "title")?;
+        let items_arr = sec_obj
+            .get("items")
+            .and_then(Value::as_array)
+            .ok_or_else(|| {
+                CliError::invalid_params(format!("sections[{idx}].items must be an array"))
+            })?;
+        if items_arr.len() > 20 {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].items must contain at most 20 items"
+            )));
+        }
+        let mut items = Vec::with_capacity(items_arr.len());
+        for (j, item) in items_arr.iter().enumerate() {
+            let item_obj = item.as_object().ok_or_else(|| {
+                CliError::invalid_params(format!("sections[{idx}].items[{j}] must be an object"))
+            })?;
+            let label = require_non_empty_string(item_obj, "label")?;
+            let value = match item_obj.get("value") {
+                Some(Value::String(s)) => s.clone(),
+                Some(Value::Number(n)) => n.to_string(),
+                Some(Value::Bool(b)) => b.to_string(),
+                _ => {
+                    return Err(CliError::invalid_params(format!(
+                        "sections[{idx}].items[{j}].value must be a scalar"
+                    )));
+                }
+            };
+            let tone = optional_non_empty_string(item_obj, "tone")?
+                .unwrap_or_else(|| "neutral".to_string());
+            if !matches!(
+                tone.as_str(),
+                "neutral" | "positive" | "warning" | "destructive"
+            ) {
+                return Err(CliError::invalid_params(format!(
+                    "sections[{idx}].items[{j}].tone '{tone}' must be neutral|positive|warning|destructive"
+                )));
+            }
+            items.push(PanelSectionItem { label, value, tone });
+        }
+        out.push(PanelSection { title, items });
+    }
+    Ok(out)
+}
+
+fn parse_panel_fields(val: Option<&Value>) -> Result<Vec<PanelField>, CliError> {
+    let Some(v) = val.filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let arr = v
+        .as_array()
+        .ok_or_else(|| CliError::invalid_params("'fields' must be an array"))?;
+    if arr.len() > 16 {
+        return Err(CliError::invalid_params(
+            "'fields' must contain at most 16 items",
+        ));
+    }
+    let mut seen_ids = BTreeSet::new();
+    let mut out = Vec::with_capacity(arr.len());
+    for (idx, field) in arr.iter().enumerate() {
+        let obj = field
+            .as_object()
+            .ok_or_else(|| CliError::invalid_params(format!("fields[{idx}] must be an object")))?;
+        let id = require_non_empty_string(obj, "id")?;
+        if !is_valid_panel_field_id(&id) {
+            return Err(CliError::invalid_params(format!(
+                "fields[{idx}].id '{id}' must match ^[a-zA-Z0-9_]{{1,48}}$"
+            )));
+        }
+        if !seen_ids.insert(id.clone()) {
+            return Err(CliError::invalid_params(format!(
+                "Duplicate field id '{id}'"
+            )));
+        }
+        let label = require_non_empty_string(obj, "label")?;
+        let field_type = require_non_empty_string(obj, "field_type")?;
+        if !matches!(
+            field_type.as_str(),
+            "text" | "multiline" | "number" | "bool" | "enum"
+        ) {
+            return Err(CliError::invalid_params(format!(
+                "fields[{idx}].field_type '{field_type}' must be text|multiline|number|bool|enum"
+            )));
+        }
+        let required = obj
+            .get("required")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let default_value = obj.get("default_value").filter(|v| !v.is_null()).cloned();
+        let placeholder = optional_non_empty_string(obj, "placeholder")?;
+        let min = obj.get("min").and_then(Value::as_f64);
+        let max = obj.get("max").and_then(Value::as_f64);
+        if let (Some(lo), Some(hi)) = (min, max) {
+            if lo > hi {
+                return Err(CliError::invalid_params(format!(
+                    "fields[{idx}] min ({lo}) must be <= max ({hi})"
+                )));
+            }
+        }
+        let mut options = Vec::new();
+        if let Some(opts_arr) = obj.get("options").and_then(Value::as_array) {
+            if opts_arr.len() > 20 {
+                return Err(CliError::invalid_params(format!(
+                    "fields[{idx}].options must contain at most 20 items"
+                )));
+            }
+            for (j, opt) in opts_arr.iter().enumerate() {
+                match opt {
+                    Value::String(s) if !s.trim().is_empty() => options.push(PanelFieldOption {
+                        value: s.clone(),
+                        label: s.clone(),
+                    }),
+                    Value::Object(o) => {
+                        let v_str = require_non_empty_string(o, "value")?;
+                        let l_str =
+                            optional_non_empty_string(o, "label")?.unwrap_or_else(|| v_str.clone());
+                        options.push(PanelFieldOption {
+                            value: v_str,
+                            label: l_str,
+                        });
+                    }
+                    _ => {
+                        return Err(CliError::invalid_params(format!(
+                            "fields[{idx}].options[{j}] must be a non-empty string or {{value, label}}"
+                        )));
+                    }
+                }
+            }
+        }
+        if field_type == "enum" && options.is_empty() {
+            return Err(CliError::invalid_params(format!(
+                "fields[{idx}] of type 'enum' requires 1..=20 options"
+            )));
+        }
+        out.push(PanelField {
+            id,
+            label,
+            field_type,
+            required,
+            default_value,
+            placeholder,
+            options,
+            min,
+            max,
+        });
+    }
+    Ok(out)
+}
+
+fn parse_panel_actions(val: Option<&Value>) -> Result<Vec<PanelAction>, CliError> {
+    let Some(v) = val.filter(|v| !v.is_null()) else {
+        return Ok(vec![
+            PanelAction {
+                id: "approve".to_string(),
+                label: "Approve".to_string(),
+                style: "primary".to_string(),
+            },
+            PanelAction {
+                id: "reject".to_string(),
+                label: "Reject".to_string(),
+                style: "destructive".to_string(),
+            },
+        ]);
+    };
+    let arr = v
+        .as_array()
+        .ok_or_else(|| CliError::invalid_params("'actions' must be an array"))?;
+    if arr.is_empty() || arr.len() > 5 {
+        return Err(CliError::invalid_params(
+            "'actions' must contain 1..=5 items",
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::with_capacity(arr.len());
+    for (idx, act) in arr.iter().enumerate() {
+        let obj = act
+            .as_object()
+            .ok_or_else(|| CliError::invalid_params(format!("actions[{idx}] must be an object")))?;
+        let id = require_non_empty_string(obj, "id")?;
+        if !seen.insert(id.clone()) {
+            return Err(CliError::invalid_params(format!(
+                "Duplicate action id '{id}'"
+            )));
+        }
+        let label = require_non_empty_string(obj, "label")?;
+        let style =
+            optional_non_empty_string(obj, "style")?.unwrap_or_else(|| "secondary".to_string());
+        if !matches!(style.as_str(), "primary" | "secondary" | "destructive") {
+            return Err(CliError::invalid_params(format!(
+                "actions[{idx}].style '{style}' must be primary|secondary|destructive"
+            )));
+        }
+        out.push(PanelAction { id, label, style });
+    }
+    Ok(out)
+}
+
+fn is_matching_cancel_notification(line: &str, active_request_id: &Value) -> bool {
+    let Ok(val) = serde_json::from_str::<Value>(line.trim()) else {
+        return false;
+    };
+    let Some(obj) = val.as_object() else {
+        return false;
+    };
+    if obj.contains_key("id") {
+        return false;
+    }
+    if obj.get("method").and_then(Value::as_str) != Some("notifications/cancelled") {
+        return false;
+    }
+    let Some(cancelled_id) = obj.get("params").and_then(|p| p.get("requestId")) else {
+        return false;
+    };
+    rpc_id_matches(active_request_id, cancelled_id)
+}
+
+fn build_resolved_panel_payload(
+    row: &holm_storage::McpPanelRequestRow,
+    spec: &CanonicalPanelSpec,
+    elapsed_ms: u64,
+) -> Value {
+    let parsed_resp: Value = row
+        .response_json
+        .as_deref()
+        .and_then(|raw| serde_json::from_str(raw).ok())
+        .unwrap_or_else(|| json!({}));
+
+    match row.status.as_str() {
+        "submitted" => {
+            let action_id = parsed_resp.get("action_id").cloned().unwrap_or(Value::Null);
+            let action_label = parsed_resp
+                .get("action_label")
+                .cloned()
+                .or_else(|| {
+                    action_id.as_str().and_then(|aid| {
+                        spec.actions
+                            .iter()
+                            .find(|a| a.id == aid)
+                            .map(|a| Value::String(a.label.clone()))
+                    })
+                })
+                .unwrap_or(Value::Null);
+            let values = parsed_resp
+                .get("values")
+                .filter(|v| v.is_object())
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            let comment = parsed_resp
+                .get("comment")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            json!({
+                "ok": true,
+                "request_id": row.request_id,
+                "status": "submitted",
+                "action_id": action_id,
+                "action_label": action_label,
+                "values": values,
+                "comment": comment,
+                "resolved_at_ms": row.resolved_at_ms.unwrap_or_else(current_unix_ms),
+                "elapsed_ms": elapsed_ms,
+                "degraded_components": spec.degraded_components,
+            })
+        }
+        "cancelled" => {
+            let reason = parsed_resp
+                .get("reason")
+                .and_then(Value::as_str)
+                .unwrap_or("user_cancelled");
+            json!({
+                "ok": false,
+                "request_id": row.request_id,
+                "status": "cancelled",
+                "action_id": Value::Null,
+                "values": {},
+                "comment": "",
+                "reason": reason,
+                "elapsed_ms": elapsed_ms,
+            })
+        }
+        _ => json!({
+            "ok": false,
+            "request_id": row.request_id,
+            "status": "timed_out",
+            "action_id": Value::Null,
+            "values": {},
+            "comment": "",
+            "hint": "Ensure Holm is running on macOS to respond to interactive panels.",
+            "elapsed_ms": elapsed_ms,
+        }),
+    }
+}
+
+/// Executes `request_human_decision` without a live stdin wait context (direct CLI/test call).
+pub fn tool_request_human_decision(
+    config: &ToolConfig,
+    args: RequestHumanDecisionArgs,
+) -> Result<Value, CliError> {
+    match tool_request_human_decision_with_wait(config, args, None, PANEL_POLL_INTERVAL_MS, None)? {
+        PanelWaitResult::Response(v) => Ok(v),
+        PanelWaitResult::Eof => Err(CliError::internal("Unexpected stdin EOF")),
+    }
+}
+
+/// Executes `request_human_decision` with optional pure-`std` stdin [`WaitContext`],
+/// short-lived read-only poll handles, and race-safe atomic terminal transitions.
+pub fn tool_request_human_decision_with_wait(
+    config: &ToolConfig,
+    args: RequestHumanDecisionArgs,
+    mut wait_ctx: Option<&mut WaitContext<'_>>,
+    poll_interval_ms: u64,
+    timeout_override_ms: Option<u64>,
+) -> Result<PanelWaitResult, CliError> {
+    if !config.allows_ui() {
+        let err = CliError::permission_denied(
+            "Pass --allow-ui (or --allow-write / --allow-shape) to enable native interactive panels.",
+        );
+        log_audit(
+            config,
+            None,
+            "request_human_decision",
+            args.spec.island_id.as_deref(),
+            None,
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "interactive panel denied (--allow-ui missing)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let payload_json = serde_json::to_string(&args.spec).map_err(CliError::internal)?;
+    let started_at = Instant::now();
+    let created_at_ms = current_unix_ms();
+    let timeout_ms = timeout_override_ms
+        .unwrap_or_else(|| args.timeout_sec.saturating_mul(1_000))
+        .max(10);
+    let expires_at_ms = created_at_ms.saturating_add(i64::try_from(timeout_ms).unwrap_or(i64::MAX));
+
+    // Phase 1: Insert pending request in BEGIN IMMEDIATE and drop RW handle immediately.
+    let inserted = {
+        let rw = open_rw_checked(&config.db_path)?;
+        rw.insert_mcp_panel_request(NewMcpPanelRequest {
+            request_id: None,
+            client_name: &config.client_name,
+            panel_kind: &args.spec.kind,
+            title: &args.spec.title,
+            summary: &args.spec.summary,
+            island_id: args.spec.island_id.as_deref(),
+            payload_json: &payload_json,
+            created_at_ms,
+            expires_at_ms,
+        })
+        .map_err(|err| {
+            let msg = err.to_string();
+            if msg.contains(MCP_PANEL_QUEUE_FULL_PREFIX) {
+                CliError::batch_limit_exceeded(16, 16)
+            } else {
+                CliError::storage(err)
+            }
+        })?
+    };
+    let request_id = inserted.request_id.clone();
+
+    // Phase 2: Short-lived read-only poll loop (never holds RW handle or transaction open).
+    let poll_step = Duration::from_millis(poll_interval_ms.clamp(5, 1_000));
+    let timeout_dur = Duration::from_millis(timeout_ms);
+    let mut client_cancelled = false;
+    let mut eof_received = false;
+
+    loop {
+        if let Some(ctx) = wait_ctx.as_deref_mut() {
+            while let Ok(evt) = ctx.rx.try_recv() {
+                match evt {
+                    StdinEvent::Line(line) => {
+                        if is_matching_cancel_notification(&line, ctx.active_request_id) {
+                            client_cancelled = true;
+                            break;
+                        }
+                        if !line.trim().is_empty() {
+                            ctx.pending_lines.push_back(line);
+                        }
+                    }
+                    StdinEvent::Eof | StdinEvent::IoError(_) => {
+                        eof_received = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if client_cancelled || eof_received {
+            break;
+        }
+
+        // Fresh short-lived RO handle per poll tick, dropped immediately.
+        let polled = {
+            let ro = open_read_only_checked(&config.db_path)?;
+            ro.get_mcp_panel_request(&request_id)
+                .map_err(CliError::storage)?
+        };
+        if let Some(row) = polled {
+            if row.status != "pending" {
+                let elapsed_ms =
+                    u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let summary = format!("{}: {} -> {}", args.spec.kind, args.spec.title, row.status);
+                log_audit(
+                    config,
+                    None,
+                    "request_human_decision",
+                    args.spec.island_id.as_deref(),
+                    Some(&request_id),
+                    action_kind::INTERACT,
+                    None,
+                    None,
+                    status::OK,
+                    &summary,
+                    None,
+                );
+                return Ok(PanelWaitResult::Response(build_resolved_panel_payload(
+                    &row, &args.spec, elapsed_ms,
+                )));
+            }
+        }
+
+        let elapsed = started_at.elapsed();
+        if elapsed >= timeout_dur {
+            break;
+        }
+        let remaining = timeout_dur.saturating_sub(elapsed);
+        std::thread::sleep(poll_step.min(remaining));
+    }
+
+    // Phase 3: Atomic terminal transition (client_cancelled / eof / timed_out) with race-safe re-read.
+    let (target_status, term_json) = if eof_received {
+        ("cancelled", json!({ "reason": "eof" }).to_string())
+    } else if client_cancelled {
+        (
+            "cancelled",
+            json!({ "reason": "client_cancelled" }).to_string(),
+        )
+    } else {
+        ("timed_out", json!({ "reason": "timed_out" }).to_string())
+    };
+    let now_ms = current_unix_ms();
+    let elapsed_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
+
+    let final_row = {
+        let rw = open_rw_checked(&config.db_path)?;
+        let won = rw
+            .resolve_mcp_panel_request(&request_id, target_status, Some(&term_json), now_ms)
+            .map_err(CliError::storage)?;
+        let row = if won {
+            holm_storage::McpPanelRequestRow {
+                status: target_status.to_string(),
+                response_json: Some(term_json),
+                resolved_at_ms: Some(now_ms),
+                ..inserted
+            }
+        } else {
+            // Race-safe re-read: Holm.app resolved the row milliseconds earlier.
+            rw.get_mcp_panel_request(&request_id)
+                .map_err(CliError::storage)?
+                .unwrap_or(holm_storage::McpPanelRequestRow {
+                    status: target_status.to_string(),
+                    response_json: Some(term_json),
+                    resolved_at_ms: Some(now_ms),
+                    ..inserted
+                })
+        };
+
+        let summary = format!("{}: {} -> {}", args.spec.kind, args.spec.title, row.status);
+        log_audit(
+            config,
+            Some(&rw),
+            "request_human_decision",
+            args.spec.island_id.as_deref(),
+            Some(&request_id),
+            action_kind::INTERACT,
+            None,
+            None,
+            status::OK,
+            &summary,
+            None,
+        );
+        row
+    };
+
+    if eof_received {
+        return Ok(PanelWaitResult::Eof);
+    }
+
+    Ok(PanelWaitResult::Response(build_resolved_panel_payload(
+        &final_row, &args.spec, elapsed_ms,
+    )))
+}
+
+// -----------------------------------------------------------------------------
+// Tool 15: render_a2ui_island (dry_run read-only default; create requires --allow-shape)
+// -----------------------------------------------------------------------------
+
+/// Validated arguments for `render_a2ui_island`.
+#[derive(Debug, Clone)]
+pub struct RenderA2uiIslandArgs {
+    pub a2ui: Value,
+    pub create_mode: bool,
+    pub options: A2uiIslandOptions,
+    pub now_ms: Option<i64>,
+}
+
+impl RenderA2uiIslandArgs {
+    pub fn from_json(args: &Value) -> Result<Self, CliError> {
+        let obj = expect_object(args, "render_a2ui_island")?;
+        reject_unknown_keys(
+            obj,
+            &[
+                "a2ui",
+                "mode",
+                "island_id",
+                "title",
+                "description",
+                "icon",
+                "accent",
+                "now_ms",
+            ],
+        )?;
+        let a2ui = obj
+            .get("a2ui")
+            .filter(|v| !v.is_null())
+            .cloned()
+            .ok_or_else(|| CliError::invalid_params("'a2ui' is required"))?;
+        let create_mode = match optional_non_empty_string(obj, "mode")?.as_deref() {
+            None | Some("dry_run") => false,
+            Some("create") => true,
+            Some(other) => {
+                return Err(CliError::invalid_params(format!(
+                    "Invalid 'mode' '{other}'; expected 'dry_run' or 'create'"
+                )));
+            }
+        };
+        let options = A2uiIslandOptions {
+            island_id: optional_non_empty_string(obj, "island_id")?,
+            title: optional_non_empty_string(obj, "title")?,
+            description: optional_non_empty_string(obj, "description")?,
+            icon: optional_non_empty_string(obj, "icon")?,
+            accent: optional_non_empty_string(obj, "accent")?,
+        };
+        let now_ms = optional_i64(obj, "now_ms")?;
+        Ok(Self {
+            a2ui,
+            create_mode,
+            options,
+            now_ms,
+        })
+    }
+}
+
+/// Deterministically lowers an A2UI surface to Holm IR v1.0, validates through Gates 1–4,
+/// and optionally creates the island (`--allow-shape`) with validated initial rows and a `(1,0,0)` lock.
+pub fn tool_render_a2ui_island(
+    config: &ToolConfig,
+    args: RenderA2uiIslandArgs,
+) -> Result<Value, CliError> {
+    if args.create_mode && !config.allow_shape {
+        let err = CliError::permission_denied(
+            "render_a2ui_island(mode='create') is disabled; restart holm mcp with --allow-shape",
+        );
+        log_audit(
+            config,
+            None,
+            "render_a2ui_island",
+            args.options.island_id.as_deref(),
+            None,
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "render_a2ui_island create denied (--allow-shape missing)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    let now_ms = args.now_ms.unwrap_or_else(current_unix_ms);
+    let lowered = lower_a2ui_to_island_ir(&args.a2ui, &args.options)
+        .map_err(|err| CliError::new(err.code(), err.to_string()))?;
+
+    if lowered.initial_rows.len() > MAX_A2UI_INITIAL_ROWS {
+        return Err(CliError::batch_limit_exceeded(
+            lowered.initial_rows.len(),
+            MAX_A2UI_INITIAL_ROWS,
+        ));
+    }
+
+    let mut ir = lowered.ir;
+    let _auto_repairs = auto_repair_candidate_ir(None, &mut ir);
+
+    if !args.create_mode {
+        let ro_storage = if config.db_path.exists() {
+            HolmStorage::open_read_only(&config.db_path).ok()
+        } else {
+            None
+        };
+        let report = validate_candidate(None, &ir, ro_storage.as_ref(), now_ms, 0);
+        let valid = report.is_valid();
+        let errors = format_validation_errors(&report.errors);
+        let ir_val = serde_json::to_value(&ir).map_err(CliError::internal)?;
+
+        log_audit(
+            config,
+            None,
+            "render_a2ui_island",
+            Some(&ir.meta.island_id),
+            None,
+            action_kind::READ,
+            None,
+            None,
+            if valid { status::OK } else { status::ERROR },
+            &format!("dry_run a2ui valid={valid} errors={}", errors.len()),
+            if valid {
+                None
+            } else {
+                Some("VALIDATION_FAILED")
+            },
+        );
+
+        return Ok(json!({
+            "ok": valid,
+            "mode": "dry_run",
+            "island_id": ir.meta.island_id,
+            "ir": ir_val,
+            "validation_report": {
+                "valid": valid,
+                "errors": errors,
+            },
+            "degraded_components": lowered.degraded_components,
+            "initial_rows_preview_count": lowered.initial_rows.len(),
+        }));
+    }
+
+    // Create mode: enforce initialized DB, Gate 1-4 validation, pre-validate initial rows,
+    // persist island + rows atomically, and unconditionally lock permissions to (1,0,0).
+    let storage = open_rw_checked(&config.db_path)?;
+    let report = validate_candidate(None, &ir, Some(&storage), now_ms, 0);
+    if !report.is_valid() {
+        let errors = format_validation_errors(&report.errors);
+        let err = CliError::validation_failed_with_details(
+            "Lowered A2UI island IR failed validation gates",
+            json!({ "errors": errors }),
+        );
+        log_audit(
+            config,
+            Some(&storage),
+            "render_a2ui_island",
+            Some(&ir.meta.island_id),
+            None,
+            action_kind::ERROR,
+            None,
+            None,
+            status::ERROR,
+            "a2ui island validation failed",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    // Pre-validate every initial seed row before creating the island (atomic all-or-nothing).
+    let mut validated_rows: Vec<BTreeMap<String, Value>> = Vec::new();
+    let seed_entity_and_binding = if let Some(ref entity_name) = lowered.list_entity {
+        if !lowered.initial_rows.is_empty() {
+            let entity_spec = ir.schema.entities.get(entity_name).ok_or_else(|| {
+                CliError::internal(format!(
+                    "Synthesized list entity '{entity_name}' missing from IR schema"
+                ))
+            })?;
+            let binding = ir_entity_binding(&ir, entity_name);
+            let mut counters = BTreeMap::new();
+            for (row_idx, raw_row) in lowered.initial_rows.iter().enumerate() {
+                let row_map: Map<String, Value> = raw_row
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                let mut payload = validate_full_record_payload(entity_name, entity_spec, &row_map)
+                    .map_err(|(field, inner_err)| {
+                        CliError::validation_failed_with_details(
+                            format!(
+                                "Initial A2UI row {row_idx} failed validation on field '{field}'"
+                            ),
+                            json!({
+                                "row_index": row_idx,
+                                "field": field,
+                                "reason": inner_err.message,
+                            }),
+                        )
+                    })?;
+                holm_runtime::fill_system_fields_json_for_insert(
+                    &storage,
+                    &ir.meta.island_id,
+                    entity_name,
+                    entity_spec,
+                    &mut payload,
+                    now_ms.saturating_add(i64::try_from(row_idx).unwrap_or(0)),
+                    &mut counters,
+                )
+                .map_err(|err| CliError::validation_failed(err.to_string()))?;
+                validated_rows.push(payload);
+            }
+            Some((entity_name.clone(), binding))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let ir_json = serde_json::to_string(&ir).map_err(CliError::internal)?;
+    let rev = storage
+        .create_island(
+            &ir.meta.island_id,
+            &ir.meta.name,
+            &ir_json,
+            "created via render_a2ui_island",
+            now_ms,
+        )
+        .map_err(storage_err_to_cli)?;
+
+    let mut inserted_rows_count: usize = 0;
+    if let Some((entity_name, binding)) = seed_entity_and_binding {
+        for (idx, payload) in validated_rows.into_iter().enumerate() {
+            if let Err(err) = storage.insert_record(
+                &ir.meta.island_id,
+                &entity_name,
+                rev.schema_rev,
+                payload,
+                &binding,
+                now_ms.saturating_add(i64::try_from(idx + 1).unwrap_or(1)),
+            ) {
+                let _ = storage.delete_island(&ir.meta.island_id, now_ms + 1);
+                return Err(storage_err_to_cli(err));
+            }
+            inserted_rows_count += 1;
+        }
+    }
+
+    lock_new_island_permissions(&storage, &ir.meta.island_id, now_ms)?;
+
+    log_audit(
+        config,
+        Some(&storage),
+        "render_a2ui_island",
+        Some(&ir.meta.island_id),
+        Some(&rev.rev_id),
+        action_kind::CREATE_ISLAND,
+        None,
+        Some(&rev.rev_id),
+        status::OK,
+        &format!(
+            "created a2ui island rev={} rows={inserted_rows_count}",
+            rev.schema_rev
+        ),
+        None,
+    );
+
+    Ok(json!({
+        "ok": true,
+        "mode": "create",
+        "island_id": ir.meta.island_id,
+        "rev_id": rev.rev_id,
+        "schema_rev": rev.schema_rev,
+        "inserted_rows_count": inserted_rows_count,
+        "degraded_components": lowered.degraded_components,
+        "permissions_note": NEW_ISLAND_LOCK_NOTE,
+    }))
+}
+
+// -----------------------------------------------------------------------------
+// MCP Apps (`io.modelcontextprotocol/ui`) Resources: ui://holm/islands/<id>
+// -----------------------------------------------------------------------------
+
+const MCP_APP_MIME_TYPE: &str = "text/html;profile=mcp-app";
+const MCP_ISLAND_URI_PREFIX: &str = "ui://holm/islands/";
+
+/// Lists all readable islands (`can_read = 1`) as MCP Apps `ui://holm/islands/<id>` resources.
+pub fn tool_list_resources(config: &ToolConfig) -> Result<Vec<Value>, CliError> {
+    let storage = open_read_only_checked(&config.db_path)?;
+    let rows = storage.list_islands().map_err(CliError::storage)?;
+    let mut resources = Vec::with_capacity(rows.len());
+
+    for row in rows {
+        if !is_island_readable(&storage, &row.island_id)? {
+            continue;
+        }
+        let description = storage
+            .get_head_revision(&row.island_id)
+            .ok()
+            .and_then(|head| serde_json::from_str::<IslandIr>(&head.ir_json).ok())
+            .and_then(|ir| ir.meta.description)
+            .unwrap_or_default();
+        resources.push(json!({
+            "uri": format!("{MCP_ISLAND_URI_PREFIX}{}", row.island_id),
+            "name": row.name,
+            "description": description,
+            "mimeType": MCP_APP_MIME_TYPE,
+        }));
+    }
+
+    log_audit(
+        config,
+        None,
+        "resources/list",
+        None,
+        None,
+        action_kind::READ,
+        None,
+        None,
+        status::OK,
+        &format!("listed {} ui resources", resources.len()),
+        None,
+    );
+
+    Ok(resources)
+}
+
+/// Reads a single `ui://holm/islands/<island_id>` offline HTML resource.
+/// Privacy fail-closed: uses `HtmlExportMode::TemplateSynthetic` (0 real records) unless
+/// `--allow-archive-export` is set. Hard cap: `MAX_MCP_RESOURCE_BYTES` (1 MiB).
+pub fn tool_read_resource(config: &ToolConfig, uri: &str) -> Result<Value, CliError> {
+    let Some(island_id) = uri.strip_prefix(MCP_ISLAND_URI_PREFIX) else {
+        return Err(CliError::invalid_params(format!(
+            "Unsupported resource URI '{uri}'; expected 'ui://holm/islands/<island_id>'"
+        )));
+    };
+    if island_id.is_empty()
+        || island_id.contains('/')
+        || island_id.contains("..")
+        || island_id.contains('?')
+    {
+        return Err(CliError::invalid_params(format!(
+            "Invalid island_id in resource URI '{uri}'"
+        )));
+    }
+
+    let storage = open_read_only_checked(&config.db_path)?;
+    if let Err(err) = check_read_permission(&storage, island_id) {
+        log_audit(
+            config,
+            None,
+            "resources/read",
+            Some(island_id),
+            None,
+            action_kind::DENIED,
+            None,
+            None,
+            status::DENIED,
+            "resource read denied (can_read=0)",
+            Some(err.code),
+        );
+        return Err(err);
+    }
+
+    if storage
+        .get_island(island_id)
+        .map_err(CliError::storage)?
+        .is_none()
+    {
+        return Err(CliError::not_found(
+            "ISLAND_NOT_FOUND",
+            format!("Island '{island_id}' was not found"),
+        ));
+    }
+
+    let mode = if config.allow_archive_export {
+        HtmlExportMode::FullArchive
+    } else {
+        HtmlExportMode::TemplateSynthetic
+    };
+    let options = HtmlExportOptions {
+        mode,
+        locale: HtmlLocale::En,
+        now_ms: current_unix_ms(),
+        tz_offset_secs: 0,
+    };
+    let exported = export_island_html(&storage, island_id, options)
+        .map_err(|err| CliError::internal(format!("Failed to render MCP HTML resource: {err}")))?;
+
+    let byte_len = exported.html_content.len();
+    if byte_len > MAX_MCP_RESOURCE_BYTES {
+        return Err(CliError::new(
+            "PAYLOAD_TOO_LARGE",
+            format!(
+                "Resource ui://holm/islands/{island_id} HTML ({byte_len} bytes) exceeds 1 MiB MCP resource limit; use export_html with output_path instead."
+            ),
+        ));
+    }
+
+    log_audit(
+        config,
+        None,
+        "resources/read",
+        Some(island_id),
+        None,
+        action_kind::READ,
+        None,
+        None,
+        status::OK,
+        &format!(
+            "read ui resource mode={} bytes={byte_len}",
+            if config.allow_archive_export {
+                "full_archive"
+            } else {
+                "template_synthetic"
+            }
+        ),
+        None,
+    );
+
+    Ok(json!({
+        "contents": [
+            {
+                "uri": uri,
+                "mimeType": MCP_APP_MIME_TYPE,
+                "text": exported.html_content,
+            }
+        ]
+    }))
 }

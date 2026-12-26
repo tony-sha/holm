@@ -6,6 +6,7 @@ mod local_v4;
 mod local_v6;
 mod local_v7;
 mod local_v8;
+mod local_v9;
 mod memory;
 mod records;
 mod revisions;
@@ -44,6 +45,11 @@ pub use local_v7::{
 pub use local_v8::{
     validate_routine_widget_json, AgentRoutineRow, AgentRoutineRunRow, NewAgentRoutineRun,
     TodaySpacePinRow, UpsertAgentRoutine, MAX_ROUTINE_WIDGET_JSON_BYTES, SCHEMA_V8_DDL,
+};
+pub use local_v9::{
+    McpPanelRequestRow, NewMcpPanelRequest, MAX_MCP_PANEL_PAYLOAD_BYTES,
+    MAX_MCP_PANEL_RESPONSE_BYTES, MAX_PENDING_MCP_PANEL_REQUESTS, MAX_RESOLVED_MCP_PANEL_REQUESTS,
+    MCP_PANEL_QUEUE_FULL_PREFIX, SCHEMA_V9_DDL,
 };
 pub use memory::{
     validate_memory_input, MemoryCategory, MemorySyncTx, ShaperMemory, GLOBAL_PREFS_ISLAND_ID,

@@ -1,0 +1,136 @@
+#if os(macOS)
+import AppKit
+import HolmKit
+import SwiftUI
+
+/// Native macOS floating `NSPanel` host for bidirectional MCP human-in-the-loop decisions.
+///
+/// Key guarantees (Design v2.1 §3.5.3):
+/// - Uses `NSApplication.shared.activate()` (never deprecated `ignoringOtherApps`).
+/// - Brings panel to front ONLY when a brand-new `requestId` arrives (never steals focus on 1s ticks).
+/// - Completely skips window creation under `XCTestConfigurationFilePath` or `HOLM_DISABLE_MCP_PANEL_POPUP=1`.
+/// - Closing the panel via window `×` cancels the active request atomically.
+@MainActor
+public final class McpDecisionPanelController: NSObject, NSWindowDelegate {
+    public let coordinator: McpDecisionPanelCoordinator
+
+    private let languageProvider: @MainActor () -> AppLanguage
+    private var panel: NSPanel?
+    private var isClosingProgrammatically = false
+
+    public static var isPopupSuppressedByEnvironment: Bool {
+        let env = ProcessInfo.processInfo.environment
+        if env["XCTestConfigurationFilePath"] != nil {
+            return true
+        }
+        if env["HOLM_DISABLE_MCP_PANEL_POPUP"] == "1" {
+            return true
+        }
+        return false
+    }
+
+    public init(
+        engineService: HolmEngineService,
+        pollInterval: TimeInterval = 1.0,
+        languageProvider: @escaping @MainActor () -> AppLanguage,
+        onDidMutateLocalPanelTable: (@MainActor () -> Void)? = nil,
+        onOpenIsland: (@MainActor (String) -> Void)? = nil
+    ) {
+        self.coordinator = McpDecisionPanelCoordinator(
+            engineService: engineService,
+            pollInterval: pollInterval
+        )
+        self.languageProvider = languageProvider
+        super.init()
+
+        self.coordinator.onDidMutateLocalPanelTable = onDidMutateLocalPanelTable
+        self.coordinator.onOpenIsland = onOpenIsland
+        self.coordinator.onNewRequestArrived = { [weak self] _ in
+            self?.presentPanelForNewRequest()
+        }
+        self.coordinator.onAllRequestsDismissed = { [weak self] in
+            self?.hidePanel()
+        }
+    }
+
+    deinit {
+        coordinator.stopCountdownLoop()
+    }
+
+    public func refreshPendingRequests() async {
+        await coordinator.refreshPendingRequests()
+    }
+
+    public func hidePanel() {
+        coordinator.stopCountdownLoop()
+        guard let panel else { return }
+        isClosingProgrammatically = true
+        panel.orderOut(nil)
+        isClosingProgrammatically = false
+    }
+
+    private func presentPanelForNewRequest() {
+        guard !Self.isPopupSuppressedByEnvironment else { return }
+        let targetPanel = ensurePanel()
+        NSApplication.shared.activate()
+        targetPanel.makeKeyAndOrderFront(nil)
+    }
+
+    private func ensurePanel() -> NSPanel {
+        if let existing = panel {
+            return existing
+        }
+
+        let contentRect = NSRect(x: 0, y: 0, width: 540, height: 620)
+        let newPanel = NSPanel(
+            contentRect: contentRect,
+            styleMask: [.titled, .closable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        newPanel.title = "Holm"
+        newPanel.titleVisibility = .hidden
+        newPanel.titlebarAppearsTransparent = true
+        newPanel.isFloatingPanel = true
+        newPanel.level = .floating
+        newPanel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        newPanel.hidesOnDeactivate = false
+        newPanel.isReleasedWhenClosed = false
+        newPanel.minSize = NSSize(width: 480, height: 420)
+        newPanel.delegate = self
+
+        let rootView = McpDecisionPanelHostView(
+            coordinator: coordinator,
+            languageProvider: languageProvider
+        )
+        let hostingView = NSHostingView(rootView: rootView)
+        hostingView.frame = contentRect
+        newPanel.contentView = hostingView
+        newPanel.center()
+
+        panel = newPanel
+        return newPanel
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        guard !isClosingProgrammatically else { return }
+        if coordinator.activeRequest != nil {
+            Task { @MainActor [weak self] in
+                _ = await self?.coordinator.cancelActiveRequest()
+            }
+        }
+    }
+}
+
+private struct McpDecisionPanelHostView: View {
+    @Bindable var coordinator: McpDecisionPanelCoordinator
+    let languageProvider: @MainActor () -> AppLanguage
+
+    var body: some View {
+        let lang = languageProvider()
+        McpDecisionPanelView(coordinator: coordinator, isEnglish: lang.isEnglish())
+            .environment(\.locale, lang.effectiveLocale)
+            .frame(minWidth: 500, idealWidth: 540, maxWidth: 640, minHeight: 420, idealHeight: 620)
+    }
+}
+#endif

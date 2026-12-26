@@ -118,6 +118,7 @@ TARGETS = [
             "macOS/HolmMacRootView.swift",
             "macOS/HolmMenuBarExtraView.swift",
             "macOS/AgentMcpSettingsView.swift",
+            "macOS/McpDecisionPanelController.swift",
             "Resources/AppIcon.icns",
             "Resources/Info-iOS.plist",
             "Resources/Info-macOS.plist",

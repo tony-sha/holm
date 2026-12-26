@@ -1134,6 +1134,63 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         }
     }
 
+    // MARK: - v1.1.0 Bidirectional MCP Decision Panel & Content Watermark
+
+    public func listPendingMcpPanelRequests(nowMs: Int64) async throws -> [McpPanelRequestRecord] {
+        do {
+            return try engine.listPendingMcpPanelRequests(nowMs: nowMs).map {
+                McpPanelRequestRecord(
+                    requestId: $0.requestId,
+                    clientName: $0.clientName,
+                    panelKind: $0.panelKind,
+                    title: $0.title,
+                    summary: $0.summary,
+                    islandId: $0.islandId,
+                    payloadJson: $0.payloadJson,
+                    status: $0.status,
+                    createdAtMs: $0.createdAtMs,
+                    expiresAtMs: $0.expiresAtMs
+                )
+            }
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func resolveMcpPanelRequest(
+        requestId: String,
+        status: String,
+        responseJson: String?,
+        nowMs: Int64
+    ) async throws -> Bool {
+        do {
+            return try engine.resolveMcpPanelRequest(
+                requestId: requestId,
+                status: status,
+                responseJson: responseJson,
+                nowMs: nowMs
+            )
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func dismissAllExpiredMcpPanelRequests(nowMs: Int64) async throws -> UInt32 {
+        do {
+            return try engine.dismissAllExpiredMcpPanelRequests(nowMs: nowMs)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func getContentChangeWatermark() async throws -> String {
+        do {
+            return try engine.getContentChangeWatermark()
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
     public func validateThemePackJson(rawJson: String) async throws -> ThemePackValidationResult {
         do {
             let r = try engine.validateThemePackJson(rawJson: rawJson)

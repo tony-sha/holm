@@ -709,6 +709,21 @@ public protocol HolmEngineClient: Sendable {
         nowMs: Int64,
         tzOffsetSecs: Int32
     ) async throws -> AgentToolOutputModel
+
+    // MARK: - v1.1.0 Bidirectional MCP Decision Panel & Content Watermark (explicit requirements for dynamic dispatch over `any HolmEngineClient`)
+
+    func listPendingMcpPanelRequests(nowMs: Int64) async throws -> [McpPanelRequestRecord]
+
+    func resolveMcpPanelRequest(
+        requestId: String,
+        status: String,
+        responseJson: String?,
+        nowMs: Int64
+    ) async throws -> Bool
+
+    func dismissAllExpiredMcpPanelRequests(nowMs: Int64) async throws -> UInt32
+
+    func getContentChangeWatermark() async throws -> String
 }
 
 // MARK: - v0.5.0 Agent Loop Phase-0 Mirror Models
@@ -1031,6 +1046,44 @@ public struct McpAuditLogRecord: Sendable, Equatable, Hashable, Codable, Identif
         self.status = status
         self.summary = summary
         self.errorCode = errorCode
+    }
+}
+
+public struct McpPanelRequestRecord: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public var id: String { requestId }
+    public let requestId: String
+    public let clientName: String
+    public let panelKind: String
+    public let title: String
+    public let summary: String
+    public let islandId: String?
+    public let payloadJson: String
+    public let status: String
+    public let createdAtMs: Int64
+    public let expiresAtMs: Int64
+
+    public init(
+        requestId: String,
+        clientName: String,
+        panelKind: String,
+        title: String,
+        summary: String,
+        islandId: String?,
+        payloadJson: String,
+        status: String,
+        createdAtMs: Int64,
+        expiresAtMs: Int64
+    ) {
+        self.requestId = requestId
+        self.clientName = clientName
+        self.panelKind = panelKind
+        self.title = title
+        self.summary = summary
+        self.islandId = islandId
+        self.payloadJson = payloadJson
+        self.status = status
+        self.createdAtMs = createdAtMs
+        self.expiresAtMs = expiresAtMs
     }
 }
 
@@ -2119,6 +2172,21 @@ public extension HolmEngineClient {
     ) async throws -> ActionOutcome {
         throw HolmEngineError.coreFailure("当前引擎暂不支持列表排序")
     }
+
+    // MARK: - v1.1.0 Bidirectional MCP Decision Panel Defaults (stubs only; protocol body guarantees dynamic dispatch)
+
+    func listPendingMcpPanelRequests(nowMs: Int64) async throws -> [McpPanelRequestRecord] { [] }
+
+    func resolveMcpPanelRequest(
+        requestId: String,
+        status: String,
+        responseJson: String?,
+        nowMs: Int64
+    ) async throws -> Bool { false }
+
+    func dismissAllExpiredMcpPanelRequests(nowMs: Int64) async throws -> UInt32 { 0 }
+
+    func getContentChangeWatermark() async throws -> String { "" }
 }
 
 /// Actor wrapper around `HolmEngineClient` guaranteeing serialized request sequence allocation
@@ -3027,6 +3095,38 @@ public actor HolmEngineService: ReminderEngineProtocol, CrossIslandGrantManaging
 
     public func extractSmartFormOffline(islandId: String, entity: String, currentValuesJson: String, rawText: String, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000), tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())) async throws -> SmartFormFillResultModel {
         try await client.extractSmartFormOffline(islandId: islandId, entity: entity, currentValuesJson: currentValuesJson, rawText: rawText, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+    }
+
+    // MARK: - v1.1.0 Bidirectional MCP Decision Panel Forwarding
+
+    public func listPendingMcpPanelRequests(
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) async throws -> [McpPanelRequestRecord] {
+        try await client.listPendingMcpPanelRequests(nowMs: nowMs)
+    }
+
+    public func resolveMcpPanelRequest(
+        requestId: String,
+        status: String,
+        responseJson: String? = nil,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) async throws -> Bool {
+        try await client.resolveMcpPanelRequest(
+            requestId: requestId,
+            status: status,
+            responseJson: responseJson,
+            nowMs: nowMs
+        )
+    }
+
+    public func dismissAllExpiredMcpPanelRequests(
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) async throws -> UInt32 {
+        try await client.dismissAllExpiredMcpPanelRequests(nowMs: nowMs)
+    }
+
+    public func getContentChangeWatermark() async throws -> String {
+        try await client.getContentChangeWatermark()
     }
 
     private func allocateRequestSeq() -> UInt64 {

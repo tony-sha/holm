@@ -569,7 +569,7 @@ mod tests {
                 .query_row("PRAGMA user_version;", [], |r| r.get(0))
                 .unwrap();
             assert_eq!(ver, 8);
-            assert_eq!(SCHEMA_VERSION, 8);
+            assert_eq!(SCHEMA_VERSION, 9);
 
             let fk_issues: i64 = conn
                 .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check;", [], |r| {

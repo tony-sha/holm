@@ -167,6 +167,10 @@ public final class HolmAppModel {
         }
     }
     private var externalDbWatcher: ExternalDbChangeWatcher?
+    private var lastObservedContentWatermark: String?
+    #if os(macOS)
+    public private(set) var mcpPanelController: McpDecisionPanelController?
+    #endif
 
     public private(set) var menuBarSnapshot: MenuBarSnapshot?
     #if os(macOS)
@@ -1015,6 +1019,7 @@ public final class HolmAppModel {
                 }
             }
             await self.store.loadIslands()
+            self.lastObservedContentWatermark = try? await self.engineService.getContentChangeWatermark()
             if let currentId = self.store.currentIslandId {
                 await self.refreshActiveTheme(for: currentId)
             }
@@ -1036,19 +1041,31 @@ public final class HolmAppModel {
                 let dbURL = URL(fileURLWithPath: dbPath)
                 self.store.localMediaCache = LocalMediaCache(baseDirectoryURL: dbURL.deletingLastPathComponent())
                 #if os(macOS)
+                if self.mcpPanelController == nil {
+                    self.mcpPanelController = McpDecisionPanelController(
+                        engineService: self.engineService,
+                        languageProvider: { [weak self] in self?.appLanguage ?? .system },
+                        onDidMutateLocalPanelTable: { [weak self] in
+                            self?.externalDbWatcher?.syncBaseline()
+                        },
+                        onOpenIsland: { [weak self] islandId in
+                            Task { @MainActor in
+                                await self?.selectIsland(islandId)
+                            }
+                        }
+                    )
+                }
                 if self.externalDbWatcher == nil {
                     let watcher = ExternalDbChangeWatcher(databaseURL: dbURL) { [weak self] in
                         guard let self else { return }
                         Task { @MainActor in
-                            guard !self.isDeletingIsland else { return }
-                            await self.store.loadIslands(selectFirstIfNeeded: false)
-                            await self.store.reloadCurrentIsland()
-                            self.syncCoordinator?.notifyLocalChange()
+                            await self.handleExternalDatabaseSignal()
                         }
                     }
                     watcher.start()
                     self.externalDbWatcher = watcher
                 }
+                await self.mcpPanelController?.refreshPendingRequests()
                 #endif
             }
             self.hasBootstrapped = true
@@ -1178,6 +1195,27 @@ public final class HolmAppModel {
 
     public func checkExternalDatabaseChangesNow() {
         externalDbWatcher?.checkNow()
+        #if os(macOS)
+        Task { @MainActor [weak self] in
+            await self?.mcpPanelController?.refreshPendingRequests()
+        }
+        #endif
+    }
+
+    private func handleExternalDatabaseSignal() async {
+        #if os(macOS)
+        await mcpPanelController?.refreshPendingRequests()
+        #endif
+        let newWatermark = try? await engineService.getContentChangeWatermark()
+        let contentChanged = (newWatermark == nil || newWatermark != lastObservedContentWatermark)
+        guard contentChanged else { return }
+        if let newWatermark {
+            lastObservedContentWatermark = newWatermark
+        }
+        guard !isDeletingIsland else { return }
+        await store.loadIslands(selectFirstIfNeeded: false)
+        await store.reloadCurrentIsland()
+        syncCoordinator?.notifyLocalChange()
     }
 
     /// Opens a new-island creation draft.

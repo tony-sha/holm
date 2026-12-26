@@ -1068,6 +1068,14 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -1221,6 +1229,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_discard_agent_sandbox_preview(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_discard_shape(
 ): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_dismiss_all_expired_mcp_panel_requests(
+): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_dispatch_agent_tool(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_dispatch_readonly_routine_tool_call(
@@ -1260,6 +1270,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_gc_expired_attachments(
 fun uniffi_holm_ffi_checksum_method_holmengine_get_action_confirm(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_get_active_agent_session(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_get_content_change_watermark(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_get_island_suggestion_context(
 ): Short
@@ -1306,6 +1318,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_list_mcp_audit_logs(
 fun uniffi_holm_ffi_checksum_method_holmengine_list_mcp_audit_logs_paged(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_list_mcp_island_permissions(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_list_pending_mcp_panel_requests(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_list_reminder_fire_log(
 ): Short
@@ -1360,6 +1374,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_reorder_islands(
 fun uniffi_holm_ffi_checksum_method_holmengine_reorder_records(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_reset_mcp_island_permissions(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_resolve_mcp_panel_request(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_restore_deleted_record(
 ): Short
@@ -1572,6 +1588,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_discard_agent_sandbox_preview(`ptr`: Po
 ): Byte
 fun uniffi_holm_ffi_fn_method_holmengine_discard_shape(`ptr`: Pointer,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+fun uniffi_holm_ffi_fn_method_holmengine_dismiss_all_expired_mcp_panel_requests(`ptr`: Pointer,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Int
 fun uniffi_holm_ffi_fn_method_holmengine_dispatch_agent_tool(`ptr`: Pointer,`ctx`: RustBuffer.ByValue,`toolName`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_dispatch_readonly_routine_tool_call(`ptr`: Pointer,`ctx`: RustBuffer.ByValue,`toolName`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1611,6 +1629,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_gc_expired_attachments(`ptr`: Pointer,`
 fun uniffi_holm_ffi_fn_method_holmengine_get_action_confirm(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`actionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_get_active_agent_session(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_get_content_change_watermark(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_get_island_suggestion_context(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1657,6 +1677,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_list_mcp_audit_logs(`ptr`: Pointer,`isl
 fun uniffi_holm_ffi_fn_method_holmengine_list_mcp_audit_logs_paged(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`offset`: Int,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_list_mcp_island_permissions(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_list_pending_mcp_panel_requests(`ptr`: Pointer,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_list_reminder_fire_log(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1712,6 +1734,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_reorder_records(`ptr`: Pointer,`islandI
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_reset_mcp_island_permissions(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_resolve_mcp_panel_request(`ptr`: Pointer,`requestId`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,`responseJson`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
 fun uniffi_holm_ffi_fn_method_holmengine_restore_deleted_record(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`entityId`: RustBuffer.ByValue,`recordId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_holm_ffi_fn_method_holmengine_restore_mcp_audit_record(`ptr`: Pointer,`auditId`: RustBuffer.ByValue,`islandId`: RustBuffer.ByValue,`entityId`: RustBuffer.ByValue,`recordId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -2177,6 +2201,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_discard_shape() != 44837.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_dismiss_all_expired_mcp_panel_requests() != 54630.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_dispatch_agent_tool() != 17802.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2235,6 +2262,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_get_active_agent_session() != 48807.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_get_content_change_watermark() != 26808.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_get_island_suggestion_context() != 44634.toShort()) {
@@ -2304,6 +2334,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_mcp_island_permissions() != 25516.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_pending_mcp_panel_requests() != 50431.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_reminder_fire_log() != 44646.toShort()) {
@@ -2385,6 +2418,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_reset_mcp_island_permissions() != 63294.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_resolve_mcp_panel_request() != 34716.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_restore_deleted_record() != 19958.toShort()) {
@@ -3164,6 +3200,12 @@ public interface HolmEngineInterface {
      */
     fun `discardShape`(`sessionId`: kotlin.String)
     
+    /**
+     * Atomically marks all expired pending MCP panel requests (`expires_at_ms <= now_ms`)
+     * as `'timed_out'`. Returns the number of expired rows. Never writes to `oplog`.
+     */
+    fun `dismissAllExpiredMcpPanelRequests`(`nowMs`: kotlin.Long): kotlin.UInt
+    
     fun `dispatchAgentTool`(`ctx`: FfiAgentToolContext, `toolName`: kotlin.String, `argsJson`: kotlin.String): FfiAgentToolOutput
     
     /**
@@ -3260,6 +3302,12 @@ public interface HolmEngineInterface {
     fun `getActionConfirm`(`islandId`: kotlin.String, `actionId`: kotlin.String): FfiConfirmSpec?
     
     fun `getActiveAgentSession`(`islandId`: kotlin.String?): FfiAgentSession?
+    
+    /**
+     * Returns a deterministic read-only watermark over synced/content tables (`oplog`, `islands`,
+     * `records`, `revisions`), strictly excluding local-only `mcp_panel_requests` and `mcp_audit_log`.
+     */
+    fun `getContentChangeWatermark`(): kotlin.String
     
     /**
      * Computes a zero-PII structural summary of an island for local prompt recommendations.
@@ -3370,6 +3418,12 @@ public interface HolmEngineInterface {
      * Lists all explicitly stored local MCP permission rows.
      */
     fun `listMcpIslandPermissions`(): List<FfiMcpIslandPermission>
+    
+    /**
+     * Lists all active (`status = 'pending' AND expires_at_ms > now_ms`) MCP decision panel
+     * requests in FIFO order (`created_at_ms ASC`). Strictly read-only.
+     */
+    fun `listPendingMcpPanelRequests`(`nowMs`: kotlin.Long): List<FfiMcpPanelRequest>
     
     /**
      * Lists recent fire-log entries for `island_id` (newest first).
@@ -3513,6 +3567,13 @@ public interface HolmEngineInterface {
      * Never writes to `oplog`.
      */
     fun `resetMcpIslandPermissions`(`islandId`: kotlin.String, `nowMs`: kotlin.Long): FfiMcpIslandPermission
+    
+    /**
+     * Atomically transitions a `'pending'` MCP panel request to a terminal status
+     * (`'submitted' | 'cancelled' | 'timed_out' | 'superseded'`). Returns `true` iff this call
+     * won the single-resolution transition (anti-replay). Never writes to `oplog`.
+     */
+    fun `resolveMcpPanelRequest`(`requestId`: kotlin.String, `status`: kotlin.String, `responseJson`: kotlin.String?, `nowMs`: kotlin.Long): kotlin.Boolean
     
     /**
      * Restores a previously soft-deleted record by clearing `deleted_at`/`deleted_hlc`
@@ -4370,6 +4431,23 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     
 
     
+    /**
+     * Atomically marks all expired pending MCP panel requests (`expires_at_ms <= now_ms`)
+     * as `'timed_out'`. Returns the number of expired rows. Never writes to `oplog`.
+     */
+    @Throws(HolmFfiException::class)override fun `dismissAllExpiredMcpPanelRequests`(`nowMs`: kotlin.Long): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_dismiss_all_expired_mcp_panel_requests(
+        it, FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(HolmFfiException::class)override fun `dispatchAgentTool`(`ctx`: FfiAgentToolContext, `toolName`: kotlin.String, `argsJson`: kotlin.String): FfiAgentToolOutput {
             return FfiConverterTypeFfiAgentToolOutput.lift(
     callWithPointer {
@@ -4679,6 +4757,23 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_get_active_agent_session(
         it, FfiConverterOptionalString.lower(`islandId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Returns a deterministic read-only watermark over synced/content tables (`oplog`, `islands`,
+     * `records`, `revisions`), strictly excluding local-only `mcp_panel_requests` and `mcp_audit_log`.
+     */
+    @Throws(HolmFfiException::class)override fun `getContentChangeWatermark`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_get_content_change_watermark(
+        it, _status)
 }
     }
     )
@@ -5041,6 +5136,23 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_list_mcp_island_permissions(
         it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Lists all active (`status = 'pending' AND expires_at_ms > now_ms`) MCP decision panel
+     * requests in FIFO order (`created_at_ms ASC`). Strictly read-only.
+     */
+    @Throws(HolmFfiException::class)override fun `listPendingMcpPanelRequests`(`nowMs`: kotlin.Long): List<FfiMcpPanelRequest> {
+            return FfiConverterSequenceTypeFfiMcpPanelRequest.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_list_pending_mcp_panel_requests(
+        it, FfiConverterLong.lower(`nowMs`),_status)
 }
     }
     )
@@ -5480,6 +5592,24 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_reset_mcp_island_permissions(
         it, FfiConverterString.lower(`islandId`),FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Atomically transitions a `'pending'` MCP panel request to a terminal status
+     * (`'submitted' | 'cancelled' | 'timed_out' | 'superseded'`). Returns `true` iff this call
+     * won the single-resolution transition (anti-replay). Never writes to `oplog`.
+     */
+    @Throws(HolmFfiException::class)override fun `resolveMcpPanelRequest`(`requestId`: kotlin.String, `status`: kotlin.String, `responseJson`: kotlin.String?, `nowMs`: kotlin.Long): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_resolve_mcp_panel_request(
+        it, FfiConverterString.lower(`requestId`),FfiConverterString.lower(`status`),FfiConverterOptionalString.lower(`responseJson`),FfiConverterLong.lower(`nowMs`),_status)
 }
     }
     )
@@ -9999,6 +10129,73 @@ public object FfiConverterTypeFfiMcpIslandPermission: FfiConverterRustBuffer<Ffi
             FfiConverterBoolean.write(value.`canShapeIsland`, buf)
             FfiConverterLong.write(value.`updatedAt`, buf)
             FfiConverterOptionalString.write(value.`note`, buf)
+    }
+}
+
+
+
+/**
+ * Flat UniFFI representation of a pending `mcp_panel_requests` row.
+ */
+data class FfiMcpPanelRequest (
+    var `requestId`: kotlin.String, 
+    var `clientName`: kotlin.String, 
+    var `panelKind`: kotlin.String, 
+    var `title`: kotlin.String, 
+    var `summary`: kotlin.String, 
+    var `islandId`: kotlin.String?, 
+    var `payloadJson`: kotlin.String, 
+    var `status`: kotlin.String, 
+    var `createdAtMs`: kotlin.Long, 
+    var `expiresAtMs`: kotlin.Long
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiMcpPanelRequest: FfiConverterRustBuffer<FfiMcpPanelRequest> {
+    override fun read(buf: ByteBuffer): FfiMcpPanelRequest {
+        return FfiMcpPanelRequest(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiMcpPanelRequest) = (
+            FfiConverterString.allocationSize(value.`requestId`) +
+            FfiConverterString.allocationSize(value.`clientName`) +
+            FfiConverterString.allocationSize(value.`panelKind`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`summary`) +
+            FfiConverterOptionalString.allocationSize(value.`islandId`) +
+            FfiConverterString.allocationSize(value.`payloadJson`) +
+            FfiConverterString.allocationSize(value.`status`) +
+            FfiConverterLong.allocationSize(value.`createdAtMs`) +
+            FfiConverterLong.allocationSize(value.`expiresAtMs`)
+    )
+
+    override fun write(value: FfiMcpPanelRequest, buf: ByteBuffer) {
+            FfiConverterString.write(value.`requestId`, buf)
+            FfiConverterString.write(value.`clientName`, buf)
+            FfiConverterString.write(value.`panelKind`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`summary`, buf)
+            FfiConverterOptionalString.write(value.`islandId`, buf)
+            FfiConverterString.write(value.`payloadJson`, buf)
+            FfiConverterString.write(value.`status`, buf)
+            FfiConverterLong.write(value.`createdAtMs`, buf)
+            FfiConverterLong.write(value.`expiresAtMs`, buf)
     }
 }
 
@@ -20493,6 +20690,34 @@ public object FfiConverterSequenceTypeFfiMcpIslandPermission: FfiConverterRustBu
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiMcpIslandPermission.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiMcpPanelRequest: FfiConverterRustBuffer<List<FfiMcpPanelRequest>> {
+    override fun read(buf: ByteBuffer): List<FfiMcpPanelRequest> {
+        val len = buf.getInt()
+        return List<FfiMcpPanelRequest>(len) {
+            FfiConverterTypeFfiMcpPanelRequest.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiMcpPanelRequest>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiMcpPanelRequest.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiMcpPanelRequest>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiMcpPanelRequest.write(it, buf)
         }
     }
 }
