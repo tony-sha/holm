@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -238,6 +239,7 @@ fun HolmTactileDial(
     isPreviewMode: Boolean = false,
     externalValue: Double? = null,
     onChange: (Double) -> Unit = {},
+    onFocusHeader: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val theme = LocalHolmTheme.current
@@ -379,104 +381,110 @@ fun HolmTactileDial(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Header row: label, monospace readout (tap to edit inline), and - / + steppers.
-        Row(
+        // A7: Mount header-only AI focus strictly on the label row, isolated from the ruler track.
+        HolmHeaderAiFocusWrapper(
+            onFocusHeader = onFocusHeader,
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = model.resolvedLabel,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = theme.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = model.resolvedLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = theme.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
 
-            if (isEditingInline) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    BasicTextField(
-                        value = inlineText,
-                        onValueChange = { inlineText = it },
-                        singleLine = true,
-                        textStyle = TextStyle(
-                            color = theme.textPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            textAlign = TextAlign.End,
-                        ),
-                        cursorBrush = SolidColor(tint),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Decimal,
-                            imeAction = ImeAction.Done,
-                        ),
-                        keyboardActions = KeyboardActions(onDone = { commitInline() }),
-                        modifier = Modifier
-                            .width(76.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(theme.bgSurface)
-                            .border(1.dp, tint, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                    )
-                    TextButton(onClick = { commitInline() }) {
-                        Text("确定", color = tint)
-                    }
-                }
-            } else {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+                if (isEditingInline) {
                     Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(if (isSquareStyle) 2.dp else 7.dp))
-                            .background(tint.copy(alpha = 0.11f))
-                            .clickable(enabled = !isPreviewMode) {
-                                inlineText = valueString
-                                isEditingInline = true
-                            }
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text(
-                            text = valueString,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            color = tint,
-                            maxLines = 1,
+                        BasicTextField(
+                            value = inlineText,
+                            onValueChange = { inlineText = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = theme.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                textAlign = TextAlign.End,
+                            ),
+                            cursorBrush = SolidColor(tint),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = ImeAction.Done,
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { commitInline() }),
+                            modifier = Modifier
+                                .width(76.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(theme.bgSurface)
+                                .border(1.dp, tint, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
                         )
-                        if (unitSuffix.isNotEmpty()) {
-                            Text(
-                                text = unitSuffix,
-                                fontSize = 11.sp,
-                                color = theme.textSecondary,
-                                maxLines = 1,
-                            )
+                        TextButton(onClick = { commitInline() }) {
+                            Text("确定", color = tint)
                         }
                     }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(if (isSquareStyle) 2.dp else 7.dp))
+                                .background(tint.copy(alpha = 0.11f))
+                                .clickable(enabled = !isPreviewMode) {
+                                    inlineText = valueString
+                                    isEditingInline = true
+                                }
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = valueString,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                color = tint,
+                                maxLines = 1,
+                            )
+                            if (unitSuffix.isNotEmpty()) {
+                                Text(
+                                    text = unitSuffix,
+                                    fontSize = 11.sp,
+                                    color = theme.textSecondary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
 
-                    DialStepperButton(
-                        isSquare = isSquareStyle,
-                        enabled = !isPreviewMode && currentValue > safeMin + 1e-12,
-                        contentDescription = "减少",
-                        onClick = { stepBy(-1) },
-                        isIncrease = false,
-                    )
-                    DialStepperButton(
-                        isSquare = isSquareStyle,
-                        enabled = !isPreviewMode && currentValue < safeMax - 1e-12,
-                        contentDescription = "增加",
-                        onClick = { stepBy(1) },
-                        isIncrease = true,
-                    )
+                        DialStepperButton(
+                            isSquare = isSquareStyle,
+                            enabled = !isPreviewMode && currentValue > safeMin + 1e-12,
+                            contentDescription = "减少 ${model.resolvedLabel}",
+                            onClick = { stepBy(-1) },
+                            isIncrease = false,
+                        )
+                        DialStepperButton(
+                            isSquare = isSquareStyle,
+                            enabled = !isPreviewMode && currentValue < safeMax - 1e-12,
+                            contentDescription = "增加 ${model.resolvedLabel}",
+                            onClick = { stepBy(1) },
+                            isIncrease = true,
+                        )
+                    }
                 }
             }
         }
@@ -616,18 +624,27 @@ private fun DialStepperButton(
     val shape = RoundedCornerShape(if (isSquare) 2.dp else 7.dp)
     Box(
         modifier = Modifier
-            .size(28.dp)
-            .clip(shape)
-            .background(theme.bgSurface)
-            .border(theme.borderWidth.coerceAtMost(1.25.dp), theme.border, shape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics {
+                this.contentDescription = contentDescription
+            },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = if (isIncrease) Icons.Outlined.Add else Icons.Outlined.Remove,
-            contentDescription = contentDescription,
-            tint = if (enabled) theme.textPrimary else theme.textTertiary.copy(alpha = 0.5f),
-            modifier = Modifier.size(14.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(shape)
+                .background(theme.bgSurface)
+                .border(theme.borderWidth.coerceAtMost(1.25.dp), theme.border, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (isIncrease) Icons.Outlined.Add else Icons.Outlined.Remove,
+                contentDescription = null,
+                tint = if (enabled) theme.textPrimary else theme.textTertiary.copy(alpha = 0.5f),
+                modifier = Modifier.size(14.dp),
+            )
+        }
     }
 }

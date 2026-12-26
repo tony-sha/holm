@@ -1,0 +1,750 @@
+{
+  "ir_version": "1.0",
+  "meta": {
+    "island_id": "user_manual",
+    "name": "个人说明书",
+    "description": "写给新搭档、好友与未来自己的温和说明书。每条偏好草稿均须你本人确认后才生效，默认静音不打扰。",
+    "icon": "person.fill",
+    "accent": "amber",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "washi_journal",
+    "accent": "amber",
+    "surface": "textured",
+    "typography": "serif",
+    "density": "comfortable",
+    "banner": "wash",
+    "progress_style": "ink_brush",
+    "divider_style": "double_rule",
+    "chart_geometry": "smooth",
+    "elevation_model": "flat"
+  },
+  "schema": {
+    "entities": {
+      "manual_chapter": {
+        "label": "说明书章节",
+        "fields": {
+          "chapter": {
+            "field_type": "enum",
+            "required": true,
+            "default": "rhythm",
+            "enum_values": ["rhythm", "communication", "focus", "recharge"],
+            "enum_labels": {
+              "rhythm": "作息与精力",
+              "communication": "沟通方式",
+              "focus": "专注与工作",
+              "recharge": "恢复与充电"
+            }
+          },
+          "title": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "body": {
+            "field_type": "text",
+            "required": true
+          },
+          "order_idx": {
+            "field_type": "number",
+            "required": true,
+            "min": 1.0,
+            "index_slot": "num_1",
+            "system": true
+          },
+          "audience": {
+            "field_type": "enum",
+            "required": false,
+            "default": "both",
+            "enum_values": ["both", "self", "partner"],
+            "enum_labels": {
+              "both": "全部可见",
+              "self": "仅自己",
+              "partner": "给协作者"
+            }
+          }
+        }
+      },
+      "memory_candidate": {
+        "label": "偏好记忆收件箱",
+        "fields": {
+          "summary": {
+            "field_type": "text",
+            "required": true
+          },
+          "source_hint": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "status": {
+            "field_type": "enum",
+            "required": true,
+            "default": "inbox",
+            "enum_values": ["inbox", "confirmed", "dismissed"],
+            "enum_labels": {
+              "inbox": "待确认",
+              "confirmed": "已确认",
+              "dismissed": "已忽略"
+            }
+          },
+          "created_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1",
+            "system": true
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "audience_view": {
+      "field_type": "text",
+      "default": "all"
+    },
+    "inbox_filter": {
+      "field_type": "text",
+      "default": "all"
+    }
+  },
+  "queries": {
+    "chapters": {
+      "entity": "manual_chapter",
+      "filter": "state.audience_view == 'all' || audience == 'both' || audience == state.audience_view",
+      "order_by": {
+        "expr": "order_idx",
+        "direction": "asc"
+      }
+    },
+    "chapter_stats": {
+      "entity": "manual_chapter",
+      "aggregate": {
+        "chapter_count": "count()"
+      }
+    },
+    "candidates": {
+      "entity": "memory_candidate",
+      "filter": "state.inbox_filter == 'all' || status == state.inbox_filter",
+      "order_by": {
+        "expr": "created_at",
+        "direction": "desc"
+      },
+      "limit": 30
+    },
+    "inbox_stats": {
+      "entity": "memory_candidate",
+      "filter": "status == 'inbox'",
+      "aggregate": {
+        "waiting_count": "count()"
+      }
+    }
+  },
+  "views": {
+    "home": {
+      "id": "um_home_page",
+      "type": "page",
+      "title": "个人说明书",
+      "subtitle": "作息节奏、沟通边界与充电方式 · 默认静音，按需打开",
+      "desktop_layout": "two_column",
+      "archetype": "editorial_magazine",
+      "toolbar": [
+        {
+          "id": "um_tb_add_chapter",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "写新章节",
+          "shortcut": "cmd+n",
+          "action": { "action": "open_create_chapter" }
+        },
+        {
+          "id": "um_tb_add_candidate",
+          "type": "icon_button",
+          "icon": "bookmark.fill",
+          "label": "添一条偏好",
+          "action": { "action": "open_create_candidate" }
+        }
+      ],
+      "children": [
+        {
+          "id": "um_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "um_card_chapters",
+              "type": "metric_card",
+              "label": "说明书章节",
+              "value": "{{queries.chapter_stats.chapter_count}} 章",
+              "subtitle": "导出卡片可发给新合作者或朋友",
+              "tone": "accent",
+              "variant": "tile"
+            },
+            {
+              "id": "um_card_inbox",
+              "type": "metric_card",
+              "label": "待你确认",
+              "value": "{{queries.inbox_stats.waiting_count}} 条",
+              "subtitle": "未经本人确认不会静默写入记忆",
+              "tone": "warning",
+              "variant": "tile"
+            }
+          ]
+        },
+        {
+          "id": "um_sec_chapters",
+          "type": "section",
+          "title": "与我协作与相处",
+          "subtitle": "慢慢写，随着人生阶段随时更新",
+          "variant": "notebook",
+          "node_style": {
+            "surface": "tinted",
+            "emphasis": "default",
+            "shape": "rounded",
+            "pattern": "paper_grain"
+          },
+          "children": [
+            {
+              "id": "inline_chapter_composer",
+              "type": "form",
+              "entity": "manual_chapter",
+              "mode": "create",
+              "presentation": "inline_composer",
+              "collapsible": true,
+              "trigger_label": "+ 写新章节",
+              "ai_assist_label": "帮我起标题与分类",
+              "submit_action": "create_chapter",
+              "submit_label": "收入说明书",
+              "children": [
+                {
+                  "id": "um_ic_title",
+                  "type": "field_input",
+                  "field": "title",
+                  "label": "章节标题",
+                  "placeholder": "如 我在上午最有耐心（留空自动生成）",
+                  "role": "title"
+                },
+                {
+                  "id": "um_ic_body",
+                  "type": "field_input",
+                  "field": "body",
+                  "label": "正文",
+                  "placeholder": "用自然、诚实的几句话介绍你的节奏、边界或沟通方式",
+                  "input_style": "multiline",
+                  "role": "body"
+                },
+                {
+                  "id": "um_ic_chapter",
+                  "type": "field_input",
+                  "field": "chapter",
+                  "label": "章节主题",
+                  "input_style": "pills",
+                  "role": "meta"
+                },
+                {
+                  "id": "um_ic_audience",
+                  "type": "field_input",
+                  "field": "audience",
+                  "label": "阅读视角",
+                  "input_style": "segmented",
+                  "role": "meta"
+                }
+              ]
+            },
+            {
+              "id": "um_audience_segment",
+              "type": "segmented_control",
+              "state_key": "audience_view",
+              "label": "阅读视角",
+              "options": [
+                { "value": "all", "label": "全部" },
+                { "value": "self", "label": "给自己" },
+                { "value": "partner", "label": "给合作者" }
+              ]
+            },
+            {
+              "id": "um_list_chapters",
+              "type": "list",
+              "data": "queries.chapters",
+              "sortable": true,
+              "sort_field": "order_idx",
+              "sortable_filter_state_key": "audience_view",
+              "card_layout": {
+                "atom": "col",
+                "spacing": 4,
+                "children": [
+                  {
+                    "atom": "row",
+                    "spacing": 6,
+                    "children": [
+                      {
+                        "atom": "micro_badge",
+                        "label": "{{item.chapter}}",
+                        "tone_expr": "chapter == 'recharge' ? 'positive' : (chapter == 'focus' ? 'warning' : 'accent')"
+                      },
+                      {
+                        "atom": "micro_text",
+                        "value": "{{item.title}}",
+                        "style": "headline",
+                        "max_lines": 1
+                      }
+                    ]
+                  },
+                  {
+                    "atom": "micro_text",
+                    "value": "{{item.body}}",
+                    "style": "body",
+                    "max_lines": 3
+                  }
+                ]
+              },
+              "item_template": {
+                "id": "um_row_chapter",
+                "type": "record_row",
+                "title": "{{item.title}}",
+                "subtitle": "{{item.body}}",
+                "badge": "{{item.chapter}}",
+                "variant": "card",
+                "on_tap": {
+                  "action": "open_edit_chapter",
+                  "params": { "record_id": "{{item._id}}" }
+                }
+              },
+              "empty_state": {
+                "id": "um_empty_chapters",
+                "type": "empty_state",
+                "icon": "person",
+                "title": "说明书还是空白页",
+                "subtitle": "写下你精力最好的时段、喜欢的沟通方式与真正能充电的事",
+                "action_label": "写第一章",
+                "action": { "action": "open_create_chapter" },
+                "starter_prompts": [
+                  {
+                    "id": "sp_rhythm_morning",
+                    "badge": "作息与精力",
+                    "title": "我精力最好的时段",
+                    "hint": "上午还是深夜最适合深度工作？",
+                    "prefill": {
+                      "chapter": "rhythm",
+                      "title": "我精力最好的时段",
+                      "audience": "both"
+                    },
+                    "target_form_id": "inline_chapter_composer"
+                  },
+                  {
+                    "id": "sp_comm_sync",
+                    "badge": "沟通方式",
+                    "title": "我偏好的沟通与同步方式",
+                    "hint": "先发文字还是直接拉会讨论？",
+                    "prefill": {
+                      "chapter": "communication",
+                      "title": "我偏好的沟通与同步方式",
+                      "audience": "partner"
+                    },
+                    "target_form_id": "inline_chapter_composer"
+                  },
+                  {
+                    "id": "sp_focus_block",
+                    "badge": "专注与工作",
+                    "title": "不被打扰的深度工作习惯",
+                    "hint": "何时需要静音，如何判断紧急事项？",
+                    "prefill": {
+                      "chapter": "focus",
+                      "title": "不被打扰的深度工作习惯",
+                      "audience": "partner"
+                    },
+                    "target_form_id": "inline_chapter_composer"
+                  },
+                  {
+                    "id": "sp_recharge_way",
+                    "badge": "恢复与充电",
+                    "title": "真正能让我恢复能量的事",
+                    "hint": "累了之后最有效的独处或放松方式",
+                    "prefill": {
+                      "chapter": "recharge",
+                      "title": "真正能让我恢复能量的事",
+                      "audience": "self"
+                    },
+                    "target_form_id": "inline_chapter_composer"
+                  },
+                  {
+                    "id": "sp_comm_feedback",
+                    "badge": "沟通方式",
+                    "title": "接收反馈时我希望被怎么说",
+                    "hint": "先给结论还是先聊背景？",
+                    "prefill": {
+                      "chapter": "communication",
+                      "title": "接收反馈时我希望被怎么说",
+                      "audience": "partner"
+                    },
+                    "target_form_id": "inline_chapter_composer"
+                  },
+                  {
+                    "id": "sp_rhythm_boundary",
+                    "badge": "作息与精力",
+                    "title": "下班与周末的响应边界",
+                    "hint": "哪些时段默认离线不看消息",
+                    "prefill": {
+                      "chapter": "rhythm",
+                      "title": "下班与周末的响应边界",
+                      "audience": "both"
+                    },
+                    "target_form_id": "inline_chapter_composer"
+                  }
+                ]
+              },
+              "on_delete": {
+                "action": "delete_chapter",
+                "params": { "record_id": "{{item._id}}" }
+              }
+            }
+          ]
+        },
+        {
+          "id": "um_sec_inbox",
+          "type": "section",
+          "title": "自然偏好记忆收件箱",
+          "subtitle": "每一条草稿都必须由你点选「确认」或「忽略」，绝不暗自生效",
+          "node_style": {
+            "surface": "card",
+            "emphasis": "elevated",
+            "shape": "rounded"
+          },
+          "children": [
+            {
+              "id": "um_inbox_chips",
+              "type": "action_chips",
+              "children": [
+                {
+                  "id": "um_chip_all",
+                  "type": "chip_item",
+                  "label": "全部",
+                  "active": "state.inbox_filter == 'all'",
+                  "action": { "action": "set_inbox_filter", "params": { "status": "'all'" } }
+                },
+                {
+                  "id": "um_chip_waiting",
+                  "type": "chip_item",
+                  "label": "待确认",
+                  "icon": "clock",
+                  "active": "state.inbox_filter == 'inbox'",
+                  "action": { "action": "set_inbox_filter", "params": { "status": "'inbox'" } }
+                },
+                {
+                  "id": "um_chip_confirmed",
+                  "type": "chip_item",
+                  "label": "已确认",
+                  "icon": "checkmark.circle",
+                  "active": "state.inbox_filter == 'confirmed'",
+                  "action": { "action": "set_inbox_filter", "params": { "status": "'confirmed'" } }
+                },
+                {
+                  "id": "um_chip_dismissed",
+                  "type": "chip_item",
+                  "label": "已忽略",
+                  "icon": "xmark.circle",
+                  "active": "state.inbox_filter == 'dismissed'",
+                  "action": { "action": "set_inbox_filter", "params": { "status": "'dismissed'" } }
+                }
+              ]
+            },
+            {
+              "id": "um_list_inbox",
+              "type": "list",
+              "data": "queries.candidates",
+              "item_template": {
+                "id": "um_row_candidate",
+                "type": "record_row",
+                "title": "{{item.summary}}",
+                "subtitle": "来源线索：{{item.source_hint}}",
+                "badge": "{{item.status}}",
+                "variant": "card",
+                "tone_expr": "status == 'confirmed' ? 'positive' : (status == 'dismissed' ? 'neutral' : 'warning')",
+                "on_tap": {
+                  "action": "open_review_candidate",
+                  "params": { "record_id": "{{item._id}}" }
+                }
+              },
+              "empty_state": {
+                "id": "um_empty_inbox",
+                "type": "empty_state",
+                "icon": "sparkles",
+                "title": "收件箱很安静",
+                "subtitle": "当你发现一条想长期记住的小偏好，随时先暂存在这里",
+                "action_label": "添一条偏好",
+                "action": { "action": "open_create_candidate" }
+              },
+              "on_delete": {
+                "action": "delete_candidate",
+                "params": { "record_id": "{{item._id}}" }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_chapter": {
+      "id": "um_create_chapter_page",
+      "type": "page",
+      "title": "写新章节",
+      "children": [
+        {
+          "id": "um_form_create_chapter",
+          "type": "form",
+          "entity": "manual_chapter",
+          "mode": "create",
+          "submit_action": "create_chapter",
+          "submit_label": "收入说明书",
+          "children": [
+            { "id": "um_ch_kind", "type": "field_input", "field": "chapter", "label": "章节主题", "input_style": "pills" },
+            { "id": "um_ch_title", "type": "field_input", "field": "title", "label": "章节标题", "placeholder": "如 我在上午最有耐心" },
+            { "id": "um_ch_body", "type": "field_input", "field": "body", "label": "正文", "placeholder": "用自然、诚实的几句话介绍自己", "input_style": "multiline" },
+            { "id": "um_ch_audience", "type": "field_input", "field": "audience", "label": "阅读视角", "input_style": "segmented" }
+          ]
+        }
+      ]
+    },
+    "edit_chapter": {
+      "id": "um_edit_chapter_page",
+      "type": "page",
+      "title": "编辑章节",
+      "children": [
+        {
+          "id": "um_form_edit_chapter",
+          "type": "form",
+          "entity": "manual_chapter",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_chapter",
+          "submit_label": "保存修改",
+          "children": [
+            { "id": "um_ed_ch_kind", "type": "field_input", "field": "chapter", "label": "主题", "input_style": "pills" },
+            { "id": "um_ed_ch_title", "type": "field_input", "field": "title", "label": "章节标题" },
+            { "id": "um_ed_ch_body", "type": "field_input", "field": "body", "label": "正文", "input_style": "multiline" },
+            { "id": "um_ed_ch_audience", "type": "field_input", "field": "audience", "label": "阅读视角", "input_style": "segmented" }
+          ]
+        },
+        {
+          "id": "um_btn_del_chapter",
+          "type": "button",
+          "label": "删除这一章",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_chapter",
+            "params": { "record_id": "{{params.record_id}}" }
+          }
+        }
+      ]
+    },
+    "create_candidate": {
+      "id": "um_create_cand_page",
+      "type": "page",
+      "title": "添一条待确认偏好",
+      "children": [
+        {
+          "id": "um_form_create_cand",
+          "type": "form",
+          "entity": "memory_candidate",
+          "mode": "create",
+          "submit_action": "create_candidate",
+          "submit_label": "放入收件箱",
+          "children": [
+            { "id": "um_cand_summary", "type": "field_input", "field": "summary", "label": "偏好摘要", "placeholder": "如 讨论方案时先给结论再展开细节" },
+            { "id": "um_cand_hint", "type": "field_input", "field": "source_hint", "label": "来源线索", "placeholder": "如 近期周会复盘" },
+            { "id": "um_cand_status", "type": "field_input", "field": "status", "label": "状态", "input_style": "segmented" }
+          ]
+        }
+      ]
+    },
+    "review_candidate": {
+      "id": "um_review_cand_page",
+      "type": "page",
+      "title": "确认这条偏好草稿",
+      "children": [
+        {
+          "id": "um_review_note",
+          "type": "text",
+          "content": "点「确认」仅会先在收件箱内标记为已确认；需要同步至全局偏好记忆时，应用会再向你二次确认一次。",
+          "style": "subheadline",
+          "tone": "warning"
+        },
+        {
+          "id": "um_btn_confirm",
+          "type": "button",
+          "label": "确认这条偏好",
+          "icon": "checkmark.circle.fill",
+          "style": "primary",
+          "action": {
+            "action": "confirm_candidate",
+            "params": { "record_id": "{{params.record_id}}" }
+          }
+        },
+        {
+          "id": "um_btn_dismiss",
+          "type": "button",
+          "label": "忽略此条",
+          "icon": "xmark",
+          "style": "secondary",
+          "action": {
+            "action": "dismiss_candidate",
+            "params": { "record_id": "{{params.record_id}}" }
+          }
+        },
+        {
+          "id": "um_btn_delete_cand",
+          "type": "button",
+          "label": "删除草稿",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_candidate",
+            "params": { "record_id": "{{params.record_id}}" }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "set_inbox_filter": {
+      "steps": [
+        { "op": "set_state", "key": "inbox_filter", "value": "args.status" }
+      ]
+    },
+    "open_create_chapter": {
+      "steps": [
+        { "op": "navigate", "view_id": "create_chapter", "presentation": "sheet" }
+      ]
+    },
+    "open_edit_chapter": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_chapter",
+          "presentation": "sheet",
+          "params": { "record_id": "args.record_id" }
+        }
+      ]
+    },
+    "open_create_candidate": {
+      "steps": [
+        { "op": "navigate", "view_id": "create_candidate", "presentation": "sheet" }
+      ]
+    },
+    "open_review_candidate": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "review_candidate",
+          "presentation": "sheet",
+          "params": { "record_id": "args.record_id" }
+        }
+      ]
+    },
+    "confirm_candidate": {
+      "steps": [
+        {
+          "op": "update_record",
+          "entity": "memory_candidate",
+          "record_id": "args.record_id",
+          "data": { "status": "'confirmed'" }
+        },
+        { "op": "haptic", "style": "success" },
+        { "op": "toast", "message": "已标记为已确认", "tone": "positive" },
+        { "op": "dismiss" }
+      ]
+    },
+    "dismiss_candidate": {
+      "steps": [
+        {
+          "op": "update_record",
+          "entity": "memory_candidate",
+          "record_id": "args.record_id",
+          "data": { "status": "'dismissed'" }
+        },
+        { "op": "toast", "message": "已忽略这条草稿", "tone": "neutral" },
+        { "op": "dismiss" }
+      ]
+    },
+    "create_chapter": {
+      "steps": [
+        { "op": "validate", "condition": "len(form.title) > 0", "field_id": "um_ch_title", "message": "请填写章节标题" },
+        {
+          "op": "insert_record",
+          "entity": "manual_chapter",
+          "data": {
+            "chapter": "coalesce(form.chapter, 'rhythm')",
+            "title": "form.title",
+            "body": "form.body",
+            "audience": "coalesce(form.audience, 'both')"
+          }
+        },
+        { "op": "toast", "message": "已收入个人说明书", "tone": "positive" },
+        { "op": "dismiss" }
+      ]
+    },
+    "update_chapter": {
+      "steps": [
+        { "op": "validate", "condition": "len(form.title) > 0", "field_id": "um_ed_ch_title", "message": "请填写章节标题" },
+        {
+          "op": "update_record",
+          "entity": "manual_chapter",
+          "record_id": "params.record_id",
+          "data": {
+            "chapter": "coalesce(form.chapter, 'rhythm')",
+            "title": "form.title",
+            "body": "form.body",
+            "audience": "coalesce(form.audience, 'both')"
+          }
+        },
+        { "op": "toast", "message": "章节已更新", "tone": "positive" },
+        { "op": "dismiss" }
+      ]
+    },
+    "delete_chapter": {
+      "confirm": {
+        "title": "删除这一章说明书？",
+        "message": "删除后可随时重新撰写。",
+        "confirm_label": "删除",
+        "cancel_label": "保留",
+        "destructive": true
+      },
+      "steps": [
+        { "op": "delete_record", "entity": "manual_chapter", "record_id": "args.record_id" },
+        { "op": "toast", "message": "已删除章节", "tone": "neutral" },
+        { "op": "dismiss" }
+      ]
+    },
+    "create_candidate": {
+      "steps": [
+        { "op": "validate", "condition": "len(form.summary) > 0", "field_id": "um_cand_summary", "message": "请填写偏好摘要" },
+        {
+          "op": "insert_record",
+          "entity": "memory_candidate",
+          "data": {
+            "summary": "form.summary",
+            "source_hint": "coalesce(form.source_hint, '')",
+            "status": "coalesce(form.status, 'inbox')"
+          }
+        },
+        { "op": "toast", "message": "已暂存至收件箱", "tone": "positive" },
+        { "op": "dismiss" }
+      ]
+    },
+    "delete_candidate": {
+      "confirm": {
+        "title": "删除这条偏好草稿？",
+        "message": "删除后不会影响已确认的偏好。",
+        "confirm_label": "删除",
+        "cancel_label": "保留",
+        "destructive": true
+      },
+      "steps": [
+        { "op": "delete_record", "entity": "memory_candidate", "record_id": "args.record_id" },
+        { "op": "toast", "message": "已删除草稿", "tone": "neutral" },
+        { "op": "dismiss" }
+      ]
+    }
+  }
+}

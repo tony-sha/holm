@@ -5,13 +5,70 @@ import HolmCoreFFI
 ///
 /// All synchronous Rust / SQLite work executes on `LiveHolmEngineClient`'s cooperative actor
 /// executor so callers on `@MainActor` only suspend.
-extension LiveHolmEngineClient {
+extension LiveHolmEngineClient: HolmSessionEntryContextProviding, HolmAgentTurnContextAwareDispatching {
+    public func buildSessionEntryContext(request: SessionEntryRequestModel) async throws -> SessionEntryContextPayload {
+        let ffiRequest = FfiSessionEntryRequest(
+            mode: Self.toFfiSessionEntryMode(request.mode),
+            activeIslandId: request.activeIslandId,
+            focusedNodeId: request.focusedNodeId,
+            focusedRecordId: request.focusedRecordId,
+            focusedEntity: request.focusedEntity,
+            focusedDisplayLabel: request.focusedDisplayLabel,
+            includeMemories: request.includeMemories,
+            locale: request.locale,
+            nowMs: request.nowMs,
+            tzOffsetSecs: request.tzOffsetSecs
+        )
+        do {
+            return Self.mapSessionEntryContext(try engine.buildSessionEntryContext(req: ffiRequest))
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    public func renderAgentSandboxPreview(
+        previewId: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> ResolvedArena {
+        do {
+            let arena = try engine.renderAgentSandboxPreview(
+                previewId: previewId,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs
+            )
+            return Self.mapResolvedArena(arena)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
     public func dispatchAgentTool(
         context: AgentToolContextModel,
         toolName: String,
         argsJson: String
     ) async throws -> AgentToolOutputModel {
-        let ffiCtx = Self.toFfiAgentToolContext(context)
+        try await dispatchAgentTool(
+            context: context,
+            toolName: toolName,
+            argsJson: argsJson,
+            userTurnText: nil,
+            userTurnHasImage: false
+        )
+    }
+
+    public func dispatchAgentTool(
+        context: AgentToolContextModel,
+        toolName: String,
+        argsJson: String,
+        userTurnText: String?,
+        userTurnHasImage: Bool
+    ) async throws -> AgentToolOutputModel {
+        let ffiCtx = Self.toFfiAgentToolContext(
+            context,
+            userTurnText: userTurnText,
+            userTurnHasImage: userTurnHasImage
+        )
         do {
             let output = try engine.dispatchAgentTool(
                 ctx: ffiCtx,
@@ -301,7 +358,11 @@ extension LiveHolmEngineClient {
 
     // MARK: - FFI <-> Swift Agent DTO Mapping
 
-    static func toFfiAgentToolContext(_ ctx: AgentToolContextModel) -> FfiAgentToolContext {
+    static func toFfiAgentToolContext(
+        _ ctx: AgentToolContextModel,
+        userTurnText: String? = nil,
+        userTurnHasImage: Bool = false
+    ) -> FfiAgentToolContext {
         FfiAgentToolContext(
             activeIslandId: ctx.activeIslandId,
             focusedNodeId: ctx.focusedNodeId,
@@ -313,7 +374,42 @@ extension LiveHolmEngineClient {
             tzOffsetSecs: ctx.tzOffsetSecs,
             locale: ctx.locale,
             runMutationCount: ctx.runMutationCount,
-            platformUsesFilePicker: ctx.platformUsesFilePicker
+            platformUsesFilePicker: ctx.platformUsesFilePicker,
+            userTurnText: userTurnText,
+            userTurnHasImage: userTurnHasImage
+        )
+    }
+
+    static func toFfiSessionEntryMode(_ mode: SessionEntryMode) -> FfiSessionEntryMode {
+        switch mode {
+        case .talkBar: return .talkBar
+        case .createIsland: return .createIsland
+        case .shapeIsland: return .shapeIsland
+        case .shapeNode: return .shapeNode
+        case .recordFocus: return .recordFocus
+        }
+    }
+
+    static func fromFfiSessionEntryMode(_ mode: FfiSessionEntryMode) -> SessionEntryMode {
+        switch mode {
+        case .talkBar: return .talkBar
+        case .createIsland: return .createIsland
+        case .shapeIsland: return .shapeIsland
+        case .shapeNode: return .shapeNode
+        case .recordFocus: return .recordFocus
+        }
+    }
+
+    static func mapSessionEntryContext(_ ctx: FfiSessionEntryContext) -> SessionEntryContextPayload {
+        SessionEntryContextPayload(
+            mode: fromFfiSessionEntryMode(ctx.mode),
+            contextEnvelope: ctx.contextEnvelope,
+            allowedToolNames: ctx.allowedToolNames,
+            injectedMemories: ctx.injectedMemories.map { mem in
+                InjectedMemoryRef(memoryId: mem.memoryId, category: mem.category, content: mem.content)
+            },
+            activeIslandName: ctx.activeIslandName,
+            estimatedTokens: ctx.estimatedTokens
         )
     }
 
@@ -476,20 +572,7 @@ extension LiveHolmEngineClient {
         limit: UInt32 = 50
     ) async throws -> [AgentRoutineRunModel] {
         do {
-            return try engine.listAgentRoutineRuns(status: status, limit: limit).map {
-                AgentRoutineRunModel(
-                    runId: $0.runId,
-                    routineId: $0.routineId,
-                    islandId: $0.islandId,
-                    dedupKey: $0.dedupKey,
-                    status: $0.status,
-                    title: $0.title,
-                    summaryMarkdown: $0.summaryMarkdown,
-                    widgetJson: $0.widgetJson,
-                    engineMode: $0.engineMode,
-                    createdAt: $0.createdAt
-                )
-            }
+            return try engine.listAgentRoutineRuns(status: status, limit: limit).map(Self.mapRoutineRun)
         } catch {
             throw Self.mapError(error)
         }
@@ -501,6 +584,39 @@ extension LiveHolmEngineClient {
         } catch {
             throw Self.mapError(error)
         }
+    }
+
+    /// Evaluates due one-shot routines (including `decision_journal` follow-up check-ins) locally
+    /// via the Rust core with strict read-only record checks and `once` / `once:s<n>` deduplication.
+    public func evaluateDueRoutines(
+        nowMs: Int64,
+        tzOffsetSecs: Int32,
+        locale: String
+    ) async throws -> [AgentRoutineRunModel] {
+        do {
+            return try engine.evaluateDueRoutines(
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs,
+                locale: locale
+            ).map(Self.mapRoutineRun)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    private static func mapRoutineRun(_ row: FfiAgentRoutineRun) -> AgentRoutineRunModel {
+        AgentRoutineRunModel(
+            runId: row.runId,
+            routineId: row.routineId,
+            islandId: row.islandId,
+            dedupKey: row.dedupKey,
+            status: row.status,
+            title: row.title,
+            summaryMarkdown: row.summaryMarkdown,
+            widgetJson: row.widgetJson,
+            engineMode: row.engineMode,
+            createdAt: row.createdAt
+        )
     }
 
     public func listTodaySpacePins() async throws -> [TodaySpacePinModel] {

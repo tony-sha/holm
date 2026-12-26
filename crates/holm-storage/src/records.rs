@@ -167,6 +167,109 @@ impl HolmStorage {
         })
     }
 
+    /// Evaluation/import seam: insert a record with a caller-chosen `record_id`
+    /// (stable golden ids such as `rec_seed_1`). Projection, field HLCs, oplog
+    /// and transaction semantics match [`HolmStorage::insert_record`]; only the
+    /// record-id allocation differs. The interactive product path always uses
+    /// [`HolmStorage::insert_record`] and its minted ULIDs.
+    #[allow(clippy::too_many_arguments)]
+    pub fn seed_record_with_id(
+        &self,
+        island_id: &str,
+        entity: &str,
+        record_id: &str,
+        schema_rev: i64,
+        payload_map: BTreeMap<String, Value>,
+        binding: &IndexSlotBinding,
+        now_ms: i64,
+    ) -> Result<StoredRecord> {
+        if island_id.trim().is_empty() || entity.trim().is_empty() || record_id.trim().is_empty() {
+            return Err(StorageError::InvalidArgument(
+                "island_id, entity and record_id must not be empty".to_string(),
+            ));
+        }
+
+        let mut inner = self.lock_inner()?;
+        let op_id = inner.ulid.next_for_ms(now_ms);
+        let hlc_ts = inner.clock.tick(now_ms);
+
+        let mut field_hlcs = BTreeMap::new();
+        for key in payload_map.keys() {
+            field_hlcs.insert(key.clone(), hlc_ts.clone());
+        }
+
+        let (idx_text_1, idx_num_1, idx_ts_1) = binding.extract(&payload_map);
+        let payload_json = serde_json::to_string(&payload_map)?;
+        let field_hlcs_json = serde_json::to_string(&field_hlcs)?;
+
+        let oplog_payload = serde_json::to_string(&json!({
+            "entity": entity,
+            "record_id": record_id,
+            "schema_rev": schema_rev,
+            "changed_fields": payload_map,
+            "field_hlcs": field_hlcs,
+            "hlc_ts": hlc_ts,
+            "created_at": now_ms,
+            "updated_at": now_ms,
+            "is_create": true,
+            "seeded": true,
+        }))?;
+
+        let tx = inner.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO records (
+                island_id, entity, record_id, schema_rev,
+                payload_json, field_hlcs_json,
+                idx_text_1, idx_num_1, idx_ts_1,
+                hlc_ts, created_at, updated_at, deleted_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, NULL)",
+            params![
+                island_id,
+                entity,
+                record_id,
+                schema_rev,
+                payload_json,
+                field_hlcs_json,
+                idx_text_1,
+                idx_num_1,
+                idx_ts_1,
+                hlc_ts,
+                now_ms,
+                now_ms,
+            ],
+        )?;
+
+        tx.execute(
+            "INSERT INTO oplog (op_id, island_id, hlc_ts, op_kind, payload_json, synced_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+            params![
+                op_id,
+                island_id,
+                hlc_ts,
+                op_kind::RECORD_UPSERT,
+                oplog_payload,
+            ],
+        )?;
+
+        tx.commit()?;
+
+        Ok(StoredRecord {
+            island_id: island_id.to_string(),
+            entity: entity.to_string(),
+            record_id: record_id.to_string(),
+            schema_rev,
+            payload: payload_map,
+            field_hlcs,
+            idx_text_1,
+            idx_num_1,
+            idx_ts_1,
+            hlc_ts,
+            created_at: now_ms,
+            updated_at: now_ms,
+            deleted_at: None,
+        })
+    }
+
     /// Insert a batch of business records atomically in a single SQLite transaction.
     ///
     /// Every record receives a unique monotonic ULID `record_id`, strictly increasing row & field

@@ -52,9 +52,7 @@ public struct HolmViewLensView: View {
                     ForEach(effectiveLenses) { lens in
                         let isSelected = lens.id == activeLens.id
                         Button {
-                            HolmReducedMotion.perform(.snappy(duration: 0.2), reduceMotion: reduceMotion) {
-                                selectedLensId = lens.id
-                            }
+                            selectLens(lens.id)
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: lens.icon.map { IconRegistry.symbolName(for: $0) } ?? lens.mode.systemImage)
@@ -71,8 +69,31 @@ public struct HolmViewLensView: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(lens.label)
+                        .accessibilityValue(
+                            isSelected
+                                ? (HolmKitL10n.isEnglish() ? "Selected" : "已选中")
+                                : (HolmKitL10n.isEnglish() ? "Not selected" : "未选中")
+                        )
+                        .accessibilityHint(
+                            HolmKitL10n.isEnglish()
+                                ? "Switches layout mode to \(lens.label)"
+                                : "切换视图为\(lens.label)"
+                        )
+                        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
                     }
                 }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(HolmKitL10n.isEnglish() ? "View mode switcher" : "视图切换器")
+                .accessibilityValue(activeLens.label)
+            }
+            .onKeyPress(.leftArrow) {
+                stepLens(by: -1)
+                return .handled
+            }
+            .onKeyPress(.rightArrow) {
+                stepLens(by: 1)
+                return .handled
             }
 
             // Projected view from the exact same `items` array (zero re-query)
@@ -92,6 +113,22 @@ public struct HolmViewLensView: View {
             }
             .holmMotionAnimation(.easeInOut(duration: 0.18), value: activeLens.id)
         }
+    }
+
+    private func selectLens(_ id: String) {
+        HolmReducedMotion.perform(.snappy(duration: 0.2), reduceMotion: reduceMotion) {
+            selectedLensId = id
+        }
+    }
+
+    private func stepLens(by delta: Int) {
+        let list = effectiveLenses
+        guard list.count > 1,
+              let idx = list.firstIndex(where: { $0.id == activeLens.id }) else {
+            return
+        }
+        let next = (idx + delta + list.count) % list.count
+        selectLens(list[next].id)
     }
 
     private func kanbanProjection(theme: HolmResolvedTheme) -> some View {
@@ -262,6 +299,8 @@ public struct HolmViewLensView: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint(HolmKitL10n.isEnglish() ? "Opens item details" : "打开此条目详情")
                 }
             }
         }

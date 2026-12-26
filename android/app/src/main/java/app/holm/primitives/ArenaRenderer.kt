@@ -8,9 +8,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import kotlin.math.hypot
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,6 +69,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -66,11 +79,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.holm.R
 import app.holm.agent.AgentPendingImage
+import app.holm.agent.DecisionFollowupLogic
 import app.holm.agent.SmartFormBarSummary
 import app.holm.agent.SmartFormFillBar
 import app.holm.agent.SmartFormFillProvider
+import app.holm.core.SeedLocalizationOverlay
 import app.holm.theme.LocalHolmTheme
+import app.holm.ui.DirectLayoutBlockContainer
+import app.holm.ui.DirectLayoutBlockInfoFactory
+import app.holm.ui.DirectLayoutDualPlanner
+import app.holm.ui.DirectLayoutEditorDefaults
 import app.holm.ui.HolmReducedMotion
+import app.holm.ui.LayoutPageMode
 import app.holm.ui.rememberHolmReducedMotion
 import kotlinx.coroutines.delay
 import uniffi.holm_ffi.FfiActionBinding
@@ -89,6 +109,131 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Shared A7 gesture isolation contract for all 7 interactive/tactile primitives (Design v2 §2.7.3).
+ *
+ * Rules:
+ * - Interactive primitives NEVER mount `combinedClickable` on their outer container or interactive canvas/cells.
+ * - Local AI modification (`shape_node`) is strictly mounted on the primitive's header row via [HolmHeaderAiFocusWrapper].
+ * - `Section` containing any interactive child NEVER mounts container-level long-press around children.
+ */
+object HolmInteractiveGestureIsolation {
+    enum class AiModifyTarget {
+        CONTAINER,
+        HEADER_ONLY,
+    }
+
+    enum class InteractivePrimitiveKind {
+        STAMP_GRID,
+        PEBBLE_JAR,
+        NATIVE_SKETCH,
+        TACTILE_DIAL,
+        COMPARE_SLIDER,
+        IMAGE_PINBOARD,
+        MOODBOARD,
+        VISUAL_PLOT,
+    }
+
+    val ISOLATED_PRIMITIVES: Set<InteractivePrimitiveKind> = InteractivePrimitiveKind.entries.toSet()
+
+    fun isolatesAncestorLongPress(kind: InteractivePrimitiveKind): Boolean = kind in ISOLATED_PRIMITIVES
+
+    fun aiModifyTarget(hasInteractiveChild: Boolean): AiModifyTarget =
+        if (hasInteractiveChild) AiModifyTarget.HEADER_ONLY else AiModifyTarget.CONTAINER
+
+    /**
+     * Cancels a `StampGrid` 0.45s hold charge as soon as pointer movement exceeds [touchSlopPx],
+     * releasing vertical scrolling smoothly to parent `ScrollView` / `verticalScroll`.
+     */
+    fun shouldCancelStampHold(dxPx: Float, dyPx: Float, touchSlopPx: Float): Boolean =
+        hypot(dxPx.toDouble(), dyPx.toDouble()) > touchSlopPx.toDouble()
+}
+
+/**
+ * Header-only long-press AI focus wrapper (A7). Wraps ONLY a primitive's title/header row,
+ * guaranteeing zero collision with interactive canvases, stamp cells, sliders, or dials.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun HolmHeaderAiFocusWrapper(
+    onFocusHeader: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    if (onFocusHeader == null) {
+        Box(modifier = modifier) { content() }
+        return
+    }
+    var menuOpen by remember { mutableStateOf(false) }
+    val isZh = remember { Locale.getDefault().language.startsWith("zh") }
+    Box(
+        modifier = modifier.combinedClickable(
+            onClick = {},
+            onLongClick = { menuOpen = true },
+        ),
+    ) {
+        content()
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text(if (isZh) "问/改此块" else "Ask or edit") },
+                leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+                onClick = {
+                    menuOpen = false
+                    onFocusHeader()
+                },
+            )
+        }
+    }
+}
+
+/**
+ * Item 101 compact module-header row for the 12 semantic modules.
+ *
+ * It is the Android counterpart of Apple's `HolmAiModuleHeaderBar`: a single title row that
+ * carries the header-only [HolmHeaderAiFocusWrapper] entry (long-press -> "Ask or edit" ->
+ * `onFocusNode` with the exact `irNodeId`). Callers place it as a sibling ABOVE scroll, canvas
+ * and input areas; it never wraps interactive content. When [title] is blank the row still
+ * occupies a compact one-line bar so the module stays reachable. Existing headers that already
+ * own trailing controls keep their own Row and wrap it directly with
+ * [HolmHeaderAiFocusWrapper] instead of using this helper.
+ */
+@Composable
+fun HolmModuleAiHeaderRow(
+    title: String,
+    onFocusHeader: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    trailing: @Composable (() -> Unit)? = null,
+) {
+    val theme = LocalHolmTheme.current
+    HolmHeaderAiFocusWrapper(
+        onFocusHeader = onFocusHeader,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = theme.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (trailing != null) {
+                trailing()
+            }
+        }
+    }
+}
+
 data class ArenaCallbacks(
     val onAction: (binding: FfiActionBinding, formDraft: Map<String, FfiHolmValue>) -> Unit,
     val onStateChange: (stateKey: String, value: FfiHolmValue) -> Unit,
@@ -97,10 +242,34 @@ data class ArenaCallbacks(
     val fullImageLoader: (String) -> androidx.compose.ui.graphics.ImageBitmap? = thumbnailLoader,
     val onFocusNode: ((nodeId: String, recordId: String?, label: String) -> Unit)? = null,
     val smartFormFillProvider: SmartFormFillProvider? = null,
+    val islandId: String? = null,
+    val onDecisionFollowupSelected: ((horizonDays: Int) -> Unit)? = null,
+    val onFormSubmit: ((
+        binding: FfiActionBinding,
+        formDraft: Map<String, FfiHolmValue>,
+        meta: app.holm.ui.FormSubmitMeta,
+    ) -> Unit)? = null,
+    val onReorderRecords: (
+        entity: String,
+        sortField: String,
+        orderedRecordIds: List<String>,
+        onRollback: () -> Unit,
+    ) -> Unit = { _, _, _, _ -> },
+    val draftStore: FormDraftStore? = null,
+    val activeViewId: String = "home",
+    val activeViewState: Map<String, FfiHolmValue> = emptyMap(),
+    val lastErrorFormNodeId: String? = null,
 )
 
 /**
- * Flat non-recursive renderer covering all 20 Holm IR primitives + ErrorPlaceholder.
+ * Editing scope carried through recursive [RenderNode] calls. Null in browse /
+ * shaper-preview hosts, which keeps every top-level block chrome-free.
+ */
+val LocalDirectLayoutEditing =
+    androidx.compose.runtime.compositionLocalOf<app.holm.ui.DirectLayoutEditingContext?> { null }
+
+/**
+ * Flat non-recursive renderer covering all 38 Holm IR primitives + ErrorPlaceholder.
  */
 @Composable
 fun ArenaRenderer(
@@ -108,11 +277,30 @@ fun ArenaRenderer(
     callbacks: ArenaCallbacks,
     serverFieldErrors: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier,
+    isEditingLayout: Boolean = false,
+    isChinese: Boolean = true,
+    onLayoutAction: ((app.holm.ui.DirectLayoutTweakAction) -> Unit)? = null,
+    onLayoutGuardError: ((String) -> Unit)? = null,
 ) {
     val root = arena.nodes.getOrNull(arena.rootIndex.toInt()) ?: return
     val crossFilterState = remember(arena.rootIndex) { HolmCrossFilterState() }
+    val effectiveDraftStore = callbacks.draftStore ?: remember(arena.rootIndex) { FormDraftStore() }
     val isEn = Locale.getDefault().language != "zh"
-    androidx.compose.runtime.CompositionLocalProvider(LocalHolmCrossFilter provides crossFilterState) {
+    val layoutContext = if (onLayoutAction != null && onLayoutGuardError != null) {
+        app.holm.ui.DirectLayoutEditingContext(
+            isEditing = isEditingLayout,
+            isChinese = isChinese,
+            onAction = onLayoutAction,
+            onGuardError = onLayoutGuardError,
+        )
+    } else {
+        null
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalHolmCrossFilter provides crossFilterState,
+        LocalFormDraftStore provides effectiveDraftStore,
+        LocalDirectLayoutEditing provides layoutContext,
+    ) {
         Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             HolmCrossFilterActiveBar(state = crossFilterState, isEnglish = isEn)
             RenderNode(
@@ -123,6 +311,43 @@ fun ArenaRenderer(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+}
+
+/**
+ * Renders one top-level Page child, mounting the direct-layout block overlay
+ * when an editing context is provided. With no context (other hosts, tests) the
+ * node is rendered verbatim with zero wrapper chrome.
+ */
+@Composable
+private fun RenderPageTopLevelBlock(
+    nodes: List<FfiFlatResolvedNode>,
+    child: FfiFlatResolvedNode,
+    index: Int,
+    totalCount: Int,
+    callbacks: ArenaCallbacks,
+    serverFieldErrors: Map<String, String>,
+    columnPlacementEnabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val layoutContext = LocalDirectLayoutEditing.current
+    if (layoutContext == null) {
+        RenderNode(nodes, child, callbacks, serverFieldErrors, modifier)
+        return
+    }
+    val info = remember(child.irNodeId, index, totalCount, layoutContext.isChinese) {
+        DirectLayoutBlockInfoFactory.make(child, index, totalCount, layoutContext.isChinese)
+    }
+    DirectLayoutBlockContainer(
+        isEditing = layoutContext.isEditing,
+        block = info,
+        isChinese = layoutContext.isChinese,
+        onAction = layoutContext.onAction,
+        onGuardError = layoutContext.onGuardError,
+        columnPlacementEnabled = columnPlacementEnabled,
+        modifier = modifier,
+    ) {
+        RenderNode(nodes, child, callbacks, serverFieldErrors, Modifier.fillMaxWidth())
     }
 }
 
@@ -142,6 +367,20 @@ private fun RenderNode(
 
     when (val kind = node.kind) {
         is FfiFlatNodeKind.Page -> {
+            val pageMode = LayoutPageMode.fromWire(kind.desktopLayout)
+            // Android is mode-driven and has no archetype renderer: any
+            // single_column page (including legacy weekend_handoff with an
+            // archetype) is the plain stack; two_column/split use the dual
+            // planner. This differs from Apple's legacy-archetype Default.
+            val pageBranch = app.holm.ui.DirectLayoutPageBranch.resolve(
+                mode = pageMode,
+                hasArchetype = kind.archetype != null,
+                layoutExplicit = kind.layoutExplicit,
+            )
+            val dualColumnAllowed =
+                pageBranch != app.holm.ui.HolmPageRenderBranch.SINGLE_STACK
+            val placementAllowed =
+                app.holm.ui.DirectLayoutPageBranch.columnPlacementEnabled(pageBranch)
             Column(
                 modifier = modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(theme.sectionSpacing),
@@ -166,31 +405,128 @@ private fun RenderNode(
                         }
                     }
                 }
-                children.forEach { child ->
-                    RenderNode(nodes, child, callbacks, serverFieldErrors)
+                if (dualColumnAllowed) {
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        if (maxWidth >= DirectLayoutEditorDefaults.DUAL_COLUMN_MIN_WIDTH_DP.dp) {
+                            // Wide dual/split page: order-preserving two-column rows.
+                            val dualRows = remember(children) { DirectLayoutDualPlanner.plan(children) }
+                            val indexById = remember(children) {
+                                children.mapIndexed { i, n -> n.irNodeId to i }.toMap()
+                            }
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(theme.sectionSpacing),
+                            ) {
+                                dualRows.forEach { row ->
+                                    when (row) {
+                                        is app.holm.ui.DirectLayoutDualRow.Full ->
+                                            RenderPageTopLevelBlock(
+                                                nodes = nodes,
+                                                child = row.node,
+                                                index = indexById[row.node.irNodeId] ?: 0,
+                                                totalCount = children.size,
+                                                callbacks = callbacks,
+                                                serverFieldErrors = serverFieldErrors,
+                                                columnPlacementEnabled = placementAllowed,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        is app.holm.ui.DirectLayoutDualRow.Pair -> Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(theme.sectionSpacing),
+                                        ) {
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                row.left?.let { leftNode ->
+                                                    RenderPageTopLevelBlock(
+                                                        nodes = nodes,
+                                                        child = leftNode,
+                                                        index = indexById[leftNode.irNodeId] ?: 0,
+                                                        totalCount = children.size,
+                                                        callbacks = callbacks,
+                                                        serverFieldErrors = serverFieldErrors,
+                                                        columnPlacementEnabled = placementAllowed,
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                    )
+                                                }
+                                            }
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                row.right?.let { rightNode ->
+                                                    RenderPageTopLevelBlock(
+                                                        nodes = nodes,
+                                                        child = rightNode,
+                                                        index = indexById[rightNode.irNodeId] ?: 0,
+                                                        totalCount = children.size,
+                                                        callbacks = callbacks,
+                                                        serverFieldErrors = serverFieldErrors,
+                                                        columnPlacementEnabled = placementAllowed,
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            // Narrow viewport: dual mode collapses to a stack.
+                            children.forEachIndexed { index, child ->
+                                RenderPageTopLevelBlock(
+                                    nodes = nodes,
+                                    child = child,
+                                    index = index,
+                                    totalCount = children.size,
+                                    callbacks = callbacks,
+                                    serverFieldErrors = serverFieldErrors,
+                                    columnPlacementEnabled = placementAllowed,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    children.forEachIndexed { index, child ->
+                        RenderPageTopLevelBlock(
+                            nodes = nodes,
+                            child = child,
+                            index = index,
+                            totalCount = children.size,
+                            callbacks = callbacks,
+                            serverFieldErrors = serverFieldErrors,
+                            columnPlacementEnabled = placementAllowed,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
 
         is FfiFlatNodeKind.Section -> {
+            // A7: Never mount container-level combinedClickable around children.
+            // If Section has a title, mount header-only AI focus wrapper strictly on the title row.
             Column(
                 modifier = modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (!kind.title.isNullOrBlank()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = kind.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = theme.textPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        if (!kind.subtitle.isNullOrBlank()) {
+                    HolmHeaderAiFocusWrapper(
+                        onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                            { fn(node.irNodeId, null, kind.title) }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = kind.subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = theme.textSecondary,
+                                text = kind.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = theme.textPrimary,
+                                fontWeight = FontWeight.SemiBold,
                             )
+                            if (!kind.subtitle.isNullOrBlank()) {
+                                Text(
+                                    text = kind.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = theme.textSecondary,
+                                )
+                            }
                         }
                     }
                 }
@@ -223,8 +559,34 @@ private fun RenderNode(
                 FfiStackAlignment.BOTTOM -> Alignment.Bottom
                 else -> Alignment.CenterVertically
             }
+            // Item114 P1: the compat projection's record action row
+            // (check-in/delete) is a direct child of the padding-less List
+            // card, while RecordRow pads its own content by cardPadding.
+            // Align the buttons with the row text and lift them off the
+            // card's bottom border. Scoped to the projection's stable id
+            // prefix so generic HStack layout (seed month switchers, etc.)
+            // is completely untouched.
+            val item114ActionRow = node.irNodeId.startsWith("it114_actions_")
             Row(
-                modifier = modifier.fillMaxWidth(),
+                modifier = modifier
+                    .fillMaxWidth()
+                    // Tag before the inset padding so the semantics bounds
+                    // describe the whole row (including the bottom inset).
+                    .then(
+                        if (item114ActionRow) Modifier.testTag("item114_actions_row") else Modifier,
+                    )
+                    .then(
+                        if (item114ActionRow) {
+                            Modifier
+                                .padding(
+                                    start = theme.cardPadding,
+                                    end = theme.cardPadding,
+                                    bottom = 10.dp,
+                                )
+                        } else {
+                            Modifier
+                        },
+                    ),
                 verticalAlignment = vAlign,
                 horizontalArrangement = Arrangement.spacedBy((kind.spacing ?: 8u).toInt().dp),
             ) {
@@ -366,38 +728,52 @@ private fun RenderNode(
         }
 
         is FfiFlatNodeKind.List -> {
-            val shape = RoundedCornerShape(theme.cornerRadius)
-            Column(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(theme.bgCard)
-                    .border(theme.borderWidth, theme.border, shape),
+            val singleEmptyChild = if (kind.isEmpty && children.size == 1) children.first() else null
+            val emptyChildKind = singleEmptyChild?.kind as? FfiFlatNodeKind.EmptyState
+            if (singleEmptyChild != null &&
+                emptyChildKind != null &&
+                HolmListReorderHelper.shouldShowPromptStarter(emptyChildKind, kind.unfilteredTotalCount)
             ) {
-                children.forEachIndexed { idx, child ->
-                    val onDelete = kind.onDeleteActions.getOrNull(idx)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalParentListUnfilteredCount provides kind.unfilteredTotalCount,
+                ) {
+                    HolmPromptStarter(
+                        node = singleEmptyChild,
+                        kind = emptyChildKind,
+                        callbacks = callbacks,
+                        modifier = modifier,
+                    )
+                }
+            } else {
+                val crossFilter = LocalHolmCrossFilter.current
+                val hasActiveCrossFilter = crossFilter?.activeEntries()?.isNotEmpty() == true
+                val hasActiveSearch = remember(nodes, callbacks.activeViewState, callbacks.islandId) {
+                    HolmListReorderHelper.hasActiveSearchInArenaOrState(
+                        nodes = nodes,
+                        viewState = callbacks.activeViewState,
+                        islandId = callbacks.islandId,
+                    )
+                }
+                val canReorder = HolmListReorderHelper.isReorderEnabled(
+                    listKind = kind,
+                    childCount = children.size,
+                    hasActiveCrossFilter = hasActiveCrossFilter,
+                    hasActiveSearch = hasActiveSearch,
+                )
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalParentListUnfilteredCount provides kind.unfilteredTotalCount,
+                ) {
+                    HolmSortableList(
+                        node = node,
+                        kind = kind,
+                        children = children,
+                        canReorder = canReorder,
+                        callbacks = callbacks,
+                        renderRowChild = { child ->
                             RenderNode(nodes, child, callbacks, serverFieldErrors)
-                        }
-                        if (onDelete != null) {
-                            IconButton(
-                                onClick = { callbacks.onAction(onDelete, emptyMap()) },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Delete,
-                                    contentDescription = stringResource(R.string.action_delete),
-                                    tint = theme.danger,
-                                )
-                            }
-                        }
-                    }
-                    if (idx < children.lastIndex && !kind.isEmpty) {
-                        HorizontalDivider(color = theme.border)
-                    }
+                        },
+                        modifier = modifier,
+                    )
                 }
             }
         }
@@ -430,7 +806,16 @@ private fun RenderNode(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            // Item114 P1: exposes the real text-column width for
+                            // the layout regression (Robolectric ships no CJK
+                            // font metrics, so width must be asserted via the
+                            // measured constraint, not glyph bounds).
+                            .testTag("item114_record_title_column"),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         Text(
                             text = kind.title,
                             style = MaterialTheme.typography.bodyLarge,
@@ -444,7 +829,14 @@ private fun RenderNode(
                                 text = kind.subtitle,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = theme.textSecondary,
-                                maxLines = 1,
+                                // Item114 P1 (B-CARD-01): localized record
+                                // subtitles pack location + scale + status
+                                // ("日本京都 · 想去程度 5/5 · 未打卡"). Allow
+                                // two lines so narrow text columns never clip
+                                // the check-in status behind an ellipsis; the
+                                // projected cluster gives the row full width
+                                // on 360dp phones, so this is only a safety net.
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -508,35 +900,46 @@ private fun RenderNode(
         }
 
         is FfiFlatNodeKind.EmptyState -> {
-            Column(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 28.dp, horizontal = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = IconMapper.fromSymbolName(kind.icon),
-                    contentDescription = null,
-                    tint = theme.textSecondary,
-                    modifier = Modifier.size(34.dp),
+            val parentUnfilteredCount = LocalParentListUnfilteredCount.current
+            if (HolmListReorderHelper.shouldShowPromptStarter(kind, parentUnfilteredCount)) {
+                HolmPromptStarter(
+                    node = node,
+                    kind = kind,
+                    callbacks = callbacks,
+                    modifier = modifier,
                 )
-                Text(
-                    text = kind.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = theme.textPrimary,
-                )
-                if (!kind.subtitle.isNullOrBlank()) {
-                    Text(
-                        text = kind.subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = theme.textSecondary,
+            } else {
+                Column(
+                    modifier = modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 28.dp, horizontal = 16.dp)
+                        .testTag("empty_state_standard_${node.irNodeId}"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = IconMapper.fromSymbolName(kind.icon),
+                        contentDescription = null,
+                        tint = theme.textSecondary,
+                        modifier = Modifier.size(34.dp),
                     )
-                }
-                if (kind.action != null && !kind.actionLabel.isNullOrBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Button(onClick = { callbacks.onAction(kind.action, emptyMap()) }) {
-                        Text(kind.actionLabel)
+                    Text(
+                        text = kind.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = theme.textPrimary,
+                    )
+                    if (!kind.subtitle.isNullOrBlank()) {
+                        Text(
+                            text = kind.subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = theme.textSecondary,
+                        )
+                    }
+                    if (kind.action != null && !kind.actionLabel.isNullOrBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Button(onClick = { callbacks.onAction(kind.action, emptyMap()) }) {
+                            Text(kind.actionLabel)
+                        }
                     }
                 }
             }
@@ -560,16 +963,18 @@ private fun RenderNode(
         }
 
         is FfiFlatNodeKind.ActionChips -> {
-            Row(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                children.forEach { child ->
+            HolmQuickActionBar(
+                nodes = nodes,
+                node = node,
+                kind = kind,
+                chipChildren = children,
+                callbacks = callbacks,
+                serverFieldErrors = serverFieldErrors,
+                renderChild = { child ->
                     RenderNode(nodes, child, callbacks, serverFieldErrors)
-                }
-            }
+                },
+                modifier = modifier,
+            )
         }
 
         is FfiFlatNodeKind.ChipItem -> {
@@ -633,7 +1038,10 @@ private fun RenderNode(
                 value = localText,
                 onValueChange = {
                     localText = it
-                    callbacks.onStateChange(kind.stateKey, FfiHolmValue.Text(it))
+                    val mapped = callbacks.islandId?.let { id ->
+                        SeedLocalizationOverlay.mapSearchQueryForSeed(id, it)
+                    } ?: it
+                    callbacks.onStateChange(kind.stateKey, FfiHolmValue.Text(mapped))
                 },
                 leadingIcon = {
                     Icon(Icons.Outlined.Search, contentDescription = null)
@@ -720,209 +1128,39 @@ private fun RenderNode(
         }
 
         is FfiFlatNodeKind.Form -> {
-            val fieldSpecs = remember(children) {
-                children.mapNotNull { c ->
-                    val fi = c.kind as? FfiFlatNodeKind.FieldInput ?: return@mapNotNull null
-                    FormFieldSpec(
-                        field = fi.field,
-                        fieldType = fi.fieldType,
-                        label = fi.label,
-                        required = fi.required,
-                        min = fi.min,
-                        max = fi.max,
-                        enumValues = fi.enumValues,
+            val isZh = remember { Locale.getDefault().language.startsWith("zh") }
+            val onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                { fn(node.irNodeId, null, AiEntryPolicy.focusLabel(kind, null, isZh)) }
+            }
+            HolmFormRouter(
+                nodes = nodes,
+                node = node,
+                kind = kind,
+                children = children,
+                callbacks = callbacks,
+                serverFieldErrors = serverFieldErrors,
+                onFocusHeader = onFocusHeader,
+                compactHeader = {
+                    HolmModuleAiHeaderRow(
+                        title = AiEntryPolicy.focusLabel(kind, null, isZh),
+                        onFocusHeader = onFocusHeader,
                     )
-                }
-            }
-            val nowMs = remember(node.renderId) { System.currentTimeMillis() }
-            val draftMap = remember(node.renderId, kind.initialValues, kind.fieldDefaults) {
-                mutableStateMapOf<String, FfiHolmValue>().apply {
-                    putAll(HolmFormHelpers.buildInitialFormDraft(kind, fieldSpecs, nowMs))
-                }
-            }
-            val localErrors = remember(node.renderId) { mutableStateMapOf<String, String>() }
-            val mergedErrors = localErrors + serverFieldErrors
-            val fieldSources = remember(node.renderId) { mutableStateMapOf<String, FormFieldProvenance>() }
-            val estimationNotes = remember(node.renderId) { mutableStateMapOf<String, String>() }
-            var quickAdjustments by remember(node.renderId) { mutableStateOf<List<SmartFormQuickAdjustment>>(emptyList()) }
-            var undoSnapshot by remember(node.renderId) { mutableStateOf<SmartFormUndoSnapshot?>(null) }
-            var lastBarSummary by remember(node.renderId) { mutableStateOf<SmartFormBarSummary?>(null) }
-            var pendingAttachedImage by remember(node.renderId) { mutableStateOf<AgentPendingImage?>(null) }
-            var shimmerFields by remember(node.renderId) { mutableStateOf<Set<String>>(emptySet()) }
-            val reduceMotion = rememberHolmReducedMotion()
-
-            LaunchedEffect(shimmerFields) {
-                if (shimmerFields.isNotEmpty()) {
-                    delay(HolmReducedMotion.durationMillis(600, reduceMotion).toLong())
-                    shimmerFields = emptySet()
-                }
-            }
-
-            val hasManualValue = fieldSpecs.any { spec ->
-                HolmFormHelpers.isNonEmptyValue(draftMap[spec.field]) &&
-                    (fieldSources[spec.field] == null || fieldSources[spec.field] == FormFieldProvenance.MANUAL)
-            }
-            val hasEmptyField = fieldSpecs.any { spec ->
-                !HolmFormHelpers.isNonEmptyValue(draftMap[spec.field])
-            }
-
-            val shape = RoundedCornerShape(theme.cornerRadius)
-            Column(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(theme.bgCard)
-                    .border(theme.borderWidth, theme.border, shape)
-                    .padding(theme.cardPadding),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                callbacks.smartFormFillProvider?.let { fillProvider ->
-                    SmartFormFillBar(
-                        entity = kind.entity,
-                        hasManualValue = hasManualValue,
-                        hasEmptyField = hasEmptyField,
-                        currentValues = draftMap.toMap(),
-                        provider = fillProvider,
-                        lastSummary = lastBarSummary,
-                        onResult = { outcome, attachedImage ->
-                            val (nextDraft, nextSources, newlyFilled, snapshot) =
-                                HolmFormHelpers.applySmartFormFill(
-                                    currentDraft = draftMap,
-                                    currentSources = fieldSources,
-                                    currentNotes = estimationNotes,
-                                    currentAdjustments = quickAdjustments,
-                                    outcome = outcome,
-                                )
-                            draftMap.clear()
-                            draftMap.putAll(nextDraft)
-                            fieldSources.clear()
-                            fieldSources.putAll(nextSources)
-                            estimationNotes.putAll(outcome.estimationNotes)
-                            if (outcome.quickAdjustments.isNotEmpty()) {
-                                quickAdjustments = outcome.quickAdjustments
-                            }
-                            undoSnapshot = snapshot
-                            if (attachedImage != null) {
-                                pendingAttachedImage = attachedImage
-                            }
-                            shimmerFields = newlyFilled.filter { fieldSources[it] == FormFieldProvenance.EXTRACTED }.toSet()
-                            val estimatedCount = newlyFilled.count { fieldSources[it] == FormFieldProvenance.ESTIMATED }
-                            lastBarSummary = if (newlyFilled.isNotEmpty()) {
-                                SmartFormBarSummary(
-                                    filledCount = newlyFilled.size,
-                                    estimatedCount = estimatedCount,
-                                    isOfflineFallback = outcome.isOfflineFallback,
-                                )
-                            } else {
-                                null
-                            }
-                            newlyFilled.forEach { localErrors.remove(it) }
-                        },
-                        onUndo = {
-                            val snap = undoSnapshot ?: return@SmartFormFillBar
-                            draftMap.clear()
-                            draftMap.putAll(snap.previousDraft)
-                            fieldSources.clear()
-                            fieldSources.putAll(snap.previousSources)
-                            estimationNotes.clear()
-                            estimationNotes.putAll(snap.previousNotes)
-                            quickAdjustments = snap.previousAdjustments
-                            undoSnapshot = null
-                            lastBarSummary = null
-                            shimmerFields = emptySet()
-                        },
-                    )
-                }
-
-                children.forEach { child ->
-                    val fi = child.kind as? FfiFlatNodeKind.FieldInput
-                    val dial = child.kind as? FfiFlatNodeKind.TactileDial
-                    if (fi != null) {
-                        FormFieldInputRow(
-                            spec = fi,
-                            value = draftMap[fi.field],
-                            error = mergedErrors[fi.field],
-                            provenance = fieldSources[fi.field],
-                            showShimmer = fi.field in shimmerFields,
-                            estimationNote = estimationNotes[fi.field],
-                            quickAdjustments = quickAdjustments.filter { it.field == fi.field },
-                            onValueChange = { updated ->
-                                draftMap[fi.field] = updated
-                                fieldSources[fi.field] = FormFieldProvenance.MANUAL
-                                estimationNotes.remove(fi.field)
-                                localErrors.remove(fi.field)
-                            },
-                        )
-                    } else if (dial != null) {
-                        val existing = dial.field?.let { fieldName ->
-                            when (val v = draftMap[fieldName]) {
-                                is FfiHolmValue.Float -> v.value
-                                is FfiHolmValue.Int -> v.value.toDouble()
-                                else -> null
-                            }
-                        }
-                        HolmTactileDial(
-                            model = TactileDialModel(
-                                field = dial.field,
-                                stateKey = dial.stateKey,
-                                label = dial.label,
-                                value = dial.value,
-                                min = dial.min,
-                                max = dial.max,
-                                step = dial.step,
-                                unit = dial.unit,
-                                tone = dial.tone?.name?.lowercase(),
-                            ),
-                            externalValue = existing,
-                            onChange = { updated ->
-                                dial.field?.let { fieldName ->
-                                    draftMap[fieldName] = FfiHolmValue.Float(updated)
-                                    localErrors.remove(fieldName)
-                                }
-                                dial.stateKey?.let { key ->
-                                    callbacks.onStateChange(key, FfiHolmValue.Float(updated))
-                                }
-                                dial.onChange?.let { binding ->
-                                    val params = binding.params + ("value" to FfiHolmValue.Float(updated))
-                                    callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
-                                }
-                            },
-                        )
-                    } else {
-                        RenderNode(nodes, child, callbacks, serverFieldErrors)
-                    }
-                }
-
-                Button(
-                    onClick = {
-                        when (val result = HolmFormHelpers.validateFormDraft(draftMap, kind, fieldSpecs, System.currentTimeMillis())) {
-                            is FormValidationResult.Invalid -> {
-                                localErrors.clear()
-                                localErrors.putAll(result.errors)
-                            }
-                            is FormValidationResult.Valid -> {
-                                localErrors.clear()
-                                callbacks.onAction(
-                                    FfiActionBinding(action = kind.submitAction, params = emptyMap(), confirm = null),
-                                    result.payload,
-                                )
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(kind.submitLabel ?: stringResource(R.string.form_submit_default))
-                }
-            }
+                },
+                renderFallbackNode = { child ->
+                    RenderNode(nodes, child, callbacks, serverFieldErrors)
+                },
+                modifier = modifier,
+            )
         }
 
         is FfiFlatNodeKind.FieldInput -> {
             // Normally rendered inside Form; standalone fallback avoids silent drop.
-            FormFieldInputRow(
+            HolmFormFieldInputRow(
                 spec = kind,
                 value = null,
-                error = serverFieldErrors[kind.field],
+                error = serverFieldErrors[node.irNodeId] ?: serverFieldErrors[kind.field],
                 onValueChange = {},
+                islandId = callbacks.islandId,
             )
         }
 
@@ -947,6 +1185,9 @@ private fun RenderNode(
                         callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
                     }
                 },
+                onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                    { fn(node.irNodeId, null, AiEntryPolicy.focusLabel(kind, kind.title, !isEn)) }
+                },
             )
         }
 
@@ -966,12 +1207,16 @@ private fun RenderNode(
                         callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
                     }
                 },
+                onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                    { fn(node.irNodeId, null, AiEntryPolicy.focusLabel(kind, kind.title, !isEn)) }
+                },
             )
         }
 
         is FfiFlatNodeKind.Timeline -> {
             val isEn = Locale.getDefault().language != "zh"
             HolmTimeline(
+                title = kind.title,
                 entries = kind.entries.map {
                     TimelineEntryModel(
                         recordId = it.recordId,
@@ -986,6 +1231,9 @@ private fun RenderNode(
                 modifier = modifier,
                 isEnglish = isEn,
                 thumbnailLoader = callbacks.thumbnailLoader,
+                onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                    { fn(node.irNodeId, null, AiEntryPolicy.focusLabel(kind, kind.title, !isEn)) }
+                },
             )
         }
 
@@ -1006,6 +1254,10 @@ private fun RenderNode(
                 modifier = modifier,
                 columns = kind.columns.toInt(),
                 isEnglish = isEn,
+                title = kind.title,
+                onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                    { fn(node.irNodeId, null, AiEntryPolicy.focusLabel(kind, kind.title, !isEn)) }
+                },
                 coverBitmapLoader = callbacks.thumbnailLoader,
                 onItemClick = { item ->
                     val binding = kind.items.firstOrNull { it.recordId == item.recordId }?.onTap
@@ -1037,6 +1289,9 @@ private fun RenderNode(
                 },
                 modifier = modifier,
                 isEnglish = isEn,
+                onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                    { fn(node.irNodeId, null, AiEntryPolicy.focusLabel(kind, null, !isEn)) }
+                },
                 onMoveItem = { recordId, targetGroup ->
                     val params = kind.onMove.params.toMutableMap().apply {
                         put("record_id", FfiHolmValue.Text(recordId))
@@ -1078,6 +1333,10 @@ private fun RenderNode(
                 modifier = modifier,
                 quadrantLabels = kind.quadrantLabels,
                 isEnglish = isEn,
+                crossFilterChannel = node.irNodeId.ifBlank { "quadrant" },
+                onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                    { fn(node.irNodeId, null, AiEntryPolicy.focusLabel(kind, kind.label, !isEn)) }
+                },
                 onPointClick = { pt ->
                     val binding = kind.points.firstOrNull { it.recordId == pt.recordId }?.onTap
                     if (binding != null) {
@@ -1088,9 +1347,11 @@ private fun RenderNode(
         }
 
         is FfiFlatNodeKind.StampGrid -> {
+            val stampFocusFallback = stringResource(R.string.stamp_grid_title_default)
             HolmStampGrid(
                 model = StampGridModel(
                     title = kind.title,
+                    islandId = callbacks.islandId,
                     targetCount = kind.targetCount.toInt(),
                     currentStreak = kind.currentStreak.toInt(),
                     longestStreak = kind.longestStreak.toInt(),
@@ -1111,11 +1372,15 @@ private fun RenderNode(
                         callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
                     }
                 },
+                onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                    { fn(node.irNodeId, null, kind.title ?: stampFocusFallback) }
+                },
                 modifier = modifier,
             )
         }
 
         is FfiFlatNodeKind.RandomPicker -> {
+            val isChinese = Locale.getDefault().language.startsWith("zh")
             HolmRandomPicker(
                 model = RandomPickerModel(
                     title = kind.title,
@@ -1136,11 +1401,17 @@ private fun RenderNode(
                     }
                 },
                 modifier = modifier,
+                onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                    { fn(node.irNodeId, null, AiEntryPolicy.focusLabel(kind, kind.title, isChinese)) }
+                },
             )
         }
 
         is FfiFlatNodeKind.MediaGallery -> {
+            val isChinese = Locale.getDefault().language.startsWith("zh")
+            val galleryLabel = AiEntryPolicy.focusLabel(kind, null, isChinese)
             HolmMediaGallery(
+                title = galleryLabel,
                 model = MediaGalleryModel(
                     columns = kind.columns.toInt(),
                     items = kind.items.map {
@@ -1165,6 +1436,9 @@ private fun RenderNode(
                     { callbacks.onAction(binding, emptyMap()) }
                 },
                 modifier = modifier,
+                onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                    { fn(node.irNodeId, null, galleryLabel) }
+                },
             )
         }
 
@@ -1208,6 +1482,9 @@ private fun RenderNode(
                         callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
                     }
                 },
+                onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                    { fn(node.irNodeId, null, kind.title ?: "图钉标注板") }
+                },
                 modifier = modifier,
             )
         }
@@ -1243,6 +1520,19 @@ private fun RenderNode(
                     }
                 },
                 modifier = modifier,
+                onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                    {
+                        fn(
+                            node.irNodeId,
+                            null,
+                            AiEntryPolicy.focusLabel(
+                                kind,
+                                kind.title,
+                                Locale.getDefault().language.startsWith("zh"),
+                            ),
+                        )
+                    }
+                },
             )
         }
 
@@ -1264,10 +1554,15 @@ private fun RenderNode(
                             afterAttachmentId = pair.afterAttachmentId,
                             dateLabel = pair.dateLabel,
                             title = pair.title,
+                            beforeText = pair.beforeText,
+                            afterText = pair.afterText,
                         )
                     },
                 ),
                 bitmapLoader = bitmapProvider,
+                onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                    { fn(node.irNodeId, null, kind.title ?: "前后对比") }
+                },
                 modifier = modifier,
             )
         }
@@ -1285,6 +1580,9 @@ private fun RenderNode(
                     unit = kind.unit,
                     tone = kind.tone?.name?.lowercase(),
                 ),
+                onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                    { fn(node.irNodeId, null, kind.label ?: kind.field.orEmpty()) }
+                },
                 onChange = { updated ->
                     kind.stateKey?.let { key ->
                         callbacks.onStateChange(key, FfiHolmValue.Float(updated))
@@ -1300,6 +1598,16 @@ private fun RenderNode(
 
         is FfiFlatNodeKind.LayoutFrame -> {
             val isEn = Locale.getDefault().language != "zh"
+            val frameLabel = AiEntryPolicy.focusLabel(kind, null, !isEn)
+            val frameFocus = callbacks.onFocusNode?.let { fn ->
+                { fn(node.irNodeId, null, frameLabel) }
+            }
+            Column(
+                modifier = modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                // Item 101: entry lives in a top row OUTSIDE tab/carousel/view-lens switching.
+                HolmModuleAiHeaderRow(title = frameLabel, onFocusHeader = frameFocus)
             if (kind.frameKind.equals("view_lens", ignoreCase = true)) {
                 val lensRecords = children.mapIndexed { idx, child ->
                     val label = child.irNodeId.ifBlank { "${idx + 1}" }
@@ -1309,7 +1617,7 @@ private fun RenderNode(
                     lenses = emptyList(),
                     records = lensRecords,
                     isEnglish = isEn,
-                    modifier = modifier,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             } else {
                 HolmLayoutFrame(
@@ -1319,7 +1627,7 @@ private fun RenderNode(
                         FrameTabItem(id = child.irNodeId.ifBlank { "tab_$idx" }, label = child.irNodeId.ifBlank { "${idx + 1}" })
                     },
                     childCount = children.size,
-                    modifier = modifier,
+                    modifier = Modifier.fillMaxWidth(),
                     renderChild = { index, childMod ->
                         RenderNode(
                             nodes = nodes,
@@ -1331,15 +1639,39 @@ private fun RenderNode(
                     },
                 )
             }
+            }
         }
 
         is FfiFlatNodeKind.VisualPlot -> {
             HolmVisualPlot(
                 mark = VisualPlotMark.fromWire(kind.mark),
-                points = kind.points.map { VisualPlotPoint(label = it.xLabel, value = it.y) },
+                points = kind.points.mapIndexed { idx, pt ->
+                    val band = kind.bandRanges.getOrNull(idx)
+                    VisualPlotPoint(
+                        label = pt.xLabel,
+                        value = pt.y,
+                        bandLow = band?.low,
+                        bandHigh = band?.high,
+                    )
+                },
                 title = kind.title,
                 yLabel = kind.yLabel,
                 tone = kind.tone?.name?.lowercase(),
+                referenceLines = kind.referenceLines.map { ref ->
+                    PlotReferenceLineModel(
+                        value = ref.value,
+                        label = ref.label,
+                        tone = ref.tone?.name?.lowercase(),
+                        dashed = ref.dashed,
+                    )
+                },
+                annotations = kind.annotations.map { ann ->
+                    PlotAnnotationModel(
+                        index = ann.index.toInt(),
+                        label = ann.label,
+                        tone = ann.tone.name.lowercase(),
+                    )
+                },
                 crossFilterKey = kind.crossFilterKey,
                 onSelectPoint = kind.onSelect?.let { binding ->
                     { pt, _ ->
@@ -1350,14 +1682,27 @@ private fun RenderNode(
                         callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
                     }
                 },
+                onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                    { fn(node.irNodeId, null, kind.title.orEmpty()) }
+                },
                 modifier = modifier,
             )
         }
 
         is FfiFlatNodeKind.PebbleJar -> {
             val isEn = Locale.getDefault().language != "zh"
+            val pebbles = remember(kind.pebbles) {
+                kind.pebbles.map { p ->
+                    PebbleItemModel(
+                        recordId = p.recordId,
+                        label = p.label,
+                        value = p.radius.coerceAtLeast(1.0),
+                        tone = p.tone.name.lowercase(),
+                    )
+                }
+            }
             HolmPebbleJar(
-                items = emptyList(),
+                items = pebbles,
                 title = kind.title,
                 jarShape = kind.jarShape,
                 overflowCount = kind.overflowCount.toInt(),
@@ -1369,27 +1714,60 @@ private fun RenderNode(
                         callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
                     }
                 },
+                onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                    { fn(node.irNodeId, null, kind.title ?: if (isEn) "Pebble Jar" else "弹珠罐") }
+                },
                 modifier = modifier,
             )
         }
 
         is FfiFlatNodeKind.LivingScene -> {
-            when (kind.sceneKind.lowercase()) {
-                "living_diorama" -> HolmLivingDiorama(
-                    state = DioramaSceneState.fromLocalClock(),
-                    title = kind.title,
-                    caption = kind.caption,
-                    modifier = modifier,
-                )
-                else -> HolmLiveVector(
-                    preset = LiveVectorPresetKind.LIQUID_CUP,
-                    value = 0.0,
-                    maxValue = 100.0,
-                    title = kind.title,
-                    caption = kind.caption,
-                    tone = kind.tone?.name?.lowercase(),
-                    modifier = modifier,
-                )
+            val vf = kind.vectorFrame
+            val ds = kind.dioramaState
+            val isChinese = Locale.getDefault().language.startsWith("zh")
+            val sceneFocus = callbacks.onFocusNode?.let { fn ->
+                { fn(node.irNodeId, null, AiEntryPolicy.focusLabel(kind, kind.title, isChinese)) }
+            }
+            when (AiEntryPolicy.livingSceneRoute(kind.sceneKind, ds != null)) {
+                LivingSceneRoute.LIVING_DIORAMA -> {
+                    val state = if (ds != null) {
+                        DioramaSceneState(
+                            dayPhase = ds.dayPhase.ifBlank { "day" },
+                            weather = ds.weather.ifBlank { "sunny" },
+                            flourishLevel = ds.flourishLevel.toInt().coerceIn(0, 4),
+                            beaconLit = ds.beaconLit,
+                        )
+                    } else {
+                        DioramaSceneState.fromLocalClock()
+                    }
+                    HolmLivingDiorama(
+                        state = state,
+                        title = kind.title,
+                        caption = kind.caption,
+                        onFocusHeader = sceneFocus,
+                        modifier = modifier,
+                    )
+                }
+                LivingSceneRoute.LIVE_VECTOR -> {
+                    val preset = when (vf?.preset) {
+                        uniffi.holm_ffi.FfiLiveVectorPreset.SPROUT_POT -> LiveVectorPresetKind.SPROUT_POT
+                        uniffi.holm_ffi.FfiLiveVectorPreset.BUDGET_ORB -> LiveVectorPresetKind.BUDGET_ORB
+                        uniffi.holm_ffi.FfiLiveVectorPreset.LIQUID_CUP -> LiveVectorPresetKind.LIQUID_CUP
+                        null -> LiveVectorPresetKind.fromWire(kind.sceneKind)
+                    }
+                    val resolvedVal = vf?.value ?: 0.0
+                    val resolvedMax = vf?.maxValue?.takeIf { it > 0.0 } ?: 100.0
+                    HolmLiveVector(
+                        preset = preset,
+                        value = resolvedVal,
+                        maxValue = resolvedMax,
+                        title = kind.title,
+                        caption = kind.caption,
+                        tone = (vf?.tone ?: kind.tone)?.name?.lowercase(),
+                        onFocusHeader = sceneFocus,
+                        modifier = modifier,
+                    )
+                }
             }
         }
 
@@ -1411,6 +1789,9 @@ private fun RenderNode(
                             callbacks.onAction(FfiActionBinding(binding.action, params, binding.confirm), emptyMap())
                         }
                     },
+                    onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                        { fn(node.irNodeId, null, kind.title ?: if (isEn) "Moodboard" else "情绪拼贴板") }
+                    },
                     modifier = modifier,
                 )
                 else -> HolmNativeSketch(
@@ -1420,6 +1801,9 @@ private fun RenderNode(
                     fullImageLoader = callbacks.fullImageLoader,
                     onSaveSketch = kind.onSaveSketch?.let { binding ->
                         { _ -> callbacks.onAction(binding, emptyMap()) }
+                    },
+                    onFocusHeader = callbacks.onFocusNode?.let { fn ->
+                        { fn(node.irNodeId, null, kind.title ?: if (isEn) "Sketch canvas" else "手绘画布") }
                     },
                     modifier = modifier,
                 )
@@ -1462,218 +1846,6 @@ private fun RenderNode(
 }
 
 @Composable
-private fun FormFieldInputRow(
-    spec: FfiFlatNodeKind.FieldInput,
-    value: FfiHolmValue?,
-    error: String?,
-    onValueChange: (FfiHolmValue) -> Unit,
-    provenance: FormFieldProvenance? = null,
-    showShimmer: Boolean = false,
-    estimationNote: String? = null,
-    quickAdjustments: List<SmartFormQuickAdjustment> = emptyList(),
-) {
-    val theme = LocalHolmTheme.current
-    val reduceMotion = rememberHolmReducedMotion()
-    val isChinese = remember { Locale.getDefault().language.startsWith("zh") }
-    var showEstimateDetails by remember(spec.field) { mutableStateOf(false) }
-
-    // 0.6s gentle shimmer for newly extracted fields; zero highlight for MANUAL (silent protection).
-    val shimmerBg by animateColorAsState(
-        targetValue = if (showShimmer) theme.accent.copy(alpha = 0.14f) else Color.Transparent,
-        animationSpec = tween(HolmReducedMotion.durationMillis(600, reduceMotion)),
-        label = "extract_shimmer",
-    )
-    val labelText = if (spec.required) "${spec.label} *" else spec.label
-    val isEstimated = provenance == FormFieldProvenance.ESTIMATED
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(shimmerBg),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        // ONLY "✦ 估算" fields show a lightweight amber micro-badge (Design v3 §1.3 UE-5).
-        if (isEstimated) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = theme.warning.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, theme.warning.copy(alpha = 0.45f)),
-                    modifier = Modifier.clickable { showEstimateDetails = !showEstimateDetails },
-                ) {
-                    Text(
-                        text = if (isChinese) "✦ 估算" else "✦ Est.",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = theme.warning,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
-            }
-        }
-
-        when (spec.fieldType) {
-        FfiFieldType.BOOL -> {
-            val checked = (value as? FfiHolmValue.Bool)?.value ?: false
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(labelText, style = MaterialTheme.typography.bodyLarge)
-                    Switch(
-                        checked = checked,
-                        onCheckedChange = { onValueChange(FfiHolmValue.Bool(it)) },
-                    )
-                }
-                if (!error.isNullOrBlank()) {
-                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
-
-        FfiFieldType.ENUM -> {
-            val options = spec.enumValues.orEmpty()
-            var expanded by remember { mutableStateOf(false) }
-            val current = HolmFormHelpers.valueAsText(value).ifBlank { options.firstOrNull().orEmpty() }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = current,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text(labelText) },
-                        isError = !error.isNullOrBlank(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { expanded = true },
-                        trailingIcon = {
-                            TextButton(onClick = { expanded = true }) {
-                                Text(stringResource(R.string.form_enum_select, spec.label))
-                            }
-                        },
-                    )
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        options.forEach { opt ->
-                            DropdownMenuItem(
-                                text = { Text(opt) },
-                                onClick = {
-                                    expanded = false
-                                    onValueChange(FfiHolmValue.Text(opt))
-                                },
-                            )
-                        }
-                    }
-                }
-                if (!error.isNullOrBlank()) {
-                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
-
-        FfiFieldType.TIMESTAMP -> {
-            val ts = when (value) {
-                is FfiHolmValue.TimestampMs -> value.value
-                is FfiHolmValue.Int -> value.value
-                else -> System.currentTimeMillis()
-            }
-            val formatter = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
-            val display = formatter.format(Date(ts))
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                OutlinedTextField(
-                    value = display,
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text(labelText) },
-                    isError = !error.isNullOrBlank(),
-                    trailingIcon = {
-                        TextButton(onClick = { onValueChange(FfiHolmValue.TimestampMs(System.currentTimeMillis())) }) {
-                            Text(stringResource(R.string.form_date_pick))
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (!error.isNullOrBlank()) {
-                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
-
-        FfiFieldType.NUMBER -> {
-            val text = HolmFormHelpers.valueAsText(value)
-            OutlinedTextField(
-                value = text,
-                onValueChange = { onValueChange(FfiHolmValue.Text(it)) },
-                label = { Text(labelText) },
-                placeholder = spec.placeholder?.let { { Text(it) } },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                isError = !error.isNullOrBlank(),
-                supportingText = error?.let { { Text(it) } },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        else -> {
-            val text = HolmFormHelpers.valueAsText(value)
-            OutlinedTextField(
-                value = text,
-                onValueChange = { onValueChange(FfiHolmValue.Text(it)) },
-                label = { Text(labelText) },
-                placeholder = spec.placeholder?.let { { Text(it) } },
-                singleLine = true,
-                isError = !error.isNullOrBlank(),
-                supportingText = error?.let { { Text(it) } },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        }
-
-        if (isEstimated && showEstimateDetails && (!estimationNote.isNullOrBlank() || quickAdjustments.isNotEmpty())) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(theme.warning.copy(alpha = 0.08f))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (!estimationNote.isNullOrBlank()) {
-                    Text(
-                        text = estimationNote,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = theme.textSecondary,
-                    )
-                }
-                if (quickAdjustments.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        quickAdjustments.forEach { adj ->
-                            FilterChip(
-                                selected = HolmFormHelpers.valueAsText(value) == HolmFormHelpers.valueAsText(adj.value),
-                                onClick = {
-                                    onValueChange(adj.value)
-                                    showEstimateDetails = false
-                                },
-                                label = { Text(adj.label, style = MaterialTheme.typography.labelSmall) },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun ButtonLabelContent(icon: String?, label: String) {
     if (!icon.isNullOrBlank()) {
         Icon(
@@ -1699,4 +1871,16 @@ private fun toneToColor(
     FfiTone.WARNING -> warning
     FfiTone.DANGER -> danger
     else -> neutral
+}
+
+internal fun resolveFieldInputLabelText(
+    spec: uniffi.holm_ffi.FfiFlatNodeKind.FieldInput,
+    showRequiredAsterisk: Boolean = true,
+): String {
+    val labelText = if (spec.required) {
+        if (showRequiredAsterisk) "${spec.label} *" else spec.label
+    } else {
+        spec.label
+    }
+    return labelText
 }

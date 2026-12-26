@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use holm_expr::{
-    eval_row, eval_template, parse_expr, parse_prefixed_expr, EvalClock, Expr, ExprError,
-    RowEvalContext,
+    analyze_expr, analyze_template, eval_row, eval_template, parse_expr, parse_prefixed_expr,
+    EvalClock, Expr, ExprError, RowEvalContext,
 };
 use holm_ir::{
     ActionStep, FieldSpec, FieldType, HapticStyle, HolmValue, IslandIr, PresentationMode, Tone,
@@ -437,27 +437,66 @@ impl<'a> ActionRunner<'a> {
                     for (field_name, expr_str) in data {
                         let raw_val = self
                             .eval_expr(expr_str, &format!("action.insert_record.{field_name}"))?;
+                        if entity_spec.fields.get(field_name).is_some_and(|f| f.system)
+                            && matches!(raw_val, HolmValue::Null)
+                        {
+                            // System fields left null/unset fall through to engine auto-fill.
+                            continue;
+                        }
                         let typed_val = if let Some(field_spec) = entity_spec.fields.get(field_name)
                         {
-                            coerce_and_validate_field(entity, field_name, field_spec, raw_val)?
+                            match coerce_and_validate_field(entity, field_name, field_spec, raw_val)
+                            {
+                                Ok(v) => v,
+                                Err(err) if is_action_field_error(&err) => {
+                                    self.field_errors.insert(
+                                        field_name.clone(),
+                                        friendly_action_field_error(field_name, &err, field_spec),
+                                    );
+                                    continue;
+                                }
+                                Err(err) => return Err(err),
+                            }
                         } else {
                             raw_val
                         };
                         payload.insert(field_name.clone(), holm_to_storage_json(&typed_val)?);
                     }
 
+                    // Auto-fill missing/null `system: true` fields (e.g. order_idx, created_at, updated_at).
+                    crate::system_fields::fill_system_fields_json_for_insert(
+                        self.storage,
+                        self.island_id,
+                        entity,
+                        entity_spec,
+                        &mut payload,
+                        self.clock.now_ms,
+                        &mut BTreeMap::new(),
+                    )?;
+
                     // Backfill schema defaults for fields omitted from `data`, and enforce required fields.
                     for (field_name, field_spec) in &entity_spec.fields {
-                        if !payload.contains_key(field_name) {
+                        if !payload.contains_key(field_name)
+                            && !self.field_errors.contains_key(field_name)
+                        {
                             if let Some(default) = &field_spec.default {
                                 payload.insert(field_name.clone(), holm_to_storage_json(default)?);
                             } else if field_spec.required {
-                                return Err(RuntimeError::MissingRequiredField {
+                                let err = RuntimeError::MissingRequiredField {
                                     entity: entity.clone(),
                                     field: field_name.clone(),
-                                });
+                                };
+                                self.field_errors.insert(
+                                    field_name.clone(),
+                                    friendly_action_field_error(field_name, &err, field_spec),
+                                );
                             }
                         }
+                    }
+
+                    if !self.field_errors.is_empty() {
+                        self.aborted_by_validation = true;
+                        return Ok(());
                     }
 
                     let binding = entity_index_binding(entity_spec);
@@ -494,15 +533,54 @@ impl<'a> ActionRunner<'a> {
 
                     let mut partial = BTreeMap::new();
                     for (field_name, expr_str) in data {
+                        let is_system_field =
+                            entity_spec.fields.get(field_name).is_some_and(|f| f.system);
+                        if is_system_field && expr_references_form(expr_str) {
+                            // Protect engine-managed system fields (e.g. order_idx, created_at)
+                            // from being overwritten by stale form drafts.
+                            continue;
+                        }
                         let raw_val = self
                             .eval_expr(expr_str, &format!("action.update_record.{field_name}"))?;
+                        if is_system_field && matches!(raw_val, HolmValue::Null) {
+                            continue;
+                        }
                         let typed_val = if let Some(field_spec) = entity_spec.fields.get(field_name)
                         {
-                            coerce_and_validate_field(entity, field_name, field_spec, raw_val)?
+                            match coerce_and_validate_field(entity, field_name, field_spec, raw_val)
+                            {
+                                Ok(v) => v,
+                                Err(err) if is_action_field_error(&err) => {
+                                    self.field_errors.insert(
+                                        field_name.clone(),
+                                        friendly_action_field_error(field_name, &err, field_spec),
+                                    );
+                                    continue;
+                                }
+                                Err(err) => return Err(err),
+                            }
                         } else {
                             raw_val
                         };
                         partial.insert(field_name.clone(), holm_to_storage_json(&typed_val)?);
+                    }
+
+                    // Auto-refresh `system: true` `updated_at` timestamp if not explicitly set.
+                    if entity_spec
+                        .fields
+                        .get("updated_at")
+                        .is_some_and(|f| f.system && f.field_type == FieldType::Timestamp)
+                        && !partial.contains_key("updated_at")
+                    {
+                        partial.insert(
+                            "updated_at".to_string(),
+                            serde_json::json!(self.clock.now_ms),
+                        );
+                    }
+
+                    if !self.field_errors.is_empty() {
+                        self.aborted_by_validation = true;
+                        return Ok(());
                     }
 
                     let binding = entity_index_binding(entity_spec);
@@ -908,12 +986,21 @@ impl<'a> ActionRunner<'a> {
         // Validate payload directly using holm-runtime's own field coercion/validation (no holm-validator dependency).
         let mut payload = BTreeMap::new();
         for (field_name, raw_val) in data {
+            if entity_spec
+                .fields
+                .get(&field_name)
+                .is_some_and(|f| f.system)
+                && matches!(raw_val, HolmValue::Null)
+            {
+                continue;
+            }
             let typed_val = if let Some(field_spec) = entity_spec.fields.get(&field_name) {
                 match coerce_and_validate_field(&entity, &field_name, field_spec, raw_val) {
                     Ok(v) => v,
                     Err(err) => {
+                        let friendly = friendly_action_field_error(&field_name, &err, field_spec);
                         let msg = format!(
-                            "目标小岛「{}」字段校验失败：{err}（本岛操作已保存）",
+                            "目标小岛「{}」字段校验失败：{friendly}（本岛操作已保存）",
                             target_ir.meta.name
                         );
                         push_warn(
@@ -948,6 +1035,30 @@ impl<'a> ActionRunner<'a> {
                     return;
                 }
             }
+        }
+
+        // Auto-fill target entity's `system: true` fields before required-field check.
+        if let Err(err) = crate::system_fields::fill_system_fields_json_for_insert(
+            self.storage,
+            &target_island_id,
+            &entity,
+            entity_spec,
+            &mut payload,
+            self.clock.now_ms,
+            &mut BTreeMap::new(),
+        ) {
+            let msg = format!(
+                "目标小岛「{}」系统字段填充失败：{err}（本岛操作已保存）",
+                target_ir.meta.name
+            );
+            push_warn(
+                self,
+                CrossIslandStepStatus::TargetExecutionFailed {
+                    message: msg.clone(),
+                },
+                if self.dry_run { None } else { Some(msg) },
+            );
+            return;
         }
 
         // Backfill defaults for omitted fields and verify required fields without defaults.
@@ -1282,6 +1393,94 @@ impl<'a> ActionRunner<'a> {
     }
 }
 
+fn is_action_field_error(err: &RuntimeError) -> bool {
+    matches!(
+        err,
+        RuntimeError::FieldTypeMismatch { .. }
+            | RuntimeError::ConstraintViolation { .. }
+            | RuntimeError::MissingRequiredField { .. }
+    )
+}
+
+fn friendly_action_field_error(field_name: &str, err: &RuntimeError, spec: &FieldSpec) -> String {
+    let is_amount = field_name.eq_ignore_ascii_case("amount");
+    match err {
+        RuntimeError::MissingRequiredField { .. } => {
+            if spec.field_type == FieldType::Number {
+                if is_amount {
+                    "请输入有效数字金额，例如 28.5".to_string()
+                } else {
+                    "请输入有效数字".to_string()
+                }
+            } else {
+                "请填写这项必填内容".to_string()
+            }
+        }
+        RuntimeError::FieldTypeMismatch { expected, .. } => match *expected {
+            "number" => {
+                if is_amount {
+                    "请输入有效数字金额，例如 28.5".to_string()
+                } else {
+                    "请输入有效数字".to_string()
+                }
+            }
+            "timestamp" => "请输入有效日期时间".to_string(),
+            "bool" => "请选择是或否".to_string(),
+            "enum" => "请选择列表中的有效选项".to_string(),
+            _ => "输入格式不正确".to_string(),
+        },
+        RuntimeError::ConstraintViolation { code, message, .. } => match *code {
+            "below_min" => {
+                if is_amount && spec.min.is_some_and(|m| m > 0.0) {
+                    "金额必须大于 0".to_string()
+                } else if let Some(min) = spec.min {
+                    format!("数值不能小于 {min}")
+                } else {
+                    message.clone()
+                }
+            }
+            "above_max" => {
+                if let Some(max) = spec.max {
+                    format!("数值不能超过 {max}")
+                } else {
+                    message.clone()
+                }
+            }
+            "non_finite_float" => {
+                if is_amount {
+                    "请输入有效数字金额，例如 28.5".to_string()
+                } else {
+                    "请输入有效数字".to_string()
+                }
+            }
+            "enum_mismatch" => "请选择列表中的有效选项".to_string(),
+            _ => message.clone(),
+        },
+        other => other.to_string(),
+    }
+}
+
+fn expr_references_form(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.contains("{{") {
+        if let Ok(analysis) = analyze_template(trimmed, holm_expr::EvalLevel::Row) {
+            return !analysis.form_keys.is_empty();
+        }
+        return trimmed.contains("form.");
+    }
+    let parsed = if trimmed.starts_with("expr(") {
+        parse_prefixed_expr(trimmed).ok().flatten()
+    } else {
+        parse_expr(trimmed).ok()
+    };
+    if let Some(ast) = parsed {
+        if let Ok(analysis) = analyze_expr(&ast, holm_expr::EvalLevel::Row) {
+            return !analysis.form_keys.is_empty();
+        }
+    }
+    trimmed.contains("form.")
+}
+
 /// Coerces string-encoded numbers/timestamps/booleans in `form_draft` to match known entity `FieldSpec` types.
 fn coerce_form_draft_for_ir(
     ir: &IslandIr,
@@ -1360,6 +1559,7 @@ mod cross_island_tests {
                     toolbar: Vec::new(),
                     children: Vec::new(),
                     archetype: None,
+                    layout_explicit: false,
                 },
                 cross_filter: None,
                 node_style: None,
@@ -1380,8 +1580,10 @@ mod cross_island_tests {
                 max: None,
                 enum_values: None,
                 default: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -1393,8 +1595,10 @@ mod cross_island_tests {
                 max: Some(10000.0),
                 enum_values: None,
                 default: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         if require_category {
@@ -1407,8 +1611,10 @@ mod cross_island_tests {
                     max: None,
                     enum_values: None,
                     default: None,
+                    enum_labels: None,
                     index_slot: None,
                     deprecated_at: None,
+                    system: false,
                 },
             );
         }
@@ -1795,5 +2001,116 @@ mod cross_island_tests {
                 ..
             }
         )));
+    }
+
+    #[test]
+    fn insert_record_maps_invalid_numeric_text_to_field_error_without_mutation() {
+        let storage = HolmStorage::open_in_memory().unwrap();
+        let mut fields = BTreeMap::new();
+        fields.insert(
+            "title".to_string(),
+            FieldSpec {
+                field_type: FieldType::Text,
+                required: true,
+                default: None,
+                enum_values: None,
+                min: None,
+                max: None,
+                enum_labels: None,
+                index_slot: None,
+                deprecated_at: None,
+                system: false,
+            },
+        );
+        fields.insert(
+            "amount".to_string(),
+            FieldSpec {
+                field_type: FieldType::Number,
+                required: true,
+                default: None,
+                enum_values: None,
+                min: Some(0.01),
+                max: None,
+                enum_labels: None,
+                index_slot: None,
+                deprecated_at: None,
+                system: false,
+            },
+        );
+        let mut entities = BTreeMap::new();
+        entities.insert(
+            "transaction".to_string(),
+            EntitySpec {
+                label: Some("账单".to_string()),
+                fields,
+            },
+        );
+        let mut data = BTreeMap::new();
+        data.insert("title".to_string(), "form.title".to_string());
+        data.insert("amount".to_string(), "form.amount".to_string());
+        let mut actions = BTreeMap::new();
+        actions.insert(
+            "create_tx".to_string(),
+            ActionDef {
+                steps: vec![ActionStep::InsertRecord {
+                    entity: "transaction".to_string(),
+                    data,
+                }],
+                confirm: None,
+            },
+        );
+        let ir = IslandIr {
+            ir_version: "1.0".to_string(),
+            meta: IslandMeta {
+                island_id: "daily_ledger".to_string(),
+                name: "极简日常记账".to_string(),
+                description: Some("记账".to_string()),
+                icon: "wallet".to_string(),
+                accent: "emerald".to_string(),
+                capabilities: vec!["local_storage".to_string()],
+                cover_attachment_id: None,
+            },
+            schema: SchemaSpec { entities },
+            state: BTreeMap::new(),
+            queries: BTreeMap::new(),
+            views: empty_page_views(),
+            actions,
+            reminders: Vec::new(),
+            integrations: None,
+            theme: None,
+        };
+        let ir_json = serde_json::to_string(&ir).unwrap();
+        storage
+            .create_island("daily_ledger", "极简日常记账", &ir_json, "init", NOW_MS)
+            .unwrap();
+
+        let mut bad_draft = BTreeMap::new();
+        bad_draft.insert("title".to_string(), HolmValue::Text("午餐".to_string()));
+        bad_draft.insert("amount".to_string(), HolmValue::Text("abc".to_string()));
+        let out = execute_action(
+            &ir,
+            &storage,
+            ActionRequest {
+                island_id: "daily_ledger",
+                action_id: "create_tx",
+                active_view_id: "home",
+                args: BTreeMap::new(),
+                form_draft: bad_draft,
+                view_state: BTreeMap::new(),
+                route_params: BTreeMap::new(),
+                clock: EvalClock::new(NOW_MS, TZ_OFFSET),
+                snapshot_seq: 1,
+                dry_run: false,
+                cross_island_depth: 0,
+            },
+        )
+        .expect("should return structured validation outcome, not fatal error");
+        assert!(!out.succeeded);
+        assert!(!out.mutated);
+        assert!(out.field_errors.contains_key("amount"));
+        assert!(storage
+            .list_records("daily_ledger", "transaction", None)
+            .unwrap()
+            .is_empty());
     }
 }

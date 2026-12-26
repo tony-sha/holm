@@ -9,19 +9,25 @@ use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
 use holm_agent_bridge::{
-    agent_tool_schemas_json as bridge_agent_tool_schemas_json, build_smart_form_prompt_context,
-    dispatch_agent_tool, extract_smart_form_offline,
+    agent_tool_schemas_json as bridge_agent_tool_schemas_json,
+    agent_tool_schemas_json_for_mode as bridge_agent_tool_schemas_json_for_mode,
+    amount_guard::{evaluate_amount_guard, AmountGuardRequest},
+    build_session_entry_context as bridge_build_session_entry_context,
+    build_smart_form_prompt_context, dispatch_agent_tool, extract_smart_form_offline,
     pin_widget::{prepare_pin_mini_widget_checked, MiniWidgetPayload},
-    render_compact_tools_menu, undo_agent_action, validate_and_merge_smart_form_fill,
-    AgentMarkdownConflictPolicy, AgentPendingItem, AgentToolContext, AgentToolProfile,
-    AgentToolSideEffect, AgentUndoEntry, SmartFormFieldSource, SmartFormMode,
-    AGENT_LOOP_SYSTEM_PROMPT,
+    render_compact_tools_menu, render_compact_tools_menu_for_mode, undo_agent_action,
+    validate_and_merge_smart_form_fill, AgentMarkdownConflictPolicy, AgentPendingItem,
+    AgentToolContext, AgentToolProfile, AgentToolSideEffect, AgentUndoEntry, InjectedMemoryRef,
+    SessionEntryContext, SessionEntryMode, SessionEntryRequest, SmartFormFieldSource,
+    SmartFormMode, AGENT_LOOP_SYSTEM_PROMPT,
 };
+use holm_expr::EvalClock;
 use holm_html::{
     export_island_html as html_export_island, export_island_html_from_ir_with_media,
     HtmlExportMode, HtmlExportOptions, HtmlLocale,
 };
 use holm_ir::IslandIr;
+use holm_runtime::build_resolved_arena;
 use holm_runtime::ir_entity_binding;
 use holm_runtime::markdown_interop::{
     export_records_to_markdown_folder, sync_markdown_folder, SyncRecordData,
@@ -29,7 +35,7 @@ use holm_runtime::markdown_interop::{
 use holm_storage::{AgentMessageRow, AgentSessionRow, AgentTodoRow, NewAgentMessage};
 use serde_json::Value;
 
-use crate::{FfiMarkdownConflictPolicy, HolmEngine, HolmFfiError};
+use crate::{FfiMarkdownConflictPolicy, FfiResolvedArena, HolmEngine, HolmFfiError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum FfiAgentToolProfile {
@@ -78,6 +84,8 @@ pub struct FfiAgentToolContext {
     pub locale: String,
     pub run_mutation_count: u32,
     pub platform_uses_file_picker: bool,
+    pub user_turn_text: Option<String>,
+    pub user_turn_has_image: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -87,6 +95,110 @@ pub struct FfiAgentSandboxCommitResult {
     pub schema_rev: i64,
     pub summary: String,
     pub is_create: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiSessionEntryMode {
+    TalkBar,
+    CreateIsland,
+    ShapeIsland,
+    ShapeNode,
+    RecordFocus,
+}
+
+impl From<FfiSessionEntryMode> for SessionEntryMode {
+    fn from(v: FfiSessionEntryMode) -> Self {
+        match v {
+            FfiSessionEntryMode::TalkBar => Self::TalkBar,
+            FfiSessionEntryMode::CreateIsland => Self::CreateIsland,
+            FfiSessionEntryMode::ShapeIsland => Self::ShapeIsland,
+            FfiSessionEntryMode::ShapeNode => Self::ShapeNode,
+            FfiSessionEntryMode::RecordFocus => Self::RecordFocus,
+        }
+    }
+}
+
+impl From<SessionEntryMode> for FfiSessionEntryMode {
+    fn from(v: SessionEntryMode) -> Self {
+        match v {
+            SessionEntryMode::TalkBar => Self::TalkBar,
+            SessionEntryMode::CreateIsland => Self::CreateIsland,
+            SessionEntryMode::ShapeIsland => Self::ShapeIsland,
+            SessionEntryMode::ShapeNode => Self::ShapeNode,
+            SessionEntryMode::RecordFocus => Self::RecordFocus,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiSessionEntryRequest {
+    pub mode: FfiSessionEntryMode,
+    pub active_island_id: Option<String>,
+    pub focused_node_id: Option<String>,
+    pub focused_record_id: Option<String>,
+    pub focused_entity: Option<String>,
+    pub focused_display_label: Option<String>,
+    pub include_memories: bool,
+    pub locale: String,
+    pub now_ms: i64,
+    pub tz_offset_secs: i32,
+}
+
+impl From<FfiSessionEntryRequest> for SessionEntryRequest {
+    fn from(v: FfiSessionEntryRequest) -> Self {
+        Self {
+            mode: v.mode.into(),
+            active_island_id: v.active_island_id,
+            focused_node_id: v.focused_node_id,
+            focused_record_id: v.focused_record_id,
+            focused_entity: v.focused_entity,
+            focused_display_label: v.focused_display_label,
+            include_memories: v.include_memories,
+            locale: v.locale,
+            now_ms: v.now_ms,
+            tz_offset_secs: v.tz_offset_secs,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiInjectedMemoryRef {
+    pub memory_id: String,
+    pub category: String,
+    pub content: String,
+}
+
+impl From<InjectedMemoryRef> for FfiInjectedMemoryRef {
+    fn from(v: InjectedMemoryRef) -> Self {
+        Self {
+            memory_id: v.memory_id,
+            category: v.category,
+            content: v.content,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiSessionEntryContext {
+    pub mode: FfiSessionEntryMode,
+    pub context_envelope: String,
+    pub allowed_tool_names: Vec<String>,
+    pub injected_memories: Vec<FfiInjectedMemoryRef>,
+    pub active_island_name: Option<String>,
+    pub estimated_tokens: u32,
+}
+
+impl From<SessionEntryContext> for FfiSessionEntryContext {
+    fn from(v: SessionEntryContext) -> Self {
+        Self {
+            mode: v.mode.into(),
+            context_envelope: v.context_envelope,
+            allowed_tool_names: v.allowed_tool_names,
+            injected_memories: v.injected_memories.into_iter().map(Into::into).collect(),
+            active_island_name: v.active_island_name,
+            estimated_tokens: v.estimated_tokens,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -367,6 +479,30 @@ pub fn agent_system_prompt() -> String {
     AGENT_LOOP_SYSTEM_PROMPT.to_string()
 }
 
+/// Deterministic G04 amount-clarification guard for the host model loop.
+///
+/// Returns a JSON object `{action, reason, question, language}`. When
+/// `action == "replace"` the host should display `question` as the final reply
+/// instead of the model's menu/non-asking text. The guard never writes.
+#[uniffi::export]
+pub fn agent_amount_clarification_guard(
+    user_text: String,
+    final_text: String,
+    island_id: Option<String>,
+    mode: Option<String>,
+    write_committed: bool,
+) -> String {
+    let decision = evaluate_amount_guard(&AmountGuardRequest {
+        user_text: &user_text,
+        final_text: &final_text,
+        island_id: island_id.as_deref(),
+        mode: mode.as_deref(),
+        write_committed,
+    });
+    serde_json::to_string(&decision)
+        .unwrap_or_else(|_| "{\"action\":\"none\",\"reason\":\"serialize\"}".to_string())
+}
+
 #[uniffi::export]
 pub fn agent_tool_schemas_json(profile: FfiAgentToolProfile) -> String {
     bridge_agent_tool_schemas_json(profile.into())
@@ -377,8 +513,110 @@ pub fn agent_compact_tools_menu(profile: FfiAgentToolProfile) -> String {
     render_compact_tools_menu(profile.into())
 }
 
+/// Returns the compact OpenAI-style function tool schema JSON narrowed to `mode`.
+#[uniffi::export]
+pub fn agent_tool_schemas_json_for_mode(
+    profile: FfiAgentToolProfile,
+    mode: FfiSessionEntryMode,
+) -> String {
+    bridge_agent_tool_schemas_json_for_mode(profile.into(), mode.into())
+}
+
+/// Returns the compact JSON-protocol tool menu narrowed to `mode`.
+#[uniffi::export]
+pub fn agent_compact_tools_menu_for_mode(
+    profile: FfiAgentToolProfile,
+    mode: FfiSessionEntryMode,
+) -> String {
+    render_compact_tools_menu_for_mode(profile.into(), mode.into())
+}
+
+/// Returns the compact OpenAI-style function tool schema JSON for the optional client-side
+/// `web_search` tool (pure constant, strictly zero-network).
+#[uniffi::export]
+pub fn agent_web_search_tool_schema_json() -> String {
+    holm_agent_bridge::agent_tools::web_search_tool_schema_json()
+}
+
+/// Returns the compact JSON-protocol menu signature for the optional client-side `web_search` tool.
+#[uniffi::export]
+pub fn agent_web_search_compact_sig() -> String {
+    holm_agent_bridge::agent_tools::WEB_SEARCH_COMPACT_SIG.to_string()
+}
+
 #[uniffi::export]
 impl HolmEngine {
+    /// Builds the token-budgeted Turn-1 `SessionEntryContext` envelope + mode-narrowed tool list.
+    pub fn build_session_entry_context(
+        &self,
+        req: FfiSessionEntryRequest,
+    ) -> Result<FfiSessionEntryContext, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        let core_req: SessionEntryRequest = req.into();
+        bridge_build_session_entry_context(&storage, &core_req)
+            .map(Into::into)
+            .map_err(|message| HolmFfiError::Runtime { message })
+    }
+
+    /// Renders a pending agent `SandboxPreview` into a flat `FfiResolvedArena` without committing.
+    pub fn render_agent_sandbox_preview(
+        &self,
+        preview_id: String,
+        now_ms: i64,
+        tz_offset_secs: i32,
+    ) -> Result<FfiResolvedArena, HolmFfiError> {
+        let (island_id_opt, candidate_ir_json) = {
+            let agent_state = self.agent_state.lock().map_err(|_| HolmFfiError::Runtime {
+                message: "agent state lock poisoned".to_string(),
+            })?;
+            let Some(AgentPendingItem::SandboxPreview {
+                island_id,
+                candidate_ir_json,
+                ..
+            }) = agent_state.pending.get(&preview_id)
+            else {
+                return Err(HolmFfiError::NotFound {
+                    message: format!("pending sandbox preview not found: {preview_id}"),
+                });
+            };
+            (island_id.clone(), candidate_ir_json.clone())
+        };
+        let ir: IslandIr =
+            serde_json::from_str(&candidate_ir_json).map_err(|e| HolmFfiError::Runtime {
+                message: format!("invalid candidate IR JSON: {e}"),
+            })?;
+        let view_id = if ir.views.contains_key("home") {
+            "home".to_string()
+        } else {
+            ir.views
+                .keys()
+                .next()
+                .cloned()
+                .ok_or_else(|| HolmFfiError::InvalidInput {
+                    message: "candidate IR has no views to preview".to_string(),
+                })?
+        };
+        let island_id = island_id_opt.unwrap_or_else(|| ir.meta.island_id.clone());
+        let storage = self.lock_storage()?;
+        let view_state = std::collections::BTreeMap::new();
+        let route_params = std::collections::BTreeMap::new();
+        let arena = build_resolved_arena(
+            &ir,
+            &storage,
+            &island_id,
+            &view_id,
+            &view_state,
+            &route_params,
+            EvalClock::new(now_ms, tz_offset_secs),
+            1,
+            None,
+        )
+        .map_err(|e| HolmFfiError::Runtime {
+            message: format!("failed to render sandbox preview arena: {e}"),
+        })?;
+        Ok(arena.into())
+    }
+
     pub fn dispatch_agent_tool(
         &self,
         ctx: FfiAgentToolContext,
@@ -406,6 +644,8 @@ impl HolmEngine {
             locale: ctx.locale,
             run_mutation_count: ctx.run_mutation_count,
             platform_uses_file_picker: ctx.platform_uses_file_picker,
+            user_turn_text: ctx.user_turn_text,
+            user_turn_has_image: ctx.user_turn_has_image,
         };
         let out = dispatch_agent_tool(
             &storage,
@@ -461,6 +701,7 @@ impl HolmEngine {
             candidate_ir_json,
             patch_json: Some(patch_json),
             is_create: false,
+            base_rev_id: None,
         });
         let output_json = serde_json::json!({
             "preview_id": preview_id,
@@ -519,25 +760,48 @@ impl HolmEngine {
         preview_id: String,
         now_ms: i64,
     ) -> Result<FfiAgentSandboxCommitResult, HolmFfiError> {
-        let (island_id_opt, summary, candidate_ir_json, patch_json, is_create) = {
+        let pending_item = {
             let mut agent_state = self.agent_state.lock().map_err(|_| HolmFfiError::Runtime {
                 message: "agent state lock poisoned".to_string(),
             })?;
-            let Some(AgentPendingItem::SandboxPreview {
-                island_id,
-                summary,
-                candidate_ir_json,
-                patch_json,
-                is_create,
-            }) = agent_state.pending.remove(&preview_id)
-            else {
-                return Err(HolmFfiError::NotFound {
-                    message: format!("pending sandbox preview not found: {preview_id}"),
-                });
-            };
-            (island_id, summary, candidate_ir_json, patch_json, is_create)
+            agent_state.pending.remove(&preview_id)
+        };
+        let Some(pending_item) = pending_item else {
+            return Err(HolmFfiError::NotFound {
+                message: format!("pending preview not found: {preview_id}"),
+            });
         };
         let storage = self.lock_storage()?;
+        // Design-v2 metric widget parked by the model-driven
+        // `prepare_pin_mini_widget` tool. Confirmation runs the lifecycle
+        // commit (head revision + Today Space pin row + provenance message)
+        // exactly once; the preview itself wrote nothing.
+        if let AgentPendingItem::PinMiniWidget { spec } = pending_item {
+            let receipt = holm_agent_bridge::pin_lifecycle::commit_pin(&storage, &spec, now_ms)
+                .map_err(|e| HolmFfiError::Runtime {
+                    message: format!("commit pin_mini_widget failed [{}]: {}", e.code, e.message),
+                })?;
+            return Ok(FfiAgentSandboxCommitResult {
+                island_id: receipt.target_island_id,
+                rev_id: receipt.rev_id,
+                schema_rev: receipt.schema_rev,
+                summary: spec.summary,
+                is_create: false,
+            });
+        }
+        let AgentPendingItem::SandboxPreview {
+            island_id: island_id_opt,
+            summary,
+            candidate_ir_json,
+            patch_json,
+            is_create,
+            ..
+        } = pending_item
+        else {
+            return Err(HolmFfiError::NotFound {
+                message: format!("preview {preview_id} is not a committable sandbox preview"),
+            });
+        };
         if is_create {
             let ir: IslandIr =
                 serde_json::from_str(&candidate_ir_json).map_err(|e| HolmFfiError::Runtime {
@@ -732,23 +996,40 @@ impl HolmEngine {
             })?;
             if !outcome.upserts_to_holm.is_empty() {
                 let binding = ir_entity_binding(&ir, &entity);
+                let mut sys_counters = std::collections::BTreeMap::new();
                 for upsert in outcome.upserts_to_holm {
+                    let mut fields = upsert.fields;
                     if let Some(rec_id) = upsert.existing_record_id {
+                        if spec.fields.get("updated_at").is_some_and(|f| {
+                            f.system && f.field_type == holm_ir::FieldType::Timestamp
+                        }) && !fields.contains_key("updated_at")
+                        {
+                            fields.insert("updated_at".to_string(), serde_json::json!(now_ms));
+                        }
                         storage.update_record(
                             &island_id,
                             &entity,
                             &rec_id,
                             head.schema_rev,
-                            upsert.fields,
+                            fields,
                             &binding,
                             now_ms,
                         )?;
                     } else {
+                        holm_runtime::fill_system_fields_json_for_insert(
+                            &storage,
+                            &island_id,
+                            &entity,
+                            spec,
+                            &mut fields,
+                            now_ms,
+                            &mut sys_counters,
+                        )?;
                         storage.insert_record(
                             &island_id,
                             &entity,
                             head.schema_rev,
-                            upsert.fields,
+                            fields,
                             &binding,
                             now_ms,
                         )?;

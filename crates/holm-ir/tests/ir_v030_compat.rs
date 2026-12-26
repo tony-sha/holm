@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 fn load_seed_raw(name: &str) -> String {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let seed_path = manifest_dir.join("../../seeds").join(name);
+    let seed_path = manifest_dir.join("tests/fixtures/ir_v10_freeze").join(name);
     std::fs::read_to_string(&seed_path)
         .unwrap_or_else(|e| panic!("failed to read {}: {e}", seed_path.display()))
 }
@@ -17,9 +17,9 @@ fn load_seed_raw(name: &str) -> String {
 #[test]
 fn all_seeds_deserialize_with_v030_defaults_and_omit_new_keys_on_serialize() {
     for seed in [
-        "caffeine_tracker.json",
-        "daily_ledger.json",
-        "habit_pulse.json",
+        "caffeine_tracker.v05.json",
+        "daily_ledger.v05.json",
+        "habit_pulse.v05.json",
     ] {
         let raw = load_seed_raw(seed);
         let ir: IslandIr =
@@ -105,6 +105,7 @@ fn theme_spec_defaults_and_all_six_styles_roundtrip() {
             divider_style: Default::default(),
             elevation_model: Default::default(),
             progress_style: Default::default(),
+            custom_design: None,
         };
         let json = serde_json::to_string(&spec).expect("serialize theme");
         let parsed: ThemeSpec = serde_json::from_str(&json).expect("deserialize theme");

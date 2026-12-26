@@ -67,6 +67,7 @@ public struct MemoryStatusCapsule: View {
     public let candidates: [OfflineMemoryCandidate]
     public let injectMemoriesForRequest: Bool
     public let lastInjectedCount: Int
+    public let injectedMemoryIds: Set<String>
     public let language: SuggestionLanguage
     public let onToggleInjectForRequest: (Bool) -> Void
     public let onToggleMemoryEnabled: (String, Bool) -> Void
@@ -83,6 +84,7 @@ public struct MemoryStatusCapsule: View {
         candidates: [OfflineMemoryCandidate] = [],
         injectMemoriesForRequest: Bool = true,
         lastInjectedCount: Int = 0,
+        injectedMemoryIds: Set<String> = [],
         language: SuggestionLanguage = .zhHans,
         onToggleInjectForRequest: @escaping (Bool) -> Void = { _ in },
         onToggleMemoryEnabled: @escaping (String, Bool) -> Void = { _, _ in },
@@ -96,6 +98,7 @@ public struct MemoryStatusCapsule: View {
         self.candidates = candidates
         self.injectMemoriesForRequest = injectMemoriesForRequest
         self.lastInjectedCount = lastInjectedCount
+        self.injectedMemoryIds = injectedMemoryIds
         self.language = language
         self.onToggleInjectForRequest = onToggleInjectForRequest
         self.onToggleMemoryEnabled = onToggleMemoryEnabled
@@ -110,7 +113,7 @@ public struct MemoryStatusCapsule: View {
         memories.filter(\.enabled).count
     }
 
-    /// Deterministic single-line summary used by both the capsule label and tests.
+    /// Deterministic single-line summary used by both the capsule label and tests (Design v2 §2.5.1).
     public nonisolated static func formatSummary(
         activeCount: Int,
         injectedCount: Int,
@@ -123,7 +126,7 @@ public struct MemoryStatusCapsule: View {
                 return "记忆 · 本次已关闭"
             }
             if injectedCount > 0 {
-                return "记忆 · \(activeCount) 条生效 · 已引用 \(injectedCount) 条偏好"
+                return "本次参考了你的 \(injectedCount) 条习惯"
             }
             return "记忆 · \(activeCount) 条生效"
         case .en:
@@ -131,7 +134,7 @@ public struct MemoryStatusCapsule: View {
                 return "Memory · Off for this run"
             }
             if injectedCount > 0 {
-                return "Memory · \(activeCount) active · \(injectedCount) used"
+                return "Using \(injectedCount) of your habits"
             }
             return "Memory · \(activeCount) active"
         }
@@ -198,6 +201,7 @@ public struct MemoryStatusCapsule: View {
                 memories: memories,
                 candidates: candidates,
                 injectMemoriesForRequest: injectMemoriesForRequest,
+                injectedMemoryIds: injectedMemoryIds,
                 language: language,
                 onToggleInjectForRequest: onToggleInjectForRequest,
                 onToggleMemoryEnabled: onToggleMemoryEnabled,
@@ -216,6 +220,7 @@ public struct MemoryStatusCapsule: View {
                 memories: memories,
                 candidates: candidates,
                 injectMemoriesForRequest: injectMemoriesForRequest,
+                injectedMemoryIds: injectedMemoryIds,
                 language: language,
                 onToggleInjectForRequest: onToggleInjectForRequest,
                 onToggleMemoryEnabled: onToggleMemoryEnabled,
@@ -244,6 +249,7 @@ public struct MemoryManagementDrawer: View {
     public let memories: [ShaperMemoryItem]
     public let candidates: [OfflineMemoryCandidate]
     public let injectMemoriesForRequest: Bool
+    public let injectedMemoryIds: Set<String>
     public let language: SuggestionLanguage
     public let onToggleInjectForRequest: (Bool) -> Void
     public let onToggleMemoryEnabled: (String, Bool) -> Void
@@ -258,6 +264,7 @@ public struct MemoryManagementDrawer: View {
         memories: [ShaperMemoryItem],
         candidates: [OfflineMemoryCandidate] = [],
         injectMemoriesForRequest: Bool,
+        injectedMemoryIds: Set<String> = [],
         language: SuggestionLanguage = .zhHans,
         onToggleInjectForRequest: @escaping (Bool) -> Void,
         onToggleMemoryEnabled: @escaping (String, Bool) -> Void,
@@ -271,6 +278,7 @@ public struct MemoryManagementDrawer: View {
         self.memories = memories
         self.candidates = candidates
         self.injectMemoriesForRequest = injectMemoriesForRequest
+        self.injectedMemoryIds = injectedMemoryIds
         self.language = language
         self.onToggleInjectForRequest = onToggleInjectForRequest
         self.onToggleMemoryEnabled = onToggleMemoryEnabled
@@ -456,12 +464,22 @@ public struct MemoryManagementDrawer: View {
                             .font(.caption)
                             .foregroundStyle(item.enabled ? .primary : .secondary)
                             .lineLimit(3)
-                        Text(item.category.title(language: language))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(Color.primary.opacity(0.06), in: Capsule())
+                        HStack(spacing: 4) {
+                            Text(item.category.title(language: language))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(Color.primary.opacity(0.06), in: Capsule())
+                            if injectMemoriesForRequest && item.enabled && injectedMemoryIds.contains(item.memoryId) {
+                                Text(language == .en ? "Used this turn" : "本次已参考")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(Color.accentColor)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(Color.accentColor.opacity(0.12), in: Capsule())
+                            }
+                        }
                     }
 
                     Spacer(minLength: DesignTokens.Spacing.xs)
@@ -486,16 +504,23 @@ public struct MemoryManagementDrawer: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                    .accessibilityLabel(language == .en ? "Delete" : "删除")
+                    .accessibilityLabel(language == .en ? "Forget this habit" : "忘掉这条")
                 }
                 .padding(DesignTokens.Spacing.sm)
                 .background(
-                    DesignTokens.cardBackground,
+                    (injectMemoriesForRequest && item.enabled && injectedMemoryIds.contains(item.memoryId))
+                        ? Color.accentColor.opacity(0.06)
+                        : DesignTokens.cardBackground,
                     in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                        .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
+                        .strokeBorder(
+                            (injectMemoriesForRequest && item.enabled && injectedMemoryIds.contains(item.memoryId))
+                                ? Color.accentColor.opacity(0.28)
+                                : DesignTokens.subtleBorder,
+                            lineWidth: 1
+                        )
                 )
             }
         }

@@ -1179,11 +1179,15 @@ public actor PreviewMockEngineClient: HolmEngineClient {
         return String(decoding: data, as: UTF8.self)
     }
 
+    private var deletedIslandTombstones: Set<String> = []
+    private var starterIslandsSeededOnce: Bool = false
+
     public func deleteIsland(islandId: String, nowMs: Int64) async throws {
         guard let idx = islands.firstIndex(where: { $0.islandId == islandId }) else {
             throw HolmEngineError.islandNotFound(islandId)
         }
         islands.remove(at: idx)
+        deletedIslandTombstones.insert(islandId)
         revisionsByIsland.removeValue(forKey: islandId)
         customRecordsByIsland.removeValue(forKey: islandId)
         customIslandBannerByIsland.removeValue(forKey: islandId)
@@ -1356,8 +1360,29 @@ public actor PreviewMockEngineClient: HolmEngineClient {
                 restored.append(seed.islandId)
             }
         }
+        starterIslandsSeededOnce = true
         refreshIslandRecordCounts()
         return restored
+    }
+
+    public func seedMissingStarterIslandsOnce() async throws -> [String] {
+        guard !starterIslandsSeededOnce else { return [] }
+        var installed: [String] = []
+        for seed in initialSeedIslands {
+            if deletedIslandTombstones.contains(seed.islandId) {
+                continue
+            }
+            if !islands.contains(where: { $0.islandId == seed.islandId }) {
+                islands.append(seed)
+                if let revs = initialSeedRevisions[seed.islandId] {
+                    revisionsByIsland[seed.islandId] = revs
+                }
+                installed.append(seed.islandId)
+            }
+        }
+        starterIslandsSeededOnce = true
+        refreshIslandRecordCounts()
+        return installed
     }
 
     // MARK: - v0.3.0 Stateful Mocks (Archipelago / Reminders / Theme / Blueprints)
@@ -1515,6 +1540,43 @@ public actor PreviewMockEngineClient: HolmEngineClient {
         tzOffsetSecs: Int32
     ) async throws -> IslandSummary {
         throw HolmEngineError.coreFailure("预览模式暂不支持克隆外部蓝图")
+    }
+
+    public func renderAgentSandboxPreview(
+        previewId: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> ResolvedArena {
+        if let islandId = shapeSessions[previewId]?.islandId,
+           islands.contains(where: { $0.islandId == islandId }) {
+            return try buildArena(
+                islandId: islandId,
+                viewId: "home",
+                params: [:],
+                viewState: [:],
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs,
+                previewBanner: "沙盒预览"
+            )
+        }
+        if let firstIsland = islands.first {
+            return try buildArena(
+                islandId: firstIsland.islandId,
+                viewId: "home",
+                params: [:],
+                viewState: [:],
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs,
+                previewBanner: "沙盒预览"
+            )
+        }
+        return buildCustomIslandArena(
+            islandId: "preview_sandbox",
+            name: "沙盒预览",
+            records: [],
+            viewId: "home",
+            banner: "沙盒预览"
+        )
     }
 
     public func getIslandTheme(islandId: String) async throws -> HolmThemeSpec {
@@ -3091,6 +3153,84 @@ public actor PreviewMockEngineClient: HolmEngineClient {
             createdAt: existing.createdAt
         )
         return true
+    }
+
+    public func evaluateDueRoutines(
+        nowMs: Int64,
+        tzOffsetSecs: Int32,
+        locale: String
+    ) async throws -> [AgentRoutineRunModel] {
+        let isEnglish = locale.lowercased().hasPrefix("en")
+        var created: [AgentRoutineRunModel] = []
+        for (routineId, routine) in agentRoutines where routine.enabled && routine.cooldownBucket == "once" {
+            guard let data = routine.triggerJson.data(using: .utf8),
+                  let spec = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let dueAtMs = (spec["due_at_ms"] as? NSNumber)?.int64Value,
+                  dueAtMs > 0
+            else {
+                continue
+            }
+            let snoozeCount = max(0, (spec["snooze_count"] as? NSNumber)?.intValue ?? 0)
+            let expectedKey = snoozeCount == 0 ? "once" : "once:s\(snoozeCount)"
+            if routine.lastFiredKey == expectedKey {
+                continue
+            }
+            guard nowMs >= dueAtMs else { continue }
+            let dedupKey = "routine:\(routineId):\(expectedKey)"
+            if agentRoutineRuns.values.contains(where: { $0.dedupKey == dedupKey }) {
+                continue
+            }
+            let kind = (spec["kind"] as? String) ?? ""
+            let decisionTitle = (spec["decision_title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let originalThesis = (spec["original_thesis"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title: String
+            let summary: String
+            if kind == "decision_checkin" {
+                let resolvedTitle = (decisionTitle?.isEmpty == false) ? decisionTitle! : routine.title
+                title = isEnglish ? "Check-in: \(resolvedTitle)" : "回访选择：\(resolvedTitle)"
+                if let thesis = originalThesis, !thesis.isEmpty {
+                    summary = isEnglish
+                        ? "You wrote: \"\(thesis)\". Looking back now, would you still make the same call?"
+                        : "当时你写下：「\(thesis)」。现在回头看，你还会这样选吗？"
+                } else {
+                    summary = isEnglish
+                        ? "Looking back now, would you still make the same call?"
+                        : "现在回头看，你还会这样选吗？"
+                }
+            } else {
+                title = routine.title
+                summary = routine.promptText.isEmpty ? routine.title : routine.promptText
+            }
+            let run = AgentRoutineRunModel(
+                runId: "run_\(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12))",
+                routineId: routineId,
+                islandId: routine.islandId,
+                dedupKey: dedupKey,
+                status: "unread",
+                title: title,
+                summaryMarkdown: summary,
+                widgetJson: nil,
+                engineMode: "offline_template",
+                createdAt: nowMs
+            )
+            agentRoutineRuns[run.runId] = run
+            agentRoutines[routineId] = AgentRoutineModel(
+                routineId: routine.routineId,
+                islandId: routine.islandId,
+                title: routine.title,
+                promptText: routine.promptText,
+                triggerKind: routine.triggerKind,
+                triggerJson: routine.triggerJson,
+                cooldownBucket: routine.cooldownBucket,
+                lastFiredKey: expectedKey,
+                enabled: routine.enabled,
+                readOnly: routine.readOnly,
+                createdAt: routine.createdAt,
+                updatedAt: nowMs
+            )
+            created.append(run)
+        }
+        return created
     }
 
     public func dispatchReadonlyRoutineToolCall(

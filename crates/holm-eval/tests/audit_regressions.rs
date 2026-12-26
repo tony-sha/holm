@@ -406,6 +406,13 @@ fn create_form_must_be_reachable_but_need_not_be_in_home() {
     };
     assert!(run_post_checks(std::slice::from_ref(&check), &context(&seed))[0].passed);
     let mut stranded = seed.clone();
+    if let Some(home) = stranded.views.get_mut("home") {
+        if let Some(chips) = home.find_node_mut("quick_chips") {
+            if let holm_ir::ViewNodeKind::ActionChips { custom_form, .. } = &mut chips.kind {
+                *custom_form = None;
+            }
+        }
+    }
     stranded.actions.values_mut().for_each(|action| {
         action
             .steps

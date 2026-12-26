@@ -60,6 +60,35 @@ pub use theme::*;
 pub use today_space::*;
 pub use types::*;
 
+/// Item114 compatibility projection for AI-generated islands.
+///
+/// Legacy AI IRs store raw field keys as `field_input.label`, render booleans
+/// through templates that print `true`/`false`, and use non-contract
+/// `item_actions` / `args.id` shapes. [`holm_runtime::compat_item114`] rewrites
+/// these into the current contract (schema Chinese labels, localized bool
+/// status, executable row actions with `_id`). The projection is a byte-for-byte
+/// no-op for contract IR and is idempotent.
+///
+/// If projection itself cannot parse the JSON we return the raw text so the
+/// typed parser below emits the canonical parse error with its original
+/// context. Projection only fails on syntactically invalid JSON (it parses into
+/// `serde_json::Value`), so this fallback preserves prior error messages.
+fn project_island_ir_json(raw: &str) -> String {
+    match holm_runtime::compat_item114::project_legacy_ir_json(raw) {
+        Ok(projected) => projected,
+        Err(_) => raw.to_string(),
+    }
+}
+
+/// Projects legacy IR JSON and parses it into the typed [`IslandIr`], preserving
+/// the caller's parse-error prefix (e.g. `invalid head IR JSON`).
+fn parse_island_ir(raw: &str, error_prefix: &str) -> Result<IslandIr, HolmFfiError> {
+    let projected = project_island_ir_json(raw);
+    serde_json::from_str(&projected).map_err(|e| HolmFfiError::Runtime {
+        message: format!("{error_prefix}: {e}"),
+    })
+}
+
 /// Thread-safe, purely synchronous Holm engine exposed across UniFFI to Swift and Kotlin.
 #[derive(uniffi::Object)]
 pub struct HolmEngine {
@@ -119,6 +148,53 @@ impl HolmEngine {
         Ok(ir.meta.island_id)
     }
 
+    /// One-time lossless starter seed migration: installs any missing starter islands
+    /// (skipping islands already present or previously deleted) and persists local-only
+    /// `sync_meta["v1_starter_islands_seeded"] = "1"` (0 `oplog` writes for the marker).
+    pub fn seed_missing_starter_islands_once(
+        &self,
+        seed_jsons: Vec<String>,
+    ) -> Result<Vec<String>, HolmFfiError> {
+        {
+            let storage = self.lock_storage()?;
+            if storage
+                .get_sync_meta(HolmStorage::STARTER_ISLANDS_SEEDED_META_KEY)?
+                .as_deref()
+                == Some("1")
+            {
+                return Ok(Vec::new());
+            }
+        }
+
+        let now_ms = current_unix_ms();
+        let mut parsed: Vec<(String, String, String)> = Vec::with_capacity(seed_jsons.len());
+        for seed_json in seed_jsons {
+            let ir: IslandIr =
+                serde_json::from_str(&seed_json).map_err(|e| HolmFfiError::InvalidInput {
+                    message: format!("invalid seed IR JSON: {e}"),
+                })?;
+            let report = validate_candidate(None, &ir, None, now_ms, 0);
+            if !report.is_valid() {
+                return Err(HolmFfiError::ValidationFailed {
+                    message: format_diagnostics(&report.errors),
+                });
+            }
+            parsed.push((ir.meta.island_id, ir.meta.name, seed_json));
+        }
+
+        let refs: Vec<(&str, &str, &str, &str)> = parsed
+            .iter()
+            .map(|(id, name, json)| (id.as_str(), name.as_str(), json.as_str(), "安装内置小岛"))
+            .collect();
+        let storage = self.lock_storage()?;
+        let installed = storage.seed_missing_starter_islands_once(
+            HolmStorage::STARTER_ISLANDS_SEEDED_META_KEY,
+            &refs,
+            now_ms,
+        )?;
+        Ok(installed)
+    }
+
     /// Lists all active islands with metadata from their current head revisions.
     pub fn list_islands(&self) -> Result<Vec<FfiIslandSummary>, HolmFfiError> {
         let storage = self.lock_storage()?;
@@ -128,10 +204,10 @@ impl HolmEngine {
 
         for row in rows {
             let head = storage.get_head_revision(&row.island_id)?;
-            let ir: IslandIr =
-                serde_json::from_str(&head.ir_json).map_err(|e| HolmFfiError::Runtime {
-                    message: format!("failed to parse head IR for '{}': {e}", row.island_id),
-                })?;
+            let ir: IslandIr = parse_island_ir(
+                &head.ir_json,
+                &format!("failed to parse head IR for '{}'", row.island_id),
+            )?;
 
             let record_count = record_counts.get(&row.island_id).copied().unwrap_or(0);
             summaries.push(FfiIslandSummary {
@@ -165,10 +241,7 @@ impl HolmEngine {
     ) -> Result<FfiIslandSnapshot, HolmFfiError> {
         let storage = self.lock_storage()?;
         let head = storage.get_head_revision(&island_id)?;
-        let ir: IslandIr =
-            serde_json::from_str(&head.ir_json).map_err(|e| HolmFfiError::Runtime {
-                message: format!("invalid head IR JSON: {e}"),
-            })?;
+        let ir = parse_island_ir(&head.ir_json, "invalid head IR JSON")?;
 
         let state_map = ffi_map_to_holm_btree(view_state);
         let params_map = ffi_map_to_holm_btree(route_params);
@@ -207,10 +280,7 @@ impl HolmEngine {
     ) -> Result<FfiMenuBarSnapshot, HolmFfiError> {
         let storage = self.lock_storage()?;
         let head = storage.get_head_revision(&island_id)?;
-        let ir: IslandIr =
-            serde_json::from_str(&head.ir_json).map_err(|e| HolmFfiError::Runtime {
-                message: format!("invalid head IR JSON: {e}"),
-            })?;
+        let ir = parse_island_ir(&head.ir_json, "invalid head IR JSON")?;
 
         let state_map = ffi_map_to_holm_btree(view_state);
         let snapshot = extract_menubar_snapshot(
@@ -228,10 +298,7 @@ impl HolmEngine {
     pub fn execute_action(&self, req: FfiActionRequest) -> Result<FfiActionOutcome, HolmFfiError> {
         let storage = self.lock_storage()?;
         let head = storage.get_head_revision(&req.island_id)?;
-        let ir: IslandIr =
-            serde_json::from_str(&head.ir_json).map_err(|e| HolmFfiError::Runtime {
-                message: format!("invalid head IR JSON: {e}"),
-            })?;
+        let ir = parse_island_ir(&head.ir_json, "invalid head IR JSON")?;
 
         let args = ffi_map_to_holm_btree(req.args);
         let form_draft = ffi_map_to_holm_btree(req.form_draft);
@@ -267,10 +334,7 @@ impl HolmEngine {
     ) -> Result<Option<FfiConfirmSpec>, HolmFfiError> {
         let storage = self.lock_storage()?;
         let head = storage.get_head_revision(&island_id)?;
-        let ir: IslandIr =
-            serde_json::from_str(&head.ir_json).map_err(|e| HolmFfiError::Runtime {
-                message: format!("invalid head IR JSON: {e}"),
-            })?;
+        let ir = parse_island_ir(&head.ir_json, "invalid head IR JSON")?;
         let action = ir
             .actions
             .get(&action_id)
@@ -386,9 +450,7 @@ impl HolmEngine {
         }
 
         let target_ir: IslandIr =
-            serde_json::from_str(&target_rev.ir_json).map_err(|e| HolmFfiError::Runtime {
-                message: format!("invalid target revision IR JSON: {e}"),
-            })?;
+            parse_island_ir(&target_rev.ir_json, "invalid target revision IR JSON")?;
 
         let report = validate_rollback(&target_ir, &storage, now_ms, tz_offset_secs);
         if !report.is_valid() {
@@ -420,6 +482,28 @@ impl HolmEngine {
         let storage = self.lock_storage()?;
         storage.reorder_islands(&ordered_island_ids)?;
         Ok(())
+    }
+
+    /// Atomically persists a full-set record order into `sort_field` (1.0, 2.0, ..., N.0)
+    /// for a sortable entity list (Item 99 A3).
+    pub fn reorder_records(
+        &self,
+        island_id: String,
+        entity: String,
+        sort_field: String,
+        ordered_record_ids: Vec<String>,
+        now_ms: i64,
+    ) -> Result<FfiActionOutcome, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        let outcome = holm_runtime::reorder_records(
+            &storage,
+            &island_id,
+            &entity,
+            &sort_field,
+            &ordered_record_ids,
+            now_ms,
+        )?;
+        Ok(outcome.into())
     }
 
     /// Soft-deletes a single exact record identified by `(island_id, entity_id, record_id)`,

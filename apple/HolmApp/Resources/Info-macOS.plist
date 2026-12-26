@@ -53,9 +53,9 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Holm connects to local-network model servers (e.g. Ollama, LM Studio) that you configure.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Holm uses the microphone only for on-device voice input to capture notes and ask questions without uploading audio.</string>
+	<string>Holm uses the microphone only when you tap the voice-input button to capture notes and ask questions. Depending on your voice settings, recorded audio is sent only to your configured AI endpoint for transcription or processed on your device.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Holm transcribes your voice on-device so your speech never leaves your device.</string>
+	<string>Holm uses Apple on-device speech recognition only when you tap the voice-input button with on-device dictation enabled.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

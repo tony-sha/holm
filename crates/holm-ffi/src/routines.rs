@@ -156,6 +156,25 @@ impl HolmEngine {
         Ok(storage.update_agent_routine_run_status(&run_id, &status)?)
     }
 
+    /// Evaluates due local-only one-shot routines (such as Decision Journal check-ins),
+    /// idempotently inserting inbox cards and updating `last_fired_key`.
+    pub fn evaluate_due_routines(
+        &self,
+        now_ms: i64,
+        tz_offset_secs: i32,
+        locale: String,
+    ) -> Result<Vec<FfiAgentRoutineRun>, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        let rows = holm_agent_bridge::routines::evaluate_due_routines(
+            &storage,
+            now_ms,
+            tz_offset_secs,
+            &locale,
+        )
+        .map_err(|message| HolmFfiError::Runtime { message })?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
     /// Dispatches a tool call through the hard-isolated read-only routine dispatcher.
     pub fn dispatch_readonly_routine_tool_call(
         &self,
@@ -184,6 +203,8 @@ impl HolmEngine {
             locale: ctx.locale,
             run_mutation_count: ctx.run_mutation_count,
             platform_uses_file_picker: ctx.platform_uses_file_picker,
+            user_turn_text: ctx.user_turn_text,
+            user_turn_has_image: ctx.user_turn_has_image,
         };
         let out = dispatch_readonly_routine_tool(
             &storage,

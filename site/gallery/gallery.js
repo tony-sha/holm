@@ -1,6 +1,7 @@
 (() => {
   const filters = document.querySelector(".gallery-filters");
   const cards = Array.from(document.querySelectorAll(".tpl-card"));
+  const sections = Array.from(document.querySelectorAll(".gallery-tier-section"));
   if (filters) {
     filters.hidden = false;
     filters.addEventListener("click", (event) => {
@@ -12,6 +13,10 @@
       });
       cards.forEach((card) => {
         card.hidden = target !== "all" && card.dataset.style !== target;
+      });
+      sections.forEach((section) => {
+        const hasVisible = Array.from(section.querySelectorAll(".tpl-card")).some((card) => !card.hidden);
+        section.hidden = !hasVisible;
       });
     });
   }

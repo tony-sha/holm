@@ -10,6 +10,12 @@ actor SpyEngineClient: HolmEngineClient {
     private(set) var snapshotRequests: [(viewId: String, params: [String: HolmValue], state: [String: HolmValue])] = []
     private var nextSeq: UInt64 = 1
     private var delayedQueries: [String: Duration] = [:]
+    /// Item118 N1: deterministic failure injection for reload-failure tests.
+    var loadSnapshotError: Error?
+
+    func setLoadSnapshotErrorForTest(_ error: Error?) {
+        loadSnapshotError = error
+    }
 
     func setDelay(_ duration: Duration, forQuery query: String) {
         delayedQueries[query] = duration
@@ -39,6 +45,7 @@ actor SpyEngineClient: HolmEngineClient {
         nowMs: Int64,
         tzOffsetSecs: Int32
     ) async throws -> ResolvedArena {
+        if let loadSnapshotError { throw loadSnapshotError }
         snapshotRequests.append((viewId, params, viewState))
         let query = viewState["search"]?.stringValue
         if let q = query {
@@ -121,6 +128,15 @@ actor SpyEngineClient: HolmEngineClient {
             return ActionOutcome(
                 arena: Self.makeArena(seq: seq, title: "after_delete"),
                 toast: ToastMessage(message: "Deleted", tone: .neutral),
+                mutated: true,
+                hadDelete: true
+            )
+        }
+        if actionId == "delete_decision" {
+            // Mirrors seeds/decision_journal.json `delete_decision` success feedback.
+            return ActionOutcome(
+                arena: Self.makeArena(seq: seq, title: "after_delete_decision"),
+                toast: ToastMessage(message: "已删除记录", tone: .neutral),
                 mutated: true,
                 hadDelete: true
             )
@@ -311,6 +327,92 @@ struct IslandStoreTests {
         #expect(executed.count == 1)
         #expect(executed.first?.actionId == "delete_record")
         #expect(executed.first?.args["record_id"] == .text("rec_42"))
+    }
+
+    @Test("Item113 E-DELETE-01: confirm survives dismiss-binding cancel via captured pending")
+    @MainActor
+    func testItem113ConfirmUsesCapturedPendingAfterDismissCancel() async {
+        let spy = SpyEngineClient()
+        let service = HolmEngineService(client: spy)
+        let store = IslandStore(engine: service)
+        await store.loadIslands()
+
+        // The edit sheet's delete button resolves `{{params.record_id}}` to the concrete id
+        // and stages the declarative confirm on the sheet's source view.
+        let invocation = ActionInvocation(
+            actionId: "delete_decision",
+            args: ["record_id": .text("rec_item113")],
+            confirm: ConfirmSpec(
+                title: "删除这条选择记录？",
+                message: "删除后四象限与时间轴将同步更新。",
+                confirmLabel: "删除",
+                cancelLabel: "保留",
+                isDestructive: true
+            )
+        )
+        await store.triggerAction(
+            invocation,
+            overrideViewId: "edit_decision",
+            overrideParams: ["record_id": .text("rec_item113")]
+        )
+        let captured = store.pendingConfirmation
+        #expect(captured != nil)
+        #expect(captured?.sourceViewId == "edit_decision")
+        #expect(await spy.executedActions.isEmpty)
+
+        // Tapping the confirm button makes SwiftUI dismiss the dialog. The custom isPresented
+        // binding's set(false) forwards to cancelPendingAction() and nils the staged slot BEFORE
+        // the button's deferred Task runs.
+        store.cancelPendingAction()
+        #expect(store.pendingConfirmation == nil)
+
+        // The legacy re-read path is therefore a silent no-op after dismissal (the QA symptom).
+        await store.confirmPendingAction()
+        #expect(await spy.executedActions.isEmpty)
+
+        // The fixed view captures the `presenting` value and confirms THAT explicitly, so the
+        // delete still runs exactly once with the correct record_id and shows feedback.
+        await store.confirmPendingAction(captured!)
+        let executed = await spy.executedActions
+        #expect(executed.count == 1)
+        #expect(executed.first?.actionId == "delete_decision")
+        #expect(executed.first?.args["record_id"] == .text("rec_item113"))
+        #expect(executed.first?.params["record_id"] == .text("rec_item113"))
+        #expect(store.activeToast?.message == "已删除记录")
+        #expect(store.pendingConfirmation == nil)
+
+        // A duplicate confirm for the same captured request must not double-execute.
+        await store.confirmPendingAction(captured!)
+        #expect(await spy.executedActions.count == 1)
+    }
+
+    @Test("Item113 E-DELETE-01: cancel preserves the staged delete and never executes")
+    @MainActor
+    func testItem113CancelPreservesRecord() async {
+        let spy = SpyEngineClient()
+        let service = HolmEngineService(client: spy)
+        let store = IslandStore(engine: service)
+        await store.loadIslands()
+
+        let invocation = ActionInvocation(
+            actionId: "delete_decision",
+            args: ["record_id": .text("rec_keep")],
+            confirm: ConfirmSpec(
+                title: "删除这条选择记录？",
+                message: "删除后四象限与时间轴将同步更新。",
+                confirmLabel: "删除",
+                cancelLabel: "保留",
+                isDestructive: true
+            )
+        )
+        await store.triggerAction(invocation, overrideViewId: "edit_decision")
+        #expect(store.pendingConfirmation != nil)
+
+        // "保留" / background dismissal cancels: no execution, no toast.
+        store.cancelPendingAction()
+        #expect(store.pendingConfirmation == nil)
+        #expect(await spy.executedActions.isEmpty)
+        #expect(store.activeToast == nil)
     }
 
     @Test("Pre-allocated requestSeq prevents slow earlier response from overwriting faster newer snapshot (P0-4)")

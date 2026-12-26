@@ -186,6 +186,16 @@ struct LocalizationTests {
         }
         #expect(SeedLocalizationOverlay.localizedEnumDisplayValue("expense", islandId: "daily_ledger", language: .en) == "Expense")
         #expect(SeedLocalizationOverlay.localizedEnumDisplayValue("income", islandId: "daily_ledger", language: .en) == "Income")
+        // N4: canonical English kind tokens must localize to Chinese 支出/收入,
+        // never leak `expense`/`income` in the picker or row badge.
+        #expect(SeedLocalizationOverlay.localizedEnumDisplayValue("expense", islandId: "daily_ledger", language: .zhHans) == "支出")
+        #expect(SeedLocalizationOverlay.localizedEnumDisplayValue("income", islandId: "daily_ledger", language: .zhHans) == "收入")
+        // Unknown kind tokens still pass through unchanged.
+        #expect(SeedLocalizationOverlay.localizedEnumDisplayValue("transfer", islandId: "daily_ledger", language: .zhHans) == "transfer")
+        // Item 129 / R4-F03: non-built-in (AI-created) islands now show the generic zh enum label in zh-Hans
+        // (display only); English keeps the canonical token.
+        #expect(SeedLocalizationOverlay.localizedEnumDisplayValue("expense", islandId: "reading_notes", language: .zhHans) == "支出")
+        #expect(SeedLocalizationOverlay.localizedEnumDisplayValue("expense", islandId: "reading_notes", language: .en) == "expense")
 
         // Caffeine templates
         #expect(SeedLocalizationOverlay.mapText("建议上限 400 mg · 2 杯", islandId: "caffeine_tracker", language: .en) == "Limit 400 mg · 2 cups")

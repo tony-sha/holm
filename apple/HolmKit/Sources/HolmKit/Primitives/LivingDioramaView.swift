@@ -81,6 +81,10 @@ public struct LivingDioramaView: View {
     public let title: String?
     public let caption: String?
     public let accentColor: Color
+    /// Item 101: exact IR node id for the module-header AI entry.
+    public let irNodeId: String?
+    /// Item 101: render context carrying the AI handler / gates.
+    public let renderContext: RenderContext?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -88,32 +92,66 @@ public struct LivingDioramaView: View {
         state: LivingDioramaState,
         title: String? = nil,
         caption: String? = nil,
-        accentColor: Color = .accentColor
+        accentColor: Color = .accentColor,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil
     ) {
         self.state = state
         self.title = title
         self.caption = caption
         self.accentColor = accentColor
+        self.irNodeId = irNodeId
+        self.renderContext = renderContext
     }
 
-    public init(props: LivingSceneProps, state: LivingDioramaState, accentColor: Color = .accentColor) {
-        self.init(state: state, title: props.title, caption: props.caption, accentColor: accentColor)
+    public init(
+        props: LivingSceneProps,
+        state: LivingDioramaState,
+        accentColor: Color = .accentColor,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil
+    ) {
+        self.init(
+            state: state,
+            title: props.title,
+            caption: props.caption,
+            accentColor: accentColor,
+            irNodeId: irNodeId,
+            renderContext: renderContext
+        )
     }
 
     public var body: some View {
+        let hasTitle = title.map { !$0.isEmpty } ?? false
+        let headerEntryActive = HolmAiModuleHeaderGate.showsInlineButton(renderContext)
+            || HolmAiModuleHeaderGate.showsHoverCapsule(renderContext)
         VStack(alignment: .leading, spacing: 8) {
-            if let title, !title.isEmpty {
+            if hasTitle || headerEntryActive {
                 HStack {
-                    Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
+                    if hasTitle, let title {
+                        Text(title)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .holmAiHeaderLeadingCluster()
+                    }
                     Spacer()
-                    Text(phaseBadgeText)
-                        .font(.caption2.weight(.medium))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(Color.secondary.opacity(0.14)))
+                    HStack(alignment: .center, spacing: 8) {
+                        if let irNodeId, let renderContext {
+                            HolmAiModuleInlineButton(irNodeId: irNodeId, context: renderContext)
+                        }
+                        Text(phaseBadgeText)
+                            .font(.caption2.weight(.medium))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(Color.secondary.opacity(0.14)))
+                    }
+                    .holmAiHeaderTrailingCluster()
                 }
+                .holmAiModifiableHeaderOnly(
+                    irNodeId: irNodeId,
+                    context: renderContext,
+                    showsHoverCapsule: HolmAiModuleHeaderGate.showsHoverCapsule(renderContext)
+                )
             }
 
             Color.clear
@@ -131,7 +169,16 @@ public struct LivingDioramaView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(title ?? (HolmKitL10n.isEnglish() ? "Living island diorama" : "微缩生态小岛"))
-                .accessibilityValue(phaseBadgeText)
+                .accessibilityValue(Self.accessibilityValue(state: state, isEnglish: HolmKitL10n.isEnglish()))
+                .accessibilityHint(
+                    reduceMotion
+                        ? (HolmKitL10n.isEnglish()
+                            ? "Reflects time of day, weather, and growth level in still mode"
+                            : "以静止画面反映当前昼夜、天气与岛屿生态状态")
+                        : (HolmKitL10n.isEnglish()
+                            ? "Reflects local time of day, weather ambience, and growth progress"
+                            : "随当地昼夜、天气氛围与记录成长实时变化")
+                )
 
             if let caption, !caption.isEmpty {
                 Text(caption)
@@ -140,6 +187,28 @@ public struct LivingDioramaView: View {
                     .lineLimit(2)
             }
         }
+    }
+
+    public static func accessibilityValue(state: LivingDioramaState, isEnglish: Bool) -> String {
+        let phase: String = switch state.dayPhase {
+        case .dawn: isEnglish ? "Dawn" : "晨曦"
+        case .day: isEnglish ? "Day" : "白昼"
+        case .dusk: isEnglish ? "Dusk" : "暮色"
+        case .night: isEnglish ? "Night" : "静夜"
+        }
+        let weather: String = switch state.weather {
+        case .sunny: isEnglish ? "Clear" : "晴朗"
+        case .cloudy: isEnglish ? "Cloudy" : "多云"
+        case .rainy: isEnglish ? "Rainy" : "细雨"
+        case .breezy: isEnglish ? "Breezy" : "微风"
+        }
+        let beaconText = state.beaconLit
+            ? (isEnglish ? ", lighthouse lit" : "，灯塔已点亮")
+            : ""
+        if isEnglish {
+            return "\(phase), \(weather), vegetation level \(state.flourishLevel) of 4\(beaconText)"
+        }
+        return "\(phase)，\(weather)，生态繁茂度 \(state.flourishLevel)/4\(beaconText)"
     }
 
     private var phaseBadgeText: String {

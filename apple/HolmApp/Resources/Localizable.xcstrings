@@ -1,6 +1,150 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "agent.preview.apply": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用"
+          }
+        }
+      },
+      "comment": "Apply agent sandbox preview button"
+    },
+    "agent.preview.discard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放弃"
+          }
+        }
+      },
+      "comment": "Discard agent sandbox preview button"
+    },
+    "agent.preview.record_count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keeps %lld existing records"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留 %lld 条现有记录"
+          }
+        }
+      },
+      "comment": "Agent sandbox preview preserved record count"
+    },
+    "agent.preview.rendering": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rendering preview…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在渲染预览…"
+          }
+        }
+      },
+      "comment": "Agent sandbox preview rendering state"
+    },
+    "agent.record.fallback_label": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "记录"
+          }
+        }
+      },
+      "comment": "Fallback label for a focused record"
+    },
+    "agent.record.no_edit_form": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opened the island; this record has no edit form."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已回到小岛，该记录没有可用的编辑表单。"
+          }
+        }
+      },
+      "comment": "Toast when a record has no edit form"
+    },
+    "agent.record_assist": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI assist"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 协助"
+          }
+        }
+      },
+      "comment": "Edit form button to start record-focused AI assistance"
+    },
+    "agent.record_assist_hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask AI about this record"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "让 AI 处理这条记录"
+          }
+        }
+      },
+      "comment": "Accessibility hint for record AI assist button"
+    },
     "batch.ai_extract": {
       "extractionState": "manual",
       "localizations": {
@@ -205,13 +349,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Models & Providers"
+            "value": "AI Settings"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "模型与渠道"
+            "value": "AI 设置"
           }
         }
       },
@@ -925,13 +1069,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Models & Providers"
+            "value": "AI Settings"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "模型与渠道中心"
+            "value": "AI 设置"
           }
         }
       },
@@ -943,13 +1087,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Models & Providers hub"
+            "value": "Open AI Settings"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打开模型与渠道中心"
+            "value": "打开 AI 设置"
           }
         }
       },
@@ -1312,13 +1456,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ask Shaper to create a custom island, or restore the 3 built-in starter islands."
+            "value": "Ask Shaper to create a custom island, or restore the built-in starter islands."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "让 Shaper 为你新建一座专属小岛，或一键恢复 3 座内置小岛。"
+            "value": "让 Shaper 为你新建一座专属小岛，或一键恢复内置小岛。"
           }
         }
       }
@@ -1329,13 +1473,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restore 3 Built-in Islands"
+            "value": "Restore Built-in Islands"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "恢复 3 座内置小岛"
+            "value": "恢复内置小岛"
           }
         }
       }
@@ -1740,13 +1884,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Models & Providers"
+            "value": "AI Settings"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "模型与渠道"
+            "value": "AI 设置"
           }
         }
       },
@@ -2074,13 +2218,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Models & Providers hub"
+            "value": "Open AI Settings"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打开模型与渠道中心"
+            "value": "打开 AI 设置"
           }
         }
       },
@@ -2092,13 +2236,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Models & Providers"
+            "value": "AI Settings"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "模型与渠道"
+            "value": "AI 设置"
           }
         }
       },
@@ -2110,13 +2254,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Models & Providers"
+            "value": "AI Settings"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "模型与渠道设置"
+            "value": "AI 设置"
           }
         }
       },

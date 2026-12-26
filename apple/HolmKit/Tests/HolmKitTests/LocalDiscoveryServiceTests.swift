@@ -84,16 +84,16 @@ struct LocalDiscoveryServiceTests {
         return dir
     }
 
-    @Test("Probe session configuration disables proxies and caps loopback timeout at 0.8s")
+    @Test("Probe session configuration disables proxies and caps loopback timeout at 2.5s")
     func testProbeSessionConfiguration() {
         let config = LocalDiscoveryService.makeProbeSessionConfiguration()
         #expect(config.connectionProxyDictionary != nil)
         #expect(config.connectionProxyDictionary?.isEmpty == true)
         #expect(config.waitsForConnectivity == false)
-        #expect(config.timeoutIntervalForRequest == 0.8)
-        #expect(config.timeoutIntervalForResource == 0.8)
+        #expect(config.timeoutIntervalForRequest == 2.5)
+        #expect(config.timeoutIntervalForResource == 2.5)
         #expect(LocalDiscoveryService.defaultFastBudget == .milliseconds(450))
-        #expect(LocalDiscoveryService.defaultTotalBudget == .milliseconds(800))
+        #expect(LocalDiscoveryService.defaultTotalBudget == .milliseconds(2500))
     }
 
     @Test("Loopback URL guard blocks non-loopback hosts")
@@ -186,41 +186,31 @@ struct LocalDiscoveryServiceTests {
         #expect(ollama.models.isEmpty)
     }
 
-    @Test("Resolves Magpie URL by priority (MAGPIE_BASE_URL > gateway.json > default), sends Bearer magpie, and ranks first")
-    func testMagpieDiscoveryPriorityAuthFilteringAndOrdering() async throws {
+    @Test("Resolves Local Gateway URL by priority (override > HOLM_LOCAL_GATEWAY_BASE_URL > default), sends Bearer local, and ranks first")
+    func testLocalGatewayDiscoveryPriorityAuthFilteringAndOrdering() async throws {
         let home = try makeIsolatedHome()
         defer { try? FileManager.default.removeItem(at: home) }
 
-        let magpieConfigDir = home
-            .appendingPathComponent(".config", isDirectory: true)
-            .appendingPathComponent("magpie", isDirectory: true)
-        try FileManager.default.createDirectory(at: magpieConfigDir, withIntermediateDirectories: true)
-        let gatewayJSON = #"{"addr":"127.0.0.1:4321","pid":12345}"#
-        try gatewayJSON.write(
-            to: magpieConfigDir.appendingPathComponent("gateway.json"),
-            atomically: true,
-            encoding: .utf8
-        )
-
-        // 1. Default without env reads gateway.json and normalizes http:// + /v1
-        let defaultOrFileService = LocalDiscoveryService(
+        // 1. Explicit override takes precedence and normalizes http:// + /v1
+        let overrideService = LocalDiscoveryService(
             environmentProvider: StubEnvironmentProvider(environment: [:]),
             session: makeSession(),
-            homeDirectoryURL: home
+            homeDirectoryURL: home,
+            localGatewayBaseURL: URL(string: "http://127.0.0.1:4321")
         )
-        #expect(defaultOrFileService.resolveMagpieBaseURL() == "http://127.0.0.1:4321/v1")
+        #expect(overrideService.resolveLocalGatewayBaseURL() == "http://127.0.0.1:4321/v1")
 
-        // 2. MAGPIE_BASE_URL takes precedence over gateway.json
+        // 2. HOLM_LOCAL_GATEWAY_BASE_URL normalizes bare host:port
         let envOverrideService = LocalDiscoveryService(
             environmentProvider: StubEnvironmentProvider(
-                environment: ["MAGPIE_BASE_URL": "127.0.0.1:5555"]
+                environment: ["HOLM_LOCAL_GATEWAY_BASE_URL": "127.0.0.1:5555"]
             ),
             session: makeSession(),
             homeDirectoryURL: home
         )
-        #expect(envOverrideService.resolveMagpieBaseURL() == "http://127.0.0.1:5555/v1")
+        #expect(envOverrideService.resolveLocalGatewayBaseURL() == "http://127.0.0.1:5555/v1")
 
-        // 3. Fallback to 127.0.0.1:3425/v1 when neither env nor gateway.json exists
+        // 3. Fallback to 127.0.0.1:3425/v1 when neither override nor env exists
         let emptyHome = try makeIsolatedHome()
         defer { try? FileManager.default.removeItem(at: emptyHome) }
         let fallbackService = LocalDiscoveryService(
@@ -228,16 +218,16 @@ struct LocalDiscoveryServiceTests {
             session: makeSession(),
             homeDirectoryURL: emptyHome
         )
-        #expect(fallbackService.resolveMagpieBaseURL() == "http://127.0.0.1:3425/v1")
+        #expect(fallbackService.resolveLocalGatewayBaseURL() == "http://127.0.0.1:3425/v1")
 
-        // 4. Live discovery probe verifies Bearer magpie, display_name, non-chat filtering, and first ranking
-        let capturedMagpieAuth = Mutex<String?>(nil)
+        // 4. Live discovery probe verifies Bearer local, display_name, non-chat filtering, and first ranking
+        let capturedGatewayAuth = Mutex<String?>(nil)
         DiscoveryMockURLProtocol.handlerLock.withLock { handler in
             handler = { req in
                 let urlStr = req.url?.absoluteString ?? ""
                 let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
                 if urlStr == "http://127.0.0.1:4321/v1/models" {
-                    capturedMagpieAuth.withLock { $0 = req.value(forHTTPHeaderField: "Authorization") }
+                    capturedGatewayAuth.withLock { $0 = req.value(forHTTPHeaderField: "Authorization") }
                     let body = """
                     {
                       "data": [
@@ -265,14 +255,14 @@ struct LocalDiscoveryServiceTests {
         }
         defer { DiscoveryMockURLProtocol.handlerLock.withLock { $0 = nil } }
 
-        let snapshot = await defaultOrFileService.discoverAll()
-        #expect(capturedMagpieAuth.withLock { $0 } == "Bearer magpie")
-        #expect(snapshot.localServices.map(\.providerId) == ["magpie", "ollama", "lm_studio", "mlx"])
-        let magpie = snapshot.localServices[0]
-        #expect(magpie.displayName == "Magpie 本机网关")
-        #expect(magpie.baseURL == "http://127.0.0.1:4321/v1")
-        #expect(magpie.models.map(\.rawId) == ["auto/gpt-6.2-sol", "codex/gpt-6.3-astra"])
-        #expect(magpie.models.map(\.displayHint) == ["GPT-6.2 Sol", "GPT-6.3-Astra"])
+        let snapshot = await overrideService.discoverAll()
+        #expect(capturedGatewayAuth.withLock { $0 } == "Bearer local")
+        #expect(snapshot.localServices.map(\.providerId) == ["local_gateway", "ollama", "lm_studio", "mlx"])
+        let gateway = snapshot.localServices[0]
+        #expect(gateway.displayName == "Local Gateway" || gateway.displayName == "本机网关")
+        #expect(gateway.baseURL == "http://127.0.0.1:4321/v1")
+        #expect(gateway.models.map(\.rawId) == ["auto/gpt-6.2-sol", "codex/gpt-6.3-astra"])
+        #expect(gateway.models.map(\.displayHint) == ["GPT-6.2 Sol", "GPT-6.3-Astra"])
         let mlx = snapshot.localServices[3]
         #expect(mlx.displayName == "MLX（本机）")
         #expect(mlx.baseURL == "http://127.0.0.1:8080/v1")
@@ -451,5 +441,63 @@ struct LocalDiscoveryServiceTests {
         _ = try store.upsertProfile(cloudDraft, apiKeyInput: "sk-cloud-test-key")
         #expect(store.hasAnyConfiguredCloudAPIKey)
         #expect(store.preferredLocalIcebreakerCandidate == nil)
+    }
+
+    @Test("Cold-start Local Gateway responding around ~1000ms succeeds within the 2.5s total budget while fast hit still emits under 500ms")
+    func testColdStartLocalGatewayAroundOneSecondSucceedsUnder2500msBudget() async throws {
+        let home = try makeIsolatedHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        DiscoveryMockURLProtocol.handlerLock.withLock { handler in
+            handler = { req in
+                let urlStr = req.url?.absoluteString ?? ""
+                let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                if urlStr == "http://127.0.0.1:3425/v1/models" {
+                    // Simulate cold-start /v1/models catalog taking ~1.0s (> old 800ms budget, < new 2500ms budget)
+                    try await Task.sleep(for: .milliseconds(1000))
+                    let body = """
+                    {
+                      "data": [
+                        {"id": "auto/deepseek-v4.1-flash-1214", "display_name": "DeepSeek V4.1 Flash 1214", "owned_by": "deepseek"}
+                      ]
+                    }
+                    """
+                    return (resp, Data(body.utf8))
+                }
+                if urlStr.contains("11434/api/tags") {
+                    return (resp, Data(#"{"models":[{"name":"llama3.2:latest"}]}"#.utf8))
+                }
+                throw URLError(.cannotConnectToHost)
+            }
+        }
+        defer { DiscoveryMockURLProtocol.handlerLock.withLock { $0 = nil } }
+
+        let service = LocalDiscoveryService(
+            environmentProvider: StubEnvironmentProvider(environment: [:]),
+            session: makeSession(),
+            homeDirectoryURL: home
+        )
+
+        let clock = ContinuousClock()
+        let start = clock.now
+        let firstPartialElapsed = Mutex<Duration?>(nil)
+        let partialProviders = Mutex<[String]>([])
+
+        let finalSnapshot = await service.discoverProgressively { partial in
+            firstPartialElapsed.withLock {
+                if $0 == nil {
+                    $0 = start.duration(to: clock.now)
+                }
+            }
+            partialProviders.withLock {
+                $0 = partial.localServices.map(\.providerId)
+            }
+        }
+
+        let fastElapsed = try #require(firstPartialElapsed.withLock { $0 })
+        #expect(fastElapsed < .milliseconds(500))
+        #expect(partialProviders.withLock { $0 } == ["ollama"])
+        #expect(finalSnapshot.localServices.map(\.providerId) == ["local_gateway", "ollama"])
+        #expect(finalSnapshot.localServices.first?.models.map(\.rawId) == ["auto/deepseek-v4.1-flash-1214"])
     }
 }

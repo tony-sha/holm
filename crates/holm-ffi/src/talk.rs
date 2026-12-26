@@ -166,8 +166,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -179,8 +181,10 @@ mod tests {
                 min: Some(0.0),
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -192,8 +196,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: Some(vec!["餐饮".to_string(), "交通".to_string()]),
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -205,8 +211,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -218,8 +226,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         let mut entities = BTreeMap::new();
@@ -243,6 +253,7 @@ mod tests {
                     toolbar: Vec::new(),
                     children: Vec::new(),
                     archetype: None,
+                    layout_explicit: false,
                 },
                 cross_filter: None,
                 node_style: None,

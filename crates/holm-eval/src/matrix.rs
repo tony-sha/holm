@@ -1,4 +1,4 @@
-//! Model matrix configuration, local Magpie gateway discovery and credential resolution (`§1.3.2`).
+//! Model matrix configuration, local gateway discovery and credential resolution (`§1.3.2`).
 //!
 //! API keys are only ever read from environment variables (by *name* from the matrix) and are
 //! wrapped in [`SecretString`], which has no `Serialize` impl and a redacting `Debug`, so they
@@ -13,10 +13,10 @@ use crate::error::EvalError;
 use crate::protocol::{is_reasoning_model, EvalProtocol};
 use crate::transport::{decide_proxy_policy, is_sensitive_header, ProxyPolicy};
 
-/// Default local Magpie gateway address when neither `MAGPIE_BASE_URL` nor `gateway.json` exists.
-pub const MAGPIE_DEFAULT_ADDR: &str = "127.0.0.1:3425";
-/// Non-secret placeholder bearer token accepted by the local Magpie gateway.
-pub const MAGPIE_DEFAULT_API_KEY: &str = "magpie";
+/// Default local gateway address when `HOLM_LOCAL_GATEWAY_BASE_URL` is unset.
+pub const LOCAL_GATEWAY_DEFAULT_ADDR: &str = "127.0.0.1:3425";
+/// Non-secret placeholder bearer token accepted by the local gateway.
+pub const LOCAL_GATEWAY_DEFAULT_API_KEY: &str = "local";
 /// Status string rendered for entries skipped because their credential env var is unset.
 pub const SKIPPED_MISSING_ENV: &str = "Skipped (missing env)";
 
@@ -47,8 +47,8 @@ impl std::fmt::Debug for SecretString {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GatewayKind {
-    /// Local Magpie gateway (`MAGPIE_BASE_URL` → `~/.config/magpie/gateway.json` → default).
-    Magpie,
+    /// Local OpenAI-compatible gateway (`HOLM_LOCAL_GATEWAY_BASE_URL` → default `:3425/v1`).
+    LocalGateway,
 }
 
 fn default_true() -> bool {
@@ -64,7 +64,7 @@ fn default_temperature() -> f64 {
 pub struct ModelEntry {
     pub label: String,
     pub protocol: EvalProtocol,
-    /// Optional for `gateway: "magpie"` (discovered automatically).
+    /// Optional for `gateway: "local_gateway"` (discovered automatically).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
     pub model_id: String,
@@ -163,7 +163,7 @@ fn validate_entry(m: &ModelEntry) -> Result<(), EvalError> {
     }
     if m.base_url.as_deref().is_none_or(|u| u.trim().is_empty()) && m.gateway.is_none() {
         return Err(EvalError::Config(format!(
-            "model '{}' needs a base_url (or gateway: \"magpie\")",
+            "model '{}' needs a base_url (or gateway: \"local_gateway\")",
             m.label
         )));
     }
@@ -185,10 +185,10 @@ fn validate_entry(m: &ModelEntry) -> Result<(), EvalError> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Magpie discovery
+// Local gateway discovery
 // ---------------------------------------------------------------------------------------------
 
-fn normalize_magpie_base_url(raw: &str) -> Option<String> {
+fn normalize_local_gateway_base_url(raw: &str) -> Option<String> {
     let trimmed = raw.trim().trim_end_matches('/');
     if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
         return None;
@@ -206,36 +206,20 @@ fn normalize_magpie_base_url(raw: &str) -> Option<String> {
     }
 }
 
-/// Resolves the local Magpie gateway base URL.
+/// Resolves the local gateway base URL.
 ///
-/// Order: `MAGPIE_BASE_URL` → `<home>/.config/magpie/gateway.json` (`addr` field) →
-/// `http://127.0.0.1:3425/v1`.
+/// Order: `HOLM_LOCAL_GATEWAY_BASE_URL` → `http://127.0.0.1:3425/v1`.
 #[must_use]
-pub fn resolve_magpie_base_url(
+pub fn resolve_local_gateway_base_url(
     env: &dyn Fn(&str) -> Option<String>,
-    home: Option<&Path>,
+    _home: Option<&Path>,
 ) -> String {
-    if let Some(url) = env("MAGPIE_BASE_URL").and_then(|v| normalize_magpie_base_url(&v)) {
+    if let Some(url) =
+        env("HOLM_LOCAL_GATEWAY_BASE_URL").and_then(|v| normalize_local_gateway_base_url(&v))
+    {
         return url;
     }
-    if let Some(home) = home {
-        let path = home.join(".config").join("magpie").join("gateway.json");
-        if let Ok(raw) = std::fs::read_to_string(path) {
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
-                if let Some(addr) = val.get("addr").and_then(serde_json::Value::as_str) {
-                    let addr = addr.trim();
-                    let valid = !addr.is_empty()
-                        && addr.chars().all(|c| {
-                            c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '[' | ']')
-                        });
-                    if valid {
-                        return format!("http://{addr}/v1");
-                    }
-                }
-            }
-        }
-    }
-    format!("http://{MAGPIE_DEFAULT_ADDR}/v1")
+    format!("http://{LOCAL_GATEWAY_DEFAULT_ADDR}/v1")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -251,7 +235,7 @@ pub struct ResolveOptions {
     pub skip_unconfigured: bool,
     /// Override every entry's `api_key_env` (`--api-key-env`).
     pub api_key_env_override: Option<String>,
-    /// Home directory used for `~/.config/magpie/gateway.json` discovery.
+    /// Optional home directory context for local resolution hooks.
     pub home: Option<PathBuf>,
 }
 
@@ -281,7 +265,9 @@ pub fn resolve_model(
 
     let base_url = match (&entry.base_url, entry.gateway) {
         (Some(url), _) if !url.trim().is_empty() => url.trim().to_string(),
-        (_, Some(GatewayKind::Magpie)) => resolve_magpie_base_url(env, opts.home.as_deref()),
+        (_, Some(GatewayKind::LocalGateway)) => {
+            resolve_local_gateway_base_url(env, opts.home.as_deref())
+        }
         _ => {
             return Err(EvalError::Config(format!(
                 "model '{}' has no base_url",
@@ -303,8 +289,8 @@ pub fn resolve_model(
 
     let api_key = match (&key_env, env_value) {
         (_, Some(value)) => Some(SecretString::new(value)),
-        (_, None) if entry.gateway == Some(GatewayKind::Magpie) => {
-            Some(SecretString::new(MAGPIE_DEFAULT_API_KEY))
+        (_, None) if entry.gateway == Some(GatewayKind::LocalGateway) => {
+            Some(SecretString::new(LOCAL_GATEWAY_DEFAULT_API_KEY))
         }
         (None, None) => None,
         (Some(name), None) => {
@@ -381,63 +367,46 @@ mod tests {
     }
 
     #[test]
-    fn magpie_resolution_order_env_then_gateway_json_then_default() {
-        let dir = std::env::temp_dir().join(format!("holm-eval-magpie-{}", std::process::id()));
-        let cfg = dir.join(".config").join("magpie");
-        std::fs::create_dir_all(&cfg).unwrap();
-        std::fs::write(
-            cfg.join("gateway.json"),
-            r#"{"addr":"127.0.0.1:4999","pid":1,"version":"x"}"#,
-        )
-        .unwrap();
-
+    fn local_gateway_resolution_order_env_then_default() {
         let none = env_of(&[]);
         assert_eq!(
-            resolve_magpie_base_url(
-                &env_of(&[("MAGPIE_BASE_URL", "http://127.0.0.1:7000/v1/")]),
-                Some(&dir)
+            resolve_local_gateway_base_url(
+                &env_of(&[("HOLM_LOCAL_GATEWAY_BASE_URL", "http://127.0.0.1:7000/v1/")]),
+                None
             ),
             "http://127.0.0.1:7000/v1"
         );
         assert_eq!(
-            resolve_magpie_base_url(
-                &env_of(&[("MAGPIE_BASE_URL", "127.0.0.1:7001")]),
-                Some(&dir)
+            resolve_local_gateway_base_url(
+                &env_of(&[("HOLM_LOCAL_GATEWAY_BASE_URL", "127.0.0.1:7001")]),
+                None
             ),
             "http://127.0.0.1:7001/v1",
             "bare host:port gets scheme and /v1"
         );
         assert_eq!(
-            resolve_magpie_base_url(&none, Some(&dir)),
-            "http://127.0.0.1:4999/v1"
-        );
-        assert_eq!(
-            resolve_magpie_base_url(&none, Some(Path::new("/nonexistent-home-xyz"))),
+            resolve_local_gateway_base_url(&none, Some(Path::new("/nonexistent-home-xyz"))),
             "http://127.0.0.1:3425/v1"
         );
         assert_eq!(
-            resolve_magpie_base_url(&none, None),
+            resolve_local_gateway_base_url(&none, None),
             "http://127.0.0.1:3425/v1"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn magpie_entry_defaults_to_bearer_magpie_and_direct_proxy() {
+    fn local_gateway_entry_defaults_to_bearer_local_and_direct_proxy() {
         let entry: ModelEntry = serde_json::from_str(
-            r#"{"label":"mp","protocol":"open_ai_compatible","gateway":"magpie","model_id":"claude-sonnet-4"}"#,
+            r#"{"label":"lg","protocol":"open_ai_compatible","gateway":"local_gateway","model_id":"claude-sonnet-4"}"#,
         )
         .unwrap();
         let ResolveOutcome::Ready(rm) =
             resolve_model(&entry, &env_of(&[]), &ResolveOptions::default()).unwrap()
         else {
-            panic!("magpie entry must resolve");
+            panic!("local_gateway entry must resolve");
         };
         assert_eq!(rm.base_url, "http://127.0.0.1:3425/v1");
-        assert_eq!(
-            rm.api_key.as_ref().map(SecretString::expose),
-            Some("magpie")
-        );
+        assert_eq!(rm.api_key.as_ref().map(SecretString::expose), Some("local"));
         assert_eq!(rm.proxy, ProxyPolicy::Direct);
     }
 

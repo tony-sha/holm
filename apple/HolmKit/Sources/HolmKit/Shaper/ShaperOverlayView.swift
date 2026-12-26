@@ -23,6 +23,8 @@ public struct ShaperOverlayView: View {
     public let agentController: AgentTalkController?
     public let onOpenHistoryRollback: (() -> Void)?
     public let onNewConversation: (() -> Void)?
+    /// Optional trailing reasoning-effort pill rendered beside `ModelQuickSwitcher` (wired by root views).
+    public let reasoningAccessory: AnyView?
 
     @State private var followUpText: String = ""
     @State private var applyError: String?
@@ -68,7 +70,8 @@ public struct ShaperOverlayView: View {
         onOpenModelSettings: (() -> Void)? = nil,
         onStartDemo: (() -> Void)? = nil,
         onApplyPreview: (() async throws -> Void)? = nil,
-        onDismiss: (() -> Void)? = nil
+        onDismiss: (() -> Void)? = nil,
+        reasoningAccessory: AnyView? = nil
     ) {
         self.coordinator = coordinator
         self.store = store
@@ -87,6 +90,17 @@ public struct ShaperOverlayView: View {
         self.onStartDemo = onStartDemo
         self.onApplyPreview = onApplyPreview
         self.onDismiss = onDismiss
+        self.reasoningAccessory = reasoningAccessory
+    }
+
+    private var shaperEntryMode: SessionEntryMode {
+        if let focused = agentController?.focusedTarget, focused.mode == .recordFocus {
+            return .recordFocus
+        }
+        if islandId == nil {
+            return .createIsland
+        }
+        return targetIrNodeId != nil ? .shapeNode : .shapeIsland
     }
 
     private var dimensionChips: [PromptDimensionChip] {
@@ -159,28 +173,81 @@ public struct ShaperOverlayView: View {
     }
 
     public var body: some View {
+        // Item 129 / R4-F10: the header stays pinned at the top and the Talk Bar input stays pinned at
+        // the bottom; only the conversation / preview body scrolls, so 4+ turns at a 720pt window
+        // height can never clip the input or scroll the header under the toolbar.
+        VStack(spacing: 0) {
+            headerBar
+                .padding(.horizontal, DesignTokens.Spacing.lg)
+                .padding(.top, DesignTokens.Spacing.lg)
+                .padding(.bottom, DesignTokens.Spacing.sm)
+
+            scrollableBody
+
+            if let agentController {
+                Divider()
+                agentTalkBarSection(agentController)
+                    .padding(.horizontal, DesignTokens.Spacing.lg)
+                    .padding(.vertical, DesignTokens.Spacing.md)
+            }
+        }
+        .holmDismissKeyboardOnOutsideTap()
+        .task(id: targetScopeKey) {
+            applyError = nil
+            agentController?.injectMemories = coordinator.injectMemoriesForNextRequest
+            agentController?.onMemoriesChanged = { [coordinator] in
+                await coordinator.refreshMemories()
+            }
+            await coordinator.refreshMemories()
+            if let islandId {
+                await coordinator.loadSuggestionContext(for: islandId)
+            }
+            if let modelHub, !hasSelectedModel, !modelHub.hasAnyConfiguredCloudAPIKey, !modelHub.isDiscovering {
+                await modelHub.refreshLocalDiscovery()
+            }
+        }
+        .onAppear {
+            if coordinator.promptDrafts[targetScopeKey] == nil && !initialPrompt.isEmpty {
+                coordinator.setDraftText(initialPrompt, for: targetScopeKey)
+            }
+            applyError = nil
+        }
+        .onChange(of: initialPrompt) { _, newValue in
+            if !newValue.isEmpty && coordinator.draftText(for: targetScopeKey).isEmpty {
+                coordinator.setDraftText(newValue, for: targetScopeKey)
+            }
+        }
+        .sheet(isPresented: $isMemoryEditorPresented) {
+            memoryEditorSheet
+        }
+    }
+
+    @ViewBuilder
+    private var scrollableBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
-                headerBar
+                ShaperScopeControlRow(
+                    badge: ShaperScopeBadge(
+                        islandId: islandId,
+                        targetIrNodeId: targetIrNodeId,
+                        targetDisplayLabel: targetDisplayLabel
+                    ),
+                    modelHub: modelHub,
+                    reasoningAccessory: reasoningAccessory,
+                    onOpenModelSettings: onOpenModelSettings
+                )
 
-                HStack(spacing: DesignTokens.Spacing.sm) {
-                    scopeBadge
-                    Spacer(minLength: 4)
-                    if let modelHub {
-                        ModelQuickSwitcher(store: modelHub, compact: true) {
-                            onOpenModelSettings?()
-                        }
-                    }
-                }
-
-                // Design v2 §8.2: compact secondary row so scopeBadge + ModelQuickSwitcher never crowd 300-340pt inspector.
+                // Design v2 §2.5.1: pass actual Turn-1 injected memories count & IDs from AgentTalkController.
                 MemoryStatusCapsule(
                     memories: coordinator.memories,
                     candidates: coordinator.memoryCandidates,
                     injectMemoriesForRequest: coordinator.injectMemoriesForNextRequest,
+                    lastInjectedCount: agentController?.lastInjectedMemories.count ?? 0,
+                    injectedMemoryIds: Set(agentController?.lastInjectedMemories.map(\.memoryId) ?? []),
                     language: suggestionLanguage,
                     onToggleInjectForRequest: { enabled in
                         coordinator.injectMemoriesForNextRequest = enabled
+                        agentController?.injectMemories = enabled
                     },
                     onToggleMemoryEnabled: { id, enabled in
                         Task { await coordinator.toggleMemoryEnabled(memoryId: id, enabled: enabled) }
@@ -296,30 +363,9 @@ public struct ShaperOverlayView: View {
             }
             .padding(DesignTokens.Spacing.lg)
         }
-        .task(id: targetScopeKey) {
-            applyError = nil
-            await coordinator.refreshMemories()
-            if let islandId {
-                await coordinator.loadSuggestionContext(for: islandId)
-            }
-            if let modelHub, !hasSelectedModel, !modelHub.hasAnyConfiguredCloudAPIKey, !modelHub.isDiscovering {
-                await modelHub.refreshLocalDiscovery()
-            }
-        }
-        .onAppear {
-            if coordinator.promptDrafts[targetScopeKey] == nil && !initialPrompt.isEmpty {
-                coordinator.setDraftText(initialPrompt, for: targetScopeKey)
-            }
-            applyError = nil
-        }
-        .onChange(of: initialPrompt) { _, newValue in
-            if !newValue.isEmpty && coordinator.draftText(for: targetScopeKey).isEmpty {
-                coordinator.setDraftText(newValue, for: targetScopeKey)
-            }
-        }
-        .sheet(isPresented: $isMemoryEditorPresented) {
-            memoryEditorSheet
-        }
+        #if os(iOS)
+        .scrollDismissesKeyboard(.immediately)
+        #endif
     }
 
     private var memoryQuickPresets: [(label: String, content: String, category: ShaperMemoryCategory)] {
@@ -397,6 +443,10 @@ public struct ShaperOverlayView: View {
                 }
             }
             .formStyle(.grouped)
+            #if os(iOS)
+            .scrollDismissesKeyboard(.immediately)
+            #endif
+            .holmDismissKeyboardOnOutsideTap()
             .navigationTitle(
                 editingMemory == nil
                     ? (suggestionLanguage == .en ? "New Preference" : "记住新偏好")
@@ -551,27 +601,106 @@ public struct ShaperOverlayView: View {
         }
     }
 
+    private func previewCardTint(_ state: AgentSandboxPreviewRenderState) -> Color {
+        switch state {
+        case .rendering: return .secondary
+        case .failed: return .red
+        case .ready: return .green
+        }
+    }
+
     @ViewBuilder
     private func agentSessionSection(_ controller: AgentTalkController) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
             if let preview = controller.activePreviewProposal {
+                let renderState = controller.activePreviewRenderState
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
-                    Label(
-                        suggestionLanguage == .en ? "Preview ready" : "实时预览已就绪",
-                        systemImage: "checkmark.seal.fill"
-                    )
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.green)
-
-                    Text(preview.summary)
-                        .font(.caption)
+                    switch renderState {
+                    case .rendering:
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text(suggestionLanguage == .en ? "Rendering preview…" : "正在渲染预览…")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    case let .failed(message):
+                        Label(
+                            suggestionLanguage == .en ? "Preview failed to render" : "预览渲染失败",
+                            systemImage: "exclamationmark.triangle.fill"
+                        )
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.red)
+                        Text(message)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(
+                            suggestionLanguage == .en
+                                ? "This draft cannot be applied. Keep tweaking or discard it."
+                                : "这份草稿无法应用，请继续微调或放弃。"
+                        )
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    case .ready:
+                        Label(
+                            suggestionLanguage == .en ? "Preview ready" : "实时预览已就绪",
+                            systemImage: "checkmark.seal.fill"
+                        )
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.green)
+                    }
 
-                    HStack(spacing: DesignTokens.Spacing.sm) {
+                    if !preview.summary.isEmpty {
+                        Text(preview.summary)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if !preview.changeLines.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(Array(preview.changeLines.prefix(5).enumerated()), id: \.offset) { _, line in
+                                HStack(alignment: .top, spacing: 6) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.caption2)
+                                        .foregroundStyle(.green)
+                                        .padding(.top, 2)
+                                    Text(line)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                        .padding(.top, 2)
+                    }
+
+                    if preview.preservedRecordCount > 0 {
+                        HStack(spacing: 5) {
+                            Image(systemName: "checkmark.shield.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.green)
+                            Text(
+                                suggestionLanguage == .en
+                                    ? "Existing \(preview.preservedRecordCount) records remain untouched"
+                                    : "保留已有 \(preview.preservedRecordCount) 条记录，不受影响"
+                            )
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.green.opacity(0.10), in: Capsule())
+                        .padding(.top, 2)
+                    }
+
+                    HStack(spacing: DesignTokens.Spacing.xs) {
                         Button {
                             Task {
-                                await controller.applyActivePreview(legacyApply: onApplyPreview)
+                                // Item102: agent sandbox proposals must confirm through
+                                // the sandbox engine path only; the native Shaper apply
+                                // closure belongs to the native coordinator card below.
+                                await controller.applyActivePreview()
                             }
                         } label: {
                             if controller.isApplyingPreview {
@@ -583,6 +712,16 @@ public struct ShaperOverlayView: View {
                             }
                         }
                         .buttonStyle(.borderedProminent)
+                        .disabled(!controller.canApplyActivePreview)
+
+                        Button(suggestionLanguage == .en ? "Keep tweaking" : "继续微调") {
+                            if controller.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                controller.inputText = suggestionLanguage == .en
+                                    ? "Adjust the preview: "
+                                    : "在当前预览基础上微调："
+                            }
+                        }
+                        .buttonStyle(.bordered)
                         .disabled(controller.isApplyingPreview)
 
                         Button(suggestionLanguage == .en ? "Discard" : "放弃") {
@@ -591,44 +730,88 @@ public struct ShaperOverlayView: View {
                         .buttonStyle(.bordered)
                         .disabled(controller.isApplyingPreview)
                     }
+                    .padding(.top, 2)
                 }
                 .padding(DesignTokens.Spacing.md)
-                .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.md))
+                .background(
+                    previewCardTint(renderState).opacity(0.08),
+                    in: RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                )
                 .overlay(
                     RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
-                        .strokeBorder(Color.green.opacity(0.28), lineWidth: 1)
+                        .strokeBorder(previewCardTint(renderState).opacity(0.28), lineWidth: 1)
                 )
+                .task(id: preview.previewId) {
+                    // The canvas normally reports the render result; if it cannot (gated away),
+                    // validate here so "Apply" is only ever enabled after a successful render.
+                    await controller.validateActiveSandboxPreviewIfNeeded()
+                }
             }
 
             if !controller.transcript.isEmpty {
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
                     ForEach(controller.transcript.suffix(12)) { bubble in
-                        HStack {
-                            if bubble.role == .user || bubble.role == .steering {
-                                Spacer(minLength: 24)
-                            }
-                            Text(bubble.text)
-                                .font(.caption)
-                                .foregroundStyle(bubble.role == .user || bubble.role == .steering ? .white : .primary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(
-                                    bubble.role == .user || bubble.role == .steering
-                                        ? Color.accentColor
-                                        : DesignTokens.cardBackground,
-                                    in: RoundedRectangle(cornerRadius: 10)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .strokeBorder(
+                        VStack(alignment: bubble.role == .user || bubble.role == .steering ? .trailing : .leading, spacing: 4) {
+                            HStack {
+                                if bubble.role == .user || bubble.role == .steering {
+                                    Spacer(minLength: 24)
+                                }
+                                if !bubble.text.isEmpty {
+                                    Text(bubble.text)
+                                        .font(.caption)
+                                        .foregroundStyle(bubble.role == .user || bubble.role == .steering ? .white : .primary)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(
                                             bubble.role == .user || bubble.role == .steering
-                                                ? Color.clear
-                                                : DesignTokens.subtleBorder,
-                                            lineWidth: 1
+                                                ? Color.accentColor
+                                                : DesignTokens.cardBackground,
+                                            in: RoundedRectangle(cornerRadius: 10)
                                         )
-                                )
-                            if bubble.role == .assistant || bubble.role == .notice {
-                                Spacer(minLength: 24)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10)
+                                                .strokeBorder(
+                                                    bubble.role == .user || bubble.role == .steering
+                                                        ? Color.clear
+                                                        : DesignTokens.subtleBorder,
+                                                    lineWidth: 1
+                                                )
+                                        )
+                                }
+                                if bubble.role == .assistant || bubble.role == .notice {
+                                    Spacer(minLength: 24)
+                                }
+                            }
+                            if let wa = bubble.writeAction {
+                                HStack(spacing: 6) {
+                                    Text(wa.summaryLabel)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 4)
+                                    if controller.onNavigateToRecord != nil {
+                                        Button(suggestionLanguage == .en ? "View" : "查看") {
+                                            controller.viewWriteAction(wa)
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.mini)
+                                    }
+                                    if wa.isUndone {
+                                        Text(suggestionLanguage == .en ? "Undone" : "已撤销")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    } else {
+                                        Button(suggestionLanguage == .en ? "Undo" : "撤销") {
+                                            Task { await controller.undoWriteAction(wa) }
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.mini)
+                                    }
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(DesignTokens.cardBackground, in: RoundedRectangle(cornerRadius: 8))
+                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(DesignTokens.subtleBorder, lineWidth: 1))
                             }
                         }
                     }
@@ -638,7 +821,11 @@ public struct ShaperOverlayView: View {
                     HStack(spacing: DesignTokens.Spacing.xs) {
                         ForEach(suggestions, id: \.self) { item in
                             Button(item) {
-                                controller.submit(islandId: islandId, explicitPrompt: item)
+                                controller.submit(
+                                    islandId: islandId,
+                                    explicitPrompt: item,
+                                    entryMode: shaperEntryMode
+                                )
                             }
                             .font(.caption)
                             .buttonStyle(.bordered)
@@ -648,36 +835,19 @@ public struct ShaperOverlayView: View {
                 }
             }
 
-            AgentTalkBarView(
-                controller: controller,
-                islandId: islandId,
-                islandName: islandId.flatMap { id in store.islands.first(where: { $0.islandId == id })?.name },
-                style: .compact
-            )
         }
     }
 
-    private var scopeBadge: some View {
-        HStack(spacing: DesignTokens.Spacing.xs) {
-            Image(systemName: islandId == nil ? "plus.app.fill" : (targetIrNodeId == nil ? "wand.and.stars" : "scope"))
-                .font(.caption)
-            if islandId == nil {
-                Text("新建小岛")
-            } else if targetIrNodeId != nil {
-                if let targetDisplayLabel, !targetDisplayLabel.isEmpty {
-                    Text("局部调整 · \(targetDisplayLabel)")
-                } else {
-                    Text("局部调整")
-                }
-            } else {
-                Text("整岛调整")
-            }
-        }
-        .font(.caption.weight(.medium))
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(Color.accentColor.opacity(0.12), in: Capsule())
-        .foregroundStyle(Color.accentColor)
+    /// Pinned bottom input (outside the scroll area). See `body`.
+    @ViewBuilder
+    private func agentTalkBarSection(_ controller: AgentTalkController) -> some View {
+        AgentTalkBarView(
+            controller: controller,
+            islandId: islandId,
+            islandName: islandId.flatMap { id in store.islands.first(where: { $0.islandId == id })?.name },
+            style: .compact,
+            entryMode: shaperEntryMode
+        )
     }
 
     @ViewBuilder
@@ -1433,6 +1603,106 @@ private struct ShaperFlowChipsLayout: Layout {
             )
             currentX += size.width + spacing
             lineHeight = max(lineHeight, size.height)
+        }
+    }
+}
+
+/// Scope capsule for the Shaper panel: create-island / whole-island / point-to-edit target.
+///
+/// The label is strictly single-line and the capsule keeps its intrinsic width: it must never be
+/// compressed into per-character vertical wrapping when the inspector is narrow (regression at
+/// the 300pt macOS inspector width with a long model name).
+struct ShaperScopeBadge: View {
+    let islandId: String?
+    let targetIrNodeId: String?
+    let targetDisplayLabel: String?
+
+    var body: some View {
+        HStack(spacing: DesignTokens.Spacing.xs) {
+            Image(systemName: islandId == nil ? "plus.app.fill" : (targetIrNodeId == nil ? "wand.and.stars" : "scope"))
+                .font(.caption)
+            if islandId == nil {
+                Text("新建小岛")
+            } else if targetIrNodeId != nil {
+                if let targetDisplayLabel, !targetDisplayLabel.isEmpty {
+                    Text("局部调整 · \(targetDisplayLabel)")
+                } else {
+                    Text("局部调整")
+                }
+            } else {
+                Text("整岛调整")
+            }
+        }
+        .font(.caption.weight(.medium))
+        .lineLimit(1)
+        .truncationMode(.tail)
+        // Horizontal fixed size protects the badge from compression; the vertical axis stays
+        // flexible so the capsule keeps its natural single-line height.
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Color.accentColor.opacity(0.12), in: Capsule())
+        .foregroundStyle(Color.accentColor)
+        .accessibilityIdentifier("shaper.scopeBadge")
+    }
+}
+
+/// Adaptive row holding the scope badge, model quick switcher and reasoning-depth pill.
+///
+/// Wide layouts keep everything on one line. When the intrinsic one-line arrangement does not fit
+/// (e.g. the 300pt macOS inspector with "DeepSeek V4.1 Flash 1214" plus the depth pill), the row
+/// switches to a two-line arrangement: badge on its own line, model switcher + depth pill below.
+/// The model switcher is allowed to tail-truncate only in the stacked layout so it can never
+/// squeeze the badge or the depth pill.
+struct ShaperScopeControlRow<Badge: View>: View {
+    let badge: Badge
+    let modelHub: ModelHubStore?
+    let reasoningAccessory: AnyView?
+    let onOpenModelSettings: (() -> Void)?
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            wideLayout
+            compactLayout
+        }
+        .accessibilityIdentifier("shaper.scopeControlRow")
+    }
+
+    @ViewBuilder
+    private func modelSwitcher(compactTruncates: Bool) -> some View {
+        if let modelHub {
+            ModelQuickSwitcher(
+                store: modelHub,
+                compact: true,
+                allowsTitleTruncation: compactTruncates
+            ) {
+                onOpenModelSettings?()
+            }
+            .accessibilityIdentifier("shaper.modelSwitcher")
+        }
+    }
+
+    private var wideLayout: some View {
+        HStack(spacing: DesignTokens.Spacing.sm) {
+            badge
+            Spacer(minLength: DesignTokens.Spacing.xs)
+            modelSwitcher(compactTruncates: false)
+            if let reasoningAccessory {
+                reasoningAccessory.accessibilityIdentifier("shaper.reasoningPill")
+            }
+        }
+    }
+
+    private var compactLayout: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
+            badge
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                modelSwitcher(compactTruncates: true)
+                if let reasoningAccessory {
+                    reasoningAccessory.accessibilityIdentifier("shaper.reasoningPill")
+                }
+                Spacer(minLength: 0)
+            }
         }
     }
 }

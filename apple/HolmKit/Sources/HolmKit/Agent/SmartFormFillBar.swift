@@ -258,22 +258,25 @@ public enum SmartFormLocalFallback {
         fields: [FieldInputProps],
         currentValues: [String: HolmValue],
         protectedFields: Set<String>,
+        systemFields: Set<String> = [],
         now: Date = Date()
     ) -> SmartFormFillOutput {
         let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         var outFields: [String: HolmValue] = [:]
         var outSources: [String: SmartFormFieldSource] = [:]
 
-        for (key, value) in currentValues where !SmartFormFieldMath.isEffectivelyEmpty(value) {
+        for (key, value) in currentValues where !SmartFormFieldMath.isEffectivelyEmpty(value) && !systemFields.contains(key) {
             outSources[key] = .manual
         }
+
+        let visibleFields = fields.filter { !systemFields.contains($0.field) }
 
         // In complete-empty mode with no explicit prompt text, derive context from existing text values.
         let effectiveText: String
         if !trimmed.isEmpty {
             effectiveText = trimmed
         } else {
-            effectiveText = fields.compactMap { field -> String? in
+            effectiveText = visibleFields.compactMap { field -> String? in
                 guard field.fieldType == .text,
                       let val = currentValues[field.field]?.stringValue,
                       !val.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -292,18 +295,34 @@ public enum SmartFormLocalFallback {
 
         let lowered = effectiveText.lowercased()
 
-        // 1. Match enum options by value or label.
-        for field in fields {
+        // 1. Match enum options by value, label, or deterministic keywords (parity with Rust smart_form.rs).
+        let keywordRules: [(keywords: [String], canonical: String)] = [
+            (["作息", "起床", "睡眠", "安静", "早起", "熬夜"], "rhythm"),
+            (["沟通", "对话", "讨论", "反馈", "消息", "开会"], "communication"),
+            (["专注", "工作", "打扰", "静音", "深度"], "focus"),
+            (["恢复", "独处", "充电", "休息", "放松"], "recharge"),
+            (["餐饮", "午饭", "晚饭", "早饭", "咖啡", "奶茶", "外卖"], "餐饮"),
+            (["地铁", "打车", "公交", "交通", "高铁", "通勤"], "交通"),
+        ]
+        for field in visibleFields {
             guard !protectedFields.contains(field.field),
                   case let .enumOptions(options) = field.fieldType
             else { continue }
             if let matched = options.first(where: { opt in
                 let labelLower = opt.label.lowercased()
                 let valueLower = opt.value.lowercased()
+                let ffiLabelLower = field.enumLabels[opt.value]?.lowercased() ?? ""
                 return (!labelLower.isEmpty && lowered.contains(labelLower))
+                    || (!ffiLabelLower.isEmpty && lowered.contains(ffiLabelLower))
                     || (!valueLower.isEmpty && lowered.contains(valueLower))
             }) {
                 outFields[field.field] = .text(matched.value)
+                outSources[field.field] = .extracted
+            } else if let kwMatch = keywordRules.first(where: { rule in
+                rule.keywords.contains(where: { lowered.contains($0) })
+                    && options.contains(where: { $0.value == rule.canonical })
+            }) {
+                outFields[field.field] = .text(kwMatch.canonical)
                 outSources[field.field] = .extracted
             }
         }
@@ -311,7 +330,7 @@ public enum SmartFormLocalFallback {
         // 2. Parse simple Chinese / numeric time hints for date/datetime fields.
         if let parsedDate = parseRelativeDateTime(from: effectiveText, now: now) {
             let ms = Int64(parsedDate.timeIntervalSince1970 * 1000)
-            for field in fields {
+            for field in visibleFields {
                 guard !protectedFields.contains(field.field) else { continue }
                 if field.fieldType == .date || field.fieldType == .datetime {
                     outFields[field.field] = .timestampMs(ms)
@@ -323,7 +342,7 @@ public enum SmartFormLocalFallback {
         // 3. Extract unit-annotated numbers matched against field label/name.
         let unitMatches = extractNumbersWithUnits(from: effectiveText)
         var usedNumericIndices = Set<Int>()
-        for field in fields {
+        for field in visibleFields {
             guard !protectedFields.contains(field.field),
                   field.fieldType == .integer || field.fieldType == .number
             else { continue }
@@ -340,7 +359,7 @@ public enum SmartFormLocalFallback {
             }
         }
         // If only a single unmatched number exists and a single empty numeric field exists, map it safely.
-        let remainingNumericFields = fields.filter {
+        let remainingNumericFields = visibleFields.filter {
             !protectedFields.contains($0.field)
                 && outFields[$0.field] == nil
                 && ($0.fieldType == .integer || $0.fieldType == .number)
@@ -353,15 +372,23 @@ public enum SmartFormLocalFallback {
             outSources[target.field] = .extracted
         }
 
-        // 4. Fill the primary empty text field with the prompt when explicitly typed.
-        if !trimmed.isEmpty,
-           let primaryTextField = fields.first(where: {
+        // 4. Fill the primary empty text / title field. Title-like fields truncate to 14 Unicode chars.
+        if !effectiveText.isEmpty,
+           let primaryTextField = visibleFields.first(where: {
                !protectedFields.contains($0.field)
                    && $0.fieldType == .text
                    && SmartFormFieldMath.isEffectivelyEmpty(currentValues[$0.field])
            }) {
-            outFields[primaryTextField.field] = .text(trimmed)
-            outSources[primaryTextField.field] = .extracted
+            let isTitleLike = primaryTextField.role == .title
+                || primaryTextField.field == "title"
+                || primaryTextField.field == "name"
+            let valueText = isTitleLike
+                ? HolmInlineComposerPolicy.deriveAutoTitle(from: effectiveText)
+                : effectiveText
+            if !valueText.isEmpty {
+                outFields[primaryTextField.field] = .text(valueText)
+                outSources[primaryTextField.field] = .extracted
+            }
         }
 
         return SmartFormFillOutput(
@@ -569,26 +596,32 @@ public final class SmartFormState {
         savedAttachmentId = id
     }
 
-    /// Returns whether there is at least one user-entered value and at least one empty field.
+    /// Duration of the Item 99 A7 soft-green AI-filled field highlight (1.2 seconds).
+    public static let highlightDurationMs: Int = 1200
+
+    /// Returns whether there is at least one filled visible field AND at least one empty visible field.
+    /// Strictly `false` when all visible fields are empty (untouched defaults) OR when all visible fields are filled.
     public func shouldShowCompleteEmpty(
         children: [FlatResolvedNode],
         formKey: FormDraftKey,
         draftStore: FormDraftStore
     ) -> Bool {
-        var hasManual = false
-        var hasEmpty = false
+        var hasAnyFilled = false
+        var hasAnyEmpty = false
         for child in children {
             guard case let .fieldInput(props) = child.kind else { continue }
             let val = draftStore.value(for: formKey, field: props.field)
             let isNonEmpty = !SmartFormFieldMath.isEffectivelyEmpty(val)
-            if isNonEmpty && (userEditedFields.contains(props.field) || !props.fieldType.isImplicitControlDefault) {
-                hasManual = true
-            }
-            if !isNonEmpty || (!userEditedFields.contains(props.field) && props.fieldType.isImplicitControlDefault) {
-                hasEmpty = true
+            let isImplicit = props.fieldType.isImplicitControlDefault
+            let isExplicitlyPopulated = userEditedFields.contains(props.field) || fieldSources[props.field] != nil
+            let isFilled = isNonEmpty && (!isImplicit || isExplicitlyPopulated)
+            if isFilled {
+                hasAnyFilled = true
+            } else {
+                hasAnyEmpty = true
             }
         }
-        return hasManual && hasEmpty
+        return hasAnyFilled && hasAnyEmpty
     }
 
     /// Computes protected fields & payload values to pass into smart fill without clobbering manual input.
@@ -680,6 +713,7 @@ public final class SmartFormState {
             draftStore.setValue(clamped, for: formKey, field: field, nodeId: info.nodeId)
             fieldSources[field] = source
             filledCount += 1
+            newShimmer.insert(field)
 
             if source == .estimated {
                 estimatedCount += 1
@@ -692,7 +726,6 @@ public final class SmartFormState {
             } else if source == .extracted {
                 estimationNotes.removeValue(forKey: field)
                 quickAdjustments.removeValue(forKey: field)
-                newShimmer.insert(field)
             }
         }
 
@@ -704,6 +737,7 @@ public final class SmartFormState {
             undoAdjustmentsSnapshot = nil
             lastFillSummary = nil
             inlineNotice = output.strippedImagesNotice
+                ?? output.diagnostics.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
                 ?? (HolmKitL10n.isEnglish()
                     ? "No extra empty fields were matched. Try adding a few more details."
                     : "暂时没有匹配到可补全的空项，可以再补充一点细节试试。")
@@ -722,15 +756,108 @@ public final class SmartFormState {
         if !newShimmer.isEmpty && !reduceMotion {
             shimmeringFields = newShimmer
             shimmerClearTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(600))
+                try? await Task.sleep(for: .milliseconds(Self.highlightDurationMs))
                 guard !Task.isCancelled, let self else { return }
-                withAnimation(.easeOut(duration: 0.25)) {
+                withAnimation(.easeOut(duration: 0.30)) {
                     self.shimmeringFields.subtract(newShimmer)
                 }
             }
         } else {
             shimmeringFields = []
         }
+    }
+
+    /// Unified execution helper shared by `SmartFormFillBar`, `CompactForm`'s on-demand bottom button,
+    /// `InlineComposer`'s title/category assistant, and `NaturalDraftCard` preview parsing.
+    @discardableResult
+    public func executeSmartFill(
+        form: FormProps,
+        formKey: FormDraftKey,
+        children: [FlatResolvedNode],
+        context: RenderContext,
+        handler: SmartFormFillHandler?,
+        promptOverride: String? = nil,
+        onlyEmptyFields: Bool,
+        ignoreExistingProtectedFields: Bool = false,
+        reduceMotion: Bool
+    ) async -> SmartFormFillOutput {
+        guard !isFilling else {
+            return SmartFormFillOutput(isOfflineFallback: true)
+        }
+        let draftStore = context.store.formDraftStore
+        let currentValues: [String: HolmValue]
+        let protectedFields: Set<String>
+        if ignoreExistingProtectedFields {
+            currentValues = [:]
+            protectedFields = []
+        } else {
+            let prep = prepareFillContext(
+                children: children,
+                formKey: formKey,
+                draftStore: draftStore,
+                onlyEmptyFields: onlyEmptyFields
+            )
+            currentValues = prep.currentValues
+            protectedFields = prep.protectedFields
+        }
+
+        let prompt = (promptOverride ?? promptText).trimmingCharacters(in: .whitespacesAndNewlines)
+        let imageBytes = attachedImage?.mainJpegData
+        let islandId = context.store.currentIslandId ?? ""
+        let fieldPropsList: [FieldInputProps] = children.compactMap {
+            if case let .fieldInput(p) = $0.kind { return p }
+            return nil
+        }
+
+        isFilling = true
+        defer { isFilling = false }
+
+        let output: SmartFormFillOutput
+        if let handler, !islandId.isEmpty {
+            let modelReady = handler.isModelConfigured()
+            output = await handler.fill(
+                islandId,
+                form.entity,
+                prompt,
+                currentValues,
+                imageBytes,
+                onlyEmptyFields
+            )
+            if !modelReady || output.isOfflineFallback {
+                if onlyEmptyFields || imageBytes != nil || !modelReady {
+                    showModelHubHint = true
+                }
+            } else {
+                showModelHubHint = false
+            }
+        } else if !islandId.isEmpty,
+                  let rustOffline = await context.store.extractSmartFormOffline(
+                      entity: form.entity,
+                      currentValues: currentValues,
+                      rawText: prompt
+                  ) {
+            output = rustOffline
+            showModelHubHint = true
+        } else {
+            output = SmartFormLocalFallback.extract(
+                prompt: prompt,
+                fields: fieldPropsList,
+                currentValues: currentValues,
+                protectedFields: protectedFields,
+                systemFields: Set(form.systemFields)
+            )
+            showModelHubHint = true
+        }
+
+        applyFill(
+            output: output,
+            children: children,
+            formKey: formKey,
+            draftStore: draftStore,
+            protectedFields: protectedFields,
+            reduceMotion: reduceMotion
+        )
+        return output
     }
 
     /// Applies a clamped quick-adjustment capsule and immediately turns the field into silent manual state.
@@ -851,21 +978,6 @@ public struct SmartFormFillBar: View {
 
     private var isEn: Bool { HolmKitL10n.isEnglish() }
 
-    private var fieldPropsList: [FieldInputProps] {
-        children.compactMap {
-            if case let .fieldInput(p) = $0.kind { return p }
-            return nil
-        }
-    }
-
-    private var canShowCompleteEmpty: Bool {
-        state.shouldShowCompleteEmpty(
-            children: children,
-            formKey: formKey,
-            draftStore: context.store.formDraftStore
-        )
-    }
-
     private var canTriggerFill: Bool {
         !state.isFilling && (!state.promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || state.attachedImage != nil)
     }
@@ -874,48 +986,25 @@ public struct SmartFormFillBar: View {
         let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
         let usesCustomTheme = themeSpec != .default
         let cornerRadius = usesCustomTheme ? theme.radiusSM : DesignTokens.Radius.sm
-        let barFill = usesCustomTheme ? theme.subtleColor : DesignTokens.surfaceBackground.opacity(0.85)
+        let barFill = usesCustomTheme
+            ? theme.subtleColor
+            : CapturePackPalette.softGreenFill(for: colorScheme)
         let barBorder: Color = {
-            if isDropTargeted { return context.accentColor.opacity(0.65) }
-            return usesCustomTheme ? theme.borderColor : DesignTokens.subtleBorder
+            if isDropTargeted { return CapturePackPalette.softGreenBorder(for: colorScheme) }
+            return usesCustomTheme ? theme.borderColor : CapturePackPalette.softGreenBorder(for: colorScheme).opacity(0.45)
         }()
 
         VStack(alignment: .leading, spacing: 6) {
-            // Optional trailing "✨ 补全空项" trigger when the user manually filled a main field
-            // and other fields remain empty.
-            if canShowCompleteEmpty {
-                HStack {
-                    Spacer(minLength: 0)
-                    Button {
-                        Task { await runFill(onlyEmptyFields: true) }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "sparkles")
-                                .font(.caption2.weight(.semibold))
-                            Text(isEn ? "Complete empty" : "补全空项")
-                                .font(.caption.weight(.medium))
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .foregroundStyle(context.accentColor)
-                        .background(context.accentColor.opacity(0.10), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(state.isFilling)
-                    .accessibilityLabel(isEn ? "Complete empty fields" : "补全空项")
-                }
-                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
-            }
-
-            // Main single-line compact smart fill input row.
+            // Strictly single-line AI / receipt bar (Item 99 A7: top second-row complete-empty pill removed;
+            // on-demand "✨ 补全剩余空项" now lives on the left of CompactForm's bottom action bar).
             HStack(spacing: 6) {
                 Image(systemName: "sparkles")
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(context.accentColor.opacity(0.85))
+                    .foregroundStyle(CapturePackPalette.softGreenInk(for: colorScheme))
                     .padding(.leading, 2)
 
                 TextField(
-                    isEn ? "Describe this entry to fill…" : "一句话智能填表…",
+                    isEn ? "Describe or snap a receipt to fill…" : "一句话描述，或拍小票自动填表…",
                     text: $state.promptText
                 )
                 .textFieldStyle(.plain)
@@ -934,9 +1023,9 @@ public struct SmartFormFillBar: View {
                     if state.isFilling {
                         ProgressView()
                             .controlSize(.small)
-                            .frame(width: 44, height: 22)
+                            .frame(width: 40, height: 22)
                     } else {
-                        Text(isEn ? "Fill" : "智能填表")
+                        Text(isEn ? "Fill" : "填表")
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
@@ -944,7 +1033,7 @@ public struct SmartFormFillBar: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
-                .tint(context.accentColor)
+                .tint(CapturePackPalette.softGreenInk(for: colorScheme))
                 .disabled(!canTriggerFill)
             }
             .padding(.horizontal, 10)
@@ -992,7 +1081,6 @@ public struct SmartFormFillBar: View {
                     .transition(.opacity)
             }
         }
-        .holmMotionAnimation(.easeInOut(duration: 0.2), value: canShowCompleteEmpty)
         .holmMotionAnimation(.easeInOut(duration: 0.18), value: state.lastFillSummary)
         .holmMotionAnimation(.easeInOut(duration: 0.18), value: state.showModelHubHint)
     }
@@ -1176,56 +1264,13 @@ public struct SmartFormFillBar: View {
 
     @MainActor
     private func runFill(onlyEmptyFields: Bool) async {
-        guard !state.isFilling else { return }
-        let draftStore = context.store.formDraftStore
-        let (currentValues, protectedFields) = state.prepareFillContext(
-            children: children,
+        _ = await state.executeSmartFill(
+            form: form,
             formKey: formKey,
-            draftStore: draftStore,
-            onlyEmptyFields: onlyEmptyFields
-        )
-
-        let prompt = state.promptText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let imageBytes = state.attachedImage?.mainJpegData
-        let islandId = context.store.currentIslandId ?? ""
-
-        state.isFilling = true
-        defer { state.isFilling = false }
-
-        let output: SmartFormFillOutput
-        if let handler, !islandId.isEmpty {
-            let modelReady = handler.isModelConfigured()
-            output = await handler.fill(
-                islandId,
-                form.entity,
-                prompt,
-                currentValues,
-                imageBytes,
-                onlyEmptyFields
-            )
-            if !modelReady || output.isOfflineFallback {
-                if onlyEmptyFields || imageBytes != nil || !modelReady {
-                    state.showModelHubHint = true
-                }
-            } else {
-                state.showModelHubHint = false
-            }
-        } else {
-            output = SmartFormLocalFallback.extract(
-                prompt: prompt,
-                fields: fieldPropsList,
-                currentValues: currentValues,
-                protectedFields: protectedFields
-            )
-            state.showModelHubHint = true
-        }
-
-        state.applyFill(
-            output: output,
             children: children,
-            formKey: formKey,
-            draftStore: draftStore,
-            protectedFields: protectedFields,
+            context: context,
+            handler: handler,
+            onlyEmptyFields: onlyEmptyFields,
             reduceMotion: reduceMotion
         )
     }

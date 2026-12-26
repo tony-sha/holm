@@ -10,18 +10,19 @@ use holm_html::primitives_v10::{
     render_pebble_jar_html, render_sticker_svg, render_visual_plot_html, VisualPlotHtmlInput,
     STICKER_SVG_PATHS,
 };
+use holm_html::security::build_custom_theme_style;
 use holm_html::{
     csp_script_sha256, export_island_html_from_ir, export_island_package_json,
     parse_import_payload, preview_import_island, HtmlExportMode, HtmlExportOptions, HtmlLocale,
     STATIC_CSS, STATIC_INLINE_JS, STATIC_INLINE_JS_SHA256,
 };
 use holm_ir::{
-    CreativeCanvasKind, CrossFilterSpec, FrameTabSpec, HolmValue, IslandIr, JarShape,
-    LayoutFrameKind, LiveVectorPreset, LivingSceneKind, MetricCardVariant, MicroAtomNode,
+    CreativeCanvasKind, CrossFilterSpec, CustomThemeDesign, FrameTabSpec, HolmValue, IslandIr,
+    JarShape, LayoutFrameKind, LiveVectorPreset, LivingSceneKind, MetricCardVariant, MicroAtomNode,
     NodeEmphasis, NodeMotion, NodePattern, NodeShape, NodeSpan, NodeStyle, NodeSurface,
     PageArchetype, PlotAnnotation, PlotMark, PlotReferenceLine, RecordRowVariant, SectionVariant,
-    ThemeSpec, ThemeStyle, Tone, ViewLensMode, ViewLensSpec, IR_VERSION_V1_0, MAX_PEBBLES,
-    STICKER_WHITELIST,
+    ThemeAppearance, ThemeSpec, ThemeStyle, Tone, ViewLensMode, ViewLensSpec, IR_VERSION_V1_0,
+    MAX_PEBBLES, STICKER_WHITELIST,
 };
 use holm_runtime::primitives_v10::{
     resolve_day_phase, resolve_live_vector_frame, ResolvedDioramaState,
@@ -149,12 +150,13 @@ fn make_v10_ir(cover_attachment_id: Option<&str>, base_attachment_id: Option<&st
 
 #[test]
 fn tc_v060_01_all_gallery_json_deserialize_cleanly() {
-    assert_eq!(GALLERY_TEMPLATES.len(), 12);
+    assert_eq!(GALLERY_TEMPLATES.len(), 18);
     for meta in GALLERY_TEMPLATES {
         for locale in [HtmlLocale::En, HtmlLocale::ZhHans] {
             let ir = load_gallery_template_ir(meta.slug, locale, None, None)
                 .expect("gallery spec must deserialize cleanly");
-            assert_eq!(ir.ir_version, "0.5");
+            assert_eq!(ir.ir_version, meta.ir_version);
+            assert!(ir.ir_version == "0.5" || ir.ir_version == "1.0");
         }
     }
 }
@@ -673,4 +675,65 @@ fn tc_v060_29_41_blueprint_redaction_and_ir_v10_roundtrip() {
     assert!(!pkg_json.contains("data:image/"));
     let parsed_pkg = parse_import_payload(&pkg_json).expect("parse v1.0 package");
     assert_eq!(parsed_pkg.ir_version, IR_VERSION_V1_0);
+}
+
+#[test]
+fn v10_html_renders_custom_theme_design_vars_with_zero_external_links() {
+    let design = CustomThemeDesign {
+        custom_theme_name: Some("京都抹茶手账风".to_string()),
+        appearance: Some(ThemeAppearance::Light),
+        canvas_bg: Some("#F6F1E3".to_string()),
+        card_bg: Some("#FFFBF0".to_string()),
+        ink_primary: Some("#2B2A1F".to_string()),
+        ink_secondary: Some("#5A5740".to_string()),
+        accent: Some("#B23A2B".to_string()),
+        accent_fg: Some("#FFFFFF".to_string()),
+        accent_secondary: Some("#4F6F3A".to_string()),
+        border_color: Some("#D8CDB0".to_string()),
+        card_radius: Some(14),
+        border_width: Some(1),
+        shadow_style: Some("recessed".to_string()),
+        surface_pattern: Some("linen_weave".to_string()),
+    };
+    let expected_style = build_custom_theme_style(&design).expect("build custom style");
+
+    let mut ir = make_v10_ir(None, None);
+    ir.theme = Some(ThemeSpec {
+        style: ThemeStyle::WashiJournal,
+        custom_design: Some(design),
+        ..ThemeSpec::default()
+    });
+    let res = export_island_html_from_ir(
+        &ir,
+        None,
+        HtmlExportOptions::template(HtmlLocale::ZhHans, GALLERY_FIXED_NOW_MS, 0),
+    )
+    .expect("export v1.0 HTML with custom theme");
+    let html = &res.html_content;
+
+    assert!(html.contains(&expected_style));
+    assert!(html.contains("--bg-surface:#F6F1E3;"));
+    assert!(html.contains("--text-primary:#2B2A1F;"));
+    assert!(html.contains("--accent:#B23A2B;"));
+    assert!(html.contains("--card-radius:14px;"));
+    assert!(html.contains("--border-width:1px;"));
+    assert!(html.contains("custom-shadow-recessed"));
+    assert!(html.contains("custom-pattern-linen-weave"));
+    assert!(html.contains("default-src 'none'"));
+    assert!(!html.contains("http://"));
+    assert!(!html.contains("https://"));
+    assert!(!html.contains("url("));
+    assert!(!html.contains("@import"));
+
+    let parsed = parse_import_payload(html).expect("round-trip HTML with custom theme");
+    assert_eq!(
+        parsed.theme.as_ref().and_then(|t| t.custom_design.as_ref()),
+        ir.theme.as_ref().and_then(|t| t.custom_design.as_ref())
+    );
+
+    // Package JSON export also keeps zero external links.
+    let pkg_json =
+        export_island_package_json(&ir, HtmlExportMode::TemplateSynthetic, GALLERY_FIXED_NOW_MS)
+            .expect("export package json");
+    assert!(pkg_json.contains("京都抹茶手账风"));
 }

@@ -4,8 +4,9 @@ use holm_model_hub::{
     normalize_base_url, parse_chat_response, parse_models_response, parse_ollama_tags_response,
     sniff_api_key_prefix, AuthInjection, CapabilityTier, ChatRequestParams, DiscoveredModelRaw,
     HttpHeaderEntry, HttpMethod, KeySniffMatch, KeySniffResult, LlmErrorCategory,
-    LlmHttpRequestSpec, LlmMappedError, ModelSourceGroup, NormalizedModelItem, ProtocolFamily,
-    ProviderLayer, ProviderPresetSpec, TransportErrorKind,
+    LlmHttpRequestSpec, LlmMappedError, ModelReasoningCapability, ModelSourceGroup,
+    NormalizedModelItem, ProtocolFamily, ProviderLayer, ProviderPresetSpec,
+    ReasoningCapabilitySupport, ReasoningParameterStyle, TransportErrorKind,
 };
 
 use crate::HolmFfiError;
@@ -260,12 +261,122 @@ impl From<FfiChatRequestParams> for ChatRequestParams {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiReasoningCapabilitySupport {
+    ExplicitLevels,
+    BooleanToggle,
+    UnsupportedOrOmitted,
+}
+
+impl From<ReasoningCapabilitySupport> for FfiReasoningCapabilitySupport {
+    fn from(v: ReasoningCapabilitySupport) -> Self {
+        match v {
+            ReasoningCapabilitySupport::ExplicitLevels => Self::ExplicitLevels,
+            ReasoningCapabilitySupport::BooleanToggle => Self::BooleanToggle,
+            ReasoningCapabilitySupport::UnsupportedOrOmitted => Self::UnsupportedOrOmitted,
+        }
+    }
+}
+
+impl From<FfiReasoningCapabilitySupport> for ReasoningCapabilitySupport {
+    fn from(v: FfiReasoningCapabilitySupport) -> Self {
+        match v {
+            FfiReasoningCapabilitySupport::ExplicitLevels => Self::ExplicitLevels,
+            FfiReasoningCapabilitySupport::BooleanToggle => Self::BooleanToggle,
+            FfiReasoningCapabilitySupport::UnsupportedOrOmitted => Self::UnsupportedOrOmitted,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiReasoningParameterStyle {
+    None,
+    OpenAiReasoningEffort,
+    OpenAiNestedReasoning,
+    AnthropicOutputConfigEffort,
+    AnthropicThinking,
+    GeminiThinkingLevel,
+    GeminiThinkingBudget,
+    OllamaThink,
+}
+
+impl From<ReasoningParameterStyle> for FfiReasoningParameterStyle {
+    fn from(v: ReasoningParameterStyle) -> Self {
+        match v {
+            ReasoningParameterStyle::None => Self::None,
+            ReasoningParameterStyle::OpenAiReasoningEffort => Self::OpenAiReasoningEffort,
+            ReasoningParameterStyle::OpenAiNestedReasoning => Self::OpenAiNestedReasoning,
+            ReasoningParameterStyle::AnthropicOutputConfigEffort => {
+                Self::AnthropicOutputConfigEffort
+            }
+            ReasoningParameterStyle::AnthropicThinking => Self::AnthropicThinking,
+            ReasoningParameterStyle::GeminiThinkingLevel => Self::GeminiThinkingLevel,
+            ReasoningParameterStyle::GeminiThinkingBudget => Self::GeminiThinkingBudget,
+            ReasoningParameterStyle::OllamaThink => Self::OllamaThink,
+        }
+    }
+}
+
+impl From<FfiReasoningParameterStyle> for ReasoningParameterStyle {
+    fn from(v: FfiReasoningParameterStyle) -> Self {
+        match v {
+            FfiReasoningParameterStyle::None => Self::None,
+            FfiReasoningParameterStyle::OpenAiReasoningEffort => Self::OpenAiReasoningEffort,
+            FfiReasoningParameterStyle::OpenAiNestedReasoning => Self::OpenAiNestedReasoning,
+            FfiReasoningParameterStyle::AnthropicOutputConfigEffort => {
+                Self::AnthropicOutputConfigEffort
+            }
+            FfiReasoningParameterStyle::AnthropicThinking => Self::AnthropicThinking,
+            FfiReasoningParameterStyle::GeminiThinkingLevel => Self::GeminiThinkingLevel,
+            FfiReasoningParameterStyle::GeminiThinkingBudget => Self::GeminiThinkingBudget,
+            FfiReasoningParameterStyle::OllamaThink => Self::OllamaThink,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiModelReasoningCapability {
+    pub support: FfiReasoningCapabilitySupport,
+    pub available_levels: Vec<String>,
+    pub default_level: Option<String>,
+    pub parameter_style: FfiReasoningParameterStyle,
+    pub budget_min: Option<u32>,
+    pub budget_max: Option<u32>,
+}
+
+impl From<ModelReasoningCapability> for FfiModelReasoningCapability {
+    fn from(v: ModelReasoningCapability) -> Self {
+        Self {
+            support: v.support.into(),
+            available_levels: v.available_levels,
+            default_level: v.default_level,
+            parameter_style: v.parameter_style.into(),
+            budget_min: v.budget_min,
+            budget_max: v.budget_max,
+        }
+    }
+}
+
+impl From<FfiModelReasoningCapability> for ModelReasoningCapability {
+    fn from(v: FfiModelReasoningCapability) -> Self {
+        Self {
+            support: v.support.into(),
+            available_levels: v.available_levels,
+            default_level: v.default_level,
+            parameter_style: v.parameter_style.into(),
+            budget_min: v.budget_min,
+            budget_max: v.budget_max,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiDiscoveredModelRaw {
     pub raw_id: String,
     pub display_hint: Option<String>,
     pub owned_by: Option<String>,
     pub parameter_size: Option<String>,
+    pub reasoning_capability: Option<FfiModelReasoningCapability>,
 }
 
 impl From<DiscoveredModelRaw> for FfiDiscoveredModelRaw {
@@ -275,6 +386,7 @@ impl From<DiscoveredModelRaw> for FfiDiscoveredModelRaw {
             display_hint: v.display_hint,
             owned_by: v.owned_by,
             parameter_size: v.parameter_size,
+            reasoning_capability: v.reasoning_capability.map(Into::into),
         }
     }
 }
@@ -286,6 +398,7 @@ impl From<FfiDiscoveredModelRaw> for DiscoveredModelRaw {
             display_hint: v.display_hint,
             owned_by: v.owned_by,
             parameter_size: v.parameter_size,
+            reasoning_capability: v.reasoning_capability.map(Into::into),
         }
     }
 }
@@ -318,6 +431,7 @@ pub struct FfiNormalizedModelItem {
     pub source_group: FfiModelSourceGroup,
     pub is_recommended: bool,
     pub subtitle: Option<String>,
+    pub reasoning_capability: Option<FfiModelReasoningCapability>,
 }
 
 impl From<NormalizedModelItem> for FfiNormalizedModelItem {
@@ -330,6 +444,7 @@ impl From<NormalizedModelItem> for FfiNormalizedModelItem {
             source_group: v.source_group.into(),
             is_recommended: v.is_recommended,
             subtitle: v.subtitle,
+            reasoning_capability: v.reasoning_capability.map(Into::into),
         }
     }
 }
@@ -663,6 +778,8 @@ pub struct FfiAgentChatRequestParams {
     pub timeout_secs: u32,
     pub has_api_key: bool,
     pub is_reasoning_model: Option<bool>,
+    pub reasoning_effort: Option<String>,
+    pub reasoning_style: Option<FfiReasoningParameterStyle>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -703,6 +820,8 @@ pub fn hub_build_agent_chat_request(
         timeout_secs: params.timeout_secs,
         has_api_key: params.has_api_key,
         is_reasoning_model: params.is_reasoning_model,
+        reasoning_effort: params.reasoning_effort,
+        reasoning_style: params.reasoning_style.map(Into::into),
     };
     holm_model_hub::build_agent_chat_request(&inner)
         .map(Into::into)
@@ -750,4 +869,14 @@ pub fn hub_should_fallback_to_json_protocol(http_status: Option<u16>, raw_body: 
 #[uniffi::export]
 pub fn hub_should_strip_images_on_error(http_status: Option<u16>, raw_body: String) -> bool {
     holm_model_hub::should_strip_images_on_error(http_status, &raw_body)
+}
+
+#[uniffi::export]
+pub fn hub_parse_ollama_show_capability(raw_body: String) -> Option<FfiModelReasoningCapability> {
+    holm_model_hub::parse_ollama_show_capability(&raw_body).map(Into::into)
+}
+
+#[uniffi::export]
+pub fn hub_should_strip_reasoning_on_error(http_status: Option<u16>, raw_body: String) -> bool {
+    holm_model_hub::should_strip_reasoning_on_error(http_status, &raw_body)
 }

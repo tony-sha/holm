@@ -75,8 +75,10 @@ fn gate1_rejects_syntax_whitelist_bounds_enum_and_index_slot_violations() {
             min: None,
             max: None,
             enum_values: None,
+            enum_labels: None,
             index_slot: Some(IndexSlot::Ts1), // conflicts with taken_at!
             deprecated_at: None,
+            system: false,
         },
     );
     entity.fields.insert(
@@ -88,8 +90,10 @@ fn gate1_rejects_syntax_whitelist_bounds_enum_and_index_slot_violations() {
             min: None,
             max: None,
             enum_values: Some(vec![]),
+            enum_labels: None,
             index_slot: None,
             deprecated_at: None,
+            system: false,
         },
     );
 
@@ -201,8 +205,10 @@ fn gate2_rejects_cyclic_query_dag_and_bad_args_and_missing_default_on_required_a
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
     let r_req = validate_candidate(Some(&base_ir), &add_req_ir, None, NOW_MS, TZ_OFFSET_SECS);
@@ -409,7 +415,11 @@ fn gate4_rejects_nested_list_missing_empty_state_deep_tree_incomplete_form_and_e
     let mut nested_ir = base_ir.clone();
     if let ViewNodeKind::Page { children, .. } = &mut nested_ir.views.get_mut("home").unwrap().kind
     {
-        if let ViewNodeKind::Section { children: sec, .. } = &mut children[3].kind {
+        let list_section = children
+            .iter_mut()
+            .find(|node| node.id == "sec_today_list")
+            .expect("caffeine_tracker home must contain sec_today_list");
+        if let ViewNodeKind::Section { children: sec, .. } = &mut list_section.kind {
             if let ViewNodeKind::List {
                 item_template,
                 empty_state,
@@ -451,6 +461,7 @@ fn gate4_rejects_nested_list_missing_empty_state_deep_tree_incomplete_form_and_e
                                 subtitle: None,
                                 action: None,
                                 action_label: None,
+                                starter_prompts: None,
                             },
                             cross_filter: None,
                             node_style: None,
@@ -458,6 +469,9 @@ fn gate4_rejects_nested_list_missing_empty_state_deep_tree_incomplete_form_and_e
                         }),
                         on_delete: None,
                         card_layout: None,
+                        sortable: false,
+                        sort_field: None,
+                        sortable_filter_state_key: None,
                     },
                     cross_filter: None,
                     node_style: None,
@@ -472,7 +486,7 @@ fn gate4_rejects_nested_list_missing_empty_state_deep_tree_incomplete_form_and_e
     assert!(codes.contains(&"nested_list"));
     assert!(codes.contains(&"missing_list_empty_state"));
 
-    // 2. Create Form missing a required field without default (`taken_at`)
+    // 2. Create Form missing a required field without default or non-null action expression (`mg`)
     let mut bad_form_ir = base_ir.clone();
     if let ViewNodeKind::Page { children, .. } =
         &mut bad_form_ir.views.get_mut("create_entry").unwrap().kind
@@ -484,9 +498,9 @@ fn gate4_rejects_nested_list_missing_empty_state_deep_tree_incomplete_form_and_e
         } = &mut children[0].kind
         {
             assert_eq!(*mode, FormMode::Create);
-            fields.retain(|f| {
-                !matches!(&f.kind, ViewNodeKind::FieldInput { field, .. } if field == "taken_at")
-            });
+            fields.retain(
+                |f| !matches!(&f.kind, ViewNodeKind::FieldInput { field, .. } if field == "mg"),
+            );
         }
     }
     let r_form = validate_candidate(Some(&base_ir), &bad_form_ir, None, NOW_MS, TZ_OFFSET_SECS);

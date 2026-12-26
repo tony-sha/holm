@@ -8,9 +8,11 @@
 use std::collections::HashMap;
 
 use holm_ffi::{
-    FfiAgentToolContext, FfiFlatNodeKind, FfiThemeBanner, FfiThemeChartGeometry, FfiThemeDensity,
-    FfiThemeDividerStyle, FfiThemeElevationModel, FfiThemeProgressStyle, FfiThemeSpec,
+    FfiAgentToolContext, FfiCustomThemeDesign, FfiFlatNodeKind, FfiThemeAppearance, FfiThemeBanner,
+    FfiThemeChartGeometry, FfiThemeDensity, FfiThemeDividerStyle, FfiThemeElevationModel,
+    FfiThemePackModePalette, FfiThemePackPalette, FfiThemeProgressStyle, FfiThemeSpec,
     FfiThemeStyle, FfiThemeSurface, FfiThemeTypography, FfiUpsertAgentRoutineInput, HolmEngine,
+    HolmFfiError,
 };
 use holm_storage::{HolmStorage, NewAgentRoutineRun, UpsertAgentRoutine};
 
@@ -32,6 +34,8 @@ fn sample_ctx(island_id: Option<String>) -> FfiAgentToolContext {
         locale: "zh-Hans".to_string(),
         run_mutation_count: 0,
         platform_uses_file_picker: true,
+        user_turn_text: None,
+        user_turn_has_image: false,
     }
 }
 
@@ -277,6 +281,8 @@ fn today_space_aggregation_and_morphology_theme_roundtrip() {
                 divider_style: FfiThemeDividerStyle::Spacer,
                 chart_geometry: FfiThemeChartGeometry::Smooth,
                 elevation_model: FfiThemeElevationModel::SoftShadow,
+                pack_palette: None,
+                custom_design: None,
             },
             NOW_MS,
         )
@@ -419,4 +425,174 @@ fn live_vector_evaluates_real_expressions_and_routine_reminders_have_unique_ids(
     }
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn palette(mode: &str) -> FfiThemePackModePalette {
+    if mode == "light" {
+        FfiThemePackModePalette {
+            bg_surface: "#F6F1E3".to_string(),
+            bg_card: "#FFFBF0".to_string(),
+            text_primary: "#2B2A1F".to_string(),
+            text_secondary: "#5A5740".to_string(),
+            accent: "#B23A2B".to_string(),
+            accent_fg: "#FFFFFF".to_string(),
+        }
+    } else {
+        FfiThemePackModePalette {
+            bg_surface: "#171812".to_string(),
+            bg_card: "#22241C".to_string(),
+            text_primary: "#F2F0E4".to_string(),
+            text_secondary: "#C4C0AA".to_string(),
+            accent: "#D9644F".to_string(),
+            accent_fg: "#1A0E0A".to_string(),
+        }
+    }
+}
+
+fn theme_spec(
+    style: FfiThemeStyle,
+    pack_palette: Option<FfiThemePackPalette>,
+    custom_design: Option<FfiCustomThemeDesign>,
+) -> FfiThemeSpec {
+    FfiThemeSpec {
+        style,
+        accent: None,
+        surface: FfiThemeSurface::Auto,
+        typography: FfiThemeTypography::Serif,
+        density: FfiThemeDensity::Comfortable,
+        banner: FfiThemeBanner::None,
+        progress_style: FfiThemeProgressStyle::InkBrush,
+        divider_style: FfiThemeDividerStyle::Spacer,
+        chart_geometry: FfiThemeChartGeometry::Smooth,
+        elevation_model: FfiThemeElevationModel::SoftShadow,
+        pack_palette,
+        custom_design,
+    }
+}
+
+#[test]
+fn custom_theme_design_and_pack_palette_roundtrip_over_ffi() {
+    let engine = HolmEngine::open_in_memory().expect("open engine");
+    let island_id = engine
+        .install_seed_if_empty(CAFFEINE_SEED.to_string())
+        .expect("seed coffee");
+
+    let design = FfiCustomThemeDesign {
+        custom_theme_name: Some("京都抹茶手账风".to_string()),
+        appearance: Some(FfiThemeAppearance::Light),
+        canvas_bg: Some("#F6F1E3".to_string()),
+        card_bg: Some("#FFFBF0".to_string()),
+        ink_primary: Some("#2B2A1F".to_string()),
+        ink_secondary: Some("#5A5740".to_string()),
+        accent: Some("#B23A2B".to_string()),
+        accent_fg: Some("#FFFFFF".to_string()),
+        accent_secondary: Some("#4F6F3A".to_string()),
+        border_color: Some("#D8CDB0".to_string()),
+        card_radius: Some(99),
+        border_width: Some(8),
+        shadow_style: Some("soft".to_string()),
+        surface_pattern: Some("paper_grain".to_string()),
+    };
+    let pack = FfiThemePackPalette {
+        light: palette("light"),
+        dark: palette("dark"),
+    };
+    let rev = engine
+        .set_island_theme(
+            island_id.clone(),
+            theme_spec(
+                FfiThemeStyle::WashiJournal,
+                Some(pack.clone()),
+                Some(design),
+            ),
+            NOW_MS,
+        )
+        .expect("set custom theme");
+    assert_eq!(rev.summary, "应用定制主题「京都抹茶手账风」");
+    assert_eq!(rev.schema_rev, 1);
+
+    let loaded = engine.get_island_theme(island_id.clone()).unwrap();
+    assert_eq!(loaded.style, FfiThemeStyle::WashiJournal);
+    let loaded_pack = loaded.pack_palette.expect("pack_palette must survive FFI");
+    assert_eq!(loaded_pack, pack, "pack_palette must not be dropped");
+    let loaded_design = loaded.custom_design.expect("custom_design present");
+    assert_eq!(
+        loaded_design.custom_theme_name.as_deref(),
+        Some("京都抹茶手账风")
+    );
+    assert_eq!(loaded_design.card_radius, Some(24), "radius clamped to 24");
+    assert_eq!(
+        loaded_design.border_width,
+        Some(3),
+        "border width clamped to 3"
+    );
+    assert_eq!(loaded_design.appearance, Some(FfiThemeAppearance::Light));
+
+    // Invalid hex color must be rejected without writing a revision.
+    let bad = engine.set_island_theme(
+        island_id.clone(),
+        theme_spec(
+            FfiThemeStyle::WashiJournal,
+            None,
+            Some(FfiCustomThemeDesign {
+                custom_theme_name: None,
+                appearance: None,
+                canvas_bg: Some("red; background-image: url(https://evil)".to_string()),
+                card_bg: None,
+                ink_primary: None,
+                ink_secondary: None,
+                accent: None,
+                accent_fg: None,
+                accent_secondary: None,
+                border_color: None,
+                card_radius: None,
+                border_width: None,
+                shadow_style: None,
+                surface_pattern: None,
+            }),
+        ),
+        NOW_MS + 10,
+    );
+    assert!(matches!(bad, Err(HolmFfiError::InvalidInput { .. })));
+
+    // EinkMono strips chromatic custom fields while preserving name and geometry.
+    let mono = engine
+        .set_island_theme(
+            island_id.clone(),
+            FfiThemeSpec {
+                accent: Some("Amber".to_string()),
+                ..theme_spec(
+                    FfiThemeStyle::EinkMono,
+                    None,
+                    Some(FfiCustomThemeDesign {
+                        custom_theme_name: Some("纸墨定制".to_string()),
+                        appearance: Some(FfiThemeAppearance::Light),
+                        canvas_bg: Some("#FFFFFF".to_string()),
+                        card_bg: Some("#F5F5F5".to_string()),
+                        ink_primary: Some("#000000".to_string()),
+                        ink_secondary: Some("#333333".to_string()),
+                        accent: Some("#FF0000".to_string()),
+                        accent_fg: Some("#FFFF00".to_string()),
+                        accent_secondary: Some("#00FF00".to_string()),
+                        border_color: Some("#CCCCCC".to_string()),
+                        card_radius: Some(8),
+                        border_width: Some(2),
+                        shadow_style: Some("none".to_string()),
+                        surface_pattern: Some("none".to_string()),
+                    }),
+                )
+            },
+            NOW_MS + 20,
+        )
+        .expect("set eink mono custom");
+    assert_eq!(mono.summary, "应用定制主题「纸墨定制」");
+    let loaded_mono = engine.get_island_theme(island_id).unwrap();
+    assert_eq!(loaded_mono.style, FfiThemeStyle::EinkMono);
+    assert!(loaded_mono.accent.is_none());
+    let mono_design = loaded_mono.custom_design.expect("mono custom design");
+    assert_eq!(mono_design.custom_theme_name.as_deref(), Some("纸墨定制"));
+    assert!(mono_design.accent.is_none());
+    assert!(mono_design.accent_fg.is_none());
+    assert!(mono_design.accent_secondary.is_none());
+    assert_eq!(mono_design.card_radius, Some(8));
 }

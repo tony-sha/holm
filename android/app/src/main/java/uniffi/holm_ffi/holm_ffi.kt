@@ -1044,6 +1044,30 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -1059,11 +1083,21 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 // when the library is loaded.
 internal interface IntegrityCheckingUniffiLib : Library {
     // Integrity check functions only
-    fun uniffi_holm_ffi_checksum_func_agent_compact_tools_menu(
+    fun uniffi_holm_ffi_checksum_func_agent_amount_clarification_guard(
+): Short
+fun uniffi_holm_ffi_checksum_func_agent_compact_tools_menu(
+): Short
+fun uniffi_holm_ffi_checksum_func_agent_compact_tools_menu_for_mode(
 ): Short
 fun uniffi_holm_ffi_checksum_func_agent_system_prompt(
 ): Short
 fun uniffi_holm_ffi_checksum_func_agent_tool_schemas_json(
+): Short
+fun uniffi_holm_ffi_checksum_func_agent_tool_schemas_json_for_mode(
+): Short
+fun uniffi_holm_ffi_checksum_func_agent_web_search_compact_sig(
+): Short
+fun uniffi_holm_ffi_checksum_func_agent_web_search_tool_schema_json(
 ): Short
 fun uniffi_holm_ffi_checksum_func_hub_build_agent_chat_request(
 ): Short
@@ -1093,11 +1127,15 @@ fun uniffi_holm_ffi_checksum_func_hub_parse_chat_response(
 ): Short
 fun uniffi_holm_ffi_checksum_func_hub_parse_models_response(
 ): Short
+fun uniffi_holm_ffi_checksum_func_hub_parse_ollama_show_capability(
+): Short
 fun uniffi_holm_ffi_checksum_func_hub_parse_ollama_tags(
 ): Short
 fun uniffi_holm_ffi_checksum_func_hub_should_fallback_to_json_protocol(
 ): Short
 fun uniffi_holm_ffi_checksum_func_hub_should_strip_images_on_error(
+): Short
+fun uniffi_holm_ffi_checksum_func_hub_should_strip_reasoning_on_error(
 ): Short
 fun uniffi_holm_ffi_checksum_func_hub_sniff_api_key(
 ): Short
@@ -1126,6 +1164,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_build_batch_extract_prompt(
 fun uniffi_holm_ffi_checksum_method_holmengine_build_evolution_frames(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_build_repair_rows_prompt(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_build_session_entry_context(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_build_smart_column_mapping_prompt(
 ): Short
@@ -1186,6 +1226,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_dispatch_agent_tool(
 fun uniffi_holm_ffi_checksum_method_holmengine_dispatch_readonly_routine_tool_call(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_encode_island_blueprint(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_evaluate_due_routines(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_evaluate_threshold_reminders(
 ): Short
@@ -1311,7 +1353,11 @@ fun uniffi_holm_ffi_checksum_method_holmengine_refine_shape(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_remove_today_space_pin(
 ): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_render_agent_sandbox_preview(
+): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_reorder_islands(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_reorder_records(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_reset_mcp_island_permissions(
 ): Short
@@ -1324,6 +1370,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_rollback_mcp_audit_revision(
 fun uniffi_holm_ffi_checksum_method_holmengine_rollback_to_revision(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_save_media_attachment(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_seed_missing_starter_islands_once(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_set_agent_routine_enabled(
 ): Short
@@ -1468,6 +1516,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_build_evolution_frames(`ptr`: Pointer,`
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_build_repair_rows_prompt(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`entity`: RustBuffer.ByValue,`errorRowsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_build_session_entry_context(`ptr`: Pointer,`req`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_build_smart_column_mapping_prompt(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`entity`: RustBuffer.ByValue,`rawInput`: RustBuffer.ByValue,`format`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_build_smart_form_prompt_context(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`entity`: RustBuffer.ByValue,`mode`: RustBuffer.ByValue,`userInput`: RustBuffer.ByValue,`currentValuesJson`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
@@ -1527,6 +1577,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_dispatch_agent_tool(`ptr`: Pointer,`ctx
 fun uniffi_holm_ffi_fn_method_holmengine_dispatch_readonly_routine_tool_call(`ptr`: Pointer,`ctx`: RustBuffer.ByValue,`toolName`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_encode_island_blueprint(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`gallerySlug`: RustBuffer.ByValue,`stripCrossIslandWrites`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_evaluate_due_routines(`ptr`: Pointer,`nowMs`: Long,`tzOffsetSecs`: Int,`locale`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_evaluate_threshold_reminders(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1652,8 +1704,12 @@ fun uniffi_holm_ffi_fn_method_holmengine_refine_shape(`ptr`: Pointer,`sessionId`
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_remove_today_space_pin(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
+fun uniffi_holm_ffi_fn_method_holmengine_render_agent_sandbox_preview(`ptr`: Pointer,`previewId`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_reorder_islands(`ptr`: Pointer,`orderedIslandIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+fun uniffi_holm_ffi_fn_method_holmengine_reorder_records(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`entity`: RustBuffer.ByValue,`sortField`: RustBuffer.ByValue,`orderedRecordIds`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_reset_mcp_island_permissions(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_restore_deleted_record(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`entityId`: RustBuffer.ByValue,`recordId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1665,6 +1721,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_rollback_mcp_audit_revision(`ptr`: Poin
 fun uniffi_holm_ffi_fn_method_holmengine_rollback_to_revision(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`targetRevId`: RustBuffer.ByValue,`nowMs`: Long,`tzOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_save_media_attachment(`ptr`: Pointer,`attachmentsRoot`: RustBuffer.ByValue,`mainBytes`: RustBuffer.ByValue,`thumbBytes`: RustBuffer.ByValue,`width`: Int,`height`: Int,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_seed_missing_starter_islands_once(`ptr`: Pointer,`seedJsons`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_set_agent_routine_enabled(`ptr`: Pointer,`routineId`: RustBuffer.ByValue,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
@@ -1724,11 +1782,21 @@ fun uniffi_holm_ffi_fn_method_holmengine_validate_quick_capture_draft(`ptr`: Poi
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_validate_theme_pack_json(`ptr`: Pointer,`rawJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_func_agent_amount_clarification_guard(`userText`: RustBuffer.ByValue,`finalText`: RustBuffer.ByValue,`islandId`: RustBuffer.ByValue,`mode`: RustBuffer.ByValue,`writeCommitted`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_func_agent_compact_tools_menu(`profile`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_func_agent_compact_tools_menu_for_mode(`profile`: RustBuffer.ByValue,`mode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_func_agent_system_prompt(uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_func_agent_tool_schemas_json(`profile`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_func_agent_tool_schemas_json_for_mode(`profile`: RustBuffer.ByValue,`mode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_func_agent_web_search_compact_sig(uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_func_agent_web_search_tool_schema_json(uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_func_hub_build_agent_chat_request(`params`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1758,11 +1826,15 @@ fun uniffi_holm_ffi_fn_func_hub_parse_chat_response(`protocol`: RustBuffer.ByVal
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_func_hub_parse_models_response(`protocol`: RustBuffer.ByValue,`rawBody`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_func_hub_parse_ollama_show_capability(`rawBody`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_func_hub_parse_ollama_tags(`rawBody`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_func_hub_should_fallback_to_json_protocol(`httpStatus`: RustBuffer.ByValue,`rawBody`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
 fun uniffi_holm_ffi_fn_func_hub_should_strip_images_on_error(`httpStatus`: RustBuffer.ByValue,`rawBody`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
+fun uniffi_holm_ffi_fn_func_hub_should_strip_reasoning_on_error(`httpStatus`: RustBuffer.ByValue,`rawBody`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
 fun uniffi_holm_ffi_fn_func_hub_sniff_api_key(`rawKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1898,13 +1970,28 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
+    if (lib.uniffi_holm_ffi_checksum_func_agent_amount_clarification_guard() != 9803.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_holm_ffi_checksum_func_agent_compact_tools_menu() != 45012.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_func_agent_compact_tools_menu_for_mode() != 16142.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_func_agent_system_prompt() != 62569.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_func_agent_tool_schemas_json() != 43720.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_func_agent_tool_schemas_json_for_mode() != 34880.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_func_agent_web_search_compact_sig() != 64983.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_func_agent_web_search_tool_schema_json() != 41493.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_func_hub_build_agent_chat_request() != 6778.toShort()) {
@@ -1949,6 +2036,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_func_hub_parse_models_response() != 2610.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_holm_ffi_checksum_func_hub_parse_ollama_show_capability() != 56113.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_holm_ffi_checksum_func_hub_parse_ollama_tags() != 10966.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1956,6 +2046,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_func_hub_should_strip_images_on_error() != 63950.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_func_hub_should_strip_reasoning_on_error() != 2500.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_func_hub_sniff_api_key() != 28261.toShort()) {
@@ -1998,6 +2091,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_build_repair_rows_prompt() != 44345.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_build_session_entry_context() != 11951.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_build_smart_column_mapping_prompt() != 39126.toShort()) {
@@ -2088,6 +2184,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_encode_island_blueprint() != 48276.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_evaluate_due_routines() != 32605.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_evaluate_threshold_reminders() != 35616.toShort()) {
@@ -2183,7 +2282,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_evolution_frames() != 52614.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_gallery_templates() != 39553.toShort()) {
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_gallery_templates() != 64066.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_island_reminders() != 17207.toShort()) {
@@ -2276,7 +2375,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_remove_today_space_pin() != 994.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_render_agent_sandbox_preview() != 29523.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_reorder_islands() != 3851.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_reorder_records() != 36822.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_reset_mcp_island_permissions() != 63294.toShort()) {
@@ -2295,6 +2400,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_save_media_attachment() != 26295.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_seed_missing_starter_islands_once() != 33682.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_set_agent_routine_enabled() != 6515.toShort()) {
@@ -2926,6 +3034,11 @@ public interface HolmEngineInterface {
     fun `buildRepairRowsPrompt`(`islandId`: kotlin.String, `entity`: kotlin.String, `errorRowsJson`: kotlin.String): kotlin.String
     
     /**
+     * Builds the token-budgeted Turn-1 `SessionEntryContext` envelope + mode-narrowed tool list.
+     */
+    fun `buildSessionEntryContext`(`req`: FfiSessionEntryRequest): FfiSessionEntryContext
+    
+    /**
      * Channel 2A: builds a smart column-mapping prompt containing ONLY headers + up to 3 sample rows + `EntitySpec`.
      */
     fun `buildSmartColumnMappingPrompt`(`islandId`: kotlin.String, `entity`: kotlin.String, `rawInput`: kotlin.String, `format`: FfiBatchInputFormat): kotlin.String
@@ -3063,6 +3176,12 @@ public interface HolmEngineInterface {
      * Never reads user records, memories, device IDs, sync keys, or cross-island grants.
      */
     fun `encodeIslandBlueprint`(`islandId`: kotlin.String, `gallerySlug`: kotlin.String?, `stripCrossIslandWrites`: kotlin.Boolean): FfiEncodedBlueprint
+    
+    /**
+     * Evaluates due local-only one-shot routines (such as Decision Journal check-ins),
+     * idempotently inserting inbox cards and updating `last_fired_key`.
+     */
+    fun `evaluateDueRoutines`(`nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int, `locale`: kotlin.String): List<FfiAgentRoutineRun>
     
     /**
      * Evaluates enabled threshold reminders for `island_id` and records newly fired keys.
@@ -3212,7 +3331,7 @@ public interface HolmEngineInterface {
     fun `listEvolutionFrames`(`islandId`: kotlin.String): List<FfiEvolutionFrame>
     
     /**
-     * Lists the curated built-in gallery templates (12 templates covering all 12 themes).
+     * Lists the curated built-in gallery templates (18 templates: 6 starter 1.0 + 12 classic).
      */
     fun `listGalleryTemplates`(): List<FfiGalleryTemplateInfo>
     
@@ -3374,9 +3493,20 @@ public interface HolmEngineInterface {
     fun `removeTodaySpacePin`(`islandId`: kotlin.String): kotlin.Boolean
     
     /**
+     * Renders a pending agent `SandboxPreview` into a flat `FfiResolvedArena` without committing.
+     */
+    fun `renderAgentSandboxPreview`(`previewId`: kotlin.String, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiResolvedArena
+    
+    /**
      * Atomically persists a user-defined island order into SQLite (`islands.sort_order`).
      */
     fun `reorderIslands`(`orderedIslandIds`: List<kotlin.String>)
+    
+    /**
+     * Atomically persists a full-set record order into `sort_field` (1.0, 2.0, ..., N.0)
+     * for a sortable entity list (Item 99 A3).
+     */
+    fun `reorderRecords`(`islandId`: kotlin.String, `entity`: kotlin.String, `sortField`: kotlin.String, `orderedRecordIds`: List<kotlin.String>, `nowMs`: kotlin.Long): FfiActionOutcome
     
     /**
      * Resets an island's local MCP permissions to strict least-privilege `(1, 0, 0)`.
@@ -3414,6 +3544,13 @@ public interface HolmEngineInterface {
      * and its JPEG thumbnail under `attachments_root`.
      */
     fun `saveMediaAttachment`(`attachmentsRoot`: kotlin.String, `mainBytes`: kotlin.ByteArray, `thumbBytes`: kotlin.ByteArray, `width`: kotlin.UInt, `height`: kotlin.UInt, `nowMs`: kotlin.Long): FfiMediaAttachmentMeta
+    
+    /**
+     * One-time lossless starter seed migration: installs any missing starter islands
+     * (skipping islands already present or previously deleted) and persists local-only
+     * `sync_meta["v1_starter_islands_seeded"] = "1"` (0 `oplog` writes for the marker).
+     */
+    fun `seedMissingStarterIslandsOnce`(`seedJsons`: List<kotlin.String>): List<kotlin.String>
     
     /**
      * Enables or disables a local-only proactive agent routine.
@@ -3794,6 +3931,22 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_build_repair_rows_prompt(
         it, FfiConverterString.lower(`islandId`),FfiConverterString.lower(`entity`),FfiConverterString.lower(`errorRowsJson`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Builds the token-budgeted Turn-1 `SessionEntryContext` envelope + mode-narrowed tool list.
+     */
+    @Throws(HolmFfiException::class)override fun `buildSessionEntryContext`(`req`: FfiSessionEntryRequest): FfiSessionEntryContext {
+            return FfiConverterTypeFfiSessionEntryContext.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_build_session_entry_context(
+        it, FfiConverterTypeFfiSessionEntryRequest.lower(`req`),_status)
 }
     }
     )
@@ -4256,6 +4409,23 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_encode_island_blueprint(
         it, FfiConverterString.lower(`islandId`),FfiConverterOptionalString.lower(`gallerySlug`),FfiConverterBoolean.lower(`stripCrossIslandWrites`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Evaluates due local-only one-shot routines (such as Decision Journal check-ins),
+     * idempotently inserting inbox cards and updating `last_fired_key`.
+     */
+    @Throws(HolmFfiException::class)override fun `evaluateDueRoutines`(`nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int, `locale`: kotlin.String): List<FfiAgentRoutineRun> {
+            return FfiConverterSequenceTypeFfiAgentRoutineRun.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_evaluate_due_routines(
+        it, FfiConverterLong.lower(`nowMs`),FfiConverterInt.lower(`tzOffsetSecs`),FfiConverterString.lower(`locale`),_status)
 }
     }
     )
@@ -4751,7 +4921,7 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 
     
     /**
-     * Lists the curated built-in gallery templates (12 templates covering all 12 themes).
+     * Lists the curated built-in gallery templates (18 templates: 6 starter 1.0 + 12 classic).
      */override fun `listGalleryTemplates`(): List<FfiGalleryTemplateInfo> {
             return FfiConverterSequenceTypeFfiGalleryTemplateInfo.lift(
     callWithPointer {
@@ -5253,6 +5423,22 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 
     
     /**
+     * Renders a pending agent `SandboxPreview` into a flat `FfiResolvedArena` without committing.
+     */
+    @Throws(HolmFfiException::class)override fun `renderAgentSandboxPreview`(`previewId`: kotlin.String, `nowMs`: kotlin.Long, `tzOffsetSecs`: kotlin.Int): FfiResolvedArena {
+            return FfiConverterTypeFfiResolvedArena.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_render_agent_sandbox_preview(
+        it, FfiConverterString.lower(`previewId`),FfiConverterLong.lower(`nowMs`),FfiConverterInt.lower(`tzOffsetSecs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Atomically persists a user-defined island order into SQLite (`islands.sort_order`).
      */
     @Throws(HolmFfiException::class)override fun `reorderIslands`(`orderedIslandIds`: List<kotlin.String>)
@@ -5264,6 +5450,23 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
 }
     }
     
+    
+
+    
+    /**
+     * Atomically persists a full-set record order into `sort_field` (1.0, 2.0, ..., N.0)
+     * for a sortable entity list (Item 99 A3).
+     */
+    @Throws(HolmFfiException::class)override fun `reorderRecords`(`islandId`: kotlin.String, `entity`: kotlin.String, `sortField`: kotlin.String, `orderedRecordIds`: List<kotlin.String>, `nowMs`: kotlin.Long): FfiActionOutcome {
+            return FfiConverterTypeFfiActionOutcome.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_reorder_records(
+        it, FfiConverterString.lower(`islandId`),FfiConverterString.lower(`entity`),FfiConverterString.lower(`sortField`),FfiConverterSequenceString.lower(`orderedRecordIds`),FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -5362,6 +5565,24 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_save_media_attachment(
         it, FfiConverterString.lower(`attachmentsRoot`),FfiConverterByteArray.lower(`mainBytes`),FfiConverterByteArray.lower(`thumbBytes`),FfiConverterUInt.lower(`width`),FfiConverterUInt.lower(`height`),FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * One-time lossless starter seed migration: installs any missing starter islands
+     * (skipping islands already present or previously deleted) and persists local-only
+     * `sync_meta["v1_starter_islands_seeded"] = "1"` (0 `oplog` writes for the marker).
+     */
+    @Throws(HolmFfiException::class)override fun `seedMissingStarterIslandsOnce`(`seedJsons`: List<kotlin.String>): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_seed_missing_starter_islands_once(
+        it, FfiConverterSequenceString.lower(`seedJsons`),_status)
 }
     }
     )
@@ -6136,7 +6357,9 @@ data class FfiAgentChatRequestParams (
     var `maxTokens`: kotlin.UInt?, 
     var `timeoutSecs`: kotlin.UInt, 
     var `hasApiKey`: kotlin.Boolean, 
-    var `isReasoningModel`: kotlin.Boolean?
+    var `isReasoningModel`: kotlin.Boolean?, 
+    var `reasoningEffort`: kotlin.String?, 
+    var `reasoningStyle`: FfiReasoningParameterStyle?
 ) {
     
     companion object
@@ -6160,6 +6383,8 @@ public object FfiConverterTypeFfiAgentChatRequestParams: FfiConverterRustBuffer<
             FfiConverterUInt.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeFfiReasoningParameterStyle.read(buf),
         )
     }
 
@@ -6175,7 +6400,9 @@ public object FfiConverterTypeFfiAgentChatRequestParams: FfiConverterRustBuffer<
             FfiConverterOptionalUInt.allocationSize(value.`maxTokens`) +
             FfiConverterUInt.allocationSize(value.`timeoutSecs`) +
             FfiConverterBoolean.allocationSize(value.`hasApiKey`) +
-            FfiConverterOptionalBoolean.allocationSize(value.`isReasoningModel`)
+            FfiConverterOptionalBoolean.allocationSize(value.`isReasoningModel`) +
+            FfiConverterOptionalString.allocationSize(value.`reasoningEffort`) +
+            FfiConverterOptionalTypeFfiReasoningParameterStyle.allocationSize(value.`reasoningStyle`)
     )
 
     override fun write(value: FfiAgentChatRequestParams, buf: ByteBuffer) {
@@ -6191,6 +6418,8 @@ public object FfiConverterTypeFfiAgentChatRequestParams: FfiConverterRustBuffer<
             FfiConverterUInt.write(value.`timeoutSecs`, buf)
             FfiConverterBoolean.write(value.`hasApiKey`, buf)
             FfiConverterOptionalBoolean.write(value.`isReasoningModel`, buf)
+            FfiConverterOptionalString.write(value.`reasoningEffort`, buf)
+            FfiConverterOptionalTypeFfiReasoningParameterStyle.write(value.`reasoningStyle`, buf)
     }
 }
 
@@ -6685,7 +6914,9 @@ data class FfiAgentToolContext (
     var `tzOffsetSecs`: kotlin.Int, 
     var `locale`: kotlin.String, 
     var `runMutationCount`: kotlin.UInt, 
-    var `platformUsesFilePicker`: kotlin.Boolean
+    var `platformUsesFilePicker`: kotlin.Boolean, 
+    var `userTurnText`: kotlin.String?, 
+    var `userTurnHasImage`: kotlin.Boolean
 ) {
     
     companion object
@@ -6708,6 +6939,8 @@ public object FfiConverterTypeFfiAgentToolContext: FfiConverterRustBuffer<FfiAge
             FfiConverterString.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -6722,7 +6955,9 @@ public object FfiConverterTypeFfiAgentToolContext: FfiConverterRustBuffer<FfiAge
             FfiConverterInt.allocationSize(value.`tzOffsetSecs`) +
             FfiConverterString.allocationSize(value.`locale`) +
             FfiConverterUInt.allocationSize(value.`runMutationCount`) +
-            FfiConverterBoolean.allocationSize(value.`platformUsesFilePicker`)
+            FfiConverterBoolean.allocationSize(value.`platformUsesFilePicker`) +
+            FfiConverterOptionalString.allocationSize(value.`userTurnText`) +
+            FfiConverterBoolean.allocationSize(value.`userTurnHasImage`)
     )
 
     override fun write(value: FfiAgentToolContext, buf: ByteBuffer) {
@@ -6737,6 +6972,8 @@ public object FfiConverterTypeFfiAgentToolContext: FfiConverterRustBuffer<FfiAge
             FfiConverterString.write(value.`locale`, buf)
             FfiConverterUInt.write(value.`runMutationCount`, buf)
             FfiConverterBoolean.write(value.`platformUsesFilePicker`, buf)
+            FfiConverterOptionalString.write(value.`userTurnText`, buf)
+            FfiConverterBoolean.write(value.`userTurnHasImage`, buf)
     }
 }
 
@@ -7156,6 +7393,8 @@ data class FfiComparePairItem (
     var `recordId`: kotlin.String, 
     var `beforeAttachmentId`: kotlin.String?, 
     var `afterAttachmentId`: kotlin.String?, 
+    var `beforeText`: kotlin.String?, 
+    var `afterText`: kotlin.String?, 
     var `dateLabel`: kotlin.String?, 
     var `title`: kotlin.String?
 ) {
@@ -7174,6 +7413,8 @@ public object FfiConverterTypeFfiComparePairItem: FfiConverterRustBuffer<FfiComp
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -7181,6 +7422,8 @@ public object FfiConverterTypeFfiComparePairItem: FfiConverterRustBuffer<FfiComp
             FfiConverterString.allocationSize(value.`recordId`) +
             FfiConverterOptionalString.allocationSize(value.`beforeAttachmentId`) +
             FfiConverterOptionalString.allocationSize(value.`afterAttachmentId`) +
+            FfiConverterOptionalString.allocationSize(value.`beforeText`) +
+            FfiConverterOptionalString.allocationSize(value.`afterText`) +
             FfiConverterOptionalString.allocationSize(value.`dateLabel`) +
             FfiConverterOptionalString.allocationSize(value.`title`)
     )
@@ -7189,6 +7432,8 @@ public object FfiConverterTypeFfiComparePairItem: FfiConverterRustBuffer<FfiComp
             FfiConverterString.write(value.`recordId`, buf)
             FfiConverterOptionalString.write(value.`beforeAttachmentId`, buf)
             FfiConverterOptionalString.write(value.`afterAttachmentId`, buf)
+            FfiConverterOptionalString.write(value.`beforeText`, buf)
+            FfiConverterOptionalString.write(value.`afterText`, buf)
             FfiConverterOptionalString.write(value.`dateLabel`, buf)
             FfiConverterOptionalString.write(value.`title`, buf)
     }
@@ -7399,6 +7644,69 @@ public object FfiConverterTypeFfiCrossIslandGrant: FfiConverterRustBuffer<FfiCro
 
 
 /**
+ * Privacy-safe structural cross-island link detected in one island's current head IR.
+ *
+ * Only structural IDs are emitted: entity names, action IDs, and target island IDs.
+ * No user record contents are ever read.
+ */
+data class FfiCrossIslandLink (
+    /**
+     * Island that declares the reference (the island whose head IR was summarized).
+     */
+    var `sourceIslandId`: kotlin.String, 
+    /**
+     * Referenced target island.
+     */
+    var `targetIslandId`: kotlin.String, 
+    var `kind`: FfiCrossIslandLinkKind, 
+    /**
+     * Deduped, sorted subjects: entities for read/write links, action IDs for
+     * dispatch links, empty for navigate links.
+     */
+    var `targetSubjects`: List<kotlin.String>, 
+    /**
+     * Total number of occurrences across queries and recursive action steps.
+     */
+    var `referenceCount`: kotlin.UInt
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiCrossIslandLink: FfiConverterRustBuffer<FfiCrossIslandLink> {
+    override fun read(buf: ByteBuffer): FfiCrossIslandLink {
+        return FfiCrossIslandLink(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeFfiCrossIslandLinkKind.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiCrossIslandLink) = (
+            FfiConverterString.allocationSize(value.`sourceIslandId`) +
+            FfiConverterString.allocationSize(value.`targetIslandId`) +
+            FfiConverterTypeFfiCrossIslandLinkKind.allocationSize(value.`kind`) +
+            FfiConverterSequenceString.allocationSize(value.`targetSubjects`) +
+            FfiConverterUInt.allocationSize(value.`referenceCount`)
+    )
+
+    override fun write(value: FfiCrossIslandLink, buf: ByteBuffer) {
+            FfiConverterString.write(value.`sourceIslandId`, buf)
+            FfiConverterString.write(value.`targetIslandId`, buf)
+            FfiConverterTypeFfiCrossIslandLinkKind.write(value.`kind`, buf)
+            FfiConverterSequenceString.write(value.`targetSubjects`, buf)
+            FfiConverterUInt.write(value.`referenceCount`, buf)
+    }
+}
+
+
+
+/**
  * Cross-island read-only deep-link instruction returned by `ActionStep::NavigateIsland`.
  */
 data class FfiCrossIslandNavigation (
@@ -7523,6 +7831,86 @@ public object FfiConverterTypeFfiCuratedModelSpec: FfiConverterRustBuffer<FfiCur
             FfiConverterString.write(value.`summary`, buf)
             FfiConverterBoolean.write(value.`isDefault`, buf)
             FfiConverterBoolean.write(value.`isReasoningModel`, buf)
+    }
+}
+
+
+
+data class FfiCustomThemeDesign (
+    var `customThemeName`: kotlin.String?, 
+    var `appearance`: FfiThemeAppearance?, 
+    var `canvasBg`: kotlin.String?, 
+    var `cardBg`: kotlin.String?, 
+    var `inkPrimary`: kotlin.String?, 
+    var `inkSecondary`: kotlin.String?, 
+    var `accent`: kotlin.String?, 
+    var `accentFg`: kotlin.String?, 
+    var `accentSecondary`: kotlin.String?, 
+    var `borderColor`: kotlin.String?, 
+    var `cardRadius`: kotlin.UByte?, 
+    var `borderWidth`: kotlin.UByte?, 
+    var `shadowStyle`: kotlin.String?, 
+    var `surfacePattern`: kotlin.String?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiCustomThemeDesign: FfiConverterRustBuffer<FfiCustomThemeDesign> {
+    override fun read(buf: ByteBuffer): FfiCustomThemeDesign {
+        return FfiCustomThemeDesign(
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeFfiThemeAppearance.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalUByte.read(buf),
+            FfiConverterOptionalUByte.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiCustomThemeDesign) = (
+            FfiConverterOptionalString.allocationSize(value.`customThemeName`) +
+            FfiConverterOptionalTypeFfiThemeAppearance.allocationSize(value.`appearance`) +
+            FfiConverterOptionalString.allocationSize(value.`canvasBg`) +
+            FfiConverterOptionalString.allocationSize(value.`cardBg`) +
+            FfiConverterOptionalString.allocationSize(value.`inkPrimary`) +
+            FfiConverterOptionalString.allocationSize(value.`inkSecondary`) +
+            FfiConverterOptionalString.allocationSize(value.`accent`) +
+            FfiConverterOptionalString.allocationSize(value.`accentFg`) +
+            FfiConverterOptionalString.allocationSize(value.`accentSecondary`) +
+            FfiConverterOptionalString.allocationSize(value.`borderColor`) +
+            FfiConverterOptionalUByte.allocationSize(value.`cardRadius`) +
+            FfiConverterOptionalUByte.allocationSize(value.`borderWidth`) +
+            FfiConverterOptionalString.allocationSize(value.`shadowStyle`) +
+            FfiConverterOptionalString.allocationSize(value.`surfacePattern`)
+    )
+
+    override fun write(value: FfiCustomThemeDesign, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`customThemeName`, buf)
+            FfiConverterOptionalTypeFfiThemeAppearance.write(value.`appearance`, buf)
+            FfiConverterOptionalString.write(value.`canvasBg`, buf)
+            FfiConverterOptionalString.write(value.`cardBg`, buf)
+            FfiConverterOptionalString.write(value.`inkPrimary`, buf)
+            FfiConverterOptionalString.write(value.`inkSecondary`, buf)
+            FfiConverterOptionalString.write(value.`accent`, buf)
+            FfiConverterOptionalString.write(value.`accentFg`, buf)
+            FfiConverterOptionalString.write(value.`accentSecondary`, buf)
+            FfiConverterOptionalString.write(value.`borderColor`, buf)
+            FfiConverterOptionalUByte.write(value.`cardRadius`, buf)
+            FfiConverterOptionalUByte.write(value.`borderWidth`, buf)
+            FfiConverterOptionalString.write(value.`shadowStyle`, buf)
+            FfiConverterOptionalString.write(value.`surfacePattern`, buf)
     }
 }
 
@@ -7793,7 +8181,8 @@ data class FfiDiscoveredModelRaw (
     var `rawId`: kotlin.String, 
     var `displayHint`: kotlin.String?, 
     var `ownedBy`: kotlin.String?, 
-    var `parameterSize`: kotlin.String?
+    var `parameterSize`: kotlin.String?, 
+    var `reasoningCapability`: FfiModelReasoningCapability?
 ) {
     
     companion object
@@ -7809,6 +8198,7 @@ public object FfiConverterTypeFfiDiscoveredModelRaw: FfiConverterRustBuffer<FfiD
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeFfiModelReasoningCapability.read(buf),
         )
     }
 
@@ -7816,7 +8206,8 @@ public object FfiConverterTypeFfiDiscoveredModelRaw: FfiConverterRustBuffer<FfiD
             FfiConverterString.allocationSize(value.`rawId`) +
             FfiConverterOptionalString.allocationSize(value.`displayHint`) +
             FfiConverterOptionalString.allocationSize(value.`ownedBy`) +
-            FfiConverterOptionalString.allocationSize(value.`parameterSize`)
+            FfiConverterOptionalString.allocationSize(value.`parameterSize`) +
+            FfiConverterOptionalTypeFfiModelReasoningCapability.allocationSize(value.`reasoningCapability`)
     )
 
     override fun write(value: FfiDiscoveredModelRaw, buf: ByteBuffer) {
@@ -7824,6 +8215,7 @@ public object FfiConverterTypeFfiDiscoveredModelRaw: FfiConverterRustBuffer<FfiD
             FfiConverterOptionalString.write(value.`displayHint`, buf)
             FfiConverterOptionalString.write(value.`ownedBy`, buf)
             FfiConverterOptionalString.write(value.`parameterSize`, buf)
+            FfiConverterOptionalTypeFfiModelReasoningCapability.write(value.`reasoningCapability`, buf)
     }
 }
 
@@ -8683,6 +9075,42 @@ public object FfiConverterTypeFfiInferredFieldSummary: FfiConverterRustBuffer<Ff
 
 
 
+data class FfiInjectedMemoryRef (
+    var `memoryId`: kotlin.String, 
+    var `category`: kotlin.String, 
+    var `content`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiInjectedMemoryRef: FfiConverterRustBuffer<FfiInjectedMemoryRef> {
+    override fun read(buf: ByteBuffer): FfiInjectedMemoryRef {
+        return FfiInjectedMemoryRef(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiInjectedMemoryRef) = (
+            FfiConverterString.allocationSize(value.`memoryId`) +
+            FfiConverterString.allocationSize(value.`category`) +
+            FfiConverterString.allocationSize(value.`content`)
+    )
+
+    override fun write(value: FfiInjectedMemoryRef, buf: ByteBuffer) {
+            FfiConverterString.write(value.`memoryId`, buf)
+            FfiConverterString.write(value.`category`, buf)
+            FfiConverterString.write(value.`content`, buf)
+    }
+}
+
+
+
 data class FfiInsertedRecordRef (
     var `entityId`: kotlin.String, 
     var `recordId`: kotlin.String
@@ -8770,7 +9198,11 @@ data class FfiIslandSchemaBrief (
     var `name`: kotlin.String, 
     var `entities`: List<FfiEntitySchemaBrief>, 
     var `actionIds`: List<kotlin.String>, 
-    var `viewIds`: List<kotlin.String>
+    var `viewIds`: List<kotlin.String>, 
+    /**
+     * Cross-island links recognized from this island's current head IR.
+     */
+    var `crossIslandLinks`: List<FfiCrossIslandLink>
 ) {
     
     companion object
@@ -8787,6 +9219,7 @@ public object FfiConverterTypeFfiIslandSchemaBrief: FfiConverterRustBuffer<FfiIs
             FfiConverterSequenceTypeFfiEntitySchemaBrief.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeFfiCrossIslandLink.read(buf),
         )
     }
 
@@ -8795,7 +9228,8 @@ public object FfiConverterTypeFfiIslandSchemaBrief: FfiConverterRustBuffer<FfiIs
             FfiConverterString.allocationSize(value.`name`) +
             FfiConverterSequenceTypeFfiEntitySchemaBrief.allocationSize(value.`entities`) +
             FfiConverterSequenceString.allocationSize(value.`actionIds`) +
-            FfiConverterSequenceString.allocationSize(value.`viewIds`)
+            FfiConverterSequenceString.allocationSize(value.`viewIds`) +
+            FfiConverterSequenceTypeFfiCrossIslandLink.allocationSize(value.`crossIslandLinks`)
     )
 
     override fun write(value: FfiIslandSchemaBrief, buf: ByteBuffer) {
@@ -8804,6 +9238,7 @@ public object FfiConverterTypeFfiIslandSchemaBrief: FfiConverterRustBuffer<FfiIs
             FfiConverterSequenceTypeFfiEntitySchemaBrief.write(value.`entities`, buf)
             FfiConverterSequenceString.write(value.`actionIds`, buf)
             FfiConverterSequenceString.write(value.`viewIds`, buf)
+            FfiConverterSequenceTypeFfiCrossIslandLink.write(value.`crossIslandLinks`, buf)
     }
 }
 
@@ -9822,6 +10257,54 @@ public object FfiConverterTypeFfiMenuBarSnapshot: FfiConverterRustBuffer<FfiMenu
 
 
 
+data class FfiModelReasoningCapability (
+    var `support`: FfiReasoningCapabilitySupport, 
+    var `availableLevels`: List<kotlin.String>, 
+    var `defaultLevel`: kotlin.String?, 
+    var `parameterStyle`: FfiReasoningParameterStyle, 
+    var `budgetMin`: kotlin.UInt?, 
+    var `budgetMax`: kotlin.UInt?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiModelReasoningCapability: FfiConverterRustBuffer<FfiModelReasoningCapability> {
+    override fun read(buf: ByteBuffer): FfiModelReasoningCapability {
+        return FfiModelReasoningCapability(
+            FfiConverterTypeFfiReasoningCapabilitySupport.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterTypeFfiReasoningParameterStyle.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiModelReasoningCapability) = (
+            FfiConverterTypeFfiReasoningCapabilitySupport.allocationSize(value.`support`) +
+            FfiConverterSequenceString.allocationSize(value.`availableLevels`) +
+            FfiConverterOptionalString.allocationSize(value.`defaultLevel`) +
+            FfiConverterTypeFfiReasoningParameterStyle.allocationSize(value.`parameterStyle`) +
+            FfiConverterOptionalUInt.allocationSize(value.`budgetMin`) +
+            FfiConverterOptionalUInt.allocationSize(value.`budgetMax`)
+    )
+
+    override fun write(value: FfiModelReasoningCapability, buf: ByteBuffer) {
+            FfiConverterTypeFfiReasoningCapabilitySupport.write(value.`support`, buf)
+            FfiConverterSequenceString.write(value.`availableLevels`, buf)
+            FfiConverterOptionalString.write(value.`defaultLevel`, buf)
+            FfiConverterTypeFfiReasoningParameterStyle.write(value.`parameterStyle`, buf)
+            FfiConverterOptionalUInt.write(value.`budgetMin`, buf)
+            FfiConverterOptionalUInt.write(value.`budgetMax`, buf)
+    }
+}
+
+
+
 data class FfiNodeStyle (
     var `surface`: FfiNodeSurface, 
     var `emphasis`: FfiNodeEmphasis, 
@@ -9881,7 +10364,8 @@ data class FfiNormalizedModelItem (
     var `tier`: FfiCapabilityTier, 
     var `sourceGroup`: FfiModelSourceGroup, 
     var `isRecommended`: kotlin.Boolean, 
-    var `subtitle`: kotlin.String?
+    var `subtitle`: kotlin.String?, 
+    var `reasoningCapability`: FfiModelReasoningCapability?
 ) {
     
     companion object
@@ -9900,6 +10384,7 @@ public object FfiConverterTypeFfiNormalizedModelItem: FfiConverterRustBuffer<Ffi
             FfiConverterTypeFfiModelSourceGroup.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeFfiModelReasoningCapability.read(buf),
         )
     }
 
@@ -9910,7 +10395,8 @@ public object FfiConverterTypeFfiNormalizedModelItem: FfiConverterRustBuffer<Ffi
             FfiConverterTypeFfiCapabilityTier.allocationSize(value.`tier`) +
             FfiConverterTypeFfiModelSourceGroup.allocationSize(value.`sourceGroup`) +
             FfiConverterBoolean.allocationSize(value.`isRecommended`) +
-            FfiConverterOptionalString.allocationSize(value.`subtitle`)
+            FfiConverterOptionalString.allocationSize(value.`subtitle`) +
+            FfiConverterOptionalTypeFfiModelReasoningCapability.allocationSize(value.`reasoningCapability`)
     )
 
     override fun write(value: FfiNormalizedModelItem, buf: ByteBuffer) {
@@ -9921,6 +10407,7 @@ public object FfiConverterTypeFfiNormalizedModelItem: FfiConverterRustBuffer<Ffi
             FfiConverterTypeFfiModelSourceGroup.write(value.`sourceGroup`, buf)
             FfiConverterBoolean.write(value.`isRecommended`, buf)
             FfiConverterOptionalString.write(value.`subtitle`, buf)
+            FfiConverterOptionalTypeFfiModelReasoningCapability.write(value.`reasoningCapability`, buf)
     }
 }
 
@@ -10068,6 +10555,126 @@ public object FfiConverterTypeFfiPinboardPin: FfiConverterRustBuffer<FfiPinboard
             FfiConverterDouble.write(value.`yNorm`, buf)
             FfiConverterOptionalTypeFfiTone.write(value.`tone`, buf)
             FfiConverterOptionalTypeFfiActionBinding.write(value.`onTap`, buf)
+    }
+}
+
+
+
+data class FfiPlotBandRange (
+    var `low`: kotlin.Double, 
+    var `high`: kotlin.Double
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiPlotBandRange: FfiConverterRustBuffer<FfiPlotBandRange> {
+    override fun read(buf: ByteBuffer): FfiPlotBandRange {
+        return FfiPlotBandRange(
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiPlotBandRange) = (
+            FfiConverterDouble.allocationSize(value.`low`) +
+            FfiConverterDouble.allocationSize(value.`high`)
+    )
+
+    override fun write(value: FfiPlotBandRange, buf: ByteBuffer) {
+            FfiConverterDouble.write(value.`low`, buf)
+            FfiConverterDouble.write(value.`high`, buf)
+    }
+}
+
+
+
+data class FfiPlotReferenceLine (
+    var `value`: kotlin.Double, 
+    var `label`: kotlin.String?, 
+    var `tone`: FfiTone?, 
+    var `dashed`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiPlotReferenceLine: FfiConverterRustBuffer<FfiPlotReferenceLine> {
+    override fun read(buf: ByteBuffer): FfiPlotReferenceLine {
+        return FfiPlotReferenceLine(
+            FfiConverterDouble.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeFfiTone.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiPlotReferenceLine) = (
+            FfiConverterDouble.allocationSize(value.`value`) +
+            FfiConverterOptionalString.allocationSize(value.`label`) +
+            FfiConverterOptionalTypeFfiTone.allocationSize(value.`tone`) +
+            FfiConverterBoolean.allocationSize(value.`dashed`)
+    )
+
+    override fun write(value: FfiPlotReferenceLine, buf: ByteBuffer) {
+            FfiConverterDouble.write(value.`value`, buf)
+            FfiConverterOptionalString.write(value.`label`, buf)
+            FfiConverterOptionalTypeFfiTone.write(value.`tone`, buf)
+            FfiConverterBoolean.write(value.`dashed`, buf)
+    }
+}
+
+
+
+data class FfiPromptStarterItem (
+    var `id`: kotlin.String, 
+    var `badge`: kotlin.String?, 
+    var `title`: kotlin.String, 
+    var `hint`: kotlin.String?, 
+    var `prefillJson`: kotlin.String, 
+    var `targetFormId`: kotlin.String?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiPromptStarterItem: FfiConverterRustBuffer<FfiPromptStarterItem> {
+    override fun read(buf: ByteBuffer): FfiPromptStarterItem {
+        return FfiPromptStarterItem(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiPromptStarterItem) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterOptionalString.allocationSize(value.`badge`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterOptionalString.allocationSize(value.`hint`) +
+            FfiConverterString.allocationSize(value.`prefillJson`) +
+            FfiConverterOptionalString.allocationSize(value.`targetFormId`)
+    )
+
+    override fun write(value: FfiPromptStarterItem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterOptionalString.write(value.`badge`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterOptionalString.write(value.`hint`, buf)
+            FfiConverterString.write(value.`prefillJson`, buf)
+            FfiConverterOptionalString.write(value.`targetFormId`, buf)
     }
 }
 
@@ -10627,6 +11234,8 @@ public object FfiConverterTypeFfiResolvedDioramaState: FfiConverterRustBuffer<Ff
 
 data class FfiResolvedLiveVectorFrame (
     var `preset`: FfiLiveVectorPreset, 
+    var `value`: kotlin.Double, 
+    var `maxValue`: kotlin.Double, 
     var `ratio`: kotlin.Double, 
     var `stage`: kotlin.UByte, 
     var `tone`: FfiTone
@@ -10643,6 +11252,8 @@ public object FfiConverterTypeFfiResolvedLiveVectorFrame: FfiConverterRustBuffer
         return FfiResolvedLiveVectorFrame(
             FfiConverterTypeFfiLiveVectorPreset.read(buf),
             FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterTypeFfiTone.read(buf),
         )
@@ -10650,6 +11261,8 @@ public object FfiConverterTypeFfiResolvedLiveVectorFrame: FfiConverterRustBuffer
 
     override fun allocationSize(value: FfiResolvedLiveVectorFrame) = (
             FfiConverterTypeFfiLiveVectorPreset.allocationSize(value.`preset`) +
+            FfiConverterDouble.allocationSize(value.`value`) +
+            FfiConverterDouble.allocationSize(value.`maxValue`) +
             FfiConverterDouble.allocationSize(value.`ratio`) +
             FfiConverterUByte.allocationSize(value.`stage`) +
             FfiConverterTypeFfiTone.allocationSize(value.`tone`)
@@ -10657,6 +11270,8 @@ public object FfiConverterTypeFfiResolvedLiveVectorFrame: FfiConverterRustBuffer
 
     override fun write(value: FfiResolvedLiveVectorFrame, buf: ByteBuffer) {
             FfiConverterTypeFfiLiveVectorPreset.write(value.`preset`, buf)
+            FfiConverterDouble.write(value.`value`, buf)
+            FfiConverterDouble.write(value.`maxValue`, buf)
             FfiConverterDouble.write(value.`ratio`, buf)
             FfiConverterUByte.write(value.`stage`, buf)
             FfiConverterTypeFfiTone.write(value.`tone`, buf)
@@ -10962,6 +11577,118 @@ public object FfiConverterTypeFfiSegmentedOption: FfiConverterRustBuffer<FfiSegm
             FfiConverterString.write(value.`value`, buf)
             FfiConverterString.write(value.`label`, buf)
             FfiConverterOptionalString.write(value.`icon`, buf)
+    }
+}
+
+
+
+data class FfiSessionEntryContext (
+    var `mode`: FfiSessionEntryMode, 
+    var `contextEnvelope`: kotlin.String, 
+    var `allowedToolNames`: List<kotlin.String>, 
+    var `injectedMemories`: List<FfiInjectedMemoryRef>, 
+    var `activeIslandName`: kotlin.String?, 
+    var `estimatedTokens`: kotlin.UInt
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiSessionEntryContext: FfiConverterRustBuffer<FfiSessionEntryContext> {
+    override fun read(buf: ByteBuffer): FfiSessionEntryContext {
+        return FfiSessionEntryContext(
+            FfiConverterTypeFfiSessionEntryMode.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeFfiInjectedMemoryRef.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiSessionEntryContext) = (
+            FfiConverterTypeFfiSessionEntryMode.allocationSize(value.`mode`) +
+            FfiConverterString.allocationSize(value.`contextEnvelope`) +
+            FfiConverterSequenceString.allocationSize(value.`allowedToolNames`) +
+            FfiConverterSequenceTypeFfiInjectedMemoryRef.allocationSize(value.`injectedMemories`) +
+            FfiConverterOptionalString.allocationSize(value.`activeIslandName`) +
+            FfiConverterUInt.allocationSize(value.`estimatedTokens`)
+    )
+
+    override fun write(value: FfiSessionEntryContext, buf: ByteBuffer) {
+            FfiConverterTypeFfiSessionEntryMode.write(value.`mode`, buf)
+            FfiConverterString.write(value.`contextEnvelope`, buf)
+            FfiConverterSequenceString.write(value.`allowedToolNames`, buf)
+            FfiConverterSequenceTypeFfiInjectedMemoryRef.write(value.`injectedMemories`, buf)
+            FfiConverterOptionalString.write(value.`activeIslandName`, buf)
+            FfiConverterUInt.write(value.`estimatedTokens`, buf)
+    }
+}
+
+
+
+data class FfiSessionEntryRequest (
+    var `mode`: FfiSessionEntryMode, 
+    var `activeIslandId`: kotlin.String?, 
+    var `focusedNodeId`: kotlin.String?, 
+    var `focusedRecordId`: kotlin.String?, 
+    var `focusedEntity`: kotlin.String?, 
+    var `focusedDisplayLabel`: kotlin.String?, 
+    var `includeMemories`: kotlin.Boolean, 
+    var `locale`: kotlin.String, 
+    var `nowMs`: kotlin.Long, 
+    var `tzOffsetSecs`: kotlin.Int
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiSessionEntryRequest: FfiConverterRustBuffer<FfiSessionEntryRequest> {
+    override fun read(buf: ByteBuffer): FfiSessionEntryRequest {
+        return FfiSessionEntryRequest(
+            FfiConverterTypeFfiSessionEntryMode.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiSessionEntryRequest) = (
+            FfiConverterTypeFfiSessionEntryMode.allocationSize(value.`mode`) +
+            FfiConverterOptionalString.allocationSize(value.`activeIslandId`) +
+            FfiConverterOptionalString.allocationSize(value.`focusedNodeId`) +
+            FfiConverterOptionalString.allocationSize(value.`focusedRecordId`) +
+            FfiConverterOptionalString.allocationSize(value.`focusedEntity`) +
+            FfiConverterOptionalString.allocationSize(value.`focusedDisplayLabel`) +
+            FfiConverterBoolean.allocationSize(value.`includeMemories`) +
+            FfiConverterString.allocationSize(value.`locale`) +
+            FfiConverterLong.allocationSize(value.`nowMs`) +
+            FfiConverterInt.allocationSize(value.`tzOffsetSecs`)
+    )
+
+    override fun write(value: FfiSessionEntryRequest, buf: ByteBuffer) {
+            FfiConverterTypeFfiSessionEntryMode.write(value.`mode`, buf)
+            FfiConverterOptionalString.write(value.`activeIslandId`, buf)
+            FfiConverterOptionalString.write(value.`focusedNodeId`, buf)
+            FfiConverterOptionalString.write(value.`focusedRecordId`, buf)
+            FfiConverterOptionalString.write(value.`focusedEntity`, buf)
+            FfiConverterOptionalString.write(value.`focusedDisplayLabel`, buf)
+            FfiConverterBoolean.write(value.`includeMemories`, buf)
+            FfiConverterString.write(value.`locale`, buf)
+            FfiConverterLong.write(value.`nowMs`, buf)
+            FfiConverterInt.write(value.`tzOffsetSecs`, buf)
     }
 }
 
@@ -11500,6 +12227,86 @@ public object FfiConverterTypeFfiTalkIntentResult: FfiConverterRustBuffer<FfiTal
 
 
 
+data class FfiThemePackModePalette (
+    var `bgSurface`: kotlin.String, 
+    var `bgCard`: kotlin.String, 
+    var `textPrimary`: kotlin.String, 
+    var `textSecondary`: kotlin.String, 
+    var `accent`: kotlin.String, 
+    var `accentFg`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiThemePackModePalette: FfiConverterRustBuffer<FfiThemePackModePalette> {
+    override fun read(buf: ByteBuffer): FfiThemePackModePalette {
+        return FfiThemePackModePalette(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiThemePackModePalette) = (
+            FfiConverterString.allocationSize(value.`bgSurface`) +
+            FfiConverterString.allocationSize(value.`bgCard`) +
+            FfiConverterString.allocationSize(value.`textPrimary`) +
+            FfiConverterString.allocationSize(value.`textSecondary`) +
+            FfiConverterString.allocationSize(value.`accent`) +
+            FfiConverterString.allocationSize(value.`accentFg`)
+    )
+
+    override fun write(value: FfiThemePackModePalette, buf: ByteBuffer) {
+            FfiConverterString.write(value.`bgSurface`, buf)
+            FfiConverterString.write(value.`bgCard`, buf)
+            FfiConverterString.write(value.`textPrimary`, buf)
+            FfiConverterString.write(value.`textSecondary`, buf)
+            FfiConverterString.write(value.`accent`, buf)
+            FfiConverterString.write(value.`accentFg`, buf)
+    }
+}
+
+
+
+data class FfiThemePackPalette (
+    var `light`: FfiThemePackModePalette, 
+    var `dark`: FfiThemePackModePalette
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiThemePackPalette: FfiConverterRustBuffer<FfiThemePackPalette> {
+    override fun read(buf: ByteBuffer): FfiThemePackPalette {
+        return FfiThemePackPalette(
+            FfiConverterTypeFfiThemePackModePalette.read(buf),
+            FfiConverterTypeFfiThemePackModePalette.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiThemePackPalette) = (
+            FfiConverterTypeFfiThemePackModePalette.allocationSize(value.`light`) +
+            FfiConverterTypeFfiThemePackModePalette.allocationSize(value.`dark`)
+    )
+
+    override fun write(value: FfiThemePackPalette, buf: ByteBuffer) {
+            FfiConverterTypeFfiThemePackModePalette.write(value.`light`, buf)
+            FfiConverterTypeFfiThemePackModePalette.write(value.`dark`, buf)
+    }
+}
+
+
+
 /**
  * Validation result returned when checking a theme pack JSON payload (WS-D).
  */
@@ -11540,7 +12347,8 @@ public object FfiConverterTypeFfiThemePackValidationResult: FfiConverterRustBuff
 
 
 /**
- * Flat declarative ThemeSpec exported over UniFFI (including 4 v0.6.0 morphological tokens).
+ * Flat declarative ThemeSpec exported over UniFFI (including 4 v0.6.0 morphological tokens,
+ * v1.0.0 `pack_palette` and `custom_design`).
  */
 data class FfiThemeSpec (
     var `style`: FfiThemeStyle, 
@@ -11552,7 +12360,9 @@ data class FfiThemeSpec (
     var `progressStyle`: FfiThemeProgressStyle, 
     var `dividerStyle`: FfiThemeDividerStyle, 
     var `chartGeometry`: FfiThemeChartGeometry, 
-    var `elevationModel`: FfiThemeElevationModel
+    var `elevationModel`: FfiThemeElevationModel, 
+    var `packPalette`: FfiThemePackPalette?, 
+    var `customDesign`: FfiCustomThemeDesign?
 ) {
     
     companion object
@@ -11574,6 +12384,8 @@ public object FfiConverterTypeFfiThemeSpec: FfiConverterRustBuffer<FfiThemeSpec>
             FfiConverterTypeFfiThemeDividerStyle.read(buf),
             FfiConverterTypeFfiThemeChartGeometry.read(buf),
             FfiConverterTypeFfiThemeElevationModel.read(buf),
+            FfiConverterOptionalTypeFfiThemePackPalette.read(buf),
+            FfiConverterOptionalTypeFfiCustomThemeDesign.read(buf),
         )
     }
 
@@ -11587,7 +12399,9 @@ public object FfiConverterTypeFfiThemeSpec: FfiConverterRustBuffer<FfiThemeSpec>
             FfiConverterTypeFfiThemeProgressStyle.allocationSize(value.`progressStyle`) +
             FfiConverterTypeFfiThemeDividerStyle.allocationSize(value.`dividerStyle`) +
             FfiConverterTypeFfiThemeChartGeometry.allocationSize(value.`chartGeometry`) +
-            FfiConverterTypeFfiThemeElevationModel.allocationSize(value.`elevationModel`)
+            FfiConverterTypeFfiThemeElevationModel.allocationSize(value.`elevationModel`) +
+            FfiConverterOptionalTypeFfiThemePackPalette.allocationSize(value.`packPalette`) +
+            FfiConverterOptionalTypeFfiCustomThemeDesign.allocationSize(value.`customDesign`)
     )
 
     override fun write(value: FfiThemeSpec, buf: ByteBuffer) {
@@ -11601,6 +12415,8 @@ public object FfiConverterTypeFfiThemeSpec: FfiConverterRustBuffer<FfiThemeSpec>
             FfiConverterTypeFfiThemeDividerStyle.write(value.`dividerStyle`, buf)
             FfiConverterTypeFfiThemeChartGeometry.write(value.`chartGeometry`, buf)
             FfiConverterTypeFfiThemeElevationModel.write(value.`elevationModel`, buf)
+            FfiConverterOptionalTypeFfiThemePackPalette.write(value.`packPalette`, buf)
+            FfiConverterOptionalTypeFfiCustomThemeDesign.write(value.`customDesign`, buf)
     }
 }
 
@@ -12556,6 +13372,44 @@ public object FfiConverterTypeFfiCrossIslandCapability: FfiConverterRustBuffer<F
 
 
 /**
+ * Kind of cross-island reference identified in an island's current head IR.
+ *
+ * Read-only queries and `NavigateIsland` need no grant; the write variants map
+ * to the local `write_record` / `dispatch_action` grant capabilities.
+ */
+
+enum class FfiCrossIslandLinkKind {
+    
+    READ_QUERY,
+    NAVIGATE,
+    WRITE_RECORD,
+    DISPATCH_ACTION;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiCrossIslandLinkKind: FfiConverterRustBuffer<FfiCrossIslandLinkKind> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiCrossIslandLinkKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiCrossIslandLinkKind) = 4UL
+
+    override fun write(value: FfiCrossIslandLinkKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
  * Flat status union for a single cross-island action step outcome.
  */
 sealed class FfiCrossIslandStepStatus {
@@ -13011,6 +13865,72 @@ public object FfiConverterTypeFfiDropDataFormat: FfiConverterRustBuffer<FfiDropD
 
 
 
+enum class FfiFieldInputRole {
+    
+    DEFAULT,
+    TITLE,
+    BODY,
+    META;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiFieldInputRole: FfiConverterRustBuffer<FfiFieldInputRole> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiFieldInputRole.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiFieldInputRole) = 4UL
+
+    override fun write(value: FfiFieldInputRole, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class FfiFieldInputStyle {
+    
+    AUTO,
+    TEXT,
+    MULTILINE,
+    SEGMENTED,
+    PILLS,
+    DROPDOWN;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiFieldInputStyle: FfiConverterRustBuffer<FfiFieldInputStyle> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiFieldInputStyle.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiFieldInputStyle) = 4UL
+
+    override fun write(value: FfiFieldInputStyle, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 enum class FfiFieldType {
     
     TEXT,
@@ -13053,7 +13973,8 @@ sealed class FfiFlatNodeKind {
         val `subtitle`: kotlin.String?, 
         val `desktopLayout`: FfiDesktopLayout?, 
         val `toolbarIndices`: kotlin.collections.List<kotlin.UInt>, 
-        val `archetype`: FfiPageArchetype?) : FfiFlatNodeKind() {
+        val `archetype`: FfiPageArchetype?, 
+        val `layoutExplicit`: kotlin.Boolean) : FfiFlatNodeKind() {
         companion object
     }
     
@@ -13100,7 +14021,13 @@ sealed class FfiFlatNodeKind {
     
     data class List(
         val `isEmpty`: kotlin.Boolean, 
-        val `onDeleteActions`: kotlin.collections.List<FfiActionBinding?>) : FfiFlatNodeKind() {
+        val `onDeleteActions`: kotlin.collections.List<FfiActionBinding?>, 
+        val `sortable`: kotlin.Boolean, 
+        val `sortEntity`: kotlin.String?, 
+        val `sortField`: kotlin.String?, 
+        val `rowRecordIds`: kotlin.collections.List<kotlin.String>, 
+        val `reorderDisabledReason`: kotlin.String?, 
+        val `unfilteredTotalCount`: kotlin.UInt) : FfiFlatNodeKind() {
         companion object
     }
     
@@ -13120,7 +14047,8 @@ sealed class FfiFlatNodeKind {
         val `title`: kotlin.String, 
         val `subtitle`: kotlin.String?, 
         val `action`: FfiActionBinding?, 
-        val `actionLabel`: kotlin.String?) : FfiFlatNodeKind() {
+        val `actionLabel`: kotlin.String?, 
+        val `starterPrompts`: kotlin.collections.List<FfiPromptStarterItem>) : FfiFlatNodeKind() {
         companion object
     }
     
@@ -13131,8 +14059,11 @@ sealed class FfiFlatNodeKind {
         companion object
     }
     
-    object ActionChips : FfiFlatNodeKind()
-    
+    data class ActionChips(
+        val `customLabel`: kotlin.String?, 
+        val `customFormNodeIndex`: kotlin.UInt?) : FfiFlatNodeKind() {
+        companion object
+    }
     
     data class ChipItem(
         val `label`: kotlin.String, 
@@ -13195,7 +14126,13 @@ sealed class FfiFlatNodeKind {
         val `submitAction`: kotlin.String, 
         val `submitLabel`: kotlin.String?, 
         val `initialValues`: Map<kotlin.String, FfiHolmValue>, 
-        val `fieldDefaults`: Map<kotlin.String, FfiHolmValue>) : FfiFlatNodeKind() {
+        val `fieldDefaults`: Map<kotlin.String, FfiHolmValue>, 
+        val `presentation`: FfiFormPresentation, 
+        val `collapsible`: kotlin.Boolean, 
+        val `triggerLabel`: kotlin.String?, 
+        val `aiAssistLabel`: kotlin.String?, 
+        val `samplePrompts`: kotlin.collections.List<kotlin.String>, 
+        val `systemFields`: kotlin.collections.List<kotlin.String>) : FfiFlatNodeKind() {
         companion object
     }
     
@@ -13207,7 +14144,10 @@ sealed class FfiFlatNodeKind {
         val `required`: kotlin.Boolean, 
         val `min`: kotlin.Double?, 
         val `max`: kotlin.Double?, 
-        val `enumValues`: kotlin.collections.List<kotlin.String>?) : FfiFlatNodeKind() {
+        val `enumValues`: kotlin.collections.List<kotlin.String>?, 
+        val `enumLabels`: Map<kotlin.String, kotlin.String>, 
+        val `inputStyle`: FfiFieldInputStyle, 
+        val `role`: FfiFieldInputRole) : FfiFlatNodeKind() {
         companion object
     }
     
@@ -13235,7 +14175,8 @@ sealed class FfiFlatNodeKind {
         val `dateField`: kotlin.String, 
         val `tone`: FfiTone?, 
         val `isEmpty`: kotlin.Boolean, 
-        val `entries`: kotlin.collections.List<FfiTimelineEntry>) : FfiFlatNodeKind() {
+        val `entries`: kotlin.collections.List<FfiTimelineEntry>, 
+        val `title`: kotlin.String) : FfiFlatNodeKind() {
         companion object
     }
     
@@ -13243,7 +14184,8 @@ sealed class FfiFlatNodeKind {
         val `columns`: kotlin.UByte, 
         val `tone`: FfiTone?, 
         val `isEmpty`: kotlin.Boolean, 
-        val `items`: kotlin.collections.List<FfiCoverItem>) : FfiFlatNodeKind() {
+        val `items`: kotlin.collections.List<FfiCoverItem>, 
+        val `title`: kotlin.String) : FfiFlatNodeKind() {
         companion object
     }
     
@@ -13351,6 +14293,8 @@ sealed class FfiFlatNodeKind {
         val `tone`: FfiTone?, 
         val `crossFilterKey`: kotlin.String?, 
         val `points`: kotlin.collections.List<FfiChartPoint>, 
+        val `bandRanges`: kotlin.collections.List<FfiPlotBandRange>, 
+        val `referenceLines`: kotlin.collections.List<FfiPlotReferenceLine>, 
         val `annotations`: kotlin.collections.List<FfiResolvedPlotAnnotation>, 
         val `onSelect`: FfiActionBinding?) : FfiFlatNodeKind() {
         companion object
@@ -13409,6 +14353,7 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalTypeFfiDesktopLayout.read(buf),
                 FfiConverterSequenceUInt.read(buf),
                 FfiConverterOptionalTypeFfiPageArchetype.read(buf),
+                FfiConverterBoolean.read(buf),
                 )
             2 -> FfiFlatNodeKind.Section(
                 FfiConverterOptionalString.read(buf),
@@ -13442,6 +14387,12 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
             8 -> FfiFlatNodeKind.List(
                 FfiConverterBoolean.read(buf),
                 FfiConverterSequenceOptionalTypeFfiActionBinding.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterSequenceString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterUInt.read(buf),
                 )
             9 -> FfiFlatNodeKind.RecordRow(
                 FfiConverterString.read(buf),
@@ -13458,13 +14409,17 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalString.read(buf),
                 FfiConverterOptionalTypeFfiActionBinding.read(buf),
                 FfiConverterOptionalString.read(buf),
+                FfiConverterSequenceTypeFfiPromptStarterItem.read(buf),
                 )
             11 -> FfiFlatNodeKind.Text(
                 FfiConverterString.read(buf),
                 FfiConverterOptionalTypeFfiTextStyle.read(buf),
                 FfiConverterOptionalTypeFfiTone.read(buf),
                 )
-            12 -> FfiFlatNodeKind.ActionChips
+            12 -> FfiFlatNodeKind.ActionChips(
+                FfiConverterOptionalString.read(buf),
+                FfiConverterOptionalUInt.read(buf),
+                )
             13 -> FfiFlatNodeKind.ChipItem(
                 FfiConverterString.read(buf),
                 FfiConverterOptionalString.read(buf),
@@ -13515,6 +14470,12 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalString.read(buf),
                 FfiConverterMapStringTypeFfiHolmValue.read(buf),
                 FfiConverterMapStringTypeFfiHolmValue.read(buf),
+                FfiConverterTypeFfiFormPresentation.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterSequenceString.read(buf),
+                FfiConverterSequenceString.read(buf),
                 )
             20 -> FfiFlatNodeKind.FieldInput(
                 FfiConverterString.read(buf),
@@ -13525,6 +14486,9 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalDouble.read(buf),
                 FfiConverterOptionalDouble.read(buf),
                 FfiConverterOptionalSequenceString.read(buf),
+                FfiConverterMapStringString.read(buf),
+                FfiConverterTypeFfiFieldInputStyle.read(buf),
+                FfiConverterTypeFfiFieldInputRole.read(buf),
                 )
             21 -> FfiFlatNodeKind.HeatmapGrid(
                 FfiConverterOptionalString.read(buf),
@@ -13547,12 +14511,14 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalTypeFfiTone.read(buf),
                 FfiConverterBoolean.read(buf),
                 FfiConverterSequenceTypeFfiTimelineEntry.read(buf),
+                FfiConverterString.read(buf),
                 )
             24 -> FfiFlatNodeKind.CoverShelf(
                 FfiConverterUByte.read(buf),
                 FfiConverterOptionalTypeFfiTone.read(buf),
                 FfiConverterBoolean.read(buf),
                 FfiConverterSequenceTypeFfiCoverItem.read(buf),
+                FfiConverterString.read(buf),
                 )
             25 -> FfiFlatNodeKind.KanbanBoard(
                 FfiConverterString.read(buf),
@@ -13638,6 +14604,8 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalTypeFfiTone.read(buf),
                 FfiConverterOptionalString.read(buf),
                 FfiConverterSequenceTypeFfiChartPoint.read(buf),
+                FfiConverterSequenceTypeFfiPlotBandRange.read(buf),
+                FfiConverterSequenceTypeFfiPlotReferenceLine.read(buf),
                 FfiConverterSequenceTypeFfiResolvedPlotAnnotation.read(buf),
                 FfiConverterOptionalTypeFfiActionBinding.read(buf),
                 )
@@ -13683,6 +14651,7 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 + FfiConverterOptionalTypeFfiDesktopLayout.allocationSize(value.`desktopLayout`)
                 + FfiConverterSequenceUInt.allocationSize(value.`toolbarIndices`)
                 + FfiConverterOptionalTypeFfiPageArchetype.allocationSize(value.`archetype`)
+                + FfiConverterBoolean.allocationSize(value.`layoutExplicit`)
             )
         }
         is FfiFlatNodeKind.Section -> {
@@ -13744,6 +14713,12 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 4UL
                 + FfiConverterBoolean.allocationSize(value.`isEmpty`)
                 + FfiConverterSequenceOptionalTypeFfiActionBinding.allocationSize(value.`onDeleteActions`)
+                + FfiConverterBoolean.allocationSize(value.`sortable`)
+                + FfiConverterOptionalString.allocationSize(value.`sortEntity`)
+                + FfiConverterOptionalString.allocationSize(value.`sortField`)
+                + FfiConverterSequenceString.allocationSize(value.`rowRecordIds`)
+                + FfiConverterOptionalString.allocationSize(value.`reorderDisabledReason`)
+                + FfiConverterUInt.allocationSize(value.`unfilteredTotalCount`)
             )
         }
         is FfiFlatNodeKind.RecordRow -> {
@@ -13768,6 +14743,7 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 + FfiConverterOptionalString.allocationSize(value.`subtitle`)
                 + FfiConverterOptionalTypeFfiActionBinding.allocationSize(value.`action`)
                 + FfiConverterOptionalString.allocationSize(value.`actionLabel`)
+                + FfiConverterSequenceTypeFfiPromptStarterItem.allocationSize(value.`starterPrompts`)
             )
         }
         is FfiFlatNodeKind.Text -> {
@@ -13783,6 +14759,8 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
+                + FfiConverterOptionalString.allocationSize(value.`customLabel`)
+                + FfiConverterOptionalUInt.allocationSize(value.`customFormNodeIndex`)
             )
         }
         is FfiFlatNodeKind.ChipItem -> {
@@ -13862,6 +14840,12 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 + FfiConverterOptionalString.allocationSize(value.`submitLabel`)
                 + FfiConverterMapStringTypeFfiHolmValue.allocationSize(value.`initialValues`)
                 + FfiConverterMapStringTypeFfiHolmValue.allocationSize(value.`fieldDefaults`)
+                + FfiConverterTypeFfiFormPresentation.allocationSize(value.`presentation`)
+                + FfiConverterBoolean.allocationSize(value.`collapsible`)
+                + FfiConverterOptionalString.allocationSize(value.`triggerLabel`)
+                + FfiConverterOptionalString.allocationSize(value.`aiAssistLabel`)
+                + FfiConverterSequenceString.allocationSize(value.`samplePrompts`)
+                + FfiConverterSequenceString.allocationSize(value.`systemFields`)
             )
         }
         is FfiFlatNodeKind.FieldInput -> {
@@ -13876,6 +14860,9 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 + FfiConverterOptionalDouble.allocationSize(value.`min`)
                 + FfiConverterOptionalDouble.allocationSize(value.`max`)
                 + FfiConverterOptionalSequenceString.allocationSize(value.`enumValues`)
+                + FfiConverterMapStringString.allocationSize(value.`enumLabels`)
+                + FfiConverterTypeFfiFieldInputStyle.allocationSize(value.`inputStyle`)
+                + FfiConverterTypeFfiFieldInputRole.allocationSize(value.`role`)
             )
         }
         is FfiFlatNodeKind.HeatmapGrid -> {
@@ -13910,6 +14897,7 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 + FfiConverterOptionalTypeFfiTone.allocationSize(value.`tone`)
                 + FfiConverterBoolean.allocationSize(value.`isEmpty`)
                 + FfiConverterSequenceTypeFfiTimelineEntry.allocationSize(value.`entries`)
+                + FfiConverterString.allocationSize(value.`title`)
             )
         }
         is FfiFlatNodeKind.CoverShelf -> {
@@ -13920,6 +14908,7 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 + FfiConverterOptionalTypeFfiTone.allocationSize(value.`tone`)
                 + FfiConverterBoolean.allocationSize(value.`isEmpty`)
                 + FfiConverterSequenceTypeFfiCoverItem.allocationSize(value.`items`)
+                + FfiConverterString.allocationSize(value.`title`)
             )
         }
         is FfiFlatNodeKind.KanbanBoard -> {
@@ -14049,6 +15038,8 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 + FfiConverterOptionalTypeFfiTone.allocationSize(value.`tone`)
                 + FfiConverterOptionalString.allocationSize(value.`crossFilterKey`)
                 + FfiConverterSequenceTypeFfiChartPoint.allocationSize(value.`points`)
+                + FfiConverterSequenceTypeFfiPlotBandRange.allocationSize(value.`bandRanges`)
+                + FfiConverterSequenceTypeFfiPlotReferenceLine.allocationSize(value.`referenceLines`)
                 + FfiConverterSequenceTypeFfiResolvedPlotAnnotation.allocationSize(value.`annotations`)
                 + FfiConverterOptionalTypeFfiActionBinding.allocationSize(value.`onSelect`)
             )
@@ -14108,6 +15099,7 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalTypeFfiDesktopLayout.write(value.`desktopLayout`, buf)
                 FfiConverterSequenceUInt.write(value.`toolbarIndices`, buf)
                 FfiConverterOptionalTypeFfiPageArchetype.write(value.`archetype`, buf)
+                FfiConverterBoolean.write(value.`layoutExplicit`, buf)
                 Unit
             }
             is FfiFlatNodeKind.Section -> {
@@ -14155,6 +15147,12 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 buf.putInt(8)
                 FfiConverterBoolean.write(value.`isEmpty`, buf)
                 FfiConverterSequenceOptionalTypeFfiActionBinding.write(value.`onDeleteActions`, buf)
+                FfiConverterBoolean.write(value.`sortable`, buf)
+                FfiConverterOptionalString.write(value.`sortEntity`, buf)
+                FfiConverterOptionalString.write(value.`sortField`, buf)
+                FfiConverterSequenceString.write(value.`rowRecordIds`, buf)
+                FfiConverterOptionalString.write(value.`reorderDisabledReason`, buf)
+                FfiConverterUInt.write(value.`unfilteredTotalCount`, buf)
                 Unit
             }
             is FfiFlatNodeKind.RecordRow -> {
@@ -14175,6 +15173,7 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalString.write(value.`subtitle`, buf)
                 FfiConverterOptionalTypeFfiActionBinding.write(value.`action`, buf)
                 FfiConverterOptionalString.write(value.`actionLabel`, buf)
+                FfiConverterSequenceTypeFfiPromptStarterItem.write(value.`starterPrompts`, buf)
                 Unit
             }
             is FfiFlatNodeKind.Text -> {
@@ -14186,6 +15185,8 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
             }
             is FfiFlatNodeKind.ActionChips -> {
                 buf.putInt(12)
+                FfiConverterOptionalString.write(value.`customLabel`, buf)
+                FfiConverterOptionalUInt.write(value.`customFormNodeIndex`, buf)
                 Unit
             }
             is FfiFlatNodeKind.ChipItem -> {
@@ -14251,6 +15252,12 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalString.write(value.`submitLabel`, buf)
                 FfiConverterMapStringTypeFfiHolmValue.write(value.`initialValues`, buf)
                 FfiConverterMapStringTypeFfiHolmValue.write(value.`fieldDefaults`, buf)
+                FfiConverterTypeFfiFormPresentation.write(value.`presentation`, buf)
+                FfiConverterBoolean.write(value.`collapsible`, buf)
+                FfiConverterOptionalString.write(value.`triggerLabel`, buf)
+                FfiConverterOptionalString.write(value.`aiAssistLabel`, buf)
+                FfiConverterSequenceString.write(value.`samplePrompts`, buf)
+                FfiConverterSequenceString.write(value.`systemFields`, buf)
                 Unit
             }
             is FfiFlatNodeKind.FieldInput -> {
@@ -14263,6 +15270,9 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalDouble.write(value.`min`, buf)
                 FfiConverterOptionalDouble.write(value.`max`, buf)
                 FfiConverterOptionalSequenceString.write(value.`enumValues`, buf)
+                FfiConverterMapStringString.write(value.`enumLabels`, buf)
+                FfiConverterTypeFfiFieldInputStyle.write(value.`inputStyle`, buf)
+                FfiConverterTypeFfiFieldInputRole.write(value.`role`, buf)
                 Unit
             }
             is FfiFlatNodeKind.HeatmapGrid -> {
@@ -14291,6 +15301,7 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalTypeFfiTone.write(value.`tone`, buf)
                 FfiConverterBoolean.write(value.`isEmpty`, buf)
                 FfiConverterSequenceTypeFfiTimelineEntry.write(value.`entries`, buf)
+                FfiConverterString.write(value.`title`, buf)
                 Unit
             }
             is FfiFlatNodeKind.CoverShelf -> {
@@ -14299,6 +15310,7 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalTypeFfiTone.write(value.`tone`, buf)
                 FfiConverterBoolean.write(value.`isEmpty`, buf)
                 FfiConverterSequenceTypeFfiCoverItem.write(value.`items`, buf)
+                FfiConverterString.write(value.`title`, buf)
                 Unit
             }
             is FfiFlatNodeKind.KanbanBoard -> {
@@ -14406,6 +15418,8 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalTypeFfiTone.write(value.`tone`, buf)
                 FfiConverterOptionalString.write(value.`crossFilterKey`, buf)
                 FfiConverterSequenceTypeFfiChartPoint.write(value.`points`, buf)
+                FfiConverterSequenceTypeFfiPlotBandRange.write(value.`bandRanges`, buf)
+                FfiConverterSequenceTypeFfiPlotReferenceLine.write(value.`referenceLines`, buf)
                 FfiConverterSequenceTypeFfiResolvedPlotAnnotation.write(value.`annotations`, buf)
                 FfiConverterOptionalTypeFfiActionBinding.write(value.`onSelect`, buf)
                 Unit
@@ -14476,6 +15490,37 @@ public object FfiConverterTypeFfiFormMode: FfiConverterRustBuffer<FfiFormMode> {
     override fun allocationSize(value: FfiFormMode) = 4UL
 
     override fun write(value: FfiFormMode, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class FfiFormPresentation {
+    
+    COMPACT,
+    INLINE_COMPOSER,
+    NATURAL_DRAFT;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiFormPresentation: FfiConverterRustBuffer<FfiFormPresentation> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiFormPresentation.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiFormPresentation) = 4UL
+
+    override fun write(value: FfiFormPresentation, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -14905,6 +15950,13 @@ sealed class FfiLayoutTweakKind {
         companion object
     }
     
+    /**
+     * Clear the explicit layout marker and return an archetype page to its
+     * authored/default composition. Unit variant: the request carries the view.
+     */
+    object ResetPageLayout : FfiLayoutTweakKind()
+    
+    
 
     
     companion object
@@ -14944,6 +15996,7 @@ public object FfiConverterTypeFfiLayoutTweakKind : FfiConverterRustBuffer<FfiLay
                 FfiConverterString.read(buf),
                 FfiConverterTypeFfiChartTypeChoice.read(buf),
                 )
+            9 -> FfiLayoutTweakKind.ResetPageLayout
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
     }
@@ -15009,6 +16062,12 @@ public object FfiConverterTypeFfiLayoutTweakKind : FfiConverterRustBuffer<FfiLay
                 + FfiConverterTypeFfiChartTypeChoice.allocationSize(value.`chartType`)
             )
         }
+        is FfiLayoutTweakKind.ResetPageLayout -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
     }
 
     override fun write(value: FfiLayoutTweakKind, buf: ByteBuffer) {
@@ -15055,6 +16114,10 @@ public object FfiConverterTypeFfiLayoutTweakKind : FfiConverterRustBuffer<FfiLay
                 buf.putInt(8)
                 FfiConverterString.write(value.`nodeId`, buf)
                 FfiConverterTypeFfiChartTypeChoice.write(value.`chartType`, buf)
+                Unit
+            }
+            is FfiLayoutTweakKind.ResetPageLayout -> {
+                buf.putInt(9)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -15836,6 +16899,73 @@ public object FfiConverterTypeFfiQuickCaptureSource: FfiConverterRustBuffer<FfiQ
 
 
 
+enum class FfiReasoningCapabilitySupport {
+    
+    EXPLICIT_LEVELS,
+    BOOLEAN_TOGGLE,
+    UNSUPPORTED_OR_OMITTED;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiReasoningCapabilitySupport: FfiConverterRustBuffer<FfiReasoningCapabilitySupport> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiReasoningCapabilitySupport.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiReasoningCapabilitySupport) = 4UL
+
+    override fun write(value: FfiReasoningCapabilitySupport, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class FfiReasoningParameterStyle {
+    
+    NONE,
+    OPEN_AI_REASONING_EFFORT,
+    OPEN_AI_NESTED_REASONING,
+    ANTHROPIC_OUTPUT_CONFIG_EFFORT,
+    ANTHROPIC_THINKING,
+    GEMINI_THINKING_LEVEL,
+    GEMINI_THINKING_BUDGET,
+    OLLAMA_THINK;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiReasoningParameterStyle: FfiConverterRustBuffer<FfiReasoningParameterStyle> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiReasoningParameterStyle.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiReasoningParameterStyle) = 4UL
+
+    override fun write(value: FfiReasoningParameterStyle, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 enum class FfiRefreshPolicy {
     
     ON_MINUTE_TICK,
@@ -15889,6 +17019,39 @@ public object FfiConverterTypeFfiRevisionBranchStatus: FfiConverterRustBuffer<Ff
     override fun allocationSize(value: FfiRevisionBranchStatus) = 4UL
 
     override fun write(value: FfiRevisionBranchStatus, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class FfiSessionEntryMode {
+    
+    TALK_BAR,
+    CREATE_ISLAND,
+    SHAPE_ISLAND,
+    SHAPE_NODE,
+    RECORD_FOCUS;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiSessionEntryMode: FfiConverterRustBuffer<FfiSessionEntryMode> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiSessionEntryMode.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiSessionEntryMode) = 4UL
+
+    override fun write(value: FfiSessionEntryMode, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -16337,6 +17500,37 @@ public object FfiConverterTypeFfiTextStyle: FfiConverterRustBuffer<FfiTextStyle>
     override fun allocationSize(value: FfiTextStyle) = 4UL
 
     override fun write(value: FfiTextStyle, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class FfiThemeAppearance {
+    
+    SYSTEM,
+    LIGHT,
+    DARK;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiThemeAppearance: FfiConverterRustBuffer<FfiThemeAppearance> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiThemeAppearance.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiThemeAppearance) = 4UL
+
+    override fun write(value: FfiThemeAppearance, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -17393,6 +18587,38 @@ public object FfiConverterOptionalTypeFfiCrossIslandNavigation: FfiConverterRust
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeFfiCustomThemeDesign: FfiConverterRustBuffer<FfiCustomThemeDesign?> {
+    override fun read(buf: ByteBuffer): FfiCustomThemeDesign? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiCustomThemeDesign.read(buf)
+    }
+
+    override fun allocationSize(value: FfiCustomThemeDesign?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiCustomThemeDesign.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiCustomThemeDesign?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiCustomThemeDesign.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeFfiMediaReadResult: FfiConverterRustBuffer<FfiMediaReadResult?> {
     override fun read(buf: ByteBuffer): FfiMediaReadResult? {
         if (buf.get().toInt() == 0) {
@@ -17415,6 +18641,38 @@ public object FfiConverterOptionalTypeFfiMediaReadResult: FfiConverterRustBuffer
         } else {
             buf.put(1)
             FfiConverterTypeFfiMediaReadResult.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeFfiModelReasoningCapability: FfiConverterRustBuffer<FfiModelReasoningCapability?> {
+    override fun read(buf: ByteBuffer): FfiModelReasoningCapability? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiModelReasoningCapability.read(buf)
+    }
+
+    override fun allocationSize(value: FfiModelReasoningCapability?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiModelReasoningCapability.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiModelReasoningCapability?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiModelReasoningCapability.write(value, buf)
         }
     }
 }
@@ -17543,6 +18801,38 @@ public object FfiConverterOptionalTypeFfiResolvedLiveVectorFrame: FfiConverterRu
         } else {
             buf.put(1)
             FfiConverterTypeFfiResolvedLiveVectorFrame.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeFfiThemePackPalette: FfiConverterRustBuffer<FfiThemePackPalette?> {
+    override fun read(buf: ByteBuffer): FfiThemePackPalette? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiThemePackPalette.read(buf)
+    }
+
+    override fun allocationSize(value: FfiThemePackPalette?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiThemePackPalette.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiThemePackPalette?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiThemePackPalette.write(value, buf)
         }
     }
 }
@@ -17809,6 +19099,38 @@ public object FfiConverterOptionalTypeFfiPageArchetype: FfiConverterRustBuffer<F
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeFfiReasoningParameterStyle: FfiConverterRustBuffer<FfiReasoningParameterStyle?> {
+    override fun read(buf: ByteBuffer): FfiReasoningParameterStyle? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiReasoningParameterStyle.read(buf)
+    }
+
+    override fun allocationSize(value: FfiReasoningParameterStyle?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiReasoningParameterStyle.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiReasoningParameterStyle?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiReasoningParameterStyle.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeFfiStackAlignment: FfiConverterRustBuffer<FfiStackAlignment?> {
     override fun read(buf: ByteBuffer): FfiStackAlignment? {
         if (buf.get().toInt() == 0) {
@@ -17895,6 +19217,38 @@ public object FfiConverterOptionalTypeFfiTextStyle: FfiConverterRustBuffer<FfiTe
         } else {
             buf.put(1)
             FfiConverterTypeFfiTextStyle.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeFfiThemeAppearance: FfiConverterRustBuffer<FfiThemeAppearance?> {
+    override fun read(buf: ByteBuffer): FfiThemeAppearance? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiThemeAppearance.read(buf)
+    }
+
+    override fun allocationSize(value: FfiThemeAppearance?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiThemeAppearance.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiThemeAppearance?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiThemeAppearance.write(value, buf)
         }
     }
 }
@@ -18421,6 +19775,34 @@ public object FfiConverterSequenceTypeFfiCrossIslandGrant: FfiConverterRustBuffe
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeFfiCrossIslandLink: FfiConverterRustBuffer<List<FfiCrossIslandLink>> {
+    override fun read(buf: ByteBuffer): List<FfiCrossIslandLink> {
+        val len = buf.getInt()
+        return List<FfiCrossIslandLink>(len) {
+            FfiConverterTypeFfiCrossIslandLink.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiCrossIslandLink>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiCrossIslandLink.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiCrossIslandLink>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiCrossIslandLink.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeFfiCrossIslandStepOutcome: FfiConverterRustBuffer<List<FfiCrossIslandStepOutcome>> {
     override fun read(buf: ByteBuffer): List<FfiCrossIslandStepOutcome> {
         val len = buf.getInt()
@@ -18897,6 +20279,34 @@ public object FfiConverterSequenceTypeFfiInferredFieldSummary: FfiConverterRustB
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeFfiInjectedMemoryRef: FfiConverterRustBuffer<List<FfiInjectedMemoryRef>> {
+    override fun read(buf: ByteBuffer): List<FfiInjectedMemoryRef> {
+        val len = buf.getInt()
+        return List<FfiInjectedMemoryRef>(len) {
+            FfiConverterTypeFfiInjectedMemoryRef.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiInjectedMemoryRef>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiInjectedMemoryRef.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiInjectedMemoryRef>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiInjectedMemoryRef.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeFfiInsertedRecordRef: FfiConverterRustBuffer<List<FfiInsertedRecordRef>> {
     override fun read(buf: ByteBuffer): List<FfiInsertedRecordRef> {
         val len = buf.getInt()
@@ -19223,6 +20633,90 @@ public object FfiConverterSequenceTypeFfiPinboardPin: FfiConverterRustBuffer<Lis
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiPinboardPin.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiPlotBandRange: FfiConverterRustBuffer<List<FfiPlotBandRange>> {
+    override fun read(buf: ByteBuffer): List<FfiPlotBandRange> {
+        val len = buf.getInt()
+        return List<FfiPlotBandRange>(len) {
+            FfiConverterTypeFfiPlotBandRange.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiPlotBandRange>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiPlotBandRange.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiPlotBandRange>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiPlotBandRange.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiPlotReferenceLine: FfiConverterRustBuffer<List<FfiPlotReferenceLine>> {
+    override fun read(buf: ByteBuffer): List<FfiPlotReferenceLine> {
+        val len = buf.getInt()
+        return List<FfiPlotReferenceLine>(len) {
+            FfiConverterTypeFfiPlotReferenceLine.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiPlotReferenceLine>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiPlotReferenceLine.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiPlotReferenceLine>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiPlotReferenceLine.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiPromptStarterItem: FfiConverterRustBuffer<List<FfiPromptStarterItem>> {
+    override fun read(buf: ByteBuffer): List<FfiPromptStarterItem> {
+        val len = buf.getInt()
+        return List<FfiPromptStarterItem>(len) {
+            FfiConverterTypeFfiPromptStarterItem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiPromptStarterItem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiPromptStarterItem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiPromptStarterItem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiPromptStarterItem.write(it, buf)
         }
     }
 }
@@ -20059,11 +21553,39 @@ public object FfiConverterMapStringTypeFfiHolmValue: FfiConverterRustBuffer<Map<
             FfiConverterTypeFfiHolmValue.write(v, buf)
         }
     }
-} fun `agentCompactToolsMenu`(`profile`: FfiAgentToolProfile): kotlin.String {
+}
+        /**
+         * Deterministic G04 amount-clarification guard for the host model loop.
+         *
+         * Returns a JSON object `{action, reason, question, language}`. When
+         * `action == "replace"` the host should display `question` as the final reply
+         * instead of the model's menu/non-asking text. The guard never writes.
+         */ fun `agentAmountClarificationGuard`(`userText`: kotlin.String, `finalText`: kotlin.String, `islandId`: kotlin.String?, `mode`: kotlin.String?, `writeCommitted`: kotlin.Boolean): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_func_agent_amount_clarification_guard(
+        FfiConverterString.lower(`userText`),FfiConverterString.lower(`finalText`),FfiConverterOptionalString.lower(`islandId`),FfiConverterOptionalString.lower(`mode`),FfiConverterBoolean.lower(`writeCommitted`),_status)
+}
+    )
+    }
+    
+ fun `agentCompactToolsMenu`(`profile`: FfiAgentToolProfile): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_func_agent_compact_tools_menu(
         FfiConverterTypeFfiAgentToolProfile.lower(`profile`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Returns the compact JSON-protocol tool menu narrowed to `mode`.
+         */ fun `agentCompactToolsMenuForMode`(`profile`: FfiAgentToolProfile, `mode`: FfiSessionEntryMode): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_func_agent_compact_tools_menu_for_mode(
+        FfiConverterTypeFfiAgentToolProfile.lower(`profile`),FfiConverterTypeFfiSessionEntryMode.lower(`mode`),_status)
 }
     )
     }
@@ -20082,6 +21604,43 @@ public object FfiConverterMapStringTypeFfiHolmValue: FfiConverterRustBuffer<Map<
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_func_agent_tool_schemas_json(
         FfiConverterTypeFfiAgentToolProfile.lower(`profile`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Returns the compact OpenAI-style function tool schema JSON narrowed to `mode`.
+         */ fun `agentToolSchemasJsonForMode`(`profile`: FfiAgentToolProfile, `mode`: FfiSessionEntryMode): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_func_agent_tool_schemas_json_for_mode(
+        FfiConverterTypeFfiAgentToolProfile.lower(`profile`),FfiConverterTypeFfiSessionEntryMode.lower(`mode`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Returns the compact JSON-protocol menu signature for the optional client-side `web_search` tool.
+         */ fun `agentWebSearchCompactSig`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_func_agent_web_search_compact_sig(
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * Returns the compact OpenAI-style function tool schema JSON for the optional client-side
+         * `web_search` tool (pure constant, strictly zero-network).
+         */ fun `agentWebSearchToolSchemaJson`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_func_agent_web_search_tool_schema_json(
+        _status)
 }
     )
     }
@@ -20217,6 +21776,15 @@ public object FfiConverterMapStringTypeFfiHolmValue: FfiConverterRustBuffer<Map<
     )
     }
     
+ fun `hubParseOllamaShowCapability`(`rawBody`: kotlin.String): FfiModelReasoningCapability? {
+            return FfiConverterOptionalTypeFfiModelReasoningCapability.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_func_hub_parse_ollama_show_capability(
+        FfiConverterString.lower(`rawBody`),_status)
+}
+    )
+    }
+    
  fun `hubParseOllamaTags`(`rawBody`: kotlin.String): FfiModelsParseOutcome {
             return FfiConverterTypeFfiModelsParseOutcome.lift(
     uniffiRustCall() { _status ->
@@ -20239,6 +21807,15 @@ public object FfiConverterMapStringTypeFfiHolmValue: FfiConverterRustBuffer<Map<
             return FfiConverterBoolean.lift(
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_func_hub_should_strip_images_on_error(
+        FfiConverterOptionalUShort.lower(`httpStatus`),FfiConverterString.lower(`rawBody`),_status)
+}
+    )
+    }
+    
+ fun `hubShouldStripReasoningOnError`(`httpStatus`: kotlin.UShort?, `rawBody`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_func_hub_should_strip_reasoning_on_error(
         FfiConverterOptionalUShort.lower(`httpStatus`),FfiConverterString.lower(`rawBody`),_status)
 }
     )

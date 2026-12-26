@@ -9,16 +9,24 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,6 +52,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,6 +93,24 @@ internal data class PebbleBody(
 )
 
 object PebblePhysics {
+    /** Mineral jade palette matching Design v2 §3.2 & §4.2 (5) for habit-grouped pebbles. */
+    val MINERAL_JADE_PALETTE: List<Long> = listOf(
+        0xFF2B6244, // copperplate pine green
+        0xFF3D7A68, // celadon jade
+        0xFF5B8A72, // moss sage
+        0xFF8C7248, // warm ochre mineral
+        0xFF3E657A, // slate mineral blue
+        0xFF7D5A50, // terracotta clay
+    )
+
+    fun habitColorArgb(label: String): Long {
+        val clean = label.trim()
+        if (clean.isEmpty()) return MINERAL_JADE_PALETTE[0]
+        val h = fnv1a(clean)
+        val idx = (h % MINERAL_JADE_PALETTE.size.toULong()).toInt()
+        return MINERAL_JADE_PALETTE[idx]
+    }
+
     private fun fnv1a(text: String): ULong {
         var hash = 0xcbf29ce484222325uL
         for (b in text.encodeToByteArray()) {
@@ -136,14 +169,20 @@ object PebblePhysics {
         dt: Float,
         sleepThresholdPx: Float = 4f,
     ): Boolean {
+        val prevX = FloatArray(bodies.size) { bodies[it].x }
+        val prevY = FloatArray(bodies.size) { bodies[it].y }
         val restitution = 0.42f
         val damping = 0.88f
+        val airDamping = 0.985f
+        val restVelocity = sleepThresholdPx * 3f
         val minX = insetPx
         val maxX = max(widthPx - insetPx, insetPx + 1f)
         val maxY = max(heightPx - insetPx, insetPx + 1f)
 
         for (b in bodies) {
             b.vy += gravityPx * dt
+            b.vx *= airDamping
+            b.vy *= airDamping
             b.x += b.vx * dt
             b.y += b.vy * dt
             if (!b.x.isFinite() || !b.y.isFinite() || !b.vx.isFinite() || !b.vy.isFinite()) {
@@ -154,24 +193,24 @@ object PebblePhysics {
             }
             if (b.x < minX + b.radius) {
                 b.x = minX + b.radius
-                b.vx = -b.vx * restitution
+                b.vx = if (abs(b.vx) < restVelocity) 0f else -b.vx * restitution
             } else if (b.x > maxX - b.radius) {
                 b.x = maxX - b.radius
-                b.vx = -b.vx * restitution
+                b.vx = if (abs(b.vx) < restVelocity) 0f else -b.vx * restitution
             }
             if (b.y > maxY - b.radius) {
                 b.y = maxY - b.radius
-                b.vy = -b.vy * restitution
+                b.vy = if (abs(b.vy) < restVelocity) 0f else -b.vy * restitution
                 b.vx *= damping
             }
             if (b.y < minX + b.radius) {
                 b.y = minX + b.radius
-                b.vy = abs(b.vy) * restitution
+                b.vy = if (abs(b.vy) < restVelocity) 0f else abs(b.vy) * restitution
             }
         }
 
-        // Two positional relaxation passes to eliminate overlaps cleanly.
-        repeat(2) {
+        // Four positional relaxation passes with tangential friction eliminate stack jitter.
+        repeat(4) {
             for (i in bodies.indices) {
                 val a = bodies[i]
                 for (j in i + 1 until bodies.size) {
@@ -193,12 +232,21 @@ object PebblePhysics {
                         val rvy = b.vy - a.vy
                         val velAlongNormal = rvx * nx + rvy * ny
                         if (velAlongNormal < 0f) {
-                            val impulse = -(1f + restitution) * velAlongNormal * 0.5f
+                            val effectiveRestitution = if (abs(velAlongNormal) < restVelocity) 0f else restitution
+                            val impulse = -(1f + effectiveRestitution) * velAlongNormal * 0.5f
                             a.vx -= impulse * nx
                             a.vy -= impulse * ny
                             b.vx += impulse * nx
                             b.vy += impulse * ny
                         }
+                        val tx = -ny
+                        val ty = nx
+                        val vt = rvx * tx + rvy * ty
+                        val ft = vt * 0.15f
+                        a.vx += ft * tx
+                        a.vy += ft * ty
+                        b.vx -= ft * tx
+                        b.vy -= ft * ty
                         a.x = a.x.coerceIn(minX + a.radius, maxX - a.radius)
                         b.x = b.x.coerceIn(minX + b.radius, maxX - b.radius)
                         a.y = a.y.coerceIn(minX + a.radius, maxY - a.radius)
@@ -208,7 +256,31 @@ object PebblePhysics {
             }
         }
 
-        return bodies.all { abs(it.vx) + abs(it.vy) < sleepThresholdPx }
+        // Constrained-velocity (PBD) sync prevents phantom gravity energy in resting stacks.
+        val invDt = if (dt > 0f) 1f / dt else 0f
+        var allResting = true
+        for (i in bodies.indices) {
+            val b = bodies[i]
+            val effVx = (b.x - prevX[i]) * invDt
+            val effVy = (b.y - prevY[i]) * invDt
+            b.vx = b.vx * 0.4f + effVx * 0.6f
+            b.vy = b.vy * 0.4f + effVy * 0.6f
+            if (abs(effVx) + abs(effVy) < sleepThresholdPx * 0.5f) {
+                b.vx = 0f
+                b.vy = 0f
+            }
+            if (abs(b.vx) + abs(b.vy) >= sleepThresholdPx) {
+                allResting = false
+            }
+        }
+
+        if (allResting) {
+            for (b in bodies) {
+                b.vx = 0f
+                b.vy = 0f
+            }
+        }
+        return allResting
     }
 }
 
@@ -222,6 +294,7 @@ fun HolmPebbleJar(
     shakeEnabled: Boolean = true,
     isEnglish: Boolean = false,
     onPebbleTap: ((PebbleItemModel) -> Unit)? = null,
+    onFocusHeader: (() -> Unit)? = null,
 ) {
     val theme = LocalHolmTheme.current
     val reduceMotion = rememberHolmReducedMotion()
@@ -233,7 +306,11 @@ fun HolmPebbleJar(
     val visibleItems = remember(items) { items.take(MAX_PEBBLES) }
     var selectedItem by remember { mutableStateOf<PebbleItemModel?>(null) }
     var shakeSignal by remember { mutableIntStateOf(0) }
+    var flingWakeSignal by remember { mutableIntStateOf(0) }
     var frameTick by remember { mutableIntStateOf(0) }
+    val habitLegendLabels = remember(visibleItems) {
+        visibleItems.map { it.label.trim() }.filter { it.isNotEmpty() }.distinct().take(6)
+    }
 
     // Pair SensorManager registration/unregistration cleanly in DisposableEffect.
     DisposableEffect(context, shakeEnabled, reduceMotion) {
@@ -266,60 +343,103 @@ fun HolmPebbleJar(
         }
     }
 
+    val jarTitle = title?.takeIf { it.isNotBlank() } ?: if (isEnglish) "Pebble Jar" else "弹珠罐"
+    val jarStateText = remember(visibleItems.size, computedOverflow, reduceMotion, selectedItem, isEnglish) {
+        val base = if (isEnglish) {
+            val overflowPart = if (computedOverflow > 0) ", plus $computedOverflow more" else ""
+            "${visibleItems.size} pebbles$overflowPart" + if (reduceMotion) ", reduced motion static" else ""
+        } else {
+            val overflowPart = if (computedOverflow > 0) "，另加 $computedOverflow 颗" else ""
+            "${visibleItems.size} 颗彩珠$overflowPart" + if (reduceMotion) "，减动效静止模式" else ""
+        }
+        val sel = selectedItem?.label
+        if (!sel.isNullOrBlank()) {
+            if (isEnglish) "$base, selected $sel" else "$base，已选 $sel"
+        } else {
+            base
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(cardShape)
             .background(theme.bgCard)
             .border(theme.borderWidth, theme.border, cardShape)
+            .semantics {
+                contentDescription = jarTitle
+                stateDescription = jarStateText
+            }
             .padding(theme.cardPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
+        HolmHeaderAiFocusWrapper(
+            onFocusHeader = onFocusHeader,
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = title?.takeIf { it.isNotBlank() } ?: if (isEnglish) "Pebble Jar" else "弹珠罐",
-                style = MaterialTheme.typography.titleMedium,
-                color = theme.textPrimary,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (computedOverflow > 0) {
-                    val badgeShape = RoundedCornerShape(999.dp)
-                    Box(
-                        modifier = Modifier
-                            .clip(badgeShape)
-                            .background(theme.accent.copy(alpha = 0.14f))
-                            .border(0.8.dp, theme.accent.copy(alpha = 0.4f), badgeShape)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = "+$computedOverflow",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = theme.accent,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                Text(
+                    text = jarTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = theme.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() },
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (computedOverflow > 0) {
+                        val badgeShape = RoundedCornerShape(999.dp)
+                        Box(
+                            modifier = Modifier
+                                .clip(badgeShape)
+                                .background(theme.accent.copy(alpha = 0.14f))
+                                .border(0.8.dp, theme.accent.copy(alpha = 0.4f), badgeShape)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "+$computedOverflow",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = theme.accent,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
-                }
-                if (shakeEnabled && !reduceMotion) {
-                    Text(
-                        text = if (isEnglish) "Shake" else "轻晃",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = theme.accent,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable { shakeSignal += 1 }
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
+                    if (shakeEnabled && !reduceMotion) {
+                        Box(
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { shakeSignal += 1 }
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = if (isEnglish) "Shake pebble jar" else "摇一摇罐子"
+                                    stateDescription = if (isEnglish) "Tumble pebbles" else "摇动罐内彩珠"
+                                    onClick {
+                                        shakeSignal += 1
+                                        true
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (isEnglish) "Shake" else "摇一摇",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = theme.accent,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -327,9 +447,12 @@ fun HolmPebbleJar(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(220.dp),
+                .height(260.dp)
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            val widthPx = with(density) { maxWidth.toPx() }
+            val jarWidth = maxWidth.coerceAtMost(340.dp)
+            val widthPx = with(density) { jarWidth.toPx() }
             val heightPx = with(density) { maxHeight.toPx() }
             val insetPx = with(density) { 14.dp.toPx() }
             val minRPx = with(density) { 10.dp.toPx() }
@@ -363,7 +486,7 @@ fun HolmPebbleJar(
             }
 
             // Active physics loop sleeps automatically after 0.4s of rest (0% idle CPU).
-            LaunchedEffect(bodies, shakeSignal, reduceMotion) {
+            LaunchedEffect(bodies, shakeSignal, flingWakeSignal, reduceMotion) {
                 if (reduceMotion || bodies.isEmpty()) return@LaunchedEffect
                 var lastNanos = 0L
                 var restAccumSec = 0f
@@ -403,11 +526,20 @@ fun HolmPebbleJar(
 
             Canvas(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(bodies) {
+                    .width(jarWidth)
+                    .fillMaxHeight()
+                    .semantics {
+                        contentDescription = if (isEnglish) {
+                            "$jarTitle ($jarShape)"
+                        } else {
+                            "$jarTitle（$jarShape）"
+                        }
+                        stateDescription = jarStateText
+                    }
+                    .pointerInput(bodies, reduceMotion) {
                         detectTapGestures { tap ->
                             val hit = bodies.minByOrNull { hypot(it.x - tap.x, it.y - tap.y) }
-                            if (hit != null && hypot(hit.x - tap.x, hit.y - tap.y) <= hit.radius * 1.4f) {
+                            if (hit != null && hypot(hit.x - tap.x, hit.y - tap.y) <= hit.radius * 1.6f) {
                                 val model = visibleItems.firstOrNull { it.recordId == hit.recordId }
                                 if (model != null) {
                                     selectedItem = model
@@ -415,6 +547,48 @@ fun HolmPebbleJar(
                                 }
                             }
                         }
+                    }
+                    .pointerInput(bodies, reduceMotion) {
+                        if (reduceMotion || bodies.isEmpty()) return@pointerInput
+                        var grabbed: PebbleBody? = null
+                        var lastDragDx = 0f
+                        var lastDragDy = 0f
+                        detectDragGestures(
+                            onDragStart = { start ->
+                                val hit = bodies.minByOrNull { hypot(it.x - start.x, it.y - start.y) }
+                                if (hit != null && hypot(hit.x - start.x, hit.y - start.y) <= hit.radius * 2.0f) {
+                                    grabbed = hit
+                                    hit.vx = 0f
+                                    hit.vy = 0f
+                                    selectedItem = visibleItems.firstOrNull { it.recordId == hit.recordId }
+                                } else {
+                                    grabbed = null
+                                }
+                            },
+                            onDrag = { change, dragAmount ->
+                                val b = grabbed ?: return@detectDragGestures
+                                change.consume()
+                                b.x = (b.x + dragAmount.x).coerceIn(insetPx + b.radius, widthPx - insetPx - b.radius)
+                                b.y = (b.y + dragAmount.y).coerceIn(insetPx + b.radius, heightPx - insetPx - b.radius)
+                                lastDragDx = dragAmount.x
+                                lastDragDy = dragAmount.y
+                                frameTick += 1
+                            },
+                            onDragEnd = {
+                                val b = grabbed
+                                grabbed = null
+                                if (b != null) {
+                                    val maxThrow = with(density) { 520.dp.toPx() }
+                                    b.vx = (lastDragDx * 28f).coerceIn(-maxThrow, maxThrow)
+                                    b.vy = (lastDragDy * 28f).coerceIn(-maxThrow, maxThrow)
+                                    flingWakeSignal += 1
+                                }
+                            },
+                            onDragCancel = {
+                                grabbed = null
+                                flingWakeSignal += 1
+                            },
+                        )
                     },
             ) {
                 // Read frameTick so Compose invalidates only while physics is awake.
@@ -423,8 +597,8 @@ fun HolmPebbleJar(
 
                 val glassBrush = Brush.verticalGradient(
                     colors = listOf(
-                        theme.accent.copy(alpha = 0.04f),
-                        theme.accent.copy(alpha = 0.09f),
+                        theme.bgSurface.copy(alpha = 0.72f),
+                        theme.accent.copy(alpha = 0.08f),
                     ),
                 )
                 drawRoundRect(
@@ -450,10 +624,15 @@ fun HolmPebbleJar(
                 )
 
                 bodies.forEach { b ->
-                    val color = theme.toneColor(b.tone ?: "accent")
+                    val isSelected = selectedItem?.recordId == b.recordId
+                    val color = if (b.tone == null || b.tone == "accent" || b.tone == "neutral") {
+                        Color(PebblePhysics.habitColorArgb(b.label))
+                    } else {
+                        theme.toneColor(b.tone)
+                    }
                     val highlight = Color.White.copy(alpha = 0.42f)
                     drawCircle(
-                        color = color.copy(alpha = 0.88f),
+                        color = color.copy(alpha = if (isSelected) 1f else 0.90f),
                         radius = b.radius,
                         center = Offset(b.x, b.y),
                     )
@@ -463,10 +642,10 @@ fun HolmPebbleJar(
                         center = Offset(b.x - b.radius * 0.28f, b.y - b.radius * 0.28f),
                     )
                     drawCircle(
-                        color = theme.bgCard.copy(alpha = 0.35f),
+                        color = if (isSelected) theme.textPrimary else theme.bgCard.copy(alpha = 0.38f),
                         radius = b.radius,
                         center = Offset(b.x, b.y),
-                        style = Stroke(width = 1.dp.toPx()),
+                        style = Stroke(width = if (isSelected) 2.dp.toPx() else 1.dp.toPx()),
                     )
                 }
 
@@ -494,13 +673,62 @@ fun HolmPebbleJar(
         }
 
         selectedItem?.let { sel ->
-            Text(
-                text = sel.label,
-                style = MaterialTheme.typography.labelSmall,
-                color = theme.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(theme.bgSurface)
+                    .border(0.8.dp, theme.border, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(Color(PebblePhysics.habitColorArgb(sel.label))),
+                )
+                Text(
+                    text = if (isEnglish) "Selected: ${sel.label}" else "当前彩珠：${sel.label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = theme.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        if (habitLegendLabels.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                habitLegendLabels.forEach { label ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(Color(PebblePhysics.habitColorArgb(label))),
+                        )
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
     }
 }

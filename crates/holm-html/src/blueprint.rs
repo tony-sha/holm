@@ -13,8 +13,8 @@ use flate2::write::DeflateEncoder;
 use flate2::Compression;
 use holm_agent_bridge::redact_snippet_tokens;
 use holm_ir::{
-    ActionStep, HolmValue, IslandIr, MicroAtomNode, ThemeStyle, ViewNode, ViewNodeKind,
-    IR_VERSION_V0_5, IR_VERSION_V1_0,
+    ActionStep, HolmValue, IslandIr, MicroAtomNode, PageArchetype, ThemeStyle, ViewNode,
+    ViewNodeKind, IR_VERSION_V0_5, IR_VERSION_V1_0,
 };
 use holm_storage::{HolmStorage, IslandRow};
 use holm_validator::{is_whitelisted_accent, validate_candidate, DiagnosticError};
@@ -68,10 +68,30 @@ const FORBIDDEN_EXTERNAL_KEYS: &[&str] = &[
     "master_key",
 ];
 
-/// Curated gallery template metadata matching Design v2 §7.1.
+/// Gallery catalog tier distinguishing the 6 starter IR v1.0 islands from the 12 classic templates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GalleryTemplateTier {
+    Starter,
+    Classic,
+}
+
+impl GalleryTemplateTier {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Starter => "starter",
+            Self::Classic => "classic",
+        }
+    }
+}
+
+/// Curated gallery template metadata matching Design v3 §2.4.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GalleryTemplateMeta {
     pub slug: &'static str,
+    pub tier: GalleryTemplateTier,
+    pub ir_version: &'static str,
+    pub archetype: PageArchetype,
     pub style: ThemeStyle,
     pub accent: &'static str,
     pub zh_name: &'static str,
@@ -80,10 +100,86 @@ pub struct GalleryTemplateMeta {
     pub en_json: &'static str,
 }
 
-/// Curated zero-backend gallery templates (one signature theme per template).
+/// Curated zero-backend gallery templates (6 starter IR v1.0 islands + 12 classic templates).
+/// Order strictly matches `site/gallery/catalog.json`.
 pub const GALLERY_TEMPLATES: &[GalleryTemplateMeta] = &[
     GalleryTemplateMeta {
+        slug: "life_lab",
+        tier: GalleryTemplateTier::Starter,
+        ir_version: IR_VERSION_V1_0,
+        archetype: PageArchetype::JourneyPath,
+        style: ThemeStyle::BlueprintArch,
+        accent: "blue",
+        zh_name: "生活试验台",
+        en_name: "Life Lab",
+        zh_json: include_str!("../../../site/gallery/specs/life_lab.zh.json"),
+        en_json: include_str!("../../../site/gallery/specs/life_lab.en.json"),
+    },
+    GalleryTemplateMeta {
+        slug: "weekend_handoff",
+        tier: GalleryTemplateTier::Starter,
+        ir_version: IR_VERSION_V1_0,
+        archetype: PageArchetype::ArtifactCard,
+        style: ThemeStyle::BentoGlass,
+        accent: "indigo",
+        zh_name: "交接岛",
+        en_name: "Weekend Handoff",
+        zh_json: include_str!("../../../site/gallery/specs/weekend_handoff.zh.json"),
+        en_json: include_str!("../../../site/gallery/specs/weekend_handoff.en.json"),
+    },
+    GalleryTemplateMeta {
+        slug: "decision_journal",
+        tier: GalleryTemplateTier::Starter,
+        ir_version: IR_VERSION_V1_0,
+        archetype: PageArchetype::EditorialMagazine,
+        style: ThemeStyle::EditorialPaper,
+        accent: "brown",
+        zh_name: "选择日志",
+        en_name: "Decision Journal",
+        zh_json: include_str!("../../../site/gallery/specs/decision_journal.zh.json"),
+        en_json: include_str!("../../../site/gallery/specs/decision_journal.en.json"),
+    },
+    GalleryTemplateMeta {
+        slug: "object_afterlife",
+        tier: GalleryTemplateTier::Starter,
+        ir_version: IR_VERSION_V1_0,
+        archetype: PageArchetype::EditorialMagazine,
+        style: ThemeStyle::FilmStudio,
+        accent: "red",
+        zh_name: "物品余生",
+        en_name: "Object Afterlife",
+        zh_json: include_str!("../../../site/gallery/specs/object_afterlife.zh.json"),
+        en_json: include_str!("../../../site/gallery/specs/object_afterlife.en.json"),
+    },
+    GalleryTemplateMeta {
+        slug: "temp_rule_lab",
+        tier: GalleryTemplateTier::Starter,
+        ir_version: IR_VERSION_V1_0,
+        archetype: PageArchetype::ArtifactCard,
+        style: ThemeStyle::SwissBrutal,
+        accent: "orange",
+        zh_name: "小型规则试行",
+        en_name: "Temporary Rule Lab",
+        zh_json: include_str!("../../../site/gallery/specs/temp_rule_lab.zh.json"),
+        en_json: include_str!("../../../site/gallery/specs/temp_rule_lab.en.json"),
+    },
+    GalleryTemplateMeta {
+        slug: "user_manual",
+        tier: GalleryTemplateTier::Starter,
+        ir_version: IR_VERSION_V1_0,
+        archetype: PageArchetype::EditorialMagazine,
+        style: ThemeStyle::WashiJournal,
+        accent: "amber",
+        zh_name: "个人说明书",
+        en_name: "User Manual of Me",
+        zh_json: include_str!("../../../site/gallery/specs/user_manual.zh.json"),
+        en_json: include_str!("../../../site/gallery/specs/user_manual.en.json"),
+    },
+    GalleryTemplateMeta {
         slug: "reading_notes",
+        tier: GalleryTemplateTier::Classic,
+        ir_version: IR_VERSION_V0_5,
+        archetype: PageArchetype::HeroCockpit,
         style: ThemeStyle::EditorialPaper,
         accent: "brown",
         zh_name: "纸墨志读书笔记",
@@ -93,6 +189,9 @@ pub const GALLERY_TEMPLATES: &[GalleryTemplateMeta] = &[
     },
     GalleryTemplateMeta {
         slug: "monthly_budget",
+        tier: GalleryTemplateTier::Classic,
+        ir_version: IR_VERSION_V0_5,
+        archetype: PageArchetype::HeroCockpit,
         style: ThemeStyle::SwissBrutal,
         accent: "orange",
         zh_name: "波普野兽派月度预算",
@@ -102,6 +201,9 @@ pub const GALLERY_TEMPLATES: &[GalleryTemplateMeta] = &[
     },
     GalleryTemplateMeta {
         slug: "fitness_pr",
+        tier: GalleryTemplateTier::Classic,
+        ir_version: IR_VERSION_V0_5,
+        archetype: PageArchetype::HeroCockpit,
         style: ThemeStyle::CyberTelemetry,
         accent: "teal",
         zh_name: "暗夜遥测健身 PR",
@@ -111,6 +213,9 @@ pub const GALLERY_TEMPLATES: &[GalleryTemplateMeta] = &[
     },
     GalleryTemplateMeta {
         slug: "caffeine_rhythm",
+        tier: GalleryTemplateTier::Classic,
+        ir_version: IR_VERSION_V0_5,
+        archetype: PageArchetype::HeroCockpit,
         style: ThemeStyle::BentoGlass,
         accent: "indigo",
         zh_name: "柔光玻璃咖啡因追踪",
@@ -120,6 +225,9 @@ pub const GALLERY_TEMPLATES: &[GalleryTemplateMeta] = &[
     },
     GalleryTemplateMeta {
         slug: "minimal_habits",
+        tier: GalleryTemplateTier::Classic,
+        ir_version: IR_VERSION_V0_5,
+        archetype: PageArchetype::HeroCockpit,
         style: ThemeStyle::EinkMono,
         accent: "neutral",
         zh_name: "墨水屏极简习惯打卡",
@@ -129,6 +237,9 @@ pub const GALLERY_TEMPLATES: &[GalleryTemplateMeta] = &[
     },
     GalleryTemplateMeta {
         slug: "sub_manager",
+        tier: GalleryTemplateTier::Classic,
+        ir_version: IR_VERSION_V0_5,
+        archetype: PageArchetype::HeroCockpit,
         style: ThemeStyle::Native,
         accent: "blue",
         zh_name: "原生极简订阅管家",
@@ -138,6 +249,9 @@ pub const GALLERY_TEMPLATES: &[GalleryTemplateMeta] = &[
     },
     GalleryTemplateMeta {
         slug: "mood_pixels",
+        tier: GalleryTemplateTier::Classic,
+        ir_version: IR_VERSION_V0_5,
+        archetype: PageArchetype::HeroCockpit,
         style: ThemeStyle::BotanicalZen,
         accent: "green",
         zh_name: "心情像素年历",
@@ -147,6 +261,9 @@ pub const GALLERY_TEMPLATES: &[GalleryTemplateMeta] = &[
     },
     GalleryTemplateMeta {
         slug: "focus_pomodoro",
+        tier: GalleryTemplateTier::Classic,
+        ir_version: IR_VERSION_V0_5,
+        archetype: PageArchetype::HeroCockpit,
         style: ThemeStyle::WarmClay,
         accent: "orange",
         zh_name: "番茄专注时钟",
@@ -156,6 +273,9 @@ pub const GALLERY_TEMPLATES: &[GalleryTemplateMeta] = &[
     },
     GalleryTemplateMeta {
         slug: "quarterly_board",
+        tier: GalleryTemplateTier::Classic,
+        ir_version: IR_VERSION_V0_5,
+        archetype: PageArchetype::HeroCockpit,
         style: ThemeStyle::BlueprintArch,
         accent: "blue",
         zh_name: "季度项目看板",
@@ -165,6 +285,9 @@ pub const GALLERY_TEMPLATES: &[GalleryTemplateMeta] = &[
     },
     GalleryTemplateMeta {
         slug: "dinner_wheel",
+        tier: GalleryTemplateTier::Classic,
+        ir_version: IR_VERSION_V0_5,
+        archetype: PageArchetype::HeroCockpit,
         style: ThemeStyle::WashiJournal,
         accent: "amber",
         zh_name: "今天吃什么盲盒",
@@ -174,6 +297,9 @@ pub const GALLERY_TEMPLATES: &[GalleryTemplateMeta] = &[
     },
     GalleryTemplateMeta {
         slug: "vinyl_shelf",
+        tier: GalleryTemplateTier::Classic,
+        ir_version: IR_VERSION_V0_5,
+        archetype: PageArchetype::HeroCockpit,
         style: ThemeStyle::FilmStudio,
         accent: "red",
         zh_name: "黑胶与书架陈列",
@@ -183,6 +309,9 @@ pub const GALLERY_TEMPLATES: &[GalleryTemplateMeta] = &[
     },
     GalleryTemplateMeta {
         slug: "retro_photo_log",
+        tier: GalleryTemplateTier::Classic,
+        ir_version: IR_VERSION_V0_5,
+        archetype: PageArchetype::HeroCockpit,
         style: ThemeStyle::RetroArcade,
         accent: "green",
         zh_name: "复古像素随手拍",
@@ -467,18 +596,40 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
         }
         ViewNodeKind::VStack { children, .. }
         | ViewNodeKind::HStack { children, .. }
-        | ViewNodeKind::MetricGrid { children, .. }
-        | ViewNodeKind::ActionChips { children } => {
+        | ViewNodeKind::MetricGrid { children, .. } => {
             for child in children {
                 sanitize_view_node(child, counter);
             }
         }
+        ViewNodeKind::ActionChips {
+            children,
+            custom_label,
+            custom_form,
+        } => {
+            redact_opt_in_place(custom_label, counter);
+            for child in children {
+                sanitize_view_node(child, counter);
+            }
+            if let Some(cf) = custom_form.as_deref_mut() {
+                sanitize_view_node(cf, counter);
+            }
+        }
         ViewNodeKind::Form {
             submit_label,
+            trigger_label,
+            ai_assist_label,
+            sample_prompts,
             children,
             ..
         } => {
             redact_opt_in_place(submit_label, counter);
+            redact_opt_in_place(trigger_label, counter);
+            redact_opt_in_place(ai_assist_label, counter);
+            if let Some(prompts) = sample_prompts.as_mut() {
+                for prompt in prompts {
+                    redact_in_place(prompt, counter);
+                }
+            }
             for child in children {
                 sanitize_view_node(child, counter);
             }
@@ -537,11 +688,19 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
             title,
             subtitle,
             action_label,
+            starter_prompts,
             ..
         } => {
             redact_in_place(title, counter);
             redact_opt_in_place(subtitle, counter);
             redact_opt_in_place(action_label, counter);
+            if let Some(items) = starter_prompts.as_mut() {
+                for item in items {
+                    redact_opt_in_place(&mut item.badge, counter);
+                    redact_in_place(&mut item.title, counter);
+                    redact_opt_in_place(&mut item.hint, counter);
+                }
+            }
         }
         ViewNodeKind::Text { content, .. } => {
             redact_in_place(content, counter);

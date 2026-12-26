@@ -1,6 +1,8 @@
 package app.holm.agent
 
 import app.holm.core.LlmConfig
+import app.holm.core.WebSearchConfig
+import app.holm.primitives.HolmFormHelpers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -48,9 +50,21 @@ class HolmAgentSession(
     private val onOpenShaperRequested: (AgentSandboxPreview) -> Unit = {},
     private val onReminderReconcileNeeded: (() -> Unit)? = null,
     private val nowMsProvider: () -> Long = { System.currentTimeMillis() },
+    private val webSearchClient: AgentWebSearchExecutor? = null,
+    private val webSearchConfigProvider: () -> WebSearchConfig = { WebSearchConfig(enabled = false) },
 ) {
     private val _state = MutableStateFlow(AgentUiState())
     val state: StateFlow<AgentUiState> = _state.asStateFlow()
+
+    /**
+     * Item115: monotonic reset signal for the composer's local text state.
+     * It increments whenever the unsent draft must be discarded: an island
+     * context switch, a new conversation, or preview abandon. The Compose
+     * talk bar keys its `remember`ed input on this so the text resets even
+     * when the island id itself is unchanged ("新对话" inside one island).
+     */
+    private val _draftResetTick = MutableStateFlow(0)
+    val draftResetTick: StateFlow<Int> = _draftResetTick.asStateFlow()
 
     private var activeIslandId: String? = null
     private var activeJob: Job? = null
@@ -63,13 +77,27 @@ class HolmAgentSession(
     private var forceJsonProtocol = false
     private var jsonFormatRetriesUsed = 0
     private val completedWriteCallIds = mutableSetOf<String>()
+    private val dismissedMemorySlugs = mutableSetOf<String>()
+    private var currentUserTurnText: String = ""
+    private var currentUserTurnHasImage: Boolean = false
+    private var currentEntryMode: SessionEntryMode = SessionEntryMode.TALK_BAR
+
+    /** Display name of the active island for the current run, used by semantic tool steps. */
+    @Volatile
+    private var lastActiveIslandDisplayName: String? = null
 
     /**
      * Loads or creates the persistent SQLite v7 session for [islandId] (`null` = global session).
      */
     fun attachIsland(islandId: String?) {
-        if (activeIslandId == islandId && _state.value.sessionId != null) return
+        val contextChanged = activeIslandId != islandId
+        if (!contextChanged && _state.value.sessionId != null) return
         activeIslandId = islandId
+        // Item115 (C-LEAK-01): unsent text/media belong to the previous island
+        // context. Clear them on a real context change so they can never show or
+        // be sent from the new island. Same-id re-attach (e.g. refresh) keeps
+        // the composer intact.
+        if (contextChanged) resetComposerDraft()
         scope.launch {
             val loaded = withContext(ioDispatcher) {
                 runCatching {
@@ -92,6 +120,7 @@ class HolmAgentSession(
                         pausedForMaxTurns = false,
                         pausedReason = null,
                         focusedBlock = null,
+                        toolSteps = emptyList(),
                     )
                 }
             }
@@ -112,6 +141,9 @@ class HolmAgentSession(
         jsonFormatRetriesUsed = 0
         runMutationCount = 0
         currentMaxTurns = initialMaxTurns
+        // Item115 (B-ABANDON-RESIDUE-01): reset the composer text/media now,
+        // not only after the async session row is created.
+        resetComposerDraft()
         scope.launch {
             val newSessionId = withContext(ioDispatcher) {
                 runCatching { engine.createAgentSession(islandId, "", nowMsProvider()).sessionId }.getOrNull()
@@ -132,6 +164,64 @@ class HolmAgentSession(
 
     fun attachPendingImage(image: AgentPendingImage?) {
         _state.update { it.copy(pendingImage = image) }
+    }
+
+    /**
+     * Item115: discard the current unsent composer draft (text + pending media)
+     * and bump the reset tick so UI-local input state is cleared. Sent
+     * conversation history is intentionally untouched.
+     */
+    fun resetComposerDraft() {
+        _draftResetTick.value += 1
+        _state.update { it.copy(pendingImage = null) }
+    }
+
+    /**
+     * Item115 P1 (C-LEAK-01 follow-up): attach an asynchronously prepared
+     * image only when [generation] — the [draftResetTick] value captured at
+     * pick time — is still the active draft generation.
+     *
+     * Image reading/resizing runs on IO and can finish after the user has
+     * switched island, started a new conversation or abandoned a preview;
+     * every such reset bumps the tick via [resetComposerDraft]. A stale
+     * result is therefore dropped here instead of being written back into the
+     * new island's `pendingImage` (which would let A-island media be sent to
+     * the B-island agent). Returns false when the result is stale.
+     */
+    fun attachPendingImageIfCurrent(image: AgentPendingImage, generation: Int): Boolean {
+        if (generation != _draftResetTick.value) return false
+        attachPendingImage(image)
+        return true
+    }
+
+    /**
+     * Item115 (B-ABANDON-RESIDUE-01): clear the visible conversation surface for
+     * an explicit preview abandon / draft close — stale bubbles, the tool-step
+     * failure summary and transient cards. This is UI state only; persisted
+     * messages remain in SQLite and are reloaded by [attachIsland] or history
+     * rollback, so no sent history is deleted.
+     */
+    fun resetConversationSurface() {
+        stop()
+        _state.update {
+            it.copy(
+                isRunning = false,
+                statusLabel = null,
+                streamingText = "",
+                messages = emptyList(),
+                toolSteps = emptyList(),
+                steeringQueuedCount = 0,
+                qaCard = null,
+                notice = null,
+                pendingConfirmation = null,
+                pendingSchemaChoice = null,
+                pausedForMaxTurns = false,
+                pausedReason = null,
+                focusedBlock = null,
+                latestWriteActionCard = null,
+                pendingMemorySuggestion = null,
+            )
+        }
     }
 
     fun collapseQaCard() {
@@ -172,6 +262,147 @@ class HolmAgentSession(
 
     fun clearSandboxPreview() {
         _state.update { it.copy(pendingSandboxPreview = null, shouldOpenShaperSheet = false) }
+    }
+
+    fun dismissWriteActionCard() {
+        _state.update { it.copy(latestWriteActionCard = null) }
+    }
+
+    fun dismissMemorySuggestion() {
+        val slug = _state.value.pendingMemorySuggestion?.keySlug
+        if (!slug.isNullOrBlank()) {
+            dismissedMemorySlugs.add(slug)
+        }
+        _state.update { it.copy(pendingMemorySuggestion = null) }
+    }
+
+    /**
+     * Explicit opt-in confirmation for a surfaced habit suggestion (Design v2 §2.5.1).
+     * Never called automatically.
+     */
+    fun acceptMemorySuggestion() {
+        val suggestion = _state.value.pendingMemorySuggestion ?: return
+        val isZh = isChineseProvider()
+        _state.update { it.copy(pendingMemorySuggestion = null) }
+        scope.launch {
+            val saved = withContext(ioDispatcher) {
+                runCatching { engine.saveOptInMemory(suggestion, nowMsProvider()) }.getOrDefault(false)
+            }
+            if (saved) {
+                _state.update { st ->
+                    val alreadyPresent = st.lastInjectedMemories.any { it.content == suggestion.content }
+                    val updatedMemories = if (alreadyPresent) {
+                        st.lastInjectedMemories
+                    } else {
+                        st.lastInjectedMemories + InjectedMemoryRef(
+                            memoryId = suggestion.keySlug,
+                            category = suggestion.category,
+                            content = suggestion.content,
+                        )
+                    }
+                    st.copy(
+                        lastInjectedMemories = updatedMemories,
+                        toast = AgentActionToast(
+                            message = if (isZh) "已记住这条习惯" else "Saved habit",
+                            durationMs = 3_000L,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Item 80: persist an on/off toggle for one of the habits injected into
+     * this turn. The transparent panel owns the per-turn enabled view; the
+     * persisted flag keeps future turns from injecting a disabled habit.
+     */
+    fun setInjectedMemoryEnabled(
+        memoryId: String,
+        enabled: Boolean,
+        onResult: ((Boolean) -> Unit)? = null,
+    ) {
+        if (memoryId.isBlank()) {
+            onResult?.invoke(false)
+            return
+        }
+        scope.launch {
+            val ok = withContext(ioDispatcher) {
+                runCatching { engine.setShaperMemoryEnabled(memoryId, enabled) }.getOrDefault(false)
+            }
+            onResult?.invoke(ok)
+        }
+    }
+
+    /**
+     * Item 80: permanently delete one of this turn's injected habits and drop
+     * it from the injection list so the capsule count/panel stay consistent.
+     */
+    fun deleteInjectedMemory(
+        memoryId: String,
+        onResult: ((Boolean) -> Unit)? = null,
+    ) {
+        if (memoryId.isBlank()) {
+            onResult?.invoke(false)
+            return
+        }
+        scope.launch {
+            val ok = withContext(ioDispatcher) {
+                runCatching { engine.deleteShaperMemory(memoryId) }.getOrDefault(false)
+            }
+            if (ok) {
+                _state.update { st ->
+                    st.copy(lastInjectedMemories = st.lastInjectedMemories.filterNot { it.memoryId == memoryId })
+                }
+            }
+            onResult?.invoke(ok)
+        }
+    }
+
+    /**
+     * Idempotent undo for an inline write-action card ("查看 / 撤销", Design v2 §2.3.2).
+     */
+    fun undoWriteActionCard(card: AgentWriteActionCard, onComplete: ((Boolean) -> Unit)? = null) {
+        if (card.isUndone) {
+            onComplete?.invoke(true)
+            return
+        }
+        val isZh = isChineseProvider()
+        val token = card.undoToken
+        if (token.isNullOrBlank()) {
+            _state.update {
+                it.copy(notice = AgentGentleNotice(message = AgentHumanCopy.expiredUndoNotice(isZh)))
+            }
+            onComplete?.invoke(false)
+            return
+        }
+        scope.launch {
+            val ok = withContext(ioDispatcher) {
+                runCatching { engine.undoAgentAction(token, nowMsProvider()) }.getOrDefault(false)
+            }
+            if (ok) {
+                val undoneCard = card.copy(isUndone = true, undoToken = null)
+                _state.update { st ->
+                    st.copy(
+                        toast = null,
+                        latestWriteActionCard = if (st.latestWriteActionCard?.recordId == card.recordId) undoneCard else st.latestWriteActionCard,
+                        qaCard = st.qaCard?.let { qa ->
+                            if (qa.writeActionCard?.recordId == card.recordId) {
+                                qa.copy(writeActionCard = undoneCard)
+                            } else {
+                                qa
+                            }
+                        },
+                    )
+                }
+                onDataMutated(card.islandId.ifBlank { activeIslandId })
+            } else {
+                _state.update {
+                    it.copy(notice = AgentGentleNotice(message = AgentHumanCopy.expiredUndoNotice(isZh)))
+                }
+            }
+            onComplete?.invoke(ok)
+        }
     }
 
     /**
@@ -259,6 +490,13 @@ class HolmAgentSession(
                 statusLabel = null,
                 streamingText = "",
                 steeringQueuedCount = 0,
+                toolSteps = finalizeRunningToolSteps(
+                    it.toolSteps,
+                    AgentToolStepPhase.CANCELLED,
+                    isChineseProvider(),
+                    activeIslandId,
+                    lastActiveIslandDisplayName,
+                ),
             )
         }
     }
@@ -266,8 +504,14 @@ class HolmAgentSession(
     /**
      * Submits a user message. If the loop is already running, queues it as a Steering update
      * that is injected cleanly before the next turn without aborting completed writes.
+     *
+     * Entry context (`entryMode`, focused block/record) is injected strictly into the Turn-1
+     * developer/system envelope — NEVER concatenated into user-visible chat bubbles (Design v2 §2.2.1).
      */
-    fun sendMessage(rawText: String) {
+    fun sendMessage(
+        rawText: String,
+        entryModeOverride: SessionEntryMode? = null,
+    ) {
         val text = rawText.trim()
         val pendingImg = _state.value.pendingImage
         if (text.isEmpty() && pendingImg == null) return
@@ -287,18 +531,14 @@ class HolmAgentSession(
         }
 
         val focused = _state.value.focusedBlock
-        val enrichedText = buildString {
-            if (focused != null) {
-                append("[Focused block: node_id=${focused.nodeId}")
-                focused.recordId?.let { append(", record_id=$it") }
-                append(", label=\"${focused.label}\"]\n")
-            }
-            append(text.ifEmpty { if (isZh) "请帮我识别这张图片并处理。" else "Please analyze this image." })
-        }
+        val resolvedMode = entryModeOverride
+            ?: focused?.entryMode
+            ?: SessionEntryMode.TALK_BAR
+        val cleanText = text.ifEmpty { if (isZh) "请帮我识别这张图片并处理。" else "Please analyze this image." }
 
         val userMsg = AgentConversationMessage(
             role = AgentMessageRole.USER,
-            contentText = enrichedText,
+            contentText = cleanText,
             imageDataUrl = pendingImg?.dataUrl,
             attachmentRef = pendingImg?.attachmentId,
             createdAtMs = nowMsProvider(),
@@ -318,14 +558,31 @@ class HolmAgentSession(
             return
         }
 
+        currentUserTurnText = text
+        currentUserTurnHasImage = pendingImg != null
+        currentEntryMode = resolvedMode
+
         stallDetector.reset()
         completedWriteCallIds.clear()
         runMutationCount = 0
         jsonFormatRetriesUsed = 0
         currentMaxTurns = initialMaxTurns
 
+        _state.update {
+            it.copy(
+                activeEntryMode = resolvedMode,
+                pendingMemorySuggestion = null,
+            )
+        }
+
         val launched = scope.launch {
-            runLoop(initialUserMessage = userMsg, config = config, isContinuing = false)
+            runLoop(
+                initialUserMessage = userMsg,
+                config = config,
+                isContinuing = false,
+                entryMode = resolvedMode,
+                capturedFocus = focused,
+            )
         }
         synchronized(activeJobLock) {
             activeJob = launched
@@ -342,7 +599,13 @@ class HolmAgentSession(
         currentMaxTurns += AgentLoopMechanics.CONTINUE_TURN_EXTENSION
         _state.update { it.copy(pausedForMaxTurns = false, pausedReason = null) }
         val launched = scope.launch {
-            runLoop(initialUserMessage = null, config = config, isContinuing = true)
+            runLoop(
+                initialUserMessage = null,
+                config = config,
+                isContinuing = true,
+                entryMode = currentEntryMode,
+                capturedFocus = _state.value.focusedBlock,
+            )
         }
         synchronized(activeJobLock) {
             activeJob = launched
@@ -459,11 +722,19 @@ class HolmAgentSession(
         initialUserMessage: AgentConversationMessage?,
         config: LlmConfig,
         isContinuing: Boolean,
+        entryMode: SessionEntryMode = SessionEntryMode.TALK_BAR,
+        capturedFocus: AgentCanvasFocus? = null,
     ) {
         val isZh = isChineseProvider()
         val sessionId = ensureSessionId()
         val history = _state.value.messages.toMutableList()
         var pendingLocalImage = _state.value.pendingImage
+        // Item115 P2 (C-LEAK-01 residual): generation of the draft context this
+        // run started in. The blocking savePendingImage call and the first full
+        // LLM round-trip are both wide windows during which the user can switch
+        // island / start a new chat / abandon, which bump the reset tick.
+        // Late writebacks are gated on this token below.
+        val generationAtRunStart = _draftResetTick.value
 
         if (initialUserMessage != null) {
             val savedImgRef = if (pendingLocalImage != null && pendingLocalImage.attachmentId == null) {
@@ -483,9 +754,19 @@ class HolmAgentSession(
             _state.update {
                 it.copy(
                     isRunning = true,
-                    statusLabel = if (isZh) "正在思考…" else "Thinking…",
+                    statusLabel = AgentHumanCopy.readingContextLabel(isZh),
                     streamingText = "",
-                    pendingImage = if (savedImgRef != null) pendingLocalImage?.copy(attachmentId = savedImgRef) else null,
+                    toolSteps = emptyList(),
+                    // The save completed late. Reattach the saved reference only
+                    // when this run still belongs to the active generation;
+                    // otherwise a switch/reset already cleared the draft and the
+                    // stale continuation must preserve the CURRENT context's
+                    // pendingImage (B's own draft), never resurrect A's image.
+                    pendingImage = if (generationAtRunStart == _draftResetTick.value) {
+                        if (savedImgRef != null) pendingLocalImage?.copy(attachmentId = savedImgRef) else null
+                    } else {
+                        it.pendingImage
+                    },
                     pausedForMaxTurns = false,
                     pausedReason = null,
                     messages = history.toList(),
@@ -507,14 +788,61 @@ class HolmAgentSession(
         } else {
             FfiAgentToolProfile.FULL
         }
-        val (systemPrompt, toolsJson) = withContext(ioDispatcher) {
-            engine.agentSystemPrompt() to engine.agentToolSchemasJson(profile)
+        val webSearchCfg = webSearchConfigProvider()
+        val modeAllowsWeb = AgentHumanCopy.modeAllowsClientWebSearch(entryMode)
+        val allowWebSearch = modeAllowsWeb && webSearchClient != null && webSearchCfg.enabled
+        val useNativeWebSearch = allowWebSearch && webSearchCfg.preferNativeModelSearch
+        val injectClientWebSearch = allowWebSearch && !useNativeWebSearch
+
+        val nowAtStart = nowMsProvider()
+        val tzAtStart = TimeZone.getDefault().getOffset(nowAtStart) / 1000
+        val entryRequest = SessionEntryRequest(
+            mode = entryMode,
+            activeIslandId = activeIslandId,
+            focusedNodeId = capturedFocus?.nodeId,
+            focusedRecordId = capturedFocus?.recordId,
+            focusedEntity = capturedFocus?.entity,
+            focusedDisplayLabel = capturedFocus?.label,
+            includeMemories = true,
+            locale = if (isZh) "zh-Hans" else "en",
+            nowMs = nowAtStart,
+            tzOffsetSecs = tzAtStart,
+        )
+
+        val (systemPrompt, toolsJson, entryContext) = withContext(ioDispatcher) {
+            val basePrompt = engine.agentSystemPrompt()
+            val ctx = runCatching { engine.buildSessionEntryContext(entryRequest) }.getOrNull()
+            val effectivePrompt = if (ctx != null && ctx.contextEnvelope.isNotBlank()) {
+                "$basePrompt\n\n${ctx.contextEnvelope}"
+            } else {
+                basePrompt
+            }
+            val baseTools = engine.agentToolSchemasJsonForMode(profile, entryMode)
+            val effectiveTools = AgentWebSearchClient.injectWebSearchToolSchema(baseTools, injectClientWebSearch)
+            Triple(effectivePrompt, effectiveTools, ctx)
+        }
+
+        val activeIslandDisplayName = entryContext?.activeIslandName
+            ?: activeIslandId?.let { id -> withContext(ioDispatcher) { engine.islandDisplayName(id) } }
+        lastActiveIslandDisplayName = activeIslandDisplayName
+
+        if (entryContext != null) {
+            _state.update {
+                it.copy(
+                    lastInjectedMemories = entryContext.injectedMemories,
+                    statusLabel = if (isZh) "正在思考…" else "Thinking…",
+                )
+            }
+        } else {
+            _state.update { it.copy(statusLabel = if (isZh) "正在思考…" else "Thinking…") }
         }
 
         var loggedRecordInRun = false
         var lastWriteToast: AgentActionToast? = null
+        var lastWriteActionCard: AgentWriteActionCard? = null
         var openedShaperInRun = false
         var pendingMiniWidgetForRun: MiniWidgetPayload? = null
+        var lastReadTargetIslandId: String? = null
         var turnsUsed = if (isContinuing) _state.value.turnCount else 0
         var lastUserQuestion = initialUserMessage?.contentText.orEmpty()
 
@@ -583,6 +911,7 @@ class HolmAgentSession(
                         streamBuilder.append(delta)
                         _state.update { it.copy(streamingText = streamBuilder.toString()) }
                     },
+                    entryMode = entryMode,
                 )
 
                 // Plain-text model image rejection -> strip image_data_url & retry text-only gently.
@@ -591,7 +920,15 @@ class HolmAgentSession(
                     _state.update {
                         it.copy(
                             notice = AgentGentleNotice(message = AgentHumanCopy.imageFallbackNotice(isZh)),
-                            pendingImage = pendingLocalImage,
+                            // The first LLM round-trip can outlive an island
+                            // switch / reset. Reattach the image for the strip
+                            // retry only in the same generation; otherwise keep
+                            // the new context's draft untouched.
+                            pendingImage = if (generationAtRunStart == _draftResetTick.value) {
+                                pendingLocalImage
+                            } else {
+                                it.pendingImage
+                            },
                         )
                     }
                     turnResult = transport.sendTurn(
@@ -605,6 +942,7 @@ class HolmAgentSession(
                             streamBuilder.append(delta)
                             _state.update { it.copy(streamingText = streamBuilder.toString()) }
                         },
+                        entryMode = entryMode,
                     )
                 }
 
@@ -620,6 +958,7 @@ class HolmAgentSession(
                         useJsonProtocol = true,
                         stripImages = pendingStripImages,
                         onTextDelta = {},
+                        entryMode = entryMode,
                     )
                 }
 
@@ -644,7 +983,18 @@ class HolmAgentSession(
                         }
                         return
                     }
-                    is AgentLlmTurnResult.Success -> turnResult
+                    is AgentLlmTurnResult.Success -> {
+                        if (turnResult.reasoningFallbackApplied) {
+                            _state.update {
+                                it.copy(
+                                    notice = AgentGentleNotice(
+                                        message = AgentHumanCopy.reasoningFallbackNotice(isZh),
+                                    ),
+                                )
+                            }
+                        }
+                        turnResult
+                    }
                 }
 
                 // Resolve tool calls (native or HTTP-200 JSON Protocol envelope).
@@ -706,6 +1056,7 @@ class HolmAgentSession(
                     sessionId = sessionId,
                     message = assistantMsg,
                     miniWidget = if (resolvedCalls.isEmpty()) pendingMiniWidgetForRun else null,
+                    writeAction = if (resolvedCalls.isEmpty()) lastWriteActionCard else null,
                 )
 
                 // No more tool calls -> turn completed.
@@ -713,13 +1064,41 @@ class HolmAgentSession(
                     val steerPending = synchronized(steeringQueue) { steeringQueue.isNotEmpty() }
                     if (steerPending) continue
 
+                    // Opt-in local-only habit extraction (zero silent write, Design v2 §2.5.1).
+                    val candidateSuggestion = if (lastUserQuestion.isNotBlank()) {
+                        withContext(ioDispatcher) {
+                            val savedSlugs = runCatching { engine.listActiveShaperMemorySlugs() }.getOrDefault(emptySet())
+                            runCatching { engine.extractMemoryCandidatesFromPrompt(lastUserQuestion) }
+                                .getOrDefault(emptyList())
+                                .firstOrNull { cand ->
+                                    cand.keySlug !in savedSlugs && cand.keySlug !in dismissedMemorySlugs
+                                }
+                        }
+                    } else {
+                        null
+                    }
+
                     val trimmedReply = resolvedText.trim()
                     val isPureWrite = loggedRecordInRun && !openedShaperInRun &&
                         _state.value.pendingConfirmation == null &&
                         _state.value.pendingSchemaChoice == null &&
                         lastWriteToast != null &&
+                        lastWriteActionCard == null &&
                         trimmedReply.length <= 120 &&
                         pendingMiniWidgetForRun == null
+
+                    val targetForTodayPin = if (activeIslandId == null) {
+                        pendingMiniWidgetForRun?.targetIslandId?.takeIf { it.isNotBlank() }
+                            ?: lastReadTargetIslandId
+                    } else {
+                        null
+                    }
+
+                    val shouldShowCard = !isPureWrite && (
+                        trimmedReply.isNotEmpty() ||
+                            pendingMiniWidgetForRun != null ||
+                            lastWriteActionCard != null
+                        )
 
                     _state.update { st ->
                         st.copy(
@@ -728,13 +1107,19 @@ class HolmAgentSession(
                             streamingText = "",
                             messages = history.toList(),
                             toast = lastWriteToast ?: st.toast,
-                            qaCard = if (!isPureWrite && (trimmedReply.isNotEmpty() || pendingMiniWidgetForRun != null)) {
+                            latestWriteActionCard = lastWriteActionCard ?: st.latestWriteActionCard,
+                            pendingMemorySuggestion = candidateSuggestion,
+                            qaCard = if (shouldShowCard) {
                                 AgentQaCard(
                                     question = lastUserQuestion,
-                                    answerText = trimmedReply,
+                                    answerText = trimmedReply.ifEmpty {
+                                        lastWriteActionCard?.summaryLabel.orEmpty()
+                                    },
                                     isStreaming = false,
                                     isCollapsed = false,
                                     miniWidget = pendingMiniWidgetForRun,
+                                    writeActionCard = lastWriteActionCard,
+                                    targetIslandIdForTodayPin = targetForTodayPin,
                                 )
                             } else {
                                 st.qaCard
@@ -753,7 +1138,21 @@ class HolmAgentSession(
 
                     _state.update {
                         it.copy(
-                            statusLabel = AgentHumanCopy.toolStatusLabel(call.name, isZh),
+                            statusLabel = AgentHumanCopy.toolStatusLabel(call.name, activeIslandDisplayName, isZh),
+                            toolSteps = upsertToolStep(
+                                it.toolSteps,
+                                AgentToolSemantics.toStep(
+                                    id = call.id,
+                                    snapshot = AgentToolSemanticSnapshot(
+                                        toolName = call.name,
+                                        phase = AgentToolStepPhase.RUNNING,
+                                        isChinese = isZh,
+                                        argsJson = call.argsJson,
+                                        activeIslandId = activeIslandId,
+                                        activeIslandName = activeIslandDisplayName,
+                                    ),
+                                ),
+                            ),
                         )
                     }
 
@@ -771,18 +1170,107 @@ class HolmAgentSession(
                         locale = if (isZh) "zh-Hans" else "en",
                         runMutationCount = runMutationCount.toUInt(),
                         platformUsesFilePicker = true,
+                        userTurnText = currentUserTurnText,
+                        userTurnHasImage = currentUserTurnHasImage,
                     )
 
-                    val toolOut = withContext(ioDispatcher) {
-                        engine.dispatchAgentTool(ctx, call.name, call.argsJson)
+                    val guardFailure = validateLedgerAmountGuard(
+                        toolName = call.name,
+                        argsJson = call.argsJson,
+                        activeIslandId = activeIslandId,
+                        userTurnText = currentUserTurnText,
+                        userTurnHasImage = currentUserTurnHasImage,
+                    )
+
+                    val toolOut = if (guardFailure != null) {
+                        _state.update {
+                            it.copy(statusLabel = AgentHumanCopy.confirmingAmountLabel(isZh))
+                        }
+                        guardFailure
+                    } else if (call.name == "web_search") {
+                        val activeCfg = webSearchConfigProvider()
+                        val parsedArgs = runCatching { JSONObject(call.argsJson) }.getOrNull()
+                        val rawQuery = parsedArgs?.optString("query").orEmpty()
+                        val maxRes = parsedArgs?.optInt("max_results", AgentWebSearchClient.MAX_RESULTS)
+                            ?.coerceIn(1, AgentWebSearchClient.MAX_RESULTS)
+                            ?: AgentWebSearchClient.MAX_RESULTS
+                        val outcome = if (webSearchClient != null && activeCfg.enabled) {
+                            webSearchClient.search(
+                                rawQuery = rawQuery,
+                                maxResults = maxRes,
+                                config = activeCfg,
+                                isChinese = isZh,
+                            )
+                        } else {
+                            WebSearchOutcome(
+                                ok = false,
+                                query = AgentWebSearchClient.sanitizeQuery(rawQuery),
+                                offline = true,
+                                message = if (isZh) {
+                                    "当前未开启联网搜索，请基于已有信息回答或提示用户确认。"
+                                } else {
+                                    "Web search is turned off. Answer from existing info or ask the user to confirm."
+                                },
+                            )
+                        }
+                        if (outcome.ok) {
+                            _state.update { it.copy(statusLabel = AgentHumanCopy.webSearchDoneLabel(isZh)) }
+                        }
+                        uniffi.holm_ffi.FfiAgentToolOutput(
+                            ok = true, // Offline/empty search degrades gracefully without triggering stall or red error box.
+                            toolName = "web_search",
+                            sideEffect = FfiAgentToolSideEffect.READ,
+                            payloadJson = outcome.toToolPayloadJson(isZh),
+                            undoToken = null,
+                            previewId = null,
+                            errorCode = null,
+                        )
+                    } else {
+                        withContext(ioDispatcher) {
+                            engine.dispatchAgentTool(ctx, call.name, call.argsJson)
+                        }
+                    }
+
+                    val terminalPhase = if (toolOut.ok) {
+                        AgentToolStepPhase.SUCCEEDED
+                    } else {
+                        AgentToolStepPhase.FAILED
+                    }
+                    val routedFromOtherIsland = runCatching {
+                        JSONObject(toolOut.payloadJson).optBoolean("routed_from_other_island", false)
+                    }.getOrDefault(false)
+                    _state.update {
+                        it.copy(
+                            toolSteps = upsertToolStep(
+                                it.toolSteps,
+                                AgentToolSemantics.toStep(
+                                    id = call.id,
+                                    snapshot = AgentToolSemanticSnapshot(
+                                        toolName = call.name,
+                                        phase = terminalPhase,
+                                        isChinese = isZh,
+                                        argsJson = call.argsJson,
+                                        resultJson = toolOut.payloadJson,
+                                        activeIslandId = activeIslandId,
+                                        activeIslandName = activeIslandDisplayName,
+                                        errorCode = toolOut.errorCode,
+                                        routedFromOtherIsland = routedFromOtherIsland,
+                                    ),
+                                ),
+                            ),
+                        )
                     }
 
                     if (toolOut.ok) {
                         stallDetector.recordSuccess()
                         if (call.name == "aggregate_records" || call.name == "query_records") {
+                            val targetIsl = extractIslandIdFromPayload(toolOut.payloadJson) ?: activeIslandId
+                            if (!targetIsl.isNullOrBlank()) {
+                                lastReadTargetIslandId = targetIsl
+                            }
                             MiniWidgetPayload.tryBuildFromToolResult(
                                 toolName = call.name,
-                                targetIslandId = extractIslandIdFromPayload(toolOut.payloadJson) ?: activeIslandId,
+                                targetIslandId = targetIsl,
                                 payloadJson = toolOut.payloadJson,
                                 isChinese = isZh,
                             )?.let { widget ->
@@ -802,11 +1290,26 @@ class HolmAgentSession(
                                 lastWriteToast = toast
                                 _state.update { it.copy(toast = toast) }
                             }
+                            buildWriteActionCard(call.name, toolOut.payloadJson, toolOut.undoToken, isZh)?.let { card ->
+                                lastWriteActionCard = card
+                                _state.update { it.copy(latestWriteActionCard = card) }
+                            }
                             onDataMutated(extractIslandIdFromPayload(toolOut.payloadJson) ?: activeIslandId)
                         }
 
                         if (AgentHumanCopy.isShaperHandoffTool(call.name) && toolOut.previewId != null) {
-                            val preview = buildSandboxPreview(call.name, toolOut.previewId!!, toolOut.payloadJson, isZh)
+                            val previewArena = withContext(ioDispatcher) {
+                                runCatching {
+                                    engine.renderAgentSandboxPreview(toolOut.previewId!!, now, tz)
+                                }.getOrNull()
+                            }
+                            val preview = buildSandboxPreview(
+                                toolName = call.name,
+                                previewId = toolOut.previewId!!,
+                                payloadJson = toolOut.payloadJson,
+                                isZh = isZh,
+                                previewArena = previewArena,
+                            )
                             openedShaperInRun = true
                             _state.update {
                                 it.copy(
@@ -886,6 +1389,13 @@ class HolmAgentSession(
                         statusLabel = null,
                         streamingText = "",
                         steeringQueuedCount = 0,
+                        toolSteps = finalizeRunningToolSteps(
+                            it.toolSteps,
+                            AgentToolStepPhase.CANCELLED,
+                            isZh,
+                            activeIslandId,
+                            activeIslandDisplayName,
+                        ),
                     )
                 }
             }
@@ -901,13 +1411,22 @@ class HolmAgentSession(
                 }
             }
             if (ownsActive) {
+                val failureMessage = t.message?.takeIf { m -> m.isNotBlank() }
                 _state.update {
                     it.copy(
                         isRunning = false,
                         statusLabel = null,
                         streamingText = "",
+                        toolSteps = finalizeRunningToolSteps(
+                            it.toolSteps,
+                            AgentToolStepPhase.FAILED,
+                            isZh,
+                            activeIslandId,
+                            activeIslandDisplayName,
+                            failureMessage,
+                        ),
                         notice = AgentGentleNotice(
-                            message = t.message?.takeIf { m -> m.isNotBlank() }
+                            message = failureMessage
                                 ?: if (isZh) "处理过程被打断，请稍后再试。" else "Something went wrong. Please try again.",
                         ),
                     )
@@ -941,9 +1460,14 @@ class HolmAgentSession(
         message: AgentConversationMessage,
         extraPreviewId: String? = null,
         miniWidget: MiniWidgetPayload? = null,
+        writeAction: AgentWriteActionCard? = null,
     ) {
         val toolCallsJson = AgentLoopMechanics.encodeToolCallsJson(message.toolCalls)
-        val uiMetaJson = message.toUiMetaJson(extraPreviewId = extraPreviewId, miniWidget = miniWidget)
+        val uiMetaJson = message.toUiMetaJson(
+            extraPreviewId = extraPreviewId,
+            miniWidget = miniWidget,
+            writeAction = writeAction,
+        )
         withContext(ioDispatcher) {
             runCatching {
                 engine.appendAgentMessage(
@@ -1003,6 +1527,37 @@ class HolmAgentSession(
         )
     }
 
+    private suspend fun buildWriteActionCard(
+        toolName: String,
+        payloadJson: String,
+        undoToken: String?,
+        isZh: Boolean,
+    ): AgentWriteActionCard? {
+        if (toolName != "add_record" && toolName != "update_record" && toolName != "delete_record") {
+            return null
+        }
+        val obj = runCatching { JSONObject(payloadJson) }.getOrNull()
+        val targetIslandId = obj?.optString("island_id")?.takeIf { it.isNotBlank() } ?: activeIslandId ?: return null
+        val islandName = withContext(ioDispatcher) { engine.islandDisplayName(targetIslandId) } ?: targetIslandId
+        val entity = obj?.optString("entity").orEmpty()
+        val recordId = obj?.optString("record_id").orEmpty()
+        val summaryLabel = when (toolName) {
+            "add_record" -> if (isZh) "已记入「$islandName」" else "Saved to \"$islandName\""
+            "update_record" -> if (isZh) "已更新「$islandName」的记录" else "Updated entry in \"$islandName\""
+            else -> if (isZh) "已移除「$islandName」的记录" else "Removed entry from \"$islandName\""
+        }
+        return AgentWriteActionCard(
+            toolName = toolName,
+            islandId = targetIslandId,
+            islandName = islandName,
+            entity = entity,
+            recordId = recordId,
+            summaryLabel = summaryLabel,
+            undoToken = undoToken,
+            isUndone = false,
+        )
+    }
+
     private fun extractIslandIdFromPayload(payloadJson: String): String? =
         runCatching { JSONObject(payloadJson).optString("island_id").takeIf { it.isNotBlank() } }.getOrNull()
 
@@ -1011,6 +1566,7 @@ class HolmAgentSession(
         previewId: String,
         payloadJson: String,
         isZh: Boolean,
+        previewArena: uniffi.holm_ffi.FfiResolvedArena? = null,
     ): AgentSandboxPreview {
         val obj = runCatching { JSONObject(payloadJson) }.getOrNull()
         val islandId = obj?.optString("island_id")?.takeIf { it.isNotBlank() } ?: activeIslandId
@@ -1030,14 +1586,99 @@ class HolmAgentSession(
                 "preview_rollback" -> if (isZh) "已准备好历史版本预览" else "History preview is ready"
                 else -> if (isZh) "已准备好修改预览" else "Changes preview is ready"
             }
+        val changeLines = mutableListOf<String>()
+        obj?.optJSONArray("change_lines")?.let { arr ->
+            for (i in 0 until arr.length().coerceAtMost(5)) {
+                val line = arr.optString(i).trim()
+                if (line.isNotEmpty()) changeLines.add(line)
+            }
+        }
+        val preservedCount = obj?.optInt("preserved_record_count", 0)?.coerceAtLeast(0) ?: 0
         return AgentSandboxPreview(
             previewId = previewId,
             islandId = islandId,
             toolName = toolName,
             summary = summary,
             scopeLabel = scopeLabel,
+            previewArena = previewArena,
             dryRunPassed = dryRunPassed,
+            changeLines = changeLines,
+            preservedRecordCount = preservedCount,
         )
+    }
+
+    companion object {
+        /**
+         * Deterministic tool-layer anti-fabrication ledger amount guardrail mirroring Rust Design v2 §2.3.1:
+         * - Only guards `daily_ledger` / `transaction` on `add_record` and `update_record` (when `fields` contains `amount`).
+         * - Non-amount `update_record` (e.g. note/category) ALWAYS passes with zero false positives.
+         * - Attached images bypass the literal-number text check.
+         * - Supports Arabic + Chinese numerals with generalized non-currency classifier exclusion.
+         */
+        fun validateLedgerAmountGuard(
+            toolName: String,
+            argsJson: String,
+            activeIslandId: String?,
+            userTurnText: String?,
+            userTurnHasImage: Boolean,
+        ): uniffi.holm_ffi.FfiAgentToolOutput? {
+            if (toolName != "add_record" && toolName != "update_record") return null
+            val args = runCatching { JSONObject(argsJson) }.getOrNull() ?: return null
+            val targetIsland = args.optString("island_id").ifBlank { activeIslandId.orEmpty() }
+            val entity = args.optString("entity")
+            if (targetIsland != "daily_ledger" && entity != "transaction") return null
+
+            val fields = args.optJSONObject("fields") ?: JSONObject()
+            val hasAmountKey = fields.has("amount")
+            if (toolName == "update_record" && !hasAmountKey) {
+                return null
+            }
+
+            // Rule 1: Positive finite amount validation
+            val rawAmount = if (hasAmountKey && !fields.isNull("amount")) fields.opt("amount") else null
+            val parsedAmount = when (rawAmount) {
+                is Number -> rawAmount.toDouble()
+                is String -> rawAmount.trim().toDoubleOrNull()
+                else -> null
+            }
+            if (parsedAmount == null || !parsedAmount.isFinite() || parsedAmount <= 0.0) {
+                val payload = JSONObject()
+                    .put("ok", false)
+                    .put("code", "INVALID_AMOUNT")
+                    .put("field", "amount")
+                    .put("error", "金额必须为大于 0 的有效数字，请向用户确认实际金额。")
+                    .toString()
+                return uniffi.holm_ffi.FfiAgentToolOutput(
+                    ok = false,
+                    toolName = toolName,
+                    sideEffect = FfiAgentToolSideEffect.WRITE_UNDOABLE,
+                    payloadJson = payload,
+                    undoToken = null,
+                    previewId = null,
+                    errorCode = "INVALID_AMOUNT",
+                )
+            }
+
+            // Rule 2: Anti-fabrication user input check (bypassed when an image is attached or no text provided)
+            if (!userTurnHasImage && userTurnText != null && !HolmFormHelpers.textContainsPositiveAmountLiteral(userTurnText)) {
+                val payload = JSONObject()
+                    .put("ok", false)
+                    .put("code", "AMOUNT_NOT_PROVIDED_IN_USER_INPUT")
+                    .put("field", "amount")
+                    .put("error", "用户本轮消息中未提供具体金额数字，禁止猜测或虚构金额。请用友好自然的语气向用户确认实际金额后再记录。")
+                    .toString()
+                return uniffi.holm_ffi.FfiAgentToolOutput(
+                    ok = false,
+                    toolName = toolName,
+                    sideEffect = FfiAgentToolSideEffect.WRITE_UNDOABLE,
+                    payloadJson = payload,
+                    undoToken = null,
+                    previewId = null,
+                    errorCode = "AMOUNT_NOT_PROVIDED_IN_USER_INPUT",
+                )
+            }
+            return null
+        }
     }
 
     private fun buildConfirmationCard(

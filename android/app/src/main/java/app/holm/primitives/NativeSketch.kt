@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -49,6 +52,13 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,6 +82,11 @@ private val SKETCH_INK_PALETTE = listOf(
     Color(0xFFD97706),
     Color(0xFF7C3AED),
 )
+
+private val SKETCH_INK_NAMES_EN = listOf("Slate", "Red", "Blue", "Green", "Amber", "Violet")
+private val SKETCH_INK_NAMES_ZH = listOf("墨灰", "朱红", "钴蓝", "松绿", "琥珀", "紫藤")
+private val SKETCH_WIDTH_NAMES_EN = listOf("Fine", "Medium", "Bold")
+private val SKETCH_WIDTH_NAMES_ZH = listOf("细", "中", "粗")
 
 private val SKETCH_WIDTHS_DP = listOf(2.5f, 5f, 10f)
 
@@ -131,6 +146,7 @@ fun HolmNativeSketch(
     isEnglish: Boolean = false,
     fullImageLoader: (String) -> ImageBitmap? = { null },
     onSaveSketch: ((PreparedSketchMedia) -> Unit)? = null,
+    onFocusHeader: (() -> Unit)? = null,
 ) {
     val theme = LocalHolmTheme.current
     val density = LocalDensity.current
@@ -156,14 +172,29 @@ fun HolmNativeSketch(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (!title.isNullOrBlank()) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = theme.textPrimary,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            HolmHeaderAiFocusWrapper(
+                onFocusHeader = onFocusHeader,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = theme.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
+        }
+
+        val canvasTitle = title?.takeIf { it.isNotBlank() } ?: if (isEnglish) "Sketch canvas" else "手绘画布"
+        val canvasStateText = if (isEnglish) {
+            val tool = if (isEraser) "Eraser" else "Pen"
+            "${strokes.size} strokes, tool: $tool, width: ${SKETCH_WIDTH_NAMES_EN.getOrElse(selectedWidthIdx) { "Medium" }}"
+        } else {
+            val tool = if (isEraser) "橡皮" else "画笔"
+            "${strokes.size} 笔，当前工具：$tool，粗细：${SKETCH_WIDTH_NAMES_ZH.getOrElse(selectedWidthIdx) { "中" }}"
         }
 
         Box(
@@ -173,6 +204,10 @@ fun HolmNativeSketch(
                 .clip(canvasShape)
                 .background(Color.White)
                 .border(1.dp, theme.border, canvasShape)
+                .semantics {
+                    contentDescription = canvasTitle
+                    stateDescription = canvasStateText
+                }
                 .pointerInput(selectedColor, selectedWidthIdx, isEraser) {
                     detectDragGestures(
                         onDragStart = { start ->
@@ -244,15 +279,41 @@ fun HolmNativeSketch(
             }
         }
 
-        // Ink colors + stroke width selector
+        // Ink colors + stroke width selector (48dp touch targets inside horizontal scroll)
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                SKETCH_INK_PALETTE.forEach { ink ->
-                    val active = !isEraser && selectedColor == ink
+            SKETCH_INK_PALETTE.forEachIndexed { idx, ink ->
+                val active = !isEraser && selectedColor == ink
+                val colorName = if (isEnglish) {
+                    SKETCH_INK_NAMES_EN.getOrElse(idx) { "Color ${idx + 1}" }
+                } else {
+                    SKETCH_INK_NAMES_ZH.getOrElse(idx) { "颜色 ${idx + 1}" }
+                }
+                Box(
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            isEraser = false
+                            selectedColor = ink
+                        }
+                        .semantics {
+                            role = Role.RadioButton
+                            selected = active
+                            contentDescription = if (isEnglish) "$colorName ink" else "${colorName}画笔"
+                            stateDescription = if (active) {
+                                if (isEnglish) "Selected" else "已选中"
+                            } else {
+                                if (isEnglish) "Not selected" else "未选中"
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Box(
                         modifier = Modifier
                             .size(22.dp)
@@ -262,20 +323,33 @@ fun HolmNativeSketch(
                                 width = if (active) 2.5.dp else 0.8.dp,
                                 color = if (active) theme.accent else theme.border,
                                 shape = CircleShape,
-                            )
-                            .clickable {
-                                isEraser = false
-                                selectedColor = ink
-                            },
+                            ),
                     )
                 }
+            }
+            Box(
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { isEraser = !isEraser }
+                    .semantics {
+                        role = Role.Button
+                        selected = isEraser
+                        contentDescription = if (isEnglish) "Eraser" else "橡皮"
+                        stateDescription = if (isEraser) {
+                            if (isEnglish) "Active" else "已启用"
+                        } else {
+                            if (isEnglish) "Off" else "未启用"
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .background(if (isEraser) theme.accent.copy(alpha = 0.16f) else theme.bgSurface)
                         .border(0.8.dp, if (isEraser) theme.accent else theme.border, RoundedCornerShape(6.dp))
-                        .clickable { isEraser = !isEraser }
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                 ) {
                     Text(
                         text = if (isEnglish) "Erase" else "橡皮",
@@ -285,24 +359,37 @@ fun HolmNativeSketch(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                SKETCH_WIDTHS_DP.forEachIndexed { idx, wDp ->
-                    val active = idx == selectedWidthIdx
+            SKETCH_WIDTHS_DP.forEachIndexed { idx, wDp ->
+                val active = idx == selectedWidthIdx
+                val widthName = if (isEnglish) {
+                    SKETCH_WIDTH_NAMES_EN.getOrElse(idx) { "${wDp}dp" }
+                } else {
+                    SKETCH_WIDTH_NAMES_ZH.getOrElse(idx) { "${wDp}dp" }
+                }
+                Box(
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(CircleShape)
+                        .background(if (active) theme.accent.copy(alpha = 0.14f) else Color.Transparent)
+                        .clickable { selectedWidthIdx = idx }
+                        .semantics {
+                            role = Role.RadioButton
+                            selected = active
+                            contentDescription = if (isEnglish) "$widthName stroke" else "${widthName}笔锋"
+                            stateDescription = if (active) {
+                                if (isEnglish) "Selected" else "已选中"
+                            } else {
+                                if (isEnglish) "Not selected" else "未选中"
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(24.dp)
+                            .size(wDp.dp.coerceIn(4.dp, 12.dp))
                             .clip(CircleShape)
-                            .background(if (active) theme.accent.copy(alpha = 0.14f) else Color.Transparent)
-                            .clickable { selectedWidthIdx = idx },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(wDp.dp.coerceIn(4.dp, 12.dp))
-                                .clip(CircleShape)
-                                .background(theme.textPrimary),
-                        )
-                    }
+                            .background(theme.textPrimary),
+                    )
                 }
             }
         }
@@ -316,12 +403,27 @@ fun HolmNativeSketch(
             OutlinedButton(
                 onClick = { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) },
                 enabled = strokes.isNotEmpty(),
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .semantics {
+                        contentDescription = if (isEnglish) "Undo last stroke" else "撤销上一笔"
+                        stateDescription = if (strokes.isNotEmpty()) {
+                            if (isEnglish) "${strokes.size} strokes available" else "共 ${strokes.size} 笔"
+                        } else {
+                            if (isEnglish) "Nothing to undo" else "暂无笔画"
+                        }
+                    },
             ) {
                 Text(if (isEnglish) "Undo" else "撤销")
             }
             OutlinedButton(
                 onClick = { strokes.clear() },
                 enabled = strokes.isNotEmpty(),
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .semantics {
+                        contentDescription = if (isEnglish) "Clear sketch" else "清空手绘"
+                    },
             ) {
                 Text(if (isEnglish) "Clear" else "清空")
             }
@@ -334,6 +436,11 @@ fun HolmNativeSketch(
                     onSaveSketch?.invoke(media)
                 },
                 enabled = strokes.isNotEmpty(),
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .semantics {
+                        contentDescription = if (isEnglish) "Save sketch locally" else "保存手绘到本地"
+                    },
             ) {
                 Text(if (isEnglish) "Save" else "保存")
             }

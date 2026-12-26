@@ -24,6 +24,106 @@ import java.nio.charset.StandardCharsets
 import java.util.UUID
 
 /**
+ * First-class entry mode carrying explicit user intent into Turn-1 context building
+ * and mode-scoped tool narrowing (Design v2 §2.2).
+ */
+enum class SessionEntryMode(val wireName: String) {
+    TALK_BAR("talk_bar"),
+    CREATE_ISLAND("create_island"),
+    SHAPE_ISLAND("shape_island"),
+    SHAPE_NODE("shape_node"),
+    RECORD_FOCUS("record_focus");
+
+    companion object {
+        fun fromWire(value: String?): SessionEntryMode =
+            entries.firstOrNull { it.wireName.equals(value, ignoreCase = true) } ?: TALK_BAR
+    }
+}
+
+data class SessionEntryRequest(
+    val mode: SessionEntryMode,
+    val activeIslandId: String? = null,
+    val focusedNodeId: String? = null,
+    val focusedRecordId: String? = null,
+    val focusedEntity: String? = null,
+    val focusedDisplayLabel: String? = null,
+    val includeMemories: Boolean = true,
+    val locale: String = "zh-Hans",
+    val nowMs: Long = System.currentTimeMillis(),
+    val tzOffsetSecs: Int = 0,
+)
+
+data class InjectedMemoryRef(
+    val memoryId: String,
+    val category: String,
+    val content: String,
+)
+
+data class SessionEntryContext(
+    val mode: SessionEntryMode,
+    val contextEnvelope: String,
+    val allowedToolNames: List<String>,
+    val injectedMemories: List<InjectedMemoryRef> = emptyList(),
+    val activeIslandName: String? = null,
+    val estimatedTokens: Int = 0,
+)
+
+/**
+ * Inline write-action confirmation card embedded in the final assistant bubble (Design v2 §2.3.2).
+ * Note: [undoToken] is strictly ephemeral in-memory and NEVER serialized to `ui_meta_json`.
+ */
+data class AgentWriteActionCard(
+    val toolName: String,
+    val islandId: String,
+    val islandName: String,
+    val entity: String,
+    val recordId: String,
+    val summaryLabel: String,
+    val undoToken: String? = null,
+    val isUndone: Boolean = false,
+) {
+    fun toPersistentJsonObject(): JSONObject = JSONObject().apply {
+        put("tool_name", toolName)
+        put("island_id", islandId)
+        put("island_name", islandName)
+        put("entity", entity)
+        put("record_id", recordId)
+        put("summary_label", summaryLabel)
+        put("is_undone", isUndone)
+        // undo_token is strictly omitted from persistence.
+    }
+
+    companion object {
+        fun fromJsonObject(obj: JSONObject): AgentWriteActionCard? {
+            val tool = obj.optString("tool_name").trim()
+            val island = obj.optString("island_id").trim()
+            val summary = obj.optString("summary_label").trim()
+            if (tool.isEmpty() || island.isEmpty() || summary.isEmpty()) return null
+            return AgentWriteActionCard(
+                toolName = tool,
+                islandId = island,
+                islandName = obj.optString("island_name").ifBlank { island },
+                entity = obj.optString("entity"),
+                recordId = obj.optString("record_id"),
+                summaryLabel = summary,
+                undoToken = null,
+                isUndone = obj.optBoolean("is_undone", false),
+            )
+        }
+    }
+}
+
+/**
+ * Lightweight, strictly opt-in preference memory candidate surfaced below a completed bubble (Design v2 §2.5.1).
+ */
+data class AgentMemorySuggestion(
+    val keySlug: String,
+    val category: String,
+    val content: String,
+    val reason: String = "",
+)
+
+/**
  * Pure JVM-testable representation of a tool call issued by the model.
  */
 data class AgentToolCall(
@@ -90,8 +190,14 @@ data class AgentConversationMessage(
     fun toUiMetaJson(
         extraPreviewId: String? = null,
         miniWidget: MiniWidgetPayload? = null,
+        writeAction: AgentWriteActionCard? = null,
+        existingUiMetaJson: String? = null,
     ): String? {
-        val obj = JSONObject()
+        // Non-destructive JSON Object merge (Design v2 P2-4): preserves existing keys like `mini_widget`.
+        val obj = existingUiMetaJson
+            ?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { JSONObject(it) }.getOrNull() }
+            ?: JSONObject()
         attachmentRef?.takeIf { HEX_64_REGEX.matches(it) }?.let {
             obj.put("attachment_id", it)
         }
@@ -100,6 +206,9 @@ data class AgentConversationMessage(
         }
         miniWidget?.takeIf { it.isSafeForUiMeta() }?.let {
             obj.put("mini_widget", it.toJsonObject())
+        }
+        writeAction?.let {
+            obj.put("write_action", it.toPersistentJsonObject())
         }
         if (obj.length() == 0) return null
         val encoded = obj.toString()
@@ -155,6 +264,8 @@ data class AgentCanvasFocus(
     val nodeId: String,
     val recordId: String? = null,
     val label: String,
+    val entity: String? = null,
+    val entryMode: SessionEntryMode = if (recordId != null) SessionEntryMode.RECORD_FOCUS else SessionEntryMode.SHAPE_NODE,
 )
 
 /**
@@ -205,11 +316,13 @@ data class AgentSandboxPreview(
     val previewArena: FfiResolvedArena? = null,
     val dryRunPassed: Boolean = true,
     val patchBundleJson: String? = null,
+    val changeLines: List<String> = emptyList(),
+    val preservedRecordCount: Int = 0,
 )
 
 /**
  * Q&A card shown above the bottom pill bar, collapsible to a tiny "上次问答" chip.
- * Optionally embeds a native [miniWidget] that can be pinned to the island home screen.
+ * Optionally embeds a native [miniWidget], a [writeActionCard] ("View / Undo"), or Today Space pin action.
  */
 data class AgentQaCard(
     val id: String = UUID.randomUUID().toString(),
@@ -218,6 +331,8 @@ data class AgentQaCard(
     val isStreaming: Boolean = false,
     val isCollapsed: Boolean = false,
     val miniWidget: MiniWidgetPayload? = null,
+    val writeActionCard: AgentWriteActionCard? = null,
+    val targetIslandIdForTodayPin: String? = null,
 )
 
 /**
@@ -580,8 +695,27 @@ data class AgentRoutineItem(
 ) {
     val isSchedule: Boolean get() = triggerKind == "schedule"
 
+    fun parsedDecisionCheckin(): DecisionCheckinSpec? = DecisionFollowupLogic.parseTriggerSpec(triggerJson)
+
+    fun categoryTag(): RoutineCategoryTag = RoutineCategoryTag.resolve(
+        triggerKind = triggerKind,
+        triggerJson = triggerJson,
+        cooldownBucket = cooldownBucket,
+        islandId = islandId,
+    )
+
     fun scheduleSummary(isChinese: Boolean): String {
         val obj = runCatching { JSONObject(triggerJson) }.getOrNull() ?: return triggerKind
+        if (obj.optString("kind") == DecisionFollowupLogic.CHECKIN_KIND) {
+            val dueMs = obj.optLong("due_at_ms", 0L)
+            if (dueMs > 0L) {
+                val fmt = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
+                val dueStr = fmt.format(java.util.Date(dueMs))
+                return if (isChinese) "约定回访 · $dueStr" else "Check-in · $dueStr"
+            }
+            val days = obj.optInt("horizon_days", 14)
+            return if (isChinese) "约定回访 · ${days} 天后" else "Check-in · in ${days}d"
+        }
         return if (isSchedule) {
             val h = obj.optInt("hour", 9).coerceIn(0, 23)
             val m = obj.optInt("minute", 0).coerceIn(0, 59)
@@ -696,6 +830,16 @@ data class AgentUiState(
     val compactCount: Int = 0,
     val turnCount: Int = 0,
     val shouldOpenShaperSheet: Boolean = false,
+    val activeEntryMode: SessionEntryMode = SessionEntryMode.TALK_BAR,
+    val lastInjectedMemories: List<InjectedMemoryRef> = emptyList(),
+    /**
+     * Semantic, human-readable tool steps for the current/last turn. Each step
+     * carries a lifecycle phase and expandable params/error detail. The default
+     * copy never exposes the raw tool name or error code.
+     */
+    val toolSteps: List<AgentToolStep> = emptyList(),
+    val latestWriteActionCard: AgentWriteActionCard? = null,
+    val pendingMemorySuggestion: AgentMemorySuggestion? = null,
 )
 
 /**
@@ -708,6 +852,7 @@ sealed interface AgentLlmTurnResult {
         val finishReason: String? = null,
         val usedJsonProtocol: Boolean = false,
         val strippedImages: Boolean = false,
+        val reasoningFallbackApplied: Boolean = false,
     ) : AgentLlmTurnResult
 
     data class Failure(
@@ -781,6 +926,22 @@ interface AgentEngineBridge {
     fun deleteAgentRoutine(routineId: String): Boolean = false
     fun listAgentRoutineRuns(status: String? = null, limit: UInt = 50u): List<FfiAgentRoutineRun> = emptyList()
     fun updateAgentRoutineRunStatus(runId: String, status: String): Boolean = false
+
+    // --- v1.0.0 Agent & Reasoning (default interface methods keep all test doubles 100% compatible) ---
+    fun buildSessionEntryContext(req: SessionEntryRequest): SessionEntryContext? = null
+    fun agentToolSchemasJsonForMode(profile: FfiAgentToolProfile, mode: SessionEntryMode): String =
+        agentToolSchemasJson(profile)
+    fun agentCompactToolsMenuForMode(profile: FfiAgentToolProfile, mode: SessionEntryMode): String =
+        agentCompactToolsMenu(profile)
+    fun renderAgentSandboxPreview(previewId: String, nowMs: Long, tzOffsetSecs: Int): FfiResolvedArena? = null
+    fun extractMemoryCandidatesFromPrompt(prompt: String): List<AgentMemorySuggestion> = emptyList()
+    fun listActiveShaperMemorySlugs(): Set<String> = emptySet()
+    fun saveOptInMemory(suggestion: AgentMemorySuggestion, nowMs: Long): Boolean = false
+
+    // Item 80: manage memories injected into this turn. Defaults keep fake/test
+    // doubles and alternate bridges source-compatible; the real adapter overrides.
+    fun setShaperMemoryEnabled(memoryId: String, enabled: Boolean): Boolean = false
+    fun deleteShaperMemory(memoryId: String): Boolean = false
 }
 
 /**
@@ -826,6 +987,7 @@ interface AgentTransport {
         useJsonProtocol: Boolean,
         stripImages: Boolean,
         onTextDelta: (String) -> Unit,
+        entryMode: SessionEntryMode = SessionEntryMode.TALK_BAR,
     ): AgentLlmTurnResult
 }
 
@@ -834,34 +996,157 @@ interface AgentTransport {
  * (Design v3 §1.2): never exposes raw tool names, JSON, IR, Arena, Token, or loop mechanics.
  */
 object AgentHumanCopy {
-    fun toolStatusLabel(toolName: String, isChinese: Boolean): String = when (toolName) {
-        "list_islands" -> if (isChinese) "正在查看你的小岛…" else "Checking your islands…"
-        "get_island_schema" -> if (isChinese) "正在了解小岛结构…" else "Reading island layout…"
-        "query_records" -> if (isChinese) "正在翻看最近记录…" else "Looking through recent entries…"
-        "aggregate_records" -> if (isChinese) "正在汇总数据…" else "Summarizing numbers…"
-        "get_recent_activity" -> if (isChinese) "正在翻看最近 7 天动态…" else "Reviewing recent activity…"
-        "list_memories" -> if (isChinese) "正在回看你的偏好…" else "Checking your preferences…"
-        "save_memory" -> if (isChinese) "正在记住这条偏好…" else "Saving preference…"
-        "forget_memory" -> if (isChinese) "正在移除这条偏好…" else "Removing preference…"
-        "list_todos" -> if (isChinese) "正在查看待办清单…" else "Checking your to-dos…"
-        "create_todo" -> if (isChinese) "正在记下待办…" else "Adding to-do…"
-        "complete_todo" -> if (isChinese) "正在标记完成…" else "Marking done…"
-        "schedule_reminder" -> if (isChinese) "正在设定提醒…" else "Setting reminder…"
-        "add_record" -> if (isChinese) "正在记下这条记录…" else "Saving entry…"
-        "update_record" -> if (isChinese) "正在更新记录…" else "Updating entry…"
-        "delete_record" -> if (isChinese) "正在移除记录…" else "Removing entry…"
-        "propose_batch_mutation" -> if (isChinese) "正在整理批量改动预览…" else "Preparing batch review…"
-        "export_html" -> if (isChinese) "正在准备导出网页…" else "Preparing HTML export…"
-        "sync_markdown" -> if (isChinese) "正在准备同步文档…" else "Preparing Markdown sync…"
-        "set_theme" -> if (isChinese) "正在调整主题预览…" else "Preparing theme preview…"
-        "apply_layout_tweak" -> if (isChinese) "正在调整布局预览…" else "Preparing layout preview…"
-        "patch_island" -> if (isChinese) "正在调整小岛结构…" else "Updating island preview…"
-        "create_island" -> if (isChinese) "正在构思新小岛…" else "Drafting new island…"
-        "dry_run_preview" -> if (isChinese) "正在用你的真实数据试跑预览…" else "Testing preview with your data…"
-        "list_revisions" -> if (isChinese) "正在查看历史版本…" else "Checking history…"
-        "preview_rollback" -> if (isChinese) "正在准备历史预览…" else "Preparing history preview…"
-        "get_ir_guide" -> if (isChinese) "正在参考设计规范…" else "Checking design guide…"
-        else -> if (isChinese) "正在处理中…" else "Working on it…"
+    fun toolStatusLabel(toolName: String, isChinese: Boolean): String =
+        toolStatusLabel(toolName = toolName, islandName = null, isChinese = isChinese)
+
+    fun toolStatusLabel(toolName: String, islandName: String?, isChinese: Boolean): String {
+        val cleanName = islandName?.trim()?.takeIf { it.isNotEmpty() }
+        return when (toolName) {
+            "web_search" -> if (isChinese) "正在联网查一下…" else "Searching the web…"
+            "pin_mini_widget" -> if (isChinese) "正在准备把卡片钉到首页…" else "Preparing to pin card to home…"
+            "list_islands" -> if (isChinese) "正在查看你的小岛…" else "Checking your islands…"
+            "get_island_schema" -> if (cleanName != null) {
+                if (isChinese) "正在查看「$cleanName」的结构…" else "Checking structure of \"$cleanName\"…"
+            } else {
+                if (isChinese) "正在了解小岛结构…" else "Reading island layout…"
+            }
+            "query_records" -> if (cleanName != null) {
+                if (isChinese) "正在翻看「$cleanName」的最近记录…" else "Looking through recent entries in \"$cleanName\"…"
+            } else {
+                if (isChinese) "正在翻看最近记录…" else "Looking through recent entries…"
+            }
+            "aggregate_records" -> if (cleanName != null) {
+                if (isChinese) "正在汇总「$cleanName」的数据…" else "Summarizing numbers in \"$cleanName\"…"
+            } else {
+                if (isChinese) "正在汇总数据…" else "Summarizing numbers…"
+            }
+            "get_recent_activity" -> if (isChinese) "正在翻看最近 7 天动态…" else "Reviewing recent activity…"
+            "list_memories" -> if (isChinese) "正在回看你的习惯…" else "Checking your preferences…"
+            "save_memory" -> if (isChinese) "正在记住这条习惯…" else "Saving preference…"
+            "forget_memory" -> if (isChinese) "正在移除这条习惯…" else "Removing preference…"
+            "list_todos" -> if (isChinese) "正在查看待办清单…" else "Checking your to-dos…"
+            "create_todo" -> if (isChinese) "正在记下待办…" else "Adding to-do…"
+            "complete_todo" -> if (isChinese) "正在标记完成…" else "Marking done…"
+            "schedule_reminder" -> if (isChinese) "正在设定提醒…" else "Setting reminder…"
+            "add_record" -> if (cleanName != null) {
+                if (isChinese) "正在记入「$cleanName」…" else "Saving entry to \"$cleanName\"…"
+            } else {
+                if (isChinese) "正在记下这条记录…" else "Saving entry…"
+            }
+            "update_record" -> if (isChinese) "正在更新记录…" else "Updating entry…"
+            "delete_record" -> if (isChinese) "正在移除记录…" else "Removing entry…"
+            "propose_batch_mutation" -> if (isChinese) "正在整理批量改动预览…" else "Preparing batch review…"
+            "export_html" -> if (isChinese) "正在准备导出网页…" else "Preparing HTML export…"
+            "sync_markdown" -> if (isChinese) "正在准备同步文档…" else "Preparing Markdown sync…"
+            "set_theme" -> if (isChinese) "正在生成改动预览…" else "Building a live preview…"
+            "apply_layout_tweak" -> if (isChinese) "正在生成改动预览…" else "Building a live preview…"
+            "patch_island" -> if (isChinese) "正在生成改动预览…" else "Building a live preview…"
+            "create_island" -> if (isChinese) "正在生成改动预览…" else "Building a live preview…"
+            "dry_run_preview" -> if (isChinese) "正在核对改动安全性…" else "Checking changes safely with your data…"
+            "list_revisions" -> if (isChinese) "正在查看历史版本…" else "Checking history…"
+            "preview_rollback" -> if (isChinese) "正在准备历史预览…" else "Preparing history preview…"
+            "get_ir_guide" -> if (isChinese) "正在参考设计规范…" else "Checking design guide…"
+            else -> if (isChinese) "正在处理中…" else "Working on it…"
+        }
+    }
+
+    fun readingContextLabel(isChinese: Boolean): String =
+        if (isChinese) "正在读取当前页面信息…" else "Reading current page context…"
+
+    fun buildingPreviewLabel(isChinese: Boolean): String =
+        if (isChinese) "正在生成改动预览…" else "Building a live preview…"
+
+    fun checkingSafetyLabel(isChinese: Boolean): String =
+        if (isChinese) "正在核对改动安全性…" else "Checking changes safely with your data…"
+
+    fun confirmingAmountLabel(isChinese: Boolean): String =
+        if (isChinese) "需要和你确认一下具体金额…" else "Checking the exact amount with you…"
+
+    fun reasoningFallbackNotice(isChinese: Boolean): String = if (isChinese) {
+        "该模型暂不支持所选思考深度，已自动切换为厂商默认设置并继续处理。"
+    } else {
+        "This model doesn't support the selected thinking level. Switched back to provider default and continued."
+    }
+
+    fun expiredUndoNotice(isChinese: Boolean): String = if (isChinese) {
+        "本次会话之前的改动请直接进入小岛修改或删除"
+    } else {
+        "Changes from an earlier session can be edited or deleted directly in the island."
+    }
+
+    fun memoriesInjectedLabel(count: Int, isChinese: Boolean): String = if (isChinese) {
+        "本次参考了你的 $count 条习惯"
+    } else {
+        "Using $count of your habits"
+    }
+
+    // --- Item 80: this-turn injected-memory management panel ---
+    fun memoryPanelTitle(isChinese: Boolean): String =
+        if (isChinese) "本次参考的习惯" else "Habits used this time"
+
+    fun manageAllHabitsLabel(isChinese: Boolean): String =
+        if (isChinese) "管理全部习惯" else "Manage all habits"
+
+    fun deleteInjectedMemoryLabel(isChinese: Boolean): String =
+        if (isChinese) "删除" else "Delete"
+
+    fun memoryToggleContentDescription(isChinese: Boolean, enabled: Boolean): String =
+        if (isChinese) {
+            if (enabled) "已启用，点击停用这条习惯" else "已停用，点击重新启用这条习惯"
+        } else {
+            if (enabled) "Enabled, tap to turn this habit off" else "Disabled, tap to turn this habit on"
+        }
+
+    fun memoryPanelEmptyLabel(isChinese: Boolean): String =
+        if (isChinese) "本次参考的习惯已全部移除或停用。"
+        else "All habits used this time were removed or turned off."
+
+    fun preservedRecordsLabel(count: Int, isChinese: Boolean): String = if (isChinese) {
+        "保留已有 $count 条记录，不受影响"
+    } else {
+        "Existing $count records remain untouched"
+    }
+
+    /**
+     * Exact mode-scoped narrowing matrix over the 26-tool catalog (Design v2 §2.2.4).
+     */
+    fun modeAllowedTools(mode: SessionEntryMode): Set<String> = when (mode) {
+        SessionEntryMode.TALK_BAR -> setOf(
+            "list_memories", "save_memory", "forget_memory",
+            "list_todos", "create_todo", "complete_todo", "schedule_reminder",
+            "list_islands", "get_island_schema", "query_records", "aggregate_records", "get_recent_activity",
+            "add_record", "update_record", "delete_record", "propose_batch_mutation",
+            "export_html", "sync_markdown",
+            "set_theme", "apply_layout_tweak", "get_ir_guide", "patch_island",
+            "create_island", "dry_run_preview", "list_revisions", "preview_rollback",
+        )
+        SessionEntryMode.CREATE_ISLAND -> setOf(
+            "list_memories", "save_memory", "forget_memory",
+            "list_islands", "get_island_schema",
+            "get_ir_guide", "create_island", "dry_run_preview",
+        )
+        SessionEntryMode.SHAPE_ISLAND -> setOf(
+            "list_memories", "save_memory", "forget_memory",
+            "list_islands", "get_island_schema", "query_records", "aggregate_records",
+            "set_theme", "apply_layout_tweak", "get_ir_guide", "patch_island",
+            "dry_run_preview", "list_revisions", "preview_rollback",
+        )
+        SessionEntryMode.SHAPE_NODE -> setOf(
+            "list_memories", "save_memory", "forget_memory",
+            "get_island_schema", "query_records", "aggregate_records",
+            "set_theme", "apply_layout_tweak", "get_ir_guide", "patch_island",
+            "dry_run_preview", "list_revisions", "preview_rollback",
+        )
+        SessionEntryMode.RECORD_FOCUS -> setOf(
+            "list_memories", "create_todo", "schedule_reminder",
+            "get_island_schema", "query_records",
+            "add_record", "update_record", "delete_record", "propose_batch_mutation",
+        )
+    }
+
+    fun modeAllowsClientWebSearch(mode: SessionEntryMode): Boolean = when (mode) {
+        SessionEntryMode.TALK_BAR, SessionEntryMode.CREATE_ISLAND, SessionEntryMode.RECORD_FOCUS -> true
+        SessionEntryMode.SHAPE_ISLAND, SessionEntryMode.SHAPE_NODE -> false
     }
 
     fun stallPausedMessage(isChinese: Boolean): String = if (isChinese) {
@@ -900,7 +1185,10 @@ object AgentHumanCopy {
         "Offline quick mode is active for everyday logging. Set up a model in one step for estimates, photo reading, and deeper answers."
     }
 
-    fun connectModelButton(isChinese: Boolean): String = if (isChinese) "去连接模型" else "Connect Model"
+    fun webSearchDoneLabel(isChinese: Boolean): String =
+        if (isChinese) "已查到参考资料" else "Found reference info"
+
+    fun connectModelButton(isChinese: Boolean): String = if (isChinese) "去 AI 设置" else "Open AI Settings"
 
     fun placeholderForIsland(islandName: String?, tick: Int, isChinese: Boolean): String {
         val name = islandName?.trim().orEmpty()
@@ -910,6 +1198,16 @@ object AgentHumanCopy {
                 listOf("记一杯冰美式…", "这周喝了多少咖啡因…", "换成复古掌机主题…")
             lower.contains("账") || lower.contains("消费") || lower.contains("expense") || lower.contains("花销") ->
                 listOf("记今天打车 38 元…", "查本周餐饮花销…", "超预算加个进度条…")
+            // Personal manual / handbook islands (e.g. 个人说明书) must get a
+            // handbook-themed placeholder rather than the generic name branch
+            // (Item111 F-COPY-01, parity with Apple AgentTalkPlaceholder).
+            lower.contains("说明书") || lower.contains("手册") || lower.contains("指南") ||
+                lower.contains("manual") || lower.contains("handbook") || lower.contains("guidebook") ->
+                listOf(
+                    "我喜欢先看结论再看细节…",
+                    "补一节我习惯的协作方式…",
+                    "按说明书结构整理我的偏好…",
+                )
             lower.contains("习惯") || lower.contains("habit") ->
                 listOf("今天早睡打卡…", "看看最近 7 天坚持情况…", "换成和纸手账风格…")
             name.isNotBlank() ->
@@ -922,6 +1220,13 @@ object AgentHumanCopy {
                 listOf("Log an iced americano…", "Caffeine total this week…", "Switch to retro arcade theme…")
             lower.contains("expense") || lower.contains("spend") ->
                 listOf("Taxi 38 today…", "This week's food spending…", "Add a budget progress bar…")
+            lower.contains("manual") || lower.contains("handbook") || lower.contains("guidebook") ||
+                lower.contains("说明书") || lower.contains("手册") || lower.contains("指南") ->
+                listOf(
+                    "I prefer conclusions before details…",
+                    "Add a section about how I work…",
+                    "Organize my preferences by manual structure…",
+                )
             name.isNotBlank() ->
                 listOf("Log, ask, or reshape \"$name\"…", "What did I do across my islands?", "Switch to washi journal theme…")
             else ->

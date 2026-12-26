@@ -1,7 +1,7 @@
 use holm_ir::{
     apply_patch_bundle, diff_ir, ActionStep, ChangeScope, ContainerSlot, DesktopColumn,
     DesktopLayout, FieldSpec, FieldType, FormMode, HolmValue, IslandIr, NodeDiffKind, PatchBundle,
-    PatchErrorCode, PatchOp, PositionAnchor, ShapeOutput, ViewNode, ViewNodeKind, IR_VERSION_V0_5,
+    PatchErrorCode, PatchOp, PositionAnchor, ShapeOutput, ViewNode, ViewNodeKind, IR_VERSION_V1_0,
 };
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -17,7 +17,7 @@ fn load_seed(name: &str) -> IslandIr {
 }
 
 fn assert_seed_invariants(ir: &IslandIr) {
-    assert_eq!(ir.ir_version, IR_VERSION_V0_5);
+    assert_eq!(ir.ir_version, IR_VERSION_V1_0);
     assert!(ir.views.contains_key("home"), "island must have home view");
 
     // Verify globally unique ViewNode IDs and Form/List invariants.
@@ -44,6 +44,7 @@ fn check_view_node_invariants(ir: &IslandIr, node: &ViewNode) {
     if let ViewNodeKind::Form {
         entity,
         mode: FormMode::Create,
+        submit_action,
         children,
         ..
     } = &node.kind
@@ -61,9 +62,13 @@ fn check_view_node_invariants(ir: &IslandIr, node: &ViewNode) {
             })
             .collect();
         for (field_name, field_spec) in &ent.fields {
-            if field_spec.required && field_spec.default.is_none() {
-                assert!(
-                    covered_fields.contains(field_name.as_str()),
+            if field_spec.required
+                && field_spec.default.is_none()
+                && !field_spec.system
+                && !covered_fields.contains(field_name.as_str())
+                && !seed_action_provides_non_null(ir, submit_action, entity, field_name)
+            {
+                panic!(
                     "Create form '{}' must cover required field '{entity}.{field_name}'",
                     node.id
                 );
@@ -74,6 +79,107 @@ fn check_view_node_invariants(ir: &IslandIr, node: &ViewNode) {
     for (_, child) in node.all_child_nodes() {
         check_view_node_invariants(ir, child);
     }
+}
+
+fn seed_action_provides_non_null(
+    ir: &IslandIr,
+    submit_action: &str,
+    entity: &str,
+    field_name: &str,
+) -> bool {
+    let Some(action) = ir.actions.get(submit_action) else {
+        return false;
+    };
+    fn steps_have(steps: &[ActionStep], entity: &str, field_name: &str) -> bool {
+        for step in steps {
+            match step {
+                ActionStep::InsertRecord {
+                    entity: e, data, ..
+                } if e == entity => {
+                    if let Some(expr) = data.get(field_name) {
+                        if lexical_expr_guaranteed_non_null(expr) {
+                            return true;
+                        }
+                    }
+                }
+                ActionStep::Branch {
+                    then, else_steps, ..
+                } if (steps_have(then, entity, field_name)
+                    || steps_have(else_steps, entity, field_name)) =>
+                {
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+    steps_have(&action.steps, entity, field_name)
+}
+
+fn lexical_expr_guaranteed_non_null(raw: &str) -> bool {
+    let s = raw.trim();
+    let s = s
+        .strip_prefix("{{")
+        .and_then(|x| x.strip_suffix("}}"))
+        .map(str::trim)
+        .unwrap_or(s);
+    if s.is_empty() || s == "null" {
+        return false;
+    }
+    if s == "now()" || s == "today()" || s == "true" || s == "false" {
+        return true;
+    }
+    if s.parse::<f64>().is_ok() {
+        return true;
+    }
+    if (s.starts_with('\'') && s.ends_with('\'') && s.len() >= 2)
+        || (s.starts_with('"') && s.ends_with('"') && s.len() >= 2)
+    {
+        return true;
+    }
+    if let Some(inner) = s
+        .strip_prefix("coalesce(")
+        .and_then(|x| x.strip_suffix(')'))
+    {
+        return split_top_level_args(inner)
+            .iter()
+            .any(|arg| lexical_expr_guaranteed_non_null(arg));
+    }
+    if let Some(inner) = s.strip_prefix("if(").and_then(|x| x.strip_suffix(')')) {
+        let args = split_top_level_args(inner);
+        return args.len() == 3
+            && lexical_expr_guaranteed_non_null(args[1])
+            && lexical_expr_guaranteed_non_null(args[2]);
+    }
+    false
+}
+
+fn split_top_level_args(s: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut in_quote: Option<char> = None;
+    let mut start = 0usize;
+    for (i, ch) in s.char_indices() {
+        if let Some(q) = in_quote {
+            if ch == q {
+                in_quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' => in_quote = Some(ch),
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                parts.push(s[start..i].trim());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(s[start..].trim());
+    parts
 }
 
 #[test]
@@ -255,8 +361,10 @@ fn patch_applies_segment_and_view_topological_order() {
                     min: None,
                     max: None,
                     enum_values: None,
+                    enum_labels: None,
                     index_slot: None,
                     deprecated_at: None,
+                    system: false,
                 },
             },
             PatchOp::MetaUpdate { patch: meta_patch },
@@ -273,7 +381,9 @@ fn patch_applies_segment_and_view_topological_order() {
         .find_node("quick_chips")
         .expect("quick_chips");
     let chip_ids: Vec<&str> = match &chips.kind {
-        ViewNodeKind::ActionChips { children } => children.iter().map(|c| c.id.as_str()).collect(),
+        ViewNodeKind::ActionChips { children, .. } => {
+            children.iter().map(|c| c.id.as_str()).collect()
+        }
         _ => unreachable!(),
     };
     assert_eq!(
@@ -356,7 +466,9 @@ fn patch_orders_anchor_and_move_before_remove() {
     let patched = apply_patch_bundle(&caffeine, &bundle).expect("ordered before remove");
     let chips = patched.views["home"].find_node("quick_chips").unwrap();
     let chip_ids: Vec<&str> = match &chips.kind {
-        ViewNodeKind::ActionChips { children } => children.iter().map(|c| c.id.as_str()).collect(),
+        ViewNodeKind::ActionChips { children, .. } => {
+            children.iter().map(|c| c.id.as_str()).collect()
+        }
         _ => unreachable!(),
     };
     assert_eq!(

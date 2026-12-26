@@ -40,4 +40,75 @@ class SecureKeyStoreTest {
         store.saveWebDavConfig(dav)
         assertEquals(dav, store.getWebDavConfig())
     }
+
+    @Test
+    fun reasoningEffortIsStoredPerModelAndResetsWhenModelChanges() {
+        val store = SecureKeyStore(InMemorySecretStore())
+        val modelA = LlmConfig(
+            providerId = "openai",
+            baseUrl = "https://api.example.com/v1",
+            modelId = "model-a",
+            protocolFamily = "OpenAiCompatible",
+            apiKey = "sk-test",
+            requiresApiKey = true,
+            reasoningEffort = "high",
+            reasoningStyle = "openai_reasoning_effort",
+            manualReasoningEffortOverride = "high",
+        )
+        store.saveLlmConfig(modelA)
+        assertEquals("high", store.getLlmConfig().reasoningEffort)
+        assertEquals("openai_reasoning_effort", store.getLlmConfig().reasoningStyle)
+        assertEquals("high", store.getLlmConfig().manualReasoningEffortOverride)
+
+        // Per-model isolation: another model's selection must not leak across keys.
+        store.setReasoningEffortForModel(
+            providerId = "openai",
+            baseUrl = "https://api.example.com/v1",
+            modelId = "model-b",
+            effort = "low",
+            style = "openai_reasoning_effort",
+        )
+        assertEquals(
+            "low",
+            store.getReasoningEffortForModel("openai", "https://api.example.com/v1", "model-b"),
+        )
+        assertEquals(
+            "high",
+            store.getReasoningEffortForModel("openai", "https://api.example.com/v1", "model-a"),
+        )
+
+        // Switching active model drops the manual override and reads that model's own entry.
+        store.saveLlmConfig(modelA.copy(modelId = "model-b", reasoningEffort = "low"))
+        val switched = store.getLlmConfig()
+        assertEquals("model-b", switched.modelId)
+        assertEquals("low", switched.reasoningEffort)
+        assertNull(switched.manualReasoningEffortOverride)
+
+        // HTTP 400/422 fallback reset clears only the active model and preserves the other model.
+        store.resetActiveReasoningEffortToDefault()
+        assertNull(store.getLlmConfig().reasoningEffort)
+        assertNull(store.getLlmConfig().manualReasoningEffortOverride)
+        assertEquals(
+            "high",
+            store.getReasoningEffortForModel("openai", "https://api.example.com/v1", "model-a"),
+        )
+    }
+
+    @Test
+    fun discoveredReasoningCapabilityCacheIsPerModelAndRemovable() {
+        val store = SecureKeyStore(InMemorySecretStore())
+        val capJson = """{"support":"explicit_levels","available_levels":["low","high"],"default_level":"high","parameter_style":"openai_reasoning_effort"}"""
+        store.saveCachedReasoningCapabilityJson("openai", "https://api.example.com/v1", "model-a", capJson)
+        store.saveCachedReasoningCapabilityJson("gemini", "https://generativelanguage.googleapis.com/v1beta", "model-g", """{"support":"boolean_toggle","parameter_style":"gemini_thinking_budget"}""")
+
+        assertEquals(capJson, store.getCachedReasoningCapabilityJson("openai", "https://api.example.com/v1", "model-a"))
+        assertTrue(
+            store.getCachedReasoningCapabilityJson("gemini", "https://generativelanguage.googleapis.com/v1beta", "model-g")
+                ?.contains("boolean_toggle") == true,
+        )
+        assertNull(store.getCachedReasoningCapabilityJson("openai", "https://api.example.com/v1", "model-b"))
+
+        store.saveCachedReasoningCapabilityJson("openai", "https://api.example.com/v1", "model-a", null)
+        assertNull(store.getCachedReasoningCapabilityJson("openai", "https://api.example.com/v1", "model-a"))
+    }
 }

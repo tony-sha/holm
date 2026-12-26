@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.holm.R
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -51,10 +53,16 @@ fun ThemeStudioSheet(
     onPreviewChange: (HolmThemeSpec) -> Unit,
     onApply: (HolmThemeSpec) -> Unit,
     onDismiss: () -> Unit,
+    onAskAiRefineTheme: (() -> Unit)? = null,
 ) {
     var draft by remember(currentSpec) { mutableStateOf(currentSpec) }
+    val isChinese = remember { Locale.getDefault().language.startsWith("zh") }
     val previewDark = when (draft.colorMode) {
-        ColorModePreference.SYSTEM -> systemIsDark
+        ColorModePreference.SYSTEM -> when (draft.customDesign?.appearance) {
+            ThemeAppearance.LIGHT -> false
+            ThemeAppearance.DARK -> true
+            else -> systemIsDark
+        }
         ColorModePreference.LIGHT -> false
         ColorModePreference.DARK -> true
     }
@@ -73,6 +81,111 @@ fun ThemeStudioSheet(
                 style = MaterialTheme.typography.titleLarge,
             )
 
+            // A8: AI Custom Theme badge card when customDesign is active
+            val activeCustom = draft.customDesign
+            if (activeCustom != null) {
+                val resolvedTokens = remember(draft, systemIsDark) {
+                    HolmThemeTokens.resolve(draft, systemIsDark)
+                }
+                val swatchColors = listOfNotNull(
+                    ContrastUtils.parseStrictHexArgb(activeCustom.canvasBg)?.let { Color(it) },
+                    ContrastUtils.parseStrictHexArgb(activeCustom.cardBg)?.let { Color(it) },
+                    ContrastUtils.parseStrictHexArgb(activeCustom.accent)?.let { Color(it) },
+                    ContrastUtils.parseStrictHexArgb(activeCustom.inkPrimary)?.let { Color(it) },
+                ).ifEmpty {
+                    listOf(resolvedTokens.bgSurface, resolvedTokens.bgCard, resolvedTokens.accent, resolvedTokens.textPrimary)
+                }
+                val badgeShape = RoundedCornerShape(14.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(badgeShape)
+                        .background(resolvedTokens.accent.copy(alpha = 0.09f))
+                        .border(1.dp, resolvedTokens.accent.copy(alpha = 0.35f), badgeShape)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(R.string.theme_custom_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = resolvedTokens.accent,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = activeCustom.customThemeName?.takeIf { it.isNotBlank() }
+                                    ?: stringResource(R.string.theme_custom_default_name),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            swatchColors.forEach { swatch ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(swatch)
+                                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), CircleShape),
+                                )
+                            }
+                        }
+                    }
+                    val metaParts = buildList {
+                        activeCustom.cardRadius?.let { add(if (isChinese) "圆角 ${it}dp" else "Radius ${it}dp") }
+                        if (draft.typography != TypographyKnob.AUTO) {
+                            add(draft.typography.wireName)
+                        }
+                        activeCustom.appearance?.let { app ->
+                            add(
+                                when (app) {
+                                    ThemeAppearance.LIGHT -> if (isChinese) "浅色外观" else "Light"
+                                    ThemeAppearance.DARK -> if (isChinese) "深色外观" else "Dark"
+                                    ThemeAppearance.SYSTEM -> if (isChinese) "跟随系统" else "System"
+                                },
+                            )
+                        }
+                    }
+                    if (metaParts.isNotEmpty()) {
+                        Text(
+                            text = metaParts.joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                draft = draft.copy(customDesign = null, packPalette = null)
+                                onPreviewChange(draft)
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.theme_reset_to_preset))
+                        }
+                        if (onAskAiRefineTheme != null) {
+                            TextButton(
+                                onClick = {
+                                    onDismiss()
+                                    onAskAiRefineTheme()
+                                },
+                            ) {
+                                Text(stringResource(R.string.theme_refine_with_ai))
+                            }
+                        }
+                    }
+                }
+            }
+
             // 12 creative theme cards
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
@@ -84,7 +197,7 @@ fun ThemeStudioSheet(
             ) {
                 items(ThemeStyle.entries) { style ->
                     val raw = HolmThemeCatalog.rawPalette(style, previewDark)
-                    val selected = draft.style == style
+                    val selected = draft.style == style && draft.customDesign == null
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(raw.cornerRadiusDp.dp.coerceAtLeast(4.dp)))
@@ -95,7 +208,8 @@ fun ThemeStudioSheet(
                                 shape = RoundedCornerShape(raw.cornerRadiusDp.dp.coerceAtLeast(4.dp)),
                             )
                             .clickable {
-                                draft = draft.copy(style = style)
+                                // Selecting any of the 12 presets clears custom AI overrides cleanly.
+                                draft = draft.copy(style = style, customDesign = null, packPalette = null)
                                 onPreviewChange(draft)
                             }
                             .padding(10.dp),

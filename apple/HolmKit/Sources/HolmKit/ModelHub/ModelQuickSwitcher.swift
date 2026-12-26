@@ -5,15 +5,21 @@ import SwiftUI
 public struct ModelQuickSwitcher: View {
     @Bindable public var store: ModelHubStore
     public let compact: Bool
+    /// When true the capsule may shrink below its ideal width and tail-truncate the model title
+    /// instead of forcing the surrounding row to overflow. Defaults to false so toolbar call sites
+    /// keep their intrinsic-size behavior.
+    public let allowsTitleTruncation: Bool
     public let onOpenSettings: () -> Void
 
     public init(
         store: ModelHubStore,
         compact: Bool = false,
+        allowsTitleTruncation: Bool = false,
         onOpenSettings: @escaping () -> Void
     ) {
         self.store = store
         self.compact = compact
+        self.allowsTitleTruncation = allowsTitleTruncation
         self.onOpenSettings = onOpenSettings
     }
 
@@ -71,8 +77,37 @@ public struct ModelQuickSwitcher: View {
         store.discoverySnapshot.localServices.filter { store.existingLocalProfile(for: $0) == nil }
     }
 
+    nonisolated public static func shouldShowReconnectAction(
+        activeProfile: ModelProfile?,
+        readiness: ReadinessState
+    ) -> Bool {
+        guard activeProfile != nil else { return false }
+        switch readiness {
+        case .offline, .error:
+            return true
+        case .ready, .probing, .unconfigured:
+            return false
+        }
+    }
+
     public var body: some View {
         Menu {
+            if Self.shouldShowReconnectAction(activeProfile: activeProfile, readiness: activeReadiness) {
+                Button {
+                    Task {
+                        await store.reconnectActiveProfile()
+                    }
+                } label: {
+                    Label(
+                        HolmKitL10n.isEnglish() ? "Reconnect" : "重新连接",
+                        systemImage: "arrow.clockwise"
+                    )
+                }
+                .disabled(store.isDiscovering)
+
+                Divider()
+            }
+
             // Section 1: Saved Profiles
             if !store.profiles.isEmpty {
                 Section("已保存配置") {
@@ -133,7 +168,7 @@ public struct ModelQuickSwitcher: View {
                     }
                 } else if active.isLocalProvider {
                     Section("本机可用模型") {
-                        Text(active.providerId == "magpie" ? "Magpie 本机网关暂无可用模型" : "本机暂无已拉取模型，请先运行 ollama pull")
+                        Text(active.providerId == "local_gateway" ? "本机网关暂无可用模型" : "本机暂无已拉取模型，请先运行 ollama pull")
                     }
                 }
             }
@@ -143,7 +178,7 @@ public struct ModelQuickSwitcher: View {
             Button {
                 onOpenSettings()
             } label: {
-                Label("管理模型与渠道设置…", systemImage: "slider.horizontal.3")
+                Label("打开 AI 设置…", systemImage: "slider.horizontal.3")
             }
         } label: {
             HStack(spacing: 6) {
@@ -155,6 +190,7 @@ public struct ModelQuickSwitcher: View {
                     .font(compact ? .caption.weight(.medium) : .subheadline.weight(.medium))
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .frame(minWidth: 0)
 
                 Image(systemName: "chevron.down")
                     .font(.caption2.weight(.semibold))
@@ -172,10 +208,13 @@ public struct ModelQuickSwitcher: View {
             )
         }
         #if os(macOS)
-        .menuStyle(.borderlessButton)
-        .fixedSize(horizontal: true, vertical: false)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        // Fixed horizontal size keeps toolbar capsules at intrinsic width; when truncation is
+        // allowed the menu must be compressible so its title ellipsizes instead of squeezing neighbors.
+        .fixedSize(horizontal: !allowsTitleTruncation, vertical: false)
         #endif
-        .help("切换模型配置或打开模型与渠道中心")
+        .help("切换模型配置或打开 AI 设置")
     }
 
     private func profileStatusSuffix(_ readiness: ReadinessState) -> String {
@@ -201,5 +240,167 @@ public struct ModelQuickSwitcher: View {
         let recommended = all.filter { $0.isRecommended || $0.rawId == profile.modelId }
         let extras = all.filter { !$0.isRecommended && $0.rawId != profile.modelId }.prefix(6)
         return recommended + extras
+    }
+}
+
+/// Compact reasoning-depth capsule placed next to `ModelQuickSwitcher` in toolbars and Shaper headers.
+///
+/// Strictly follows Design v2 Pillar B §3.3:
+/// - State 1 (`explicitLevels`): displays current level or provider default and lists exact vendor levels.
+/// - State 2 (`booleanToggle`): displays compact thinking toggle (`默认` / `开` / `关`).
+/// - State 3 (`unsupportedOrOmitted` or `nil`): completely hidden (`EmptyView`) for zero visual noise.
+public struct ReasoningEffortPill: View {
+    @Bindable public var store: ModelHubStore
+    public let compact: Bool
+
+    public init(store: ModelHubStore, compact: Bool = true) {
+        self.store = store
+        self.compact = compact
+    }
+
+    nonisolated public static func isVisible(for capability: ModelReasoningCapability?) -> Bool {
+        capability?.isConfigurable == true
+    }
+
+    private var isEnglish: Bool {
+        HolmKitL10n.isEnglish()
+    }
+
+    private var activeCapability: ModelReasoningCapability? {
+        store.activeReasoningCapability()
+    }
+
+    private var currentEffort: String? {
+        guard let active = store.activeProfile else { return nil }
+        let trimmedModel = active.modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedModel.isEmpty else { return nil }
+        let val = active.reasoningEffortByModel[trimmedModel]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (val?.isEmpty == false) ? val : nil
+    }
+
+    public var body: some View {
+        if let capability = activeCapability, Self.isVisible(for: capability) {
+            Menu {
+                menuContent(for: capability)
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "brain")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(currentEffort == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.accentColor))
+
+                    Text(pillTitle(for: capability))
+                        .font(compact ? .caption.weight(.medium) : .subheadline.weight(.medium))
+                        .lineLimit(1)
+
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, compact ? 8 : 10)
+                .padding(.vertical, compact ? 4 : 5)
+                .background(
+                    DesignTokens.cardBackground,
+                    in: RoundedRectangle(cornerRadius: DesignTokens.Radius.pill)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.pill)
+                        .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
+                )
+            }
+            #if os(macOS)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize(horizontal: true, vertical: false)
+            #endif
+            .help(isEnglish ? "Adjust model thinking depth" : "调整当前模型思考深度")
+            .accessibilityLabel(isEnglish ? "Thinking depth" : "思考深度")
+        }
+    }
+
+    @ViewBuilder
+    private func menuContent(for capability: ModelReasoningCapability) -> some View {
+        let selected = currentEffort
+
+        Button {
+            store.setActiveReasoningEffort(nil)
+        } label: {
+            let prefix = selected == nil ? "✓ " : ""
+            Text("\(prefix)\(isEnglish ? "Default (Provider)" : "默认（跟随厂商）")")
+        }
+
+        Divider()
+
+        switch capability.support {
+        case .explicitLevels:
+            ForEach(capability.availableLevels, id: \.self) { level in
+                Button {
+                    store.setActiveReasoningEffort(level)
+                } label: {
+                    let prefix = selected == level ? "✓ " : ""
+                    let display = ModelReasoningCapability.localizedDisplayName(forLevel: level, isEnglish: isEnglish)
+                    Text("\(prefix)\(display)")
+                }
+            }
+
+        case .booleanToggle:
+            if capability.parameterStyle == .openAiReasoningEffort {
+                Button {
+                    store.setActiveReasoningEffort(ModelReasoningCapability.booleanOnToken)
+                } label: {
+                    let prefix = selected == ModelReasoningCapability.booleanOnToken ? "✓ " : ""
+                    Text("\(prefix)\(isEnglish ? "Enable Reasoning" : "开启推理")")
+                }
+                ForEach(ModelReasoningCapability.providerDeclaredEffortFallbackLevels, id: \.self) { level in
+                    Button {
+                        store.setActiveReasoningEffort(level)
+                    } label: {
+                        let prefix = selected == level ? "✓ " : ""
+                        let display = ModelReasoningCapability.localizedDisplayName(forLevel: level, isEnglish: isEnglish)
+                        Text("\(prefix)\(display)")
+                    }
+                }
+            } else {
+                Button {
+                    store.setActiveReasoningEffort(ModelReasoningCapability.booleanOnToken)
+                } label: {
+                    let prefix = selected == ModelReasoningCapability.booleanOnToken ? "✓ " : ""
+                    Text("\(prefix)\(isEnglish ? "Thinking On" : "开启思考")")
+                }
+                Button {
+                    store.setActiveReasoningEffort(ModelReasoningCapability.booleanOffToken)
+                } label: {
+                    let prefix = selected == ModelReasoningCapability.booleanOffToken ? "✓ " : ""
+                    Text("\(prefix)\(isEnglish ? "Thinking Off" : "关闭思考")")
+                }
+            }
+
+        case .unsupportedOrOmitted:
+            EmptyView()
+        }
+    }
+
+    private func pillTitle(for capability: ModelReasoningCapability) -> String {
+        switch capability.support {
+        case .explicitLevels:
+            guard let selected = currentEffort else {
+                return isEnglish ? "Default" : "默认"
+            }
+            return ModelReasoningCapability.localizedDisplayName(forLevel: selected, isEnglish: isEnglish)
+
+        case .booleanToggle:
+            guard let selected = currentEffort else {
+                return isEnglish ? "Think: Auto" : "思考：默认"
+            }
+            if selected == ModelReasoningCapability.booleanOnToken {
+                return isEnglish ? "Think: On" : "思考：开"
+            }
+            if selected == ModelReasoningCapability.booleanOffToken {
+                return isEnglish ? "Think: Off" : "思考：关"
+            }
+            return ModelReasoningCapability.localizedDisplayName(forLevel: selected, isEnglish: isEnglish)
+
+        case .unsupportedOrOmitted:
+            return ""
+        }
     }
 }

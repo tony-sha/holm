@@ -257,15 +257,17 @@ public struct HolmConfettiBurstView: View {
 
 // MARK: - StampGrid View
 
-/// Tactile stamp-wall check-in grid featuring:
-/// - 0.35s press-and-hold charge ring (tap still stamps directly for accessibility)
-/// - Stamp impact rebound (`1.45 -> 0.96 -> 1.0`) + ink-bloom micro-halo + 6 light vector sparks
-/// - Centered date labels with zero clipping (INV-11)
-/// - Target milestone confetti celebration + `HolmSensoryEngine` + `HolmReducedMotion`
+/// Tactile slow-ritual stamp-wall check-in grid featuring:
+/// - 0.45s press-and-hold slow ritual: paper indents, ink deepens (0.22 -> 1.0), early release fades back with 0 writes
+/// - Stamp impact rebound (`1.18 -> 0.96 -> 1.0`) + ink-bloom micro-halo + 6 light vector sparks
+/// - Post-stamp feeling quick-note strip linked to a calm beacon indicator
+/// - VoiceOver single-activation `.accessibilityAction` + `HolmSensoryEngine` + `HolmReducedMotion`
 public struct HolmStampGridView: View {
     public let props: StampGridProps
     public let accentColor: Color
     public let isPreviewMode: Bool
+    public let irNodeId: String?
+    public let renderContext: RenderContext?
     public let onStamp: ((StampGridCellModel) -> Void)?
 
     @Environment(\.holmThemeSpec) private var themeSpec
@@ -280,18 +282,25 @@ public struct HolmStampGridView: View {
     @State private var impactScale: CGFloat = 1.0
     @State private var haloProgress: CGFloat = 0
     @State private var celebrationToken = 0
+    @State private var showHoldHint: Bool = false
+    @State private var latestStampedDateForNote: String?
+    @State private var selectedFeelingNote: String?
 
-    public static let holdChargeDurationSeconds: Double = 0.35
+    public static let holdChargeDurationSeconds: Double = 0.45
 
     public init(
         props: StampGridProps,
         accentColor: Color = .accentColor,
         isPreviewMode: Bool = false,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil,
         onStamp: ((StampGridCellModel) -> Void)? = nil
     ) {
         self.props = props
         self.accentColor = accentColor
         self.isPreviewMode = isPreviewMode
+        self.irNodeId = irNodeId
+        self.renderContext = renderContext
         self.onStamp = onStamp
     }
 
@@ -318,6 +327,7 @@ public struct HolmStampGridView: View {
                     Text(props.title ?? (HolmKitL10n.isEnglish() ? "Stamp Wall" : "印章打卡墙"))
                         .font(.headline)
                         .foregroundStyle(.primary)
+                        .holmAiHeaderLeadingCluster()
                     Spacer()
                     HStack(spacing: 6) {
                         streakBadge(
@@ -331,22 +341,33 @@ public struct HolmStampGridView: View {
                             tint: effectiveTint
                         )
                     }
+                    .holmAiHeaderTrailingCluster()
                 }
+                .contentShape(Rectangle())
+                .holmAiModifiableHeaderOnly(irNodeId: irNodeId, context: renderContext)
 
-                if props.longestStreak > 0 {
+                if props.longestStreak > 0 || showHoldHint {
                     Text(
-                        HolmKitL10n.isEnglish()
-                            ? "Best streak: \(props.longestStreak) days · Tap or hold to stamp"
-                            : "最长连续 \(props.longestStreak) 天 · 轻点或长按蓄力盖章"
+                        showHoldHint
+                            ? (HolmKitL10n.isEnglish()
+                                ? "Hold gently for a moment to press the stamp — release early to cancel"
+                                : "按住片刻让油墨渗入纸面再松手，提前松手不落印")
+                            : (HolmKitL10n.isEnglish()
+                                ? "Best streak: \(props.longestStreak) days · Press & hold to stamp"
+                                : "最长连续 \(props.longestStreak) 天 · 按住蓄力落印")
                     )
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(showHoldHint ? effectiveTint : .secondary)
                 }
 
                 LazyVGrid(columns: columns, spacing: 8) {
                     ForEach(props.cells) { cell in
                         stampCell(cell)
                     }
+                }
+
+                if latestStampedDateForNote != nil {
+                    feelingQuickNoteStrip
                 }
             }
             .padding(14)
@@ -374,30 +395,85 @@ public struct HolmStampGridView: View {
             .foregroundStyle(tint)
     }
 
+    private var feelingQuickNoteStrip: some View {
+        let isEnglish = HolmKitL10n.isEnglish()
+        let choices: [(id: String, label: String)] = [
+            ("smooth", isEnglish ? "Felt smooth" : "很顺手"),
+            ("friction", isEnglish ? "Some friction" : "有点摩擦"),
+            ("adjust", isEnglish ? "Needs a tweak" : "想微调一下"),
+        ]
+        return HStack(spacing: 8) {
+            Image(systemName: selectedFeelingNote != nil ? "lightbulb.max.fill" : "lightbulb")
+                .font(.caption)
+                .foregroundStyle(selectedFeelingNote != nil ? effectiveTint : theme.textSecondaryColor)
+            Text(
+                selectedFeelingNote == nil
+                    ? (isEnglish ? "How did today feel?" : "今天感受如何？")
+                    : (isEnglish ? "Beacon lit · noted" : "灯塔已亮 · 已记下感受")
+            )
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(theme.textSecondaryColor)
+            Spacer(minLength: 4)
+            ForEach(choices, id: \.id) { choice in
+                let isSelected = selectedFeelingNote == choice.id
+                Button {
+                    HolmReducedMotion.perform(.easeOut(duration: 0.16), reduceMotion: reduceMotion) {
+                        selectedFeelingNote = choice.id
+                    }
+                    HolmSensoryEngine.shared.play(.tick)
+                } label: {
+                    Text(choice.label)
+                        .font(.caption2.weight(isSelected ? .semibold : .regular))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(
+                            isSelected ? effectiveTint : theme.subtleColor,
+                            in: Capsule()
+                        )
+                        .foregroundStyle(isSelected ? theme.accentForegroundColor : theme.textPrimaryColor)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(theme.subtleColor.opacity(0.8), in: RoundedRectangle(cornerRadius: theme.radiusSM))
+        .overlay(
+            RoundedRectangle(cornerRadius: theme.radiusSM)
+                .strokeBorder(effectiveTint.opacity(selectedFeelingNote != nil ? 0.55 : 0.22), lineWidth: 1)
+        )
+    }
+
     private func stampCell(_ cell: StampGridCellModel) -> some View {
         let isStamped = cell.stamped || recentlyStampedDates.contains(cell.dateIso)
         let isCharging = chargingDate == cell.dateIso
         let isImpacting = impactDate == cell.dateIso
+        let inkAlpha: Double = isStamped ? 0.18 : (isCharging ? (0.04 + 0.18 * Double(chargeProgress)) : 0.02)
+        let pressScale: CGFloat = (isCharging && !reduceMotion) ? (1.0 - 0.025 * chargeProgress) : 1.0
+        let pressOffset: CGFloat = (isCharging && !reduceMotion) ? (1.5 * chargeProgress) : 0.0
+        let inkOpacity: Double = isStamped ? 1.0 : (isCharging ? (0.22 + 0.78 * Double(chargeProgress)) : 0.0)
 
         return ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isStamped ? effectiveTint.opacity(0.14) : Color.primary.opacity(0.02))
+            RoundedRectangle(cornerRadius: themeSpec.style == .swissBrutal ? 2 : 10, style: .continuous)
+                .fill(isStamped || isCharging ? effectiveTint.opacity(inkAlpha) : theme.subtleColor.opacity(0.55))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: themeSpec.style == .swissBrutal ? 2 : 10, style: .continuous)
                         .strokeBorder(
-                            isStamped ? effectiveTint.opacity(0.62) : Color.primary.opacity(0.14),
+                            isStamped
+                                ? effectiveTint.opacity(0.75)
+                                : (isCharging ? effectiveTint.opacity(0.35 + 0.65 * Double(chargeProgress)) : theme.borderColor.opacity(0.55)),
                             style: StrokeStyle(
-                                lineWidth: isStamped ? 1.4 : 1,
-                                dash: isStamped ? [] : [4, 3]
+                                lineWidth: isStamped || isCharging ? 1.6 : 1,
+                                dash: (isStamped || isCharging) ? [] : [4, 3]
                             )
                         )
                 )
 
-            // Hold charge ring (0.35s) — hidden under Reduce Motion.
+            // Hold charge ring (0.45s slow ritual) — hidden under Reduce Motion.
             if isCharging && !reduceMotion {
                 Circle()
                     .trim(from: 0, to: chargeProgress)
-                    .stroke(effectiveTint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .stroke(effectiveTint.opacity(inkOpacity), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .padding(4)
                     .allowsHitTesting(false)
@@ -416,17 +492,21 @@ public struct HolmStampGridView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(effectiveTint)
-                        .rotationEffect(.degrees(isImpacting && !reduceMotion ? -10 : 0))
+                        .rotationEffect(.degrees(isImpacting && !reduceMotion ? -8 : 0))
                         .scaleEffect(isImpacting && !reduceMotion ? impactScale : 1.0)
+                } else if isCharging {
+                    Image(systemName: props.stampIcon)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(effectiveTint.opacity(inkOpacity))
+                        .scaleEffect(reduceMotion ? 1.0 : (0.85 + 0.15 * chargeProgress))
                 } else {
                     Image(systemName: "plus")
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.tertiary)
-                        .scaleEffect(isCharging && !reduceMotion ? 1.0 - 0.25 * chargeProgress : 1.0)
+                        .foregroundStyle(theme.textTertiaryColor)
                 }
                 Text(cell.label)
                     .font(.system(size: 9, weight: .medium, design: .monospaced))
-                    .foregroundStyle(isStamped ? effectiveTint : .secondary)
+                    .foregroundStyle(isStamped ? effectiveTint : theme.textSecondaryColor)
                     .lineLimit(1)
                     .minimumScaleFactor(0.78)
                     .multilineTextAlignment(.center)
@@ -435,28 +515,34 @@ public struct HolmStampGridView: View {
             .padding(.vertical, 6)
             .padding(.horizontal, 2)
         }
+        .scaleEffect(pressScale)
+        .offset(x: pressOffset, y: pressOffset)
         .frame(maxWidth: .infinity, minHeight: 48)
         .contentShape(Rectangle())
-        .onTapGesture {
-            guard !isPreviewMode, !isStamped else { return }
-            commitStamp(cell)
-        }
-        .onLongPressGesture(
-            minimumDuration: Self.holdChargeDurationSeconds,
-            maximumDistance: 24,
-            pressing: { pressing in
-                guard !isPreviewMode, !isStamped else { return }
-                if pressing {
-                    beginCharge(for: cell.dateIso)
-                } else {
-                    cancelCharge(for: cell.dateIso)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { value in
+                    guard !isPreviewMode, !isStamped else { return }
+                    if HolmGestureIsolationPolicy.shouldCancelStampCharge(translation: value.translation) {
+                        cancelCharge(for: cell.dateIso, showEarlyReleaseHint: false)
+                        return
+                    }
+                    if chargingDate != cell.dateIso {
+                        beginSlowRitualCharge(for: cell)
+                    }
                 }
-            },
-            perform: {
-                guard !isPreviewMode, !isStamped else { return }
-                cancelCharge(for: cell.dateIso)
-                commitStamp(cell)
-            }
+                .onEnded { _ in
+                    guard !isPreviewMode, !isStamped else { return }
+                    if chargingDate == cell.dateIso {
+                        if reduceMotion {
+                            cancelCharge(for: cell.dateIso, showEarlyReleaseHint: false)
+                            commitStamp(cell)
+                        } else {
+                            // Released before 0.45s completed -> fade ink back, 0 writes!
+                            cancelCharge(for: cell.dateIso, showEarlyReleaseHint: true)
+                        }
+                    }
+                }
         )
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
@@ -464,6 +550,11 @@ public struct HolmStampGridView: View {
             isStamped
                 ? (HolmKitL10n.isEnglish() ? "\(cell.dateIso) stamped" : "\(cell.dateIso) 已盖章")
                 : (HolmKitL10n.isEnglish() ? "Stamp \(cell.dateIso)" : "给 \(cell.dateIso) 盖章")
+        )
+        .accessibilityHint(
+            isStamped
+                ? (HolmKitL10n.isEnglish() ? "Already stamped" : "已完成盖章")
+                : (HolmKitL10n.isEnglish() ? "Press and hold to stamp, or double tap with VoiceOver" : "按住不放盖章，旁白用户可直接轻点落印")
         )
         .accessibilityAction {
             guard !isPreviewMode, !isStamped else { return }
@@ -501,35 +592,39 @@ public struct HolmStampGridView: View {
         }
     }
 
-    private func beginCharge(for dateIso: String) {
+    private func beginSlowRitualCharge(for cell: StampGridCellModel) {
+        let dateIso = cell.dateIso
         chargingDate = dateIso
         chargeProgress = 0
+        showHoldHint = false
         guard !reduceMotion else { return }
-        withAnimation(.linear(duration: Self.holdChargeDurationSeconds)) {
+        HolmSensoryEngine.shared.play(.tick)
+        HolmReducedMotion.perform(.linear(duration: Self.holdChargeDurationSeconds), reduceMotion: reduceMotion) {
             chargeProgress = 1.0
         }
         chargeTask?.cancel()
         chargeTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(350))
-            if Task.isCancelled { return }
-            if chargingDate == dateIso {
-                chargeProgress = 1.0
-            }
+            try? await Task.sleep(for: .milliseconds(210))
+            if Task.isCancelled || chargingDate != dateIso { return }
+            HolmSensoryEngine.shared.play(.tick)
+            try? await Task.sleep(for: .milliseconds(240))
+            if Task.isCancelled || chargingDate != dateIso { return }
+            chargingDate = nil
+            chargeProgress = 0
+            commitStamp(cell)
         }
     }
 
-    private func cancelCharge(for dateIso: String) {
+    private func cancelCharge(for dateIso: String, showEarlyReleaseHint: Bool) {
         chargeTask?.cancel()
         chargeTask = nil
         guard chargingDate == dateIso else { return }
-        if reduceMotion {
-            chargingDate = nil
+        HolmReducedMotion.perform(.easeOut(duration: 0.22), reduceMotion: reduceMotion) {
             chargeProgress = 0
-        } else {
-            withAnimation(.easeOut(duration: 0.14)) {
-                chargeProgress = 0
-            }
             chargingDate = nil
+        }
+        if showEarlyReleaseHint {
+            showHoldHint = true
         }
     }
 
@@ -537,24 +632,27 @@ public struct HolmStampGridView: View {
         let wasUnderTarget = stampedCount < props.targetCount
         recentlyStampedDates.insert(cell.dateIso)
         impactDate = cell.dateIso
+        latestStampedDateForNote = cell.dateIso
+        selectedFeelingNote = nil
+        showHoldHint = false
         HolmSensoryEngine.shared.play(.stamp)
 
         if reduceMotion {
             impactScale = 1.0
             haloProgress = 0
         } else {
-            // Rebound sequence: 1.45 -> 0.96 -> 1.0
-            impactScale = 1.45
+            // Slow-ritual rebound sequence: 1.18 -> 0.96 -> 1.0
+            impactScale = 1.18
             haloProgress = 0
-            withAnimation(.easeOut(duration: 0.42)) {
+            HolmReducedMotion.perform(.easeOut(duration: 0.42), reduceMotion: reduceMotion) {
                 haloProgress = 1.0
             }
-            withAnimation(.easeOut(duration: 0.10)) {
+            HolmReducedMotion.perform(.easeOut(duration: 0.10), reduceMotion: reduceMotion) {
                 impactScale = 0.96
             }
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(105))
-                withAnimation(.spring(response: 0.22, dampingFraction: 0.58)) {
+                HolmReducedMotion.perform(.spring(response: 0.22, dampingFraction: 0.62), reduceMotion: reduceMotion) {
                     impactScale = 1.0
                 }
                 try? await Task.sleep(for: .milliseconds(340))
@@ -583,6 +681,9 @@ public struct HolmRandomPickerView: View {
     public let accentColor: Color
     public let isPreviewMode: Bool
     public let onPick: ((PickerCandidateModel) -> Void)?
+    /// Item 101: exact IR node id / render context for the module-header AI entry.
+    public let irNodeId: String?
+    public let renderContext: RenderContext?
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
@@ -599,12 +700,16 @@ public struct HolmRandomPickerView: View {
         props: RandomPickerProps,
         accentColor: Color = .accentColor,
         isPreviewMode: Bool = false,
-        onPick: ((PickerCandidateModel) -> Void)? = nil
+        onPick: ((PickerCandidateModel) -> Void)? = nil,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil
     ) {
         self.props = props
         self.accentColor = accentColor
         self.isPreviewMode = isPreviewMode
         self.onPick = onPick
+        self.irNodeId = irNodeId
+        self.renderContext = renderContext
     }
 
     private var theme: HolmResolvedTheme {
@@ -640,18 +745,30 @@ public struct HolmRandomPickerView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 }
+                .holmAiHeaderLeadingCluster()
                 Spacer()
-                Text(
-                    props.style == .blindBox
-                        ? (HolmKitL10n.isEnglish() ? "Blind Box" : "盲盒")
-                        : (HolmKitL10n.isEnglish() ? "Wheel" : "转盘")
-                )
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(effectiveTint.opacity(0.14)))
-                .foregroundStyle(effectiveTint)
+                HStack(alignment: .center, spacing: 8) {
+                    if let irNodeId, let renderContext {
+                        HolmAiModuleInlineButton(irNodeId: irNodeId, context: renderContext)
+                    }
+                    Text(
+                        props.style == .blindBox
+                            ? (HolmKitL10n.isEnglish() ? "Blind Box" : "盲盒")
+                            : (HolmKitL10n.isEnglish() ? "Wheel" : "转盘")
+                    )
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(effectiveTint.opacity(0.14)))
+                    .foregroundStyle(effectiveTint)
+                }
+                .holmAiHeaderTrailingCluster()
             }
+            .holmAiModifiableHeaderOnly(
+                irNodeId: irNodeId,
+                context: renderContext,
+                showsHoverCapsule: HolmAiModuleHeaderGate.showsHoverCapsule(renderContext)
+            )
 
             if props.style == .blindBox {
                 blindBoxStage
@@ -877,6 +994,9 @@ public struct HolmMediaGalleryView: View {
     public let fullImageLoader: ((String) -> Data?)?
     public let onTapItem: ((MediaGalleryItemModel) -> Void)?
     public let onAddPhoto: (() -> Void)?
+    /// Item 101: exact IR node id / render context for the compact module header.
+    public let irNodeId: String?
+    public let renderContext: RenderContext?
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
@@ -889,7 +1009,9 @@ public struct HolmMediaGalleryView: View {
         thumbnailLoader: ((String) -> Data?)? = nil,
         fullImageLoader: ((String) -> Data?)? = nil,
         onTapItem: ((MediaGalleryItemModel) -> Void)? = nil,
-        onAddPhoto: (() -> Void)? = nil
+        onAddPhoto: (() -> Void)? = nil,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil
     ) {
         self.props = props
         self.accentColor = accentColor
@@ -898,6 +1020,8 @@ public struct HolmMediaGalleryView: View {
         self.fullImageLoader = fullImageLoader
         self.onTapItem = onTapItem
         self.onAddPhoto = onAddPhoto
+        self.irNodeId = irNodeId
+        self.renderContext = renderContext
     }
 
     private var theme: HolmResolvedTheme {
@@ -910,6 +1034,11 @@ public struct HolmMediaGalleryView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            // Item 101: entry-only compact header above the gallery grid/empty state.
+            if HolmAiModuleHeaderGate.showsInlineButton(renderContext)
+                || HolmAiModuleHeaderGate.showsHoverCapsule(renderContext) {
+                HolmAiModuleHeaderBar(title: nil, irNodeId: irNodeId, context: renderContext)
+            }
             if props.items.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "photo.on.rectangle.angled")

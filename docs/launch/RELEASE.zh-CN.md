@@ -1,31 +1,24 @@
-# Holm 0.1.0 — 早期预览（未发布草稿）
+# Holm v1.0.0
 
-负责人使用前：补齐最终提交、附件和校验值，完成许可决定，在功能合流后重新验收，再选择下面符合实际的分发段落。发布时删除本清单和未采用的段落。
+> **签名与校验说明：** `Holm-1.0.0-macos-arm64.dmg` 为 **ad hoc 签名**（未经 Apple Developer ID 签名或公证）；`Holm-1.0.0-android-preview.apk` 为未签名的 R8 精简 Android 预览包。打开前请先运行 `shasum -a 256 -c SHA256SUMS.txt` 校验，并参阅 [`docs/launch/INSTALL.md`](./INSTALL.md) 中的 Gatekeeper 说明。
 
-Holm 是面向个人日常工具的本地优先原生引擎。咖啡因雷达、每日账本和习惯脉搏，都可以随着你的习惯继续塑形。当前 Apple 界面采用 SwiftUI，共用 Rust 核心和本地 SQLite 存储。
+Holm 是基于 **SwiftUI、Jetpack Compose 与 Rust** 构建的本地优先、AI 可塑原生小工具引擎。每一座「小岛」都以真原生控件运行在你的设备上，内置本地 SQLite WAL、可选零知识端到端加密同步、离线单文件 HTML 导入导出与零网络本地 MCP 服务。
 
-## 当前可以体验
+## v1.0.0 核心发布内容
 
-- 三个内置小岛，支持本地记录、公式、图表与表单；日常记录无需 API 密钥。
-- 真 Point-to-Edit 节点点选与面包屑上溯、20 个原生原语、确定性 IR 归一化/修复、Ghost 预览、Time Machine 版本历史与 JSON 导出。
-- 显式选模（无内置默认模型），内置无需密钥的脚本塑形演示并经过真实校验流程。自由描述修改需要你选择的模型；脚本演示不是远程模型效果评测。
-- macOS 双栏桌面外壳、对齐侧边栏操作、命令面板（`⌘K`）、菜单栏微视图与快捷键（`⌘J`、`⌘⇧N`、`⌘⇧T`）。
-- 纯同步零知识 E2EE 增量同步引擎（`holm-sync`，XChaCha20-Poly1305 / BIP-39 / 字段级 HLC），支持文件夹（iCloud Drive / 本地）、WebDAV 与 S3 兼容存储，以及 20 题 Golden Eval v2 套件（`holm-eval`）。
+- **冻结 `IslandSpec IR v1.0` 契约（38 个原生原语）**：`ViewNodeKind == 38` 封顶，永久向后兼容 `"0.5"` 与 `"1.0"`，含正交 `node_style`、5 种页面原型、12 套主题与完整正式规范 [`docs/ir-v1.0-spec.md`](../ir-v1.0-spec.md)。
+- **9 座内置小岛（6 座生活小岛 + 3 座日常追踪，中英双语）**：`生活试验台`、`交接岛`、`选择日志`、`物品余生`、`小型规则试行`、`个人说明书`，搭配`咖啡因雷达`、`极简日常记账`与`习惯与健身打卡`。
+- **5 大岛内轻录入原语与可拖拽排序列表**：`QuickActionBar`（含行内 `custom_form`）、`InlineComposer`、空态 `PromptStarter`、`NaturalDraftCard`、自动隐藏系统字段（`system: true`）的精简 `CompactForm`，以及原子持久化拖拽排序 `List`（`sortable` + `reorder_records`）。
+- **BYOK 云端语音转写与动态推理档位**：内存录制 WAV 并直接调用当前活跃 OpenAI 兼容（`/audio/transcriptions`）或 Gemini（`inlineData`）端点转写（保留系统端侧听写切换）；同时支持厂商动态推理档位、透明化 AI 记忆胶囊、跨岛概览与关联、以及外部数据导入成岛。
+- **18 模板 / 36 预览离线画廊与全端无障碍**：重新生成零外链 CSP `sha256-` 离线 HTML 预览，完善 VoiceOver / macOS 全键盘 / Android TalkBack + 48dp 触控热区与减弱动态效果支持。
+- **通用本机网关与合规许可**：统一回环 `:3425` 通用本机网关自动发现与回环鉴权隔离，并在安装包内附带官方 Mozilla Public License 2.0 协议全文以合规涵盖 UniFFI 依赖。
 
-官网提供英中双语，早期原生应用仍含中文标签。仓库已内置 macOS / iOS 18+ 多平台 Xcode 工程（`apple/Holm.xcodeproj`）；真机安装使用你自己的开发签名，不含 App Store、TestFlight 或预构建 IPA。Android（Compose）与 Intel Mac 打包仍属未来工作。请按最终合流提交重新核对这一范围。
+## 安装方式
 
-## 安装
+- **macOS 15+（Apple 芯片）**：下载 `Holm-1.0.0-macos-arm64.dmg` 与 `SHA256SUMS.txt`，执行 `shasum -a 256 -c SHA256SUMS.txt` 校验后挂载并将 `Holm.app` 拖入 `Applications`。
+- **Android 8+**：下载 `Holm-1.0.0-android-preview.apk` 并对照 `SHA256SUMS.txt` 校验。
+- **iOS 18+ / 源码构建**：详见 [`docs/launch/INSTALL.md`](./INSTALL.md)。
 
-当前源码打包目标：**Apple 芯片、macOS 15+**。详见[安装与 iPhone 开发者说明](https://github.com/tony-sha/holm/blob/main/docs/launch/INSTALL.md)。
+## 隐私与许可
 
-**仅源码版本采用：** 本次发布没有已验收的二进制下载。请按文档使用完整 Xcode、Swift 6 和 Rust stable 构建。本地开发包为 ad hoc 签名，未公证。
-
-**仅在二进制获批并实际附加后采用：** 下载本 Release 的 `Holm-0.1.0-macos-arm64.dmg` 和 `SHA256SUMS.txt`，放在同一目录中，先运行 `shasum -a 256 -c SHA256SUMS.txt`，再挂载镜像。准确说明该附件是否经过 Developer ID 签名与公证；不能用本地 ad hoc 验证代替。若有 Gatekeeper 限制，请如实披露，不推荐全局关闭安全措施。
-
-最终提交：**待填写**。DMG SHA-256（若提供）：**最终签名／staple 后填写**。项目许可证：**MIT License（Copyright (c) 2026 tony-sha）**。二进制需附匹配的第三方声明与源码来源。
-
-## 数据与反馈
-
-记录保存在本地 SQLite。主动塑形时，你的指令、相关结构／Schema 和合成样本会发送给你选择的模型；请勿在指令中输入敏感信息。可选的 E2EE 同步（`holm-sync`）会在写入自选文件夹、WebDAV 或 S3 传输前于端侧完成加密。详见[安全与隐私策略](https://github.com/tony-sha/holm/blob/main/SECURITY.md)。
-
-报告可复现问题时，请附平台、构建提交和操作步骤，并去除截图／日志中的个人数据、凭据和本机路径。敏感问题使用经维护者确认已启用的私密安全报告渠道。
+所有记录留在本地 SQLite WAL。仅在你主动发起 AI 请求时，才将指令、局部 IR/Schema 与最多 3 条合成样本发送给你显式选择的模型提供方。详见 [`SECURITY.md`](../../SECURITY.md) 与 [`LICENSE`](../../LICENSE)（MIT License，Copyright (c) 2026 tony-sha）。

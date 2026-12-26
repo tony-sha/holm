@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
+use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, NaiveDateTime};
 
 use crate::analyze::RefreshPolicy;
 use crate::context::EvalClock;
@@ -108,7 +108,14 @@ pub(crate) fn validate_call(name: &str, arg_count: usize) -> Result<BuiltinSpec,
                 refresh_policy: RefreshPolicy::OnMinuteTick,
             }
         }
-        "is_today" | "days_since" | "day" | "format_month" => {
+        "today" => {
+            require_arity_exact(name, arg_count, 0)?;
+            BuiltinSpec {
+                kind: BuiltinKind::Scalar,
+                refresh_policy: RefreshPolicy::OnDayBoundary,
+            }
+        }
+        "is_today" | "days_since" | "day" | "date" | "format_month" => {
             require_arity_exact(name, arg_count, 1)?;
             BuiltinSpec {
                 kind: BuiltinKind::Scalar,
@@ -130,6 +137,13 @@ pub(crate) fn validate_call(name: &str, arg_count: usize) -> Result<BuiltinSpec,
             }
         }
         // Text & Null
+        "if" => {
+            require_arity_exact(name, arg_count, 3)?;
+            BuiltinSpec {
+                kind: BuiltinKind::Scalar,
+                refresh_policy: RefreshPolicy::OnMutationOnly,
+            }
+        }
         "coalesce" | "concat" => {
             if arg_count == 0 {
                 return Err(ExprError::InvalidArity {
@@ -196,6 +210,9 @@ pub(crate) fn eval_scalar_builtin(
 ) -> Result<ExprValue, ExprError> {
     match name {
         "round" => {
+            if matches!(&args[0], ExprValue::Null) {
+                return Ok(ExprValue::Null);
+            }
             let x = require_number(&args[0], "round")?;
             let digits = if args.len() == 2 {
                 require_int(&args[1], "round digits")?
@@ -219,14 +236,21 @@ pub(crate) fn eval_scalar_builtin(
             ExprValue::float(rounded)
         }
         "floor" => {
+            if matches!(&args[0], ExprValue::Null) {
+                return Ok(ExprValue::Null);
+            }
             let x = require_number(&args[0], "floor")?;
             ExprValue::float(x.floor())
         }
         "ceil" => {
+            if matches!(&args[0], ExprValue::Null) {
+                return Ok(ExprValue::Null);
+            }
             let x = require_number(&args[0], "ceil")?;
             ExprValue::float(x.ceil())
         }
         "abs" => match &args[0] {
+            ExprValue::Null => Ok(ExprValue::Null),
             ExprValue::Int(n) => {
                 let v = n.checked_abs().ok_or_else(|| ExprError::MathDomain {
                     message: "integer overflow in abs".to_string(),
@@ -280,6 +304,16 @@ pub(crate) fn eval_scalar_builtin(
                 d.day()
             )))
         }
+        "date" => eval_date(&args[0], clock),
+        "today" => {
+            let d = local_datetime(clock.now_ms, clock.tz_offset_secs)?.date_naive();
+            Ok(ExprValue::Text(format!(
+                "{:04}-{:02}-{:02}",
+                d.year(),
+                d.month(),
+                d.day()
+            )))
+        }
         "year" => {
             let ts = require_timestamp(&args[0], "year")?;
             let d = local_datetime(ts, clock.tz_offset_secs)?.date_naive();
@@ -318,6 +352,17 @@ pub(crate) fn eval_scalar_builtin(
             }
             Ok(ExprValue::Null)
         }
+        "if" => {
+            // Eager evaluation is acceptable for row templates: arguments are
+            // already evaluated [`ExprValue`]s. Only the literal `true` selects
+            // the then-branch; missing/null/false values select else.
+            let condition_true = matches!(&args[0], ExprValue::Bool(true));
+            Ok(if condition_true {
+                args[1].clone()
+            } else {
+                args[2].clone()
+            })
+        }
         "len" => {
             let s = require_text(&args[0], "len")?;
             Ok(ExprValue::Int(s.chars().count() as i64))
@@ -340,6 +385,53 @@ pub(crate) fn eval_scalar_builtin(
         }
         _ => Err(ExprError::UnknownFunction {
             name: name.to_string(),
+        }),
+    }
+}
+
+fn eval_date(val: &ExprValue, clock: EvalClock) -> Result<ExprValue, ExprError> {
+    let fmt_date =
+        |d: NaiveDate| ExprValue::Text(format!("{:04}-{:02}-{:02}", d.year(), d.month(), d.day()));
+    match val {
+        ExprValue::Null => Ok(ExprValue::Null),
+        ExprValue::TimestampMs(ms) | ExprValue::Int(ms) => {
+            let d = local_datetime(*ms, clock.tz_offset_secs)?.date_naive();
+            Ok(fmt_date(d))
+        }
+        ExprValue::Text(raw) => {
+            let s = raw.trim();
+            if s.is_empty() {
+                return Ok(ExprValue::Null);
+            }
+            if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
+                return Ok(fmt_date(d));
+            }
+            if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
+                let d = local_datetime(dt.timestamp_millis(), clock.tz_offset_secs)?.date_naive();
+                return Ok(fmt_date(d));
+            }
+            for pattern in [
+                "%Y-%m-%dT%H:%M:%S",
+                "%Y-%m-%dT%H:%M",
+                "%Y-%m-%d %H:%M:%S",
+                "%Y-%m-%d %H:%M",
+            ] {
+                if let Ok(ndt) = NaiveDateTime::parse_from_str(s, pattern) {
+                    return Ok(fmt_date(ndt.date()));
+                }
+            }
+            if let Ok(ms) = s.parse::<i64>() {
+                let d = local_datetime(ms, clock.tz_offset_secs)?.date_naive();
+                return Ok(fmt_date(d));
+            }
+            Err(ExprError::MathDomain {
+                message: "date argument is not a valid timestamp or ISO date".to_string(),
+            })
+        }
+        other => Err(ExprError::TypeMismatch {
+            context: "date".to_string(),
+            expected: "timestamp_ms or ISO date text".to_string(),
+            actual: other.type_name().to_string(),
         }),
     }
 }

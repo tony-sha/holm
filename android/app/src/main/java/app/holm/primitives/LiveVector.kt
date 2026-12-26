@@ -31,6 +31,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,6 +84,7 @@ fun HolmLiveVector(
     title: String? = null,
     caption: String? = null,
     tone: String? = null,
+    onFocusHeader: (() -> Unit)? = null,
 ) {
     val theme = LocalHolmTheme.current
     val reduceMotion = rememberHolmReducedMotion()
@@ -110,6 +114,23 @@ fun HolmLiveVector(
         anim
     }
 
+    val percent = (ratio * 100f).roundToInt()
+    val stateSummary = when (preset) {
+        LiveVectorPresetKind.SPROUT_POT -> {
+            val stage = LiveVectorMath.sproutStage(value)
+            "Stage $stage of 5" + if (reduceMotion) ", static" else ""
+        }
+        LiveVectorPresetKind.LIQUID_CUP -> "$percent%" + if (reduceMotion) ", static" else ""
+        LiveVectorPresetKind.BUDGET_ORB -> "$percent% used" + if (reduceMotion) ", static" else ""
+    }
+    val sceneDescription = buildString {
+        append(title?.takeIf { it.isNotBlank() } ?: preset.wireName.replace('_', ' '))
+        if (!caption.isNullOrBlank()) {
+            append(", ")
+            append(caption)
+        }
+    }
+
     val shape = RoundedCornerShape(theme.cornerRadius)
     Column(
         modifier = modifier
@@ -117,37 +138,51 @@ fun HolmLiveVector(
             .clip(shape)
             .background(theme.bgCard)
             .border(theme.borderWidth, theme.border, shape)
+            .semantics {
+                contentDescription = sceneDescription
+                stateDescription = stateSummary
+            }
             .padding(theme.cardPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (!title.isNullOrBlank()) {
-            Row(
+        if (!title.isNullOrBlank() || onFocusHeader != null) {
+            HolmHeaderAiFocusWrapper(
+                onFocusHeader = onFocusHeader,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = theme.textPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "${(ratio * 100f).roundToInt()}%",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = semanticColor,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = title?.takeIf { it.isNotBlank() }
+                            ?: preset.wireName.replace('_', ' '),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = theme.textPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "${(ratio * 100f).roundToInt()}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = semanticColor,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
 
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(140.dp),
+                .height(140.dp)
+                .semantics {
+                    contentDescription = sceneDescription
+                    stateDescription = stateSummary
+                },
         ) {
             val w = size.width
             val h = size.height

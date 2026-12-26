@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,8 +53,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.holm.R
 
 /**
  * Shared constants for 0-second deterministic layout editing on Android (INV-9, INV-11).
@@ -62,6 +66,9 @@ object DirectLayoutEditorDefaults {
     const val LAYOUT_UNDO_DURATION_MS: Long = 5_000L
     const val MAX_BLOCK_TITLE_CHARS: Int = 64
     val SUPPORTED_GRID_COLUMNS: List<Int> = listOf(2, 3, 4)
+
+    /** Minimum width (dp) at which a dual-column page layout renders as a two-column Row. */
+    const val DUAL_COLUMN_MIN_WIDTH_DP: Int = 820
 }
 
 enum class LayoutPageMode(val wireName: String) {
@@ -75,6 +82,29 @@ enum class LayoutPageMode(val wireName: String) {
         TWO_COLUMN -> if (isChinese) "双列" else "Two columns"
         SPLIT -> if (isChinese) "分栏" else "Split view"
     }
+
+    companion object {
+        /** Maps the IR `Page.desktopLayout` enum to the editor mode; null defaults to single. */
+        fun fromWire(layout: uniffi.holm_ffi.FfiDesktopLayout?): LayoutPageMode = when (layout) {
+            uniffi.holm_ffi.FfiDesktopLayout.TWO_COLUMN -> TWO_COLUMN
+            uniffi.holm_ffi.FfiDesktopLayout.SPLIT -> SPLIT
+            uniffi.holm_ffi.FfiDesktopLayout.SINGLE_COLUMN, null -> SINGLE_COLUMN
+        }
+
+        /**
+         * Maps a raw wire string. Empty/unknown values resolve to [SINGLE_COLUMN].
+         * The legacy `split_2col` dialect is treated as the split mode.
+         */
+        fun fromWireName(raw: String?): LayoutPageMode {
+            val normalized = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return SINGLE_COLUMN
+            return when (normalized) {
+                SINGLE_COLUMN.wireName -> SINGLE_COLUMN
+                TWO_COLUMN.wireName -> TWO_COLUMN
+                SPLIT.wireName, "split_2col" -> SPLIT
+                else -> SINGLE_COLUMN
+            }
+        }
+    }
 }
 
 enum class LayoutColumnPlacement(val wireName: String) {
@@ -87,6 +117,15 @@ enum class LayoutColumnPlacement(val wireName: String) {
         LEFT -> if (isChinese) "左栏" else "Left"
         RIGHT -> if (isChinese) "右栏" else "Right"
         FULL -> if (isChinese) "通栏" else "Full width"
+    }
+
+    companion object {
+        fun fromWire(column: uniffi.holm_ffi.FfiDesktopColumn?): LayoutColumnPlacement? = when (column) {
+            null -> null
+            uniffi.holm_ffi.FfiDesktopColumn.LEFT -> LEFT
+            uniffi.holm_ffi.FfiDesktopColumn.RIGHT -> RIGHT
+            uniffi.holm_ffi.FfiDesktopColumn.FULL -> FULL
+        }
     }
 }
 
@@ -105,17 +144,67 @@ enum class LayoutChartKind(val wireName: String) {
         AREA -> if (isChinese) "面积图" else "Area"
         PIE -> if (isChinese) "饼图" else "Pie"
     }
+
+    companion object {
+        fun fromWire(chartType: uniffi.holm_ffi.FfiChartType): LayoutChartKind = when (chartType) {
+            uniffi.holm_ffi.FfiChartType.BAR -> BAR
+            uniffi.holm_ffi.FfiChartType.HORIZONTAL_BAR -> HORIZONTAL_BAR
+            uniffi.holm_ffi.FfiChartType.LINE -> LINE
+            uniffi.holm_ffi.FfiChartType.AREA -> AREA
+            uniffi.holm_ffi.FfiChartType.PIE -> PIE
+        }
+    }
 }
 
 sealed interface DirectLayoutTweakAction {
     data class MoveUp(val nodeId: String) : DirectLayoutTweakAction
     data class MoveDown(val nodeId: String) : DirectLayoutTweakAction
     data class SetPageLayout(val layout: LayoutPageMode) : DirectLayoutTweakAction
+    /**
+     * Item111 F-LAYOUT-01: return to the authored Default preset. Maps to the
+     * Rust `ResetPageLayout` tweak, which clears `layout_explicit` and removes
+     * the concrete `desktop_layout` so Android falls back to its default stack.
+     */
+    data object ResetPageLayout : DirectLayoutTweakAction
     data class SetNodeColumn(val nodeId: String, val column: LayoutColumnPlacement) : DirectLayoutTweakAction
     data class RenameNode(val nodeId: String, val newTitle: String) : DirectLayoutTweakAction
     data class RemoveNode(val nodeId: String) : DirectLayoutTweakAction
     data class SetGridColumns(val nodeId: String, val columns: Int) : DirectLayoutTweakAction
     data class SetChartType(val nodeId: String, val chartType: LayoutChartKind) : DirectLayoutTweakAction
+}
+
+/**
+ * Selector entry for the page-layout preset chips, including the UI-only
+ * "Default" entry that has no concrete wire mode.
+ */
+enum class DirectLayoutPageChoice { DEFAULT, SINGLE_COLUMN, TWO_COLUMN, SPLIT }
+
+/**
+ * Item111 F-LAYOUT-01 — pure selection policy for the preset bar.
+ *
+ * A page without the explicit marker is in its authored Default state
+ * (the reset op clears both the marker and `desktop_layout`). Once the user
+ * picks a concrete preset the marker is set and exactly that mode is selected.
+ * Keeping this pure makes the return-to-Default wiring testable on plain JVM.
+ */
+object DirectLayoutPageChoicePolicy {
+    fun resolve(layoutExplicit: Boolean, mode: LayoutPageMode): DirectLayoutPageChoice =
+        if (!layoutExplicit) {
+            DirectLayoutPageChoice.DEFAULT
+        } else {
+            when (mode) {
+                LayoutPageMode.SINGLE_COLUMN -> DirectLayoutPageChoice.SINGLE_COLUMN
+                LayoutPageMode.TWO_COLUMN -> DirectLayoutPageChoice.TWO_COLUMN
+                LayoutPageMode.SPLIT -> DirectLayoutPageChoice.SPLIT
+            }
+        }
+
+    fun label(choice: DirectLayoutPageChoice, isChinese: Boolean): String = when (choice) {
+        DirectLayoutPageChoice.DEFAULT -> if (isChinese) "默认" else "Default"
+        DirectLayoutPageChoice.SINGLE_COLUMN -> LayoutPageMode.SINGLE_COLUMN.label(isChinese)
+        DirectLayoutPageChoice.TWO_COLUMN -> LayoutPageMode.TWO_COLUMN.label(isChinese)
+        DirectLayoutPageChoice.SPLIT -> LayoutPageMode.SPLIT.label(isChinese)
+    }
 }
 
 data class DirectLayoutBlockInfo(
@@ -139,6 +228,29 @@ data class DirectLayoutUndoNotice(
     val previousRevId: String,
     val durationMs: Long = DirectLayoutEditorDefaults.LAYOUT_UNDO_DURATION_MS,
 )
+
+/**
+ * Item 98 — pure state for the layout-edit chrome transitions.
+ *
+ * The undo ticket fields are carried through unchanged: exiting edit mode must
+ * not clear the 5-second Snackbar undo. Kept free of Android/ViewModel/FFI
+ * dependencies so JVM unit tests cover the semantics directly.
+ */
+data class DirectLayoutEditState(
+    val isEditing: Boolean = false,
+    val errorMessage: String? = null,
+    val undoPrevRevId: String? = null,
+    val undoIslandId: String? = null,
+    val undoMessage: String? = null,
+) {
+    /** Menu entry toggle: flip edit mode and dismiss the banner error. */
+    fun toggled(): DirectLayoutEditState =
+        copy(isEditing = !isEditing, errorMessage = null)
+
+    /** Explicit Cancel: leave edit mode and clear the banner error only. */
+    fun exited(): DirectLayoutEditState =
+        copy(isEditing = false, errorMessage = null)
+}
 
 object DirectLayoutValidator {
     fun validateTitle(raw: String, isChinese: Boolean): Result<String> {
@@ -215,10 +327,13 @@ fun DirectLayoutToggleButton(
 fun DirectLayoutToolbarBar(
     isEditing: Boolean,
     currentLayout: LayoutPageMode,
+    /** Item111: persisted `layout_explicit` marker; drives the Default chip. */
+    layoutExplicit: Boolean,
     errorMessage: String?,
     isChinese: Boolean,
     onAction: (DirectLayoutTweakAction) -> Unit,
     onDismissError: () -> Unit,
+    onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion = rememberHolmReducedMotion()
@@ -254,16 +369,52 @@ fun DirectLayoutToolbarBar(
                     )
                 }
 
-                FlowRow(
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    listOf(LayoutPageMode.SINGLE_COLUMN, LayoutPageMode.TWO_COLUMN).forEach { mode ->
-                        FilterChip(
-                            selected = currentLayout == mode,
-                            onClick = { onAction(DirectLayoutTweakAction.SetPageLayout(mode)) },
-                            label = { Text(mode.label(isChinese)) },
+                    FlowRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val selectedChoice = DirectLayoutPageChoicePolicy.resolve(
+                            layoutExplicit = layoutExplicit,
+                            mode = currentLayout,
                         )
+                        // Item111 F-LAYOUT-01: the Default chip is always offered
+                        // so a non-default preset has a real way back (reset op),
+                        // never a fake selected state.
+                        FilterChip(
+                            selected = selectedChoice == DirectLayoutPageChoice.DEFAULT,
+                            onClick = { onAction(DirectLayoutTweakAction.ResetPageLayout) },
+                            label = {
+                                Text(DirectLayoutPageChoicePolicy.label(DirectLayoutPageChoice.DEFAULT, isChinese))
+                            },
+                        )
+                        LayoutPageMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = selectedChoice == when (mode) {
+                                    LayoutPageMode.SINGLE_COLUMN -> DirectLayoutPageChoice.SINGLE_COLUMN
+                                    LayoutPageMode.TWO_COLUMN -> DirectLayoutPageChoice.TWO_COLUMN
+                                    LayoutPageMode.SPLIT -> DirectLayoutPageChoice.SPLIT
+                                },
+                                onClick = { onAction(DirectLayoutTweakAction.SetPageLayout(mode)) },
+                                label = { Text(mode.label(isChinese)) },
+                            )
+                        }
+                    }
+                    // Item 98: explicit Cancel exit. 48dp touch target; the chip
+                    // flow keeps its own width and wraps instead of being
+                    // squeezed by the cancel action.
+                    TextButton(
+                        onClick = onCancel,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.action_cancel))
                     }
                 }
 
@@ -318,6 +469,12 @@ fun DirectLayoutBlockContainer(
     onAction: (DirectLayoutTweakAction) -> Unit,
     onGuardError: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * Whether per-block column placement is offered. The Rust engine rejects
+     * `set_node_column` while the page is `single_column_mode`, so callers hide
+     * the section in single-column pages.
+     */
+    columnPlacementEnabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     var menuExpanded by remember(block.id) { mutableStateOf(false) }
@@ -380,7 +537,7 @@ fun DirectLayoutBlockContainer(
                         )
                     }
 
-                    if (block.isTopLevelPageChild) {
+                    if (block.isTopLevelPageChild && columnPlacementEnabled) {
                         HorizontalDivider()
                         LayoutColumnPlacement.entries.forEach { placement ->
                             DropdownMenuItem(

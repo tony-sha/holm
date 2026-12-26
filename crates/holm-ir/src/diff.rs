@@ -415,7 +415,33 @@ fn diff_theme(before: &IslandIr, after: &IslandIr, summary: &mut Vec<ChangeSumma
         details.push(theme_elevation_model_label_zh(new_t.elevation_model).to_string());
     }
 
-    let description = if old_t.style != new_t.style {
+    let custom_changed = old_t.custom_design != new_t.custom_design;
+    let description = if custom_changed {
+        if let Some(custom) = new_t.custom_design.as_ref() {
+            let custom_label = custom
+                .custom_theme_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|name| format!("应用定制主题「{name}」"))
+                .unwrap_or_else(|| "应用定制视觉主题".to_string());
+            if details.is_empty() {
+                custom_label
+            } else {
+                format!("{custom_label}（{}）", details.join(" · "))
+            }
+        } else if old_t.style != new_t.style {
+            let style_name = theme_style_label_zh(new_t.style);
+            if details.is_empty() {
+                format!("切换视觉主题为「{style_name}」")
+            } else {
+                format!("切换视觉主题为「{style_name}」（{}）", details.join(" · "))
+            }
+        } else {
+            details.push("清除定制主题覆写".to_string());
+            format!("调整视觉主题（{}）", details.join(" · "))
+        }
+    } else if old_t.style != new_t.style {
         let style_name = theme_style_label_zh(new_t.style);
         if details.is_empty() {
             format!("切换视觉主题为「{style_name}」")

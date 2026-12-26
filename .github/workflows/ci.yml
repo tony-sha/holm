@@ -37,9 +37,14 @@ jobs:
 
       - name: Check seed JSON parity
         run: |
-          for seed in caffeine_tracker daily_ledger habit_pulse; do
+          for seed in \
+            caffeine_tracker daily_ledger habit_pulse \
+            decision_journal life_lab temp_rule_lab \
+            weekend_handoff object_afterlife user_manual; do
             diff -u "seeds/${seed}.json" \
               "apple/HolmKit/Sources/HolmKit/Resources/Seeds/${seed}.json"
+            diff -u "seeds/${seed}.json" \
+              "android/app/src/main/assets/seeds/${seed}.json"
           done
 
       - name: Check formatting (cargo fmt)

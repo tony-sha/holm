@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -58,6 +59,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -148,7 +151,13 @@ data class ComparePairItemModel(
     val afterAttachmentId: String? = null,
     val dateLabel: String? = null,
     val title: String? = null,
-)
+    val beforeText: String? = null,
+    val afterText: String? = null,
+) {
+    val hasTextComparison: Boolean
+        get() = (!beforeText.isNullOrBlank() || !afterText.isNullOrBlank()) &&
+            beforeAttachmentId.isNullOrBlank() && afterAttachmentId.isNullOrBlank()
+}
 
 data class CompareSliderModel(
     val title: String? = null,
@@ -168,6 +177,7 @@ fun HolmImagePinboard(
     isPreviewMode: Boolean = false,
     onPinTap: (PinboardPinModel) -> Unit = {},
     onPinAdd: (Double, Double) -> Unit = { _, _ -> },
+    onFocusHeader: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val theme = LocalHolmTheme.current
@@ -187,21 +197,26 @@ fun HolmImagePinboard(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
+        HolmHeaderAiFocusWrapper(
+            onFocusHeader = onFocusHeader,
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = model.title ?: "图钉标注板",
-                style = MaterialTheme.typography.titleMedium,
-                color = theme.textPrimary,
-            )
-            Text(
-                text = "${model.pins.size} 个标记",
-                style = MaterialTheme.typography.labelSmall,
-                color = theme.textSecondary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = model.title ?: "图钉标注板",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = theme.textPrimary,
+                )
+                Text(
+                    text = "${model.pins.size} 个标记",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = theme.textSecondary,
+                )
+            }
         }
 
         BoxWithConstraints(
@@ -344,6 +359,7 @@ fun HolmFilmstrip(
     isPreviewMode: Boolean = false,
     onTapItem: ((FilmstripItemModel) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onFocusHeader: (() -> Unit)? = null,
 ) {
     val theme = LocalHolmTheme.current
     var lightboxIdx by remember { mutableStateOf<Int?>(null) }
@@ -375,21 +391,26 @@ fun HolmFilmstrip(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
+        HolmHeaderAiFocusWrapper(
+            onFocusHeader = onFocusHeader,
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = model.title ?: "时间胶片",
-                style = MaterialTheme.typography.titleMedium,
-                color = theme.textPrimary,
-            )
-            Text(
-                text = "${model.items.size} 帧",
-                style = MaterialTheme.typography.labelSmall,
-                color = theme.textSecondary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = model.title ?: "时间胶片",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = theme.textPrimary,
+                )
+                Text(
+                    text = "${model.items.size} 帧",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = theme.textSecondary,
+                )
+            }
         }
 
         if (model.items.isEmpty()) {
@@ -493,6 +514,7 @@ fun HolmCompareSlider(
     bitmapLoader: (String) -> Bitmap? = { null },
     isPreviewMode: Boolean = false,
     onExportPng: (ByteArray) -> Unit = {},
+    onFocusHeader: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val theme = LocalHolmTheme.current
@@ -502,18 +524,24 @@ fun HolmCompareSlider(
     var afterIndex by remember(model.pairs) { mutableIntStateOf((model.pairs.size - 1).coerceAtLeast(0)) }
     var exportStatus by remember { mutableStateOf<String?>(null) }
 
-    val beforeId = model.pairs.getOrNull(beforeIndex)?.let {
+    val beforePair = model.pairs.getOrNull(beforeIndex)
+    val afterPair = model.pairs.getOrNull(afterIndex)
+    val beforeId = beforePair?.let {
         if (model.dualRecordMode) MediaV5Math.dualRecordAttachmentId(it) else it.beforeAttachmentId
     }
-    val afterId = model.pairs.getOrNull(afterIndex)?.let {
+    val afterId = afterPair?.let {
         if (model.dualRecordMode) MediaV5Math.dualRecordAttachmentId(it) else it.afterAttachmentId
     }
     val beforeBmp = remember(beforeId) { beforeId?.let(bitmapLoader) }
     val afterBmp = remember(afterId) { afterId?.let(bitmapLoader) }
+    val activeTextPair = beforePair?.takeIf { it.hasTextComparison }
+        ?: model.pairs.firstOrNull { it.hasTextComparison }
+    val isTextCurtainMode = activeTextPair != null && beforeBmp == null && afterBmp == null
 
-    val beforeLabel = model.beforeLabel ?: "之前"
-    val afterLabel = model.afterLabel ?: "之后"
+    val beforeLabel = model.beforeLabel ?: "当时判断"
+    val afterLabel = model.afterLabel ?: "实际结果"
     val cardShape = RoundedCornerShape(theme.cornerRadius)
+    val vermilionCurtain = Color(0xFFB43B2E)
 
     Column(
         modifier = modifier
@@ -524,36 +552,41 @@ fun HolmCompareSlider(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
+        HolmHeaderAiFocusWrapper(
+            onFocusHeader = onFocusHeader,
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = model.title ?: "前后对比",
-                style = MaterialTheme.typography.titleMedium,
-                color = theme.textPrimary,
-            )
-            if (model.allowExportCard && !isPreviewMode) {
-                OutlinedButton(
-                    onClick = {
-                        runCatching {
-                            CompareCardExporter.renderPurePixelPng(
-                                beforeBitmap = beforeBmp,
-                                afterBitmap = afterBmp,
-                                splitRatio = splitRatio,
-                            )
-                        }.onSuccess { bytes ->
-                            onExportPng(bytes)
-                            exportStatus = "已生成纯像素对比 PNG（不含位置与相机元数据）。"
-                        }.onFailure {
-                            exportStatus = it.message ?: "导出失败"
-                        }
-                    },
-                ) {
-                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("导出对比图")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = model.title ?: "前后对比",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = theme.textPrimary,
+                )
+                if (model.allowExportCard && !isPreviewMode) {
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                CompareCardExporter.renderPurePixelPng(
+                                    beforeBitmap = beforeBmp,
+                                    afterBitmap = afterBmp,
+                                    splitRatio = splitRatio,
+                                )
+                            }.onSuccess { bytes ->
+                                onExportPng(bytes)
+                                exportStatus = "已生成纯像素对比 PNG（不含位置与相机元数据）。"
+                            }.onFailure {
+                                exportStatus = it.message ?: "导出失败"
+                            }
+                        },
+                    ) {
+                        Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("导出对比图")
+                    }
                 }
             }
         }
@@ -583,9 +616,22 @@ fun HolmCompareSlider(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(4f / 3f)
+                .then(
+                    if (isTextCurtainMode) Modifier.height(216.dp) else Modifier.aspectRatio(4f / 3f),
+                )
                 .clip(RoundedCornerShape(10.dp))
                 .background(theme.bgSurface)
+                .border(1.dp, theme.border, RoundedCornerShape(10.dp))
+                .semantics {
+                    val pct = (splitRatio * 100f).toInt()
+                    contentDescription = model.title ?: "$beforeLabel 与 $afterLabel 对比拉帘"
+                    stateDescription = "$beforeLabel $pct%，$afterLabel ${100 - pct}%"
+                    setProgress { target ->
+                        val snapped = (Math.round(target * 20f) / 20f)
+                        splitRatio = MediaV5Math.clampSplitRatio(snapped)
+                        true
+                    }
+                }
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures { change, dragAmount ->
                         change.consume()
@@ -610,64 +656,134 @@ fun HolmCompareSlider(
             val containerH = maxHeight
             val splitX = containerW * splitRatio
 
-            // Right ("after") base layer
-            CompareLayerContent(bitmap = afterBmp, label = afterLabel)
-
-            // Left ("before") clipped layer
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawWithContent {
-                        clipRect(right = size.width * splitRatio) {
-                            this@drawWithContent.drawContent()
+            if (activeTextPair != null) {
+                // Side-by-side resizable editorial split curtain (no mid-line text slicing)
+                val clamped = splitRatio.coerceIn(0.22f, 0.78f)
+                val handleWidth = 20.dp
+                val usableW = (containerW - handleWidth).coerceAtLeast(160.dp)
+                val leftW = (usableW * clamped).coerceAtLeast(80.dp)
+                val rightW = (usableW - leftW).coerceAtLeast(80.dp)
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    Box(modifier = Modifier.width(leftW).fillMaxHeight()) {
+                        EditorialTextComparePane(
+                            label = beforeLabel,
+                            title = activeTextPair.title,
+                            body = activeTextPair.beforeText?.takeIf { it.isNotBlank() } ?: "记录当时判断与理由。",
+                            isAfter = false,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .width(handleWidth)
+                            .fillMaxHeight()
+                            .semantics {
+                                contentDescription = "拖动红线对比 $beforeLabel 与 $afterLabel"
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(2.5.dp)
+                                .fillMaxHeight()
+                                .background(vermilionCurtain),
+                        )
+                        Surface(
+                            modifier = Modifier.size(28.dp),
+                            shape = CircleShape,
+                            color = vermilionCurtain,
+                            shadowElevation = 3.dp,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SwapHoriz,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
                         }
-                    },
-            ) {
-                CompareLayerContent(bitmap = beforeBmp, label = beforeLabel)
-            }
+                    }
+                    Box(modifier = Modifier.width(rightW).fillMaxHeight()) {
+                        EditorialTextComparePane(
+                            label = afterLabel,
+                            title = activeTextPair.title,
+                            body = activeTextPair.afterText?.takeIf { it.isNotBlank() } ?: "时间尚未揭晓，到期回看后写下实际结果。",
+                            isAfter = true,
+                        )
+                    }
+                }
+            } else {
+                // Right ("after") base layer
+                CompareLayerContent(bitmap = afterBmp, label = afterLabel)
 
-            // Divider bar & handle strictly positioned in Dp (INV-11)
-            Box(
-                modifier = Modifier
-                    .offset(x = (splitX - 1.dp).coerceIn(0.dp, (containerW - 2.dp).coerceAtLeast(0.dp)))
-                    .width(2.dp)
-                    .fillMaxHeight()
-                    .background(Color.White.copy(alpha = 0.95f)),
-            )
-            Surface(
-                modifier = Modifier
-                    .offset(
-                        x = (splitX - 15.dp).coerceIn(0.dp, (containerW - 30.dp).coerceAtLeast(0.dp)),
-                        y = (containerH / 2 - 15.dp).coerceAtLeast(0.dp),
-                    )
-                    .size(30.dp),
-                shape = CircleShape,
-                color = Color.White,
-                shadowElevation = 4.dp,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Outlined.SwapHoriz,
-                        contentDescription = "拖动对比",
-                        tint = Color.Black.copy(alpha = 0.85f),
-                        modifier = Modifier.size(16.dp),
-                    )
+                // Left ("before") clipped layer
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            clipRect(right = size.width * splitRatio) {
+                                this@drawWithContent.drawContent()
+                            }
+                        },
+                ) {
+                    CompareLayerContent(bitmap = beforeBmp, label = beforeLabel)
+                }
+
+                // Divider bar & >= 48dp accessible handle strictly positioned in Dp (INV-11)
+                Box(
+                    modifier = Modifier
+                        .offset(x = (splitX - 1.dp).coerceIn(0.dp, (containerW - 2.dp).coerceAtLeast(0.dp)))
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(Color.White.copy(alpha = 0.95f)),
+                )
+                Box(
+                    modifier = Modifier
+                        .offset(
+                            x = (splitX - 24.dp).coerceIn(0.dp, (containerW - 48.dp).coerceAtLeast(0.dp)),
+                            y = (containerH / 2 - 24.dp).coerceAtLeast(0.dp),
+                        )
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .semantics {
+                            contentDescription = "拖动红线对比 $beforeLabel 与 $afterLabel"
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        modifier = Modifier.size(32.dp),
+                        shape = CircleShape,
+                        color = Color.White,
+                        shadowElevation = 4.dp,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.SwapHoriz,
+                                contentDescription = null,
+                                tint = Color.Black.copy(alpha = 0.85f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
                 }
             }
 
-            // Corner pills placed unclipped at outer container top with 44% width guard (Visual-P1-2)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    ComparePill(text = beforeLabel)
-                }
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    ComparePill(text = afterLabel)
+            if (!isTextCurtainMode) {
+                // Corner pills placed unclipped at outer container top with 44% width guard (Visual-P1-2)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        ComparePill(text = beforeLabel)
+                    }
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        ComparePill(text = afterLabel)
+                    }
                 }
             }
         }
@@ -675,6 +791,57 @@ fun HolmCompareSlider(
         exportStatus?.let { msg ->
             Text(text = msg, style = MaterialTheme.typography.labelSmall, color = theme.textSecondary)
         }
+    }
+}
+
+@Composable
+private fun EditorialTextComparePane(
+    label: String,
+    title: String?,
+    body: String,
+    isAfter: Boolean,
+) {
+    val theme = LocalHolmTheme.current
+    val bg = if (isAfter) theme.bgCard else theme.bgSurface
+    val labelTint = if (isAfter) theme.positive else Color(0xFFB43B2E)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bg)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = if (isAfter) Arrangement.End else Arrangement.Start,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = labelTint,
+            )
+        }
+        if (!title.isNullOrBlank()) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Serif),
+                fontWeight = FontWeight.SemiBold,
+                color = theme.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = FontFamily.Serif,
+                lineHeight = 22.sp,
+            ),
+            color = theme.textPrimary,
+            maxLines = 5,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

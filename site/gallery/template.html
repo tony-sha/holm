@@ -56,8 +56,23 @@
         ${filter_buttons}
       </div>
     </section>
-    <section class="gallery-grid" aria-label="${grid_label}">
-      ${template_cards}
+    <section class="gallery-tier-section" id="starter-section" aria-labelledby="starter-heading">
+      <div class="gallery-section-head">
+        <h2 id="starter-heading">${starter_heading}</h2>
+        <p>${starter_intro}</p>
+      </div>
+      <div class="gallery-grid gallery-grid-starter" id="starter-grid" aria-label="${starter_heading}">
+        ${starter_cards}
+      </div>
+    </section>
+    <section class="gallery-tier-section" id="classic-section" aria-labelledby="classic-heading">
+      <div class="gallery-section-head">
+        <h2 id="classic-heading">${classic_heading}</h2>
+        <p>${classic_intro}</p>
+      </div>
+      <div class="gallery-grid" id="classic-grid" aria-label="${grid_label}">
+        ${classic_cards}
+      </div>
     </section>
     <section class="gallery-tier-note" aria-labelledby="blueprint-title">
       <p class="eyebrow">${blueprint_eyebrow}</p>

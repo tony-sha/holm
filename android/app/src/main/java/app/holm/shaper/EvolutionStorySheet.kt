@@ -46,10 +46,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.holm.ui.HolmReducedMotion
+import app.holm.ui.RevisionHistoryCopy
 import app.holm.ui.rememberHolmReducedMotion
 import uniffi.holm_ffi.FfiEvolutionFrame
-import java.text.DateFormat
-import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -225,7 +225,13 @@ fun EvolutionStorySheet(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = frame.summary,
+                                    // Item111 I-HISTORY-COPY-01: never show raw
+                                    // engineering summaries (agent_loop / raw
+                                    // theme ids) in the growth timeline.
+                                    text = RevisionHistoryCopy.summarize(
+                                        raw = frame.summary,
+                                        isEnglish = !isChinese,
+                                    ),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f),
@@ -245,10 +251,13 @@ fun EvolutionStorySheet(
                             }
 
                             Text(
-                                text = remember(frame.createdAt) {
-                                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                                        .format(Date(frame.createdAt))
-                                },
+                                // Zero/invalid epochs render as the built-in
+                                // label instead of 1970-01-01.
+                                text = RevisionHistoryCopy.timestampText(
+                                    createdAtMs = frame.createdAt,
+                                    isEnglish = !isChinese,
+                                    locale = Locale.getDefault(),
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

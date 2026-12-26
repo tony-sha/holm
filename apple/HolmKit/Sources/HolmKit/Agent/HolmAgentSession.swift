@@ -19,6 +19,7 @@ public actor HolmAgentSession {
 
     private let engine: any HolmEngineClient
     private let transport: any AgentTransporting
+    private let webSearchClient: (any AgentWebSearching)?
     private let maxTurns: Int
     private let stallThreshold: Int
     private let keepRecentMessages: Int
@@ -33,10 +34,17 @@ public actor HolmAgentSession {
     private var stopRequested: Bool = false
     private var turnLimit: Int
     private var pendingAttachmentId: String?
+    // Item115 P2: island that owns the sticky pending-attachment slot. A valid
+    // submit on island A (including the detached save waiter) re-populates the
+    // shared slot after a switch to B; a later nil-id run on B must not inherit
+    // A's id. Same-island stickiness (turn-limit continuation / follow-ups) is
+    // preserved.
+    private var pendingAttachmentIslandId: String?
 
     public init(
         engine: any HolmEngineClient,
         transport: any AgentTransporting,
+        webSearchClient: (any AgentWebSearching)? = nil,
         maxTurns: Int = HolmAgentSession.defaultMaxTurns,
         stallThreshold: Int = HolmAgentSession.defaultStallThreshold,
         keepRecentMessages: Int = AgentContextCompactor.defaultKeepRecentCount,
@@ -45,6 +53,7 @@ public actor HolmAgentSession {
     ) {
         self.engine = engine
         self.transport = transport
+        self.webSearchClient = webSearchClient
         self.maxTurns = max(1, maxTurns)
         self.turnLimit = max(1, maxTurns)
         self.stallThreshold = max(1, stallThreshold)
@@ -72,6 +81,7 @@ public actor HolmAgentSession {
         conversation = []
         steeringQueue = []
         pendingAttachmentId = nil
+        pendingAttachmentIslandId = nil
         turnLimit = maxTurns
         let created = try? await engine.createAgentSession(
             islandId: islandId,
@@ -121,6 +131,7 @@ public actor HolmAgentSession {
     /// Clears the pending local attachment reference after binding or user dismissal.
     public func clearPendingAttachment() {
         pendingAttachmentId = nil
+        pendingAttachmentIslandId = nil
     }
 
     /// Validates and stages an inline mini-widget pin preview directly through Rust FFI
@@ -196,6 +207,13 @@ public actor HolmAgentSession {
 
         if let pendingAttachmentId, LocalMediaProcessor.isValidAttachmentId(pendingAttachmentId) {
             self.pendingAttachmentId = pendingAttachmentId
+            pendingAttachmentIslandId = context.activeIslandId
+        } else if pendingAttachmentIslandId != context.activeIslandId {
+            // This run carries no explicit attachment and belongs to a different
+            // island than the one that left the sticky slot behind. Drop it so
+            // B's persisted uiMeta / tool context cannot reference A's image.
+            self.pendingAttachmentId = nil
+            pendingAttachmentIslandId = nil
         }
 
         let previousTask = activeRunTask
@@ -251,6 +269,38 @@ public actor HolmAgentSession {
         let effectiveMode: SmartFormModeModel = onlyEmptyFields ? .completeEmpty : mode
         let nowMs = nowMsProvider()
         let tzOffset = tzOffsetProvider()
+        let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // Guard empty input cleanly with inline guidance rather than silent failure or guessing.
+        if trimmedPrompt.isEmpty && (imageData == nil || imageData?.isEmpty == true) && !onlyEmptyFields {
+            let isEn = HolmKitL10n.isEnglish()
+            let hint = isEn
+                ? "Type a brief note first (e.g. Lunch 28.5 or Iced Americano)."
+                : "先输入一句想记录的内容，例如：午餐 28.5 元，或一杯冰美式。"
+            return SmartFormFillOutput(
+                diagnostics: [hint],
+                isOfflineFallback: !transport.isConfigured
+            )
+        }
+
+        // Strict daily_ledger amount guard: never guess a default amount for non-numeric input like "abc".
+        let requiresLedgerAmountCheck = Self.isLedgerAmountGuardApplicable(
+            islandId: islandId,
+            entity: entity,
+            prompt: trimmedPrompt,
+            currentValuesJson: currentValuesJson,
+            hasImage: imageData != nil && !(imageData?.isEmpty ?? true)
+        )
+        if requiresLedgerAmountCheck && !Self.containsPositiveNumericLiteral(trimmedPrompt) {
+            let isEn = HolmKitL10n.isEnglish()
+            let hint = isEn
+                ? "Enter a valid amount, e.g. 28.5"
+                : "请输入有效数字金额，例如 28.5"
+            return SmartFormFillOutput(
+                diagnostics: [hint],
+                isOfflineFallback: !transport.isConfigured
+            )
+        }
 
         var resizedImage: ResizedAgentImage?
         if let imageData, !imageData.isEmpty {
@@ -258,7 +308,7 @@ public actor HolmAgentSession {
         }
 
         guard transport.isConfigured else {
-            return await runOfflineSmartFormFallback(
+            let offlineResult = await runOfflineSmartFormFallback(
                 islandId: islandId,
                 entity: entity,
                 currentValuesJson: currentValuesJson,
@@ -266,9 +316,16 @@ public actor HolmAgentSession {
                 nowMs: nowMs,
                 tzOffsetSecs: tzOffset
             )
+            return Self.sanitizingLedgerSmartFormOutput(
+                offlineResult,
+                islandId: islandId,
+                entity: entity,
+                prompt: trimmedPrompt,
+                currentValuesJson: currentValuesJson
+            )
         }
 
-        let contextJson: String
+        var contextJson: String
         do {
             contextJson = try await engine.buildSmartFormPromptContext(
                 islandId: islandId,
@@ -280,7 +337,7 @@ public actor HolmAgentSession {
                 tzOffsetSecs: tzOffset
             )
         } catch {
-            return await runOfflineSmartFormFallback(
+            let offlineResult = await runOfflineSmartFormFallback(
                 islandId: islandId,
                 entity: entity,
                 currentValuesJson: currentValuesJson,
@@ -288,12 +345,40 @@ public actor HolmAgentSession {
                 nowMs: nowMs,
                 tzOffsetSecs: tzOffset
             )
+            return Self.sanitizingLedgerSmartFormOutput(
+                offlineResult,
+                islandId: islandId,
+                entity: entity,
+                prompt: trimmedPrompt,
+                currentValuesJson: currentValuesJson
+            )
+        }
+
+        // Optional privacy-first web search enrichment for SmartFormFill (drinks/nutrition/FX rates).
+        var searchReferenceDomains: [String] = []
+        if let webSearchClient,
+           webSearchClient.isEnabled,
+           let searchQuery = AgentWebSearchClient.smartFormSearchQuery(
+               islandId: islandId,
+               entity: entity,
+               prompt: trimmedPrompt
+           )
+        {
+            let searchResp = await webSearchClient.search(query: searchQuery, maxResults: 3)
+            if searchResp.ok && !searchResp.results.isEmpty {
+                searchReferenceDomains = Array(Set(searchResp.results.compactMap(\.sourceDomain))).sorted()
+                let snippetLines = searchResp.results.map { item in
+                    let domain = item.sourceDomain.map { " [\($0)]" } ?? ""
+                    return "- \(item.title)\(domain): \(item.snippet)"
+                }.joined(separator: "\n")
+                contextJson += "\n\nPublic web reference snippets (use only as estimates, mark in \"estimated\" with source domain in \"notes\", never auto-submit):\n\(snippetLines)"
+            }
         }
 
         let systemPrompt = """
         You are a concise form-filling helper. Return ONLY valid JSON matching:
         {"fields":{...},"estimated":[...],"notes":{...},"quick_adjustments":[{"field":"...","label":"...","value":...}]}
-        Never overwrite non-empty current_values. Mark inferred or common-sense values in "estimated" with brief reasons in "notes".
+        Never overwrite non-empty current_values. Never guess or fabricate a required numeric amount when missing or non-numeric (like "abc") — omit it instead. Mark inferred or web-referenced values in "estimated" with brief reasons and source domain in "notes".
         """
 
         var strippedImagesNotice: String?
@@ -370,9 +455,37 @@ public actor HolmAgentSession {
             }
         }
 
-        return SmartFormFillOutput.decode(
+        var decoded = SmartFormFillOutput.decode(
             from: validated,
             strippedImagesNotice: strippedImagesNotice
+        )
+        if !searchReferenceDomains.isEmpty && !decoded.estimatedFieldNames.isEmpty {
+            let domainTag = searchReferenceDomains.prefix(2).joined(separator: ", ")
+            var notes = decoded.estimationNotes
+            for field in decoded.estimatedFieldNames {
+                let existing = notes[field]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if existing.isEmpty {
+                    notes[field] = "参考来源：\(domainTag)"
+                } else if !existing.contains(domainTag) {
+                    notes[field] = "\(existing)（参考：\(domainTag)）"
+                }
+            }
+            decoded = SmartFormFillOutput(
+                fields: decoded.fields,
+                sources: decoded.sources,
+                estimationNotes: notes,
+                quickAdjustments: decoded.quickAdjustments,
+                diagnostics: decoded.diagnostics,
+                isOfflineFallback: decoded.isOfflineFallback,
+                strippedImagesNotice: decoded.strippedImagesNotice
+            )
+        }
+        return Self.sanitizingLedgerSmartFormOutput(
+            decoded,
+            islandId: islandId,
+            entity: entity,
+            prompt: trimmedPrompt,
+            currentValuesJson: currentValuesJson
         )
     }
 
@@ -431,6 +544,27 @@ public actor HolmAgentSession {
         let sessionId = session?.sessionId ?? "ephemeral_\(UUID().uuidString.prefix(8))"
         continuation.yield(.agentStart(sessionId: sessionId, turnBudget: turnLimit))
 
+        // Turn-1 first-class SessionEntryContext (Design v2 §2.2): injected into system prompt only,
+        // never polluting user message content in SQLite.
+        let entryRequest = SessionEntryRequestModel(
+            mode: context.entryMode,
+            activeIslandId: context.activeIslandId,
+            focusedNodeId: context.focusedNodeId,
+            focusedRecordId: context.focusedRecordId,
+            focusedEntity: context.focusedEntity,
+            focusedDisplayLabel: context.focusedDisplayLabel,
+            includeMemories: context.injectMemories,
+            locale: context.locale,
+            nowMs: nowMsProvider(),
+            tzOffsetSecs: tzOffsetProvider()
+        )
+        let entryContext = try? await engine.buildSessionEntryContext(request: entryRequest)
+        if let entryContext {
+            continuation.yield(.memoriesInjected(entryContext.injectedMemories))
+        }
+        let activeIslandName = entryContext?.activeIslandName
+        let userTurnHasImage = attachedImage != nil
+
         var useJsonProtocol = context.forceJsonProtocol || transport.forceJsonProtocol
         var stripImages = !transport.supportsVision || !context.supportsVision
         var didEmitImageStripNotice = false
@@ -470,9 +604,26 @@ public actor HolmAgentSession {
         var jsonFormatRetriesThisTurn = 0
         var executedWriteSignaturesThisTurn = Set<String>()
         var executedWriteNamesThisTurn: [String] = []
+        var latestWriteActionForRun: AgentWriteActionCard?
+        var latestMiniWidgetForRun: MiniWidgetPayload?
         var baseSystemPrompt = transport.systemPrompt()
+        if !baseSystemPrompt.contains("绝不猜测默认值") {
+            baseSystemPrompt += "\n10. 金额等必填数字缺失或非数字时绝不猜测默认值，先向用户确认。"
+        }
+        let isWebSearchEnabled = (webSearchClient?.isEnabled ?? false) && context.entryMode.allowsWebSearch
+        let useNativeWebSearch = isWebSearchEnabled && (webSearchClient?.preferModelNativeSearch ?? false)
+        if isWebSearchEnabled && !baseSystemPrompt.contains("web_search") {
+            baseSystemPrompt += "\n11. 若已提供 web_search 且遇实时汇率、饮品营养等外部事实，仅传简短脱敏词查询。"
+        }
+        if !baseSystemPrompt.contains("首轮直接复用") {
+            baseSystemPrompt += "\n12. 上下文已含入口模式、结构或聚焦快照时首轮直接复用，勿重复探查；局部调整仅改聚焦范围。"
+        }
 
-        if let focusSummary = Self.formatFocusHint(context: context) {
+        if let envelope = entryContext?.contextEnvelope,
+           !envelope.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+            baseSystemPrompt += "\n\n\(envelope)"
+        } else if let focusSummary = Self.formatFocusHint(context: context) {
             baseSystemPrompt += "\n\n\(focusSummary)"
         }
 
@@ -498,11 +649,18 @@ public actor HolmAgentSession {
                 }
             }
 
-            // Build prompt + tools list for native vs JSON Protocol mode.
+            // Build prompt + mode-narrowed tools list for native vs JSON Protocol mode.
             let effectiveSystemPrompt: String
             let toolsJson: String?
+            let injectClientWebSearch = isWebSearchEnabled && !useNativeWebSearch
             if useJsonProtocol {
-                let menu = transport.compactToolsMenu(profile: context.toolProfile)
+                let narrowedMenu = transport.compactToolsMenu(
+                    profile: context.toolProfile,
+                    mode: context.entryMode
+                )
+                let menu = injectClientWebSearch
+                    ? AgentWebSearchSchema.injectCompactMenu(into: narrowedMenu)
+                    : narrowedMenu
                 effectiveSystemPrompt = """
                 \(baseSystemPrompt)
 
@@ -518,7 +676,13 @@ public actor HolmAgentSession {
                 toolsJson = nil
             } else {
                 effectiveSystemPrompt = baseSystemPrompt
-                toolsJson = transport.toolSchemasJson(profile: context.toolProfile)
+                let narrowedSchemas = transport.toolSchemasJson(
+                    profile: context.toolProfile,
+                    mode: context.entryMode
+                )
+                toolsJson = injectClientWebSearch
+                    ? AgentWebSearchSchema.injectToolSchema(into: narrowedSchemas)
+                    : narrowedSchemas
             }
 
             // 60% context-window zero-cost local compaction.
@@ -544,7 +708,8 @@ public actor HolmAgentSession {
                 messages: requestMessages,
                 toolsJson: toolsJson,
                 stream: context.stream,
-                temperature: context.temperature
+                temperature: context.temperature,
+                enableNativeWebSearch: useNativeWebSearch
             )
 
             continuation.yield(.turnStart(turnIndex: turn))
@@ -613,15 +778,37 @@ public actor HolmAgentSession {
             if useJsonProtocol && response.toolCalls.isEmpty {
                 switch JsonProtocolCodec.parse(response.text) {
                 case let .final(reply):
+                    let finalUiMeta = AgentUiMeta.mergingJson(
+                        existing: nil,
+                        writeAction: latestWriteActionForRun?.persistedMeta,
+                        miniWidget: latestMiniWidgetForRun
+                    )
                     conversation.append(AgentChatMessage(role: .assistant, contentText: reply))
-                    await persistMessage(sessionId: session?.sessionId, role: "assistant", contentText: reply)
+                    await persistMessage(
+                        sessionId: session?.sessionId,
+                        role: "assistant",
+                        contentText: reply,
+                        uiMetaJson: finalUiMeta
+                    )
+                    await emitOptInMemoryCandidateIfAny(userText: userText, continuation: continuation)
                     continuation.yield(.turnEnd(turnIndex: turn, toolCallCount: 0))
                     continuation.yield(.agentEnd(reason: .completed, finalText: reply))
                     return
 
                 case let .plainText(text):
+                    let finalUiMeta = AgentUiMeta.mergingJson(
+                        existing: nil,
+                        writeAction: latestWriteActionForRun?.persistedMeta,
+                        miniWidget: latestMiniWidgetForRun
+                    )
                     conversation.append(AgentChatMessage(role: .assistant, contentText: text))
-                    await persistMessage(sessionId: session?.sessionId, role: "assistant", contentText: text)
+                    await persistMessage(
+                        sessionId: session?.sessionId,
+                        role: "assistant",
+                        contentText: text,
+                        uiMetaJson: finalUiMeta
+                    )
+                    await emitOptInMemoryCandidateIfAny(userText: userText, continuation: continuation)
                     continuation.yield(.turnEnd(turnIndex: turn, toolCallCount: 0))
                     continuation.yield(.agentEnd(reason: .completed, finalText: text))
                     return
@@ -667,8 +854,19 @@ public actor HolmAgentSession {
             }
 
             if toolCalls.isEmpty {
+                let finalUiMeta = AgentUiMeta.mergingJson(
+                    existing: nil,
+                    writeAction: latestWriteActionForRun?.persistedMeta,
+                    miniWidget: latestMiniWidgetForRun
+                )
                 conversation.append(AgentChatMessage(role: .assistant, contentText: assistantDisplayText))
-                await persistMessage(sessionId: session?.sessionId, role: "assistant", contentText: assistantDisplayText)
+                await persistMessage(
+                    sessionId: session?.sessionId,
+                    role: "assistant",
+                    contentText: assistantDisplayText,
+                    uiMetaJson: finalUiMeta
+                )
+                await emitOptInMemoryCandidateIfAny(userText: userText, continuation: continuation)
                 continuation.yield(.turnEnd(turnIndex: turn, toolCallCount: 0))
                 continuation.yield(.agentEnd(reason: .completed, finalText: assistantDisplayText))
                 return
@@ -719,8 +917,24 @@ public actor HolmAgentSession {
                     continue
                 }
 
-                let statusLabel = AgentStatusCopy.humanStatusLabel(for: call.name, locale: context.locale)
-                continuation.yield(.toolStart(callId: call.id, toolName: call.name, humanStatusLabel: statusLabel))
+                let startCopy = AgentToolSemantics.copy(
+                    for: AgentToolSemanticSnapshot(
+                        toolName: call.name,
+                        phase: .running,
+                        locale: context.locale,
+                        argsJson: call.argsJson,
+                        activeIslandId: context.activeIslandId,
+                        activeIslandName: activeIslandName
+                    )
+                )
+                continuation.yield(
+                    .toolStart(
+                        callId: call.id,
+                        toolName: call.name,
+                        humanStatusLabel: startCopy.main,
+                        argsJson: call.argsJson
+                    )
+                )
 
                 let toolCtx = AgentToolContextModel(
                     activeIslandId: context.activeIslandId,
@@ -737,20 +951,42 @@ public actor HolmAgentSession {
                 )
 
                 let output: AgentToolOutputModel
-                do {
-                    output = try await engine.dispatchAgentTool(
-                        context: toolCtx,
-                        toolName: call.name,
-                        argsJson: call.argsJson
-                    )
-                } catch {
-                    output = AgentToolOutputModel(
-                        ok: false,
-                        toolName: call.name,
-                        sideEffect: .read,
-                        payloadJson: "{\"error\":\"\(Self.escapeJson(error.localizedDescription))\"}",
-                        errorCode: "TOOL_ERROR"
-                    )
+                if call.name == AgentWebSearchSchema.toolName {
+                    output = await executeClientWebSearchTool(argsJson: call.argsJson)
+                } else if let rejected = Self.validateLedgerToolAmountIfNeeded(
+                    toolName: call.name,
+                    argsJson: call.argsJson,
+                    activeIslandId: context.activeIslandId,
+                    userTurnText: userText,
+                    userTurnHasImage: userTurnHasImage
+                ) {
+                    output = rejected
+                } else {
+                    do {
+                        if let turnAware = engine as? any HolmAgentTurnContextAwareDispatching {
+                            output = try await turnAware.dispatchAgentTool(
+                                context: toolCtx,
+                                toolName: call.name,
+                                argsJson: call.argsJson,
+                                userTurnText: userText,
+                                userTurnHasImage: userTurnHasImage
+                            )
+                        } else {
+                            output = try await engine.dispatchAgentTool(
+                                context: toolCtx,
+                                toolName: call.name,
+                                argsJson: call.argsJson
+                            )
+                        }
+                    } catch {
+                        output = AgentToolOutputModel(
+                            ok: false,
+                            toolName: call.name,
+                            sideEffect: .read,
+                            payloadJson: "{\"error\":\"\(Self.escapeJson(error.localizedDescription))\"}",
+                            errorCode: "TOOL_ERROR"
+                        )
+                    }
                 }
 
                 if output.ok && output.sideEffect == .writeUndoable {
@@ -761,12 +997,25 @@ public actor HolmAgentSession {
 
                 let routedFromOtherIsland = Self.parseBoolField("routed_from_other_island", in: output.payloadJson) ?? false
                 let routedIslandId = Self.parseStringField("island_id", in: output.payloadJson)
-                let completionLabel = AgentStatusCopy.humanCompletionLabel(
-                    for: call.name,
-                    ok: output.ok,
-                    routedFromOtherIsland: routedFromOtherIsland,
-                    locale: context.locale
+                let toolErrorMessage: String? = output.ok
+                    ? nil
+                    : (Self.parseStringField("error", in: output.payloadJson)
+                        ?? Self.parseStringField("message", in: output.payloadJson))
+                let completionCopy = AgentToolSemantics.copy(
+                    for: AgentToolSemanticSnapshot(
+                        toolName: call.name,
+                        phase: output.ok ? .succeeded : .failed,
+                        locale: context.locale,
+                        argsJson: call.argsJson,
+                        resultJson: output.payloadJson,
+                        activeIslandId: context.activeIslandId,
+                        activeIslandName: activeIslandName,
+                        errorCode: output.errorCode,
+                        errorMessage: toolErrorMessage,
+                        routedFromOtherIsland: routedFromOtherIsland
+                    )
                 )
+                let completionLabel = completionCopy.main
 
                 // Emit rich UI events before toolEnd so UI transitions feel immediate.
                 if output.errorCode == "SCHEMA_CHOICE_REQUIRED" {
@@ -792,6 +1041,8 @@ public actor HolmAgentSession {
                 if let previewId = output.previewId, output.ok {
                     let summary = Self.parseStringField("summary", in: output.payloadJson) ?? completionLabel
                     if output.sideEffect == .sandboxPreview {
+                        let changeLines = AgentPreviewProposal.extractChangeLines(from: output.payloadJson)
+                        let preservedCount = AgentPreviewProposal.extractPreservedRecordCount(from: output.payloadJson)
                         continuation.yield(
                             .previewReady(
                                 AgentPreviewProposal(
@@ -800,7 +1051,9 @@ public actor HolmAgentSession {
                                     kind: Self.previewKind(for: call.name),
                                     islandId: routedIslandId ?? context.activeIslandId,
                                     summary: summary,
-                                    payloadJson: output.payloadJson
+                                    payloadJson: output.payloadJson,
+                                    changeLines: changeLines,
+                                    preservedRecordCount: preservedCount
                                 )
                             )
                         )
@@ -817,6 +1070,42 @@ public actor HolmAgentSession {
                                 )
                             )
                         )
+                    }
+                }
+
+                var writeActionForTool: AgentWriteActionCard?
+                if output.ok && (call.name == "add_record" || call.name == "update_record" || call.name == "delete_record") {
+                    let targetIsland = routedIslandId ?? context.activeIslandId ?? ""
+                    let recordId = Self.parseStringField("record_id", in: output.payloadJson) ?? ""
+                    let entity = Self.parseStringField("entity", in: output.payloadJson) ?? ""
+                    let resolvedIslandName = Self.parseStringField("island_name", in: output.payloadJson)
+                        ?? (targetIsland == context.activeIslandId ? activeIslandName : nil)
+                        ?? targetIsland
+                    let isEn = context.locale.lowercased().hasPrefix("en")
+                    let cardSummary: String = switch call.name {
+                    case "add_record":
+                        isEn
+                            ? "Saved to \"\(resolvedIslandName)\""
+                            : "已记入「\(resolvedIslandName)」"
+                    case "update_record":
+                        isEn ? "Updated record" : "已更新记录"
+                    default:
+                        isEn ? "Removed record" : "已移除记录"
+                    }
+                    if !targetIsland.isEmpty {
+                        let card = AgentWriteActionCard(
+                            toolName: call.name,
+                            islandId: targetIsland,
+                            islandName: resolvedIslandName,
+                            entity: entity,
+                            recordId: recordId,
+                            summaryLabel: cardSummary,
+                            undoToken: output.undoToken,
+                            isUndone: false
+                        )
+                        writeActionForTool = card
+                        latestWriteActionForRun = card
+                        continuation.yield(.writeActionReady(card))
                     }
                 }
 
@@ -841,7 +1130,8 @@ public actor HolmAgentSession {
                         toolName: call.name,
                         ok: output.ok,
                         humanLabel: completionLabel,
-                        errorCode: output.errorCode
+                        errorCode: output.errorCode,
+                        errorMessage: toolErrorMessage
                     )
                 )
 
@@ -863,17 +1153,24 @@ public actor HolmAgentSession {
                     locale: context.locale
                 )
                 if let miniWidget {
+                    latestMiniWidgetForRun = miniWidget
                     continuation.yield(.miniWidgetReady(miniWidget))
                 }
 
-                // Append tool result in active wire format & persist safely.
-                let uiMeta = AgentUiMeta(
+                // Append tool result in active wire format & persist safely (never persisting undoToken in write_action).
+                let baseUiMeta = AgentUiMeta(
                     attachmentIds: pendingAttachmentId.map { [$0] },
                     previewId: output.previewId,
-                    undoToken: output.undoToken,
+                    undoToken: nil,
                     routedIslandId: routedFromOtherIsland ? routedIslandId : nil,
-                    miniWidget: miniWidget
+                    miniWidget: miniWidget,
+                    writeAction: writeActionForTool?.persistedMeta
                 ).sanitizedJson()
+                let uiMeta = AgentUiMeta.mergingJson(
+                    existing: baseUiMeta,
+                    writeAction: writeActionForTool?.persistedMeta,
+                    miniWidget: miniWidget
+                ) ?? baseUiMeta
 
                 if useJsonProtocol {
                     let formatted = JsonProtocolCodec.formatToolResult(
@@ -931,6 +1228,196 @@ public actor HolmAgentSession {
         continuation.yield(.agentEnd(reason: .maxTurnsReached(turns: turn, message: maxMsg), finalText: maxMsg))
     }
 
+    // MARK: - Client-Side Web Search & Strict Ledger Validation Helpers
+
+    private func executeClientWebSearchTool(argsJson: String) async -> AgentToolOutputModel {
+        let dict = Self.parseJsonDict(argsJson) ?? [:]
+        let rawQuery = (dict["query"] as? String) ?? ""
+        let maxResults = (dict["max_results"] as? Int) ?? AgentWebSearchClient.defaultMaxResults
+
+        guard let webSearchClient, webSearchClient.isEnabled else {
+            let disabled = AgentWebSearchResponse(
+                ok: false,
+                offline: true,
+                query: AgentWebSearchSanitizer.sanitize(rawQuery),
+                provider: "disabled",
+                results: [],
+                message: AgentWebSearchClient.disabledMessageZh
+            )
+            return AgentToolOutputModel(
+                ok: true,
+                toolName: AgentWebSearchSchema.toolName,
+                sideEffect: .read,
+                payloadJson: disabled.encodedJson(),
+                errorCode: nil
+            )
+        }
+
+        let response = await webSearchClient.search(query: rawQuery, maxResults: maxResults)
+        // Return `ok: true` for offline graceful degradation so the LLM smoothly falls back without red-box errors.
+        let toolOk = response.ok || response.offline
+        return AgentToolOutputModel(
+            ok: toolOk,
+            toolName: AgentWebSearchSchema.toolName,
+            sideEffect: .read,
+            payloadJson: response.encodedJson(),
+            errorCode: toolOk ? nil : "WEB_SEARCH_EMPTY"
+        )
+    }
+
+    /// Rejects non-numeric / missing / non-positive `amount` AND fabricated amounts not grounded
+    /// in the user's turn text on `daily_ledger` mutations before hitting SQLite (Design v2 §2.3.1).
+    static func validateLedgerToolAmountIfNeeded(
+        toolName: String,
+        argsJson: String,
+        activeIslandId: String?,
+        userTurnText: String? = nil,
+        userTurnHasImage: Bool = false
+    ) -> AgentToolOutputModel? {
+        guard toolName == "add_record" || toolName == "update_record",
+              let args = parseJsonDict(argsJson)
+        else {
+            return nil
+        }
+        let targetIsland = (args["island_id"] as? String) ?? activeIslandId
+        let entity = (args["entity"] as? String) ?? ""
+        guard targetIsland == "daily_ledger" || entity == "transaction" else {
+            return nil
+        }
+        let data = (args["data"] as? [String: Any]) ?? (args["fields"] as? [String: Any]) ?? [:]
+        let rawAmount = data["amount"]
+        // Rule 1 & Rule 2 skip update_record when amount is not being modified (zero false positives on note/category edits).
+        if toolName == "update_record" && rawAmount == nil {
+            return nil
+        }
+        guard let amountValue = parseValidPositiveAmount(rawAmount), amountValue > 0 else {
+            return AgentToolOutputModel(
+                ok: false,
+                toolName: toolName,
+                sideEffect: .read,
+                payloadJson: #"{"ok":false,"code":"INVALID_AMOUNT","error":"金额必须是大于 0 的有效数字，请先向用户确认具体金额，绝不要猜测默认值。","field":"amount"}"#,
+                errorCode: "INVALID_AMOUNT"
+            )
+        }
+        // Rule 2: anti-hallucination check when turn has no image and explicit userTurnText is present.
+        if !userTurnHasImage,
+           let turnText = userTurnText,
+           !turnText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !HolmAmountTextGuard.containsPositiveAmountLiteral(turnText)
+        {
+            return AgentToolOutputModel(
+                ok: false,
+                toolName: toolName,
+                sideEffect: .read,
+                payloadJson: #"{"ok":false,"code":"AMOUNT_NOT_PROVIDED_IN_USER_INPUT","field":"amount","error":"用户本轮消息中未提供具体金额数字，禁止猜测或虚构金额。请用友好自然的语气向用户确认实际金额后再记录。"}"#,
+                errorCode: "AMOUNT_NOT_PROVIDED_IN_USER_INPUT"
+            )
+        }
+        return nil
+    }
+
+    /// Runs pure-local, read-only memory candidate extraction after a completed run and emits at
+    /// most one novel suggestion for explicit user opt-in (zero silent writes, Design v2 §2.5.1).
+    private func emitOptInMemoryCandidateIfAny(
+        userText: String,
+        continuation: AsyncStream<AgentEvent>.Continuation
+    ) async {
+        let trimmed = userText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let candidates = await engine.extractMemoryCandidatesFromPrompt(prompt: trimmed)
+        guard !candidates.isEmpty else { return }
+        let existingSlugs = Set(
+            ((try? await engine.listShaperMemories(includeDisabled: true)) ?? []).map(\.keySlug)
+        )
+        if let novel = candidates.first(where: { !existingSlugs.contains($0.keySlug) }) {
+            continuation.yield(.memorySuggestionReady(AgentMemorySuggestion(candidate: novel)))
+        }
+    }
+
+    static func parseValidPositiveAmount(_ raw: Any?) -> Double? {
+        guard let raw, !(raw is NSNull) else { return nil }
+        if let num = raw as? NSNumber {
+            if CFGetTypeID(num) == CFBooleanGetTypeID() { return nil }
+            let val = num.doubleValue
+            return (val.isFinite && val > 0) ? val : nil
+        }
+        if let str = raw as? String {
+            let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, let val = Double(trimmed), val.isFinite, val > 0 else {
+                return nil
+            }
+            return val
+        }
+        return nil
+    }
+
+    private static func isLedgerAmountGuardApplicable(
+        islandId: String,
+        entity: String,
+        prompt: String,
+        currentValuesJson: String,
+        hasImage: Bool
+    ) -> Bool {
+        guard islandId == "daily_ledger" || entity == "transaction" else { return false }
+        guard !hasImage, !prompt.isEmpty else { return false }
+        if let current = parseJsonDict(currentValuesJson),
+           parseValidPositiveAmount(current["amount"]) != nil
+        {
+            return false
+        }
+        return true
+    }
+
+    static func containsPositiveNumericLiteral(_ text: String) -> Bool {
+        HolmAmountTextGuard.containsPositiveAmountLiteral(text)
+    }
+
+    private static func sanitizingLedgerSmartFormOutput(
+        _ output: SmartFormFillOutput,
+        islandId: String,
+        entity: String,
+        prompt: String,
+        currentValuesJson: String
+    ) -> SmartFormFillOutput {
+        guard islandId == "daily_ledger" || entity == "transaction" else {
+            return output
+        }
+        var fields = output.fields
+        var sources = output.sources
+        var diagnostics = output.diagnostics
+        let currentHasAmount = parseJsonDict(currentValuesJson).flatMap { parseValidPositiveAmount($0["amount"]) } != nil
+
+        if let amountVal = fields["amount"] {
+            let numericVal: Double? = switch amountVal {
+            case let .float(d): d
+            case let .int(i): Double(i)
+            case let .text(s): Double(s.trimmingCharacters(in: .whitespacesAndNewlines))
+            default: nil
+            }
+            let invalid = (numericVal == nil || !(numericVal?.isFinite ?? false) || (numericVal ?? 0) <= 0)
+            let fabricatedWithoutDigit = !currentHasAmount && !containsPositiveNumericLiteral(prompt)
+            if invalid || fabricatedWithoutDigit {
+                fields.removeValue(forKey: "amount")
+                sources.removeValue(forKey: "amount")
+                let hint = HolmKitL10n.isEnglish()
+                    ? "Enter a valid amount, e.g. 28.5"
+                    : "请输入有效数字金额，例如 28.5"
+                if !diagnostics.contains(hint) {
+                    diagnostics.append(hint)
+                }
+            }
+        }
+        return SmartFormFillOutput(
+            fields: fields,
+            sources: sources,
+            estimationNotes: output.estimationNotes,
+            quickAdjustments: output.quickAdjustments,
+            diagnostics: diagnostics,
+            isOfflineFallback: output.isOfflineFallback,
+            strippedImagesNotice: output.strippedImagesNotice
+        )
+    }
+
     // MARK: - Smart Form Helpers
 
     private func requestSmartFormJson(
@@ -946,7 +1433,8 @@ public actor HolmAgentSession {
             ],
             toolsJson: nil,
             stream: false,
-            temperature: 0.1
+            temperature: 0.1,
+            inheritReasoning: false
         )
         do {
             let resp = try await transport.send(request: params) { _ in }
@@ -961,7 +1449,8 @@ public actor HolmAgentSession {
                     messages: [AgentChatMessage(role: .user, contentText: userPrompt, imageDataUrl: nil)],
                     toolsJson: nil,
                     stream: false,
-                    temperature: 0.1
+                    temperature: 0.1,
+                    inheritReasoning: false
                 )
                 let resp = try await transport.send(request: textOnlyParams) { _ in }
                 return resp.text

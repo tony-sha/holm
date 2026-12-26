@@ -223,7 +223,7 @@ pub fn parse_quick_capture(
     let active_fields: Vec<(&String, &FieldSpec)> = entity_spec
         .fields
         .iter()
-        .filter(|(_, spec)| spec.deprecated_at.is_none())
+        .filter(|(_, spec)| spec.deprecated_at.is_none() && !spec.system)
         .collect();
 
     // 1. Timestamp fields: recognize explicit dates, times, and relative Chinese/English words.
@@ -432,7 +432,7 @@ pub fn validate_quick_capture_draft(
     }
 
     for (field_name, spec) in &entity_spec.fields {
-        if spec.deprecated_at.is_some() {
+        if spec.deprecated_at.is_some() || spec.system {
             continue;
         }
         let raw_val = draft_fields
@@ -449,9 +449,12 @@ pub fn validate_quick_capture_draft(
 
         if effective_raw.is_null() {
             if let Some(default_val) = &spec.default {
-                sanitized_fields.insert(field_name.clone(), default_val.clone());
-                defaulted_fields.push(field_name.clone());
-                continue;
+                // Never silently substitute a guessed/default number for a required numeric field.
+                if !(spec.required && spec.field_type == FieldType::Number) {
+                    sanitized_fields.insert(field_name.clone(), default_val.clone());
+                    defaulted_fields.push(field_name.clone());
+                    continue;
+                }
             }
             if spec.field_type == FieldType::Timestamp && spec.required {
                 sanitized_fields.insert(field_name.clone(), HolmValue::TimestampMs(now_ms));
@@ -460,7 +463,16 @@ pub fn validate_quick_capture_draft(
             }
             if spec.required {
                 missing_required.push(field_name.clone());
-                field_errors.insert(field_name.clone(), "缺少必填项".to_string());
+                let msg = if spec.field_type == FieldType::Number {
+                    if field_name.eq_ignore_ascii_case("amount") {
+                        "请输入有效数字金额，例如 28.5".to_string()
+                    } else {
+                        "请输入有效数字".to_string()
+                    }
+                } else {
+                    "缺少必填项".to_string()
+                };
+                field_errors.insert(field_name.clone(), msg);
             }
             continue;
         }
@@ -478,6 +490,19 @@ pub fn validate_quick_capture_draft(
                             .iter()
                             .find(|item| item.eq_ignore_ascii_case(t))
                             .cloned()
+                            .or_else(|| {
+                                spec.enum_labels.as_ref().and_then(|labels| {
+                                    labels.iter().find_map(|(k, lbl)| {
+                                        if (lbl.trim() == t || lbl.trim().eq_ignore_ascii_case(t))
+                                            && allowed.iter().any(|a| a == k)
+                                        {
+                                            Some(k.clone())
+                                        } else {
+                                            None
+                                        }
+                                    })
+                                })
+                            })
                     })
                     .unwrap_or_else(|| t.to_string());
                 HolmValue::Text(canonical)
@@ -1107,6 +1132,75 @@ pub fn extract_memory_candidates_from_prompt(prompt: &str) -> Vec<OfflineMemoryC
             "pref_unit_time_24h",
             "时间显示使用 24 小时制",
             "Use 24-hour time format",
+        ),
+        (
+            &[
+                "标题简短",
+                "简短标题",
+                "标题短一点",
+                "short title",
+                "concise title",
+            ],
+            OfflineMemoryCategory::StyleLayout,
+            "pref_copy_concise_titles",
+            "标题保持简短精炼",
+            "Keep titles short and concise",
+        ),
+        (
+            &[
+                "不要 emoji",
+                "不要emoji",
+                "不加 emoji",
+                "不加emoji",
+                "不要表情",
+                "不用表情",
+                "少用表情",
+                "no emoji",
+                "without emoji",
+            ],
+            OfflineMemoryCategory::StyleLayout,
+            "pref_copy_no_emoji",
+            "界面文案不使用表情符号",
+            "Avoid emojis in interface copy",
+        ),
+        (
+            &[
+                "金额放最左边",
+                "金额靠左",
+                "金额在最左",
+                "amount on left",
+                "amount first",
+            ],
+            OfflineMemoryCategory::StyleLayout,
+            "pref_layout_amount_left",
+            "列表与卡片中金额优先放在左侧",
+            "Place amount on the left side in rows and cards",
+        ),
+        (
+            &[
+                "图表放顶部",
+                "图表放最上面",
+                "图表置顶",
+                "charts on top",
+                "chart at top",
+            ],
+            OfflineMemoryCategory::StyleLayout,
+            "pref_layout_charts_top",
+            "图表优先放在页面顶部",
+            "Place charts near the top of the page",
+        ),
+        (
+            &[
+                "优先浅色",
+                "浅色模式",
+                "亮色模式",
+                "prefer light",
+                "light mode",
+            ],
+            OfflineMemoryCategory::StyleLayout,
+            "pref_color_mode_light",
+            "优先使用浅色外观",
+            "Prefer light appearance",
         ),
     ];
     for (kws, cat, slug, zh, en) in TRAIT_HINTS {
@@ -2180,25 +2274,44 @@ fn assign_enums_to_fields(
             continue;
         }
 
-        // Pass 1: direct mention of an allowed enum value in user text.
+        // Pass 1: direct mention of an allowed enum value or its localized enum_label in user text.
         let mut matched: Option<(String, String, (usize, usize), f64)> = None;
         for val in allowed {
             let val_lower = val.to_lowercase();
-            if val_lower.is_empty() {
-                continue;
+            if !val_lower.is_empty() {
+                if let Some(start) = find_keyword_ci(input, &lower, &val_lower) {
+                    let end = start + val.len();
+                    let is_better = matched
+                        .as_ref()
+                        .is_none_or(|(_, prev, _, _)| val.len() > prev.len());
+                    if is_better {
+                        matched = Some((
+                            val.clone(),
+                            input[start..end].to_string(),
+                            (start, end),
+                            0.94,
+                        ));
+                    }
+                }
             }
-            if let Some(start) = find_keyword_ci(input, &lower, &val_lower) {
-                let end = start + val.len();
-                let is_better = matched
-                    .as_ref()
-                    .is_none_or(|(_, prev, _, _)| val.len() > prev.len());
-                if is_better {
-                    matched = Some((
-                        val.clone(),
-                        input[start..end].to_string(),
-                        (start, end),
-                        0.94,
-                    ));
+            if let Some(lbl) = spec.enum_labels.as_ref().and_then(|m| m.get(val)) {
+                let lbl_trim = lbl.trim();
+                let lbl_lower = lbl_trim.to_lowercase();
+                if !lbl_lower.is_empty() {
+                    if let Some(start) = find_keyword_ci(input, &lower, &lbl_lower) {
+                        let end = start + lbl_trim.len();
+                        let is_better = matched
+                            .as_ref()
+                            .is_none_or(|(_, prev, _, _)| lbl_trim.len() > prev.len());
+                        if is_better {
+                            matched = Some((
+                                val.clone(),
+                                input[start..end].to_string(),
+                                (start, end),
+                                0.93,
+                            ));
+                        }
+                    }
                 }
             }
         }
@@ -2227,6 +2340,26 @@ fn assign_enums_to_fields(
 
 fn match_enum_synonym(lower_input: &str, allowed: &[String]) -> Option<(String, String, f64)> {
     const GROUPS: &[(&[&str], &[&str])] = &[
+        (
+            &["rhythm", "作息与精力", "作息"],
+            &[
+                "作息", "起床", "睡眠", "早起", "晚睡", "精力", "节奏", "上午", "下午", "安静",
+            ],
+        ),
+        (
+            &["communication", "沟通方式", "沟通"],
+            &[
+                "沟通", "对话", "讨论", "反馈", "消息", "边界", "文字", "同步", "会议",
+            ],
+        ),
+        (
+            &["focus", "专注与工作", "专注"],
+            &["专注", "深度工作", "打扰", "工作", "高效", "沉浸", "免打扰"],
+        ),
+        (
+            &["recharge", "恢复与充电", "恢复"],
+            &["恢复", "独处", "充电", "休息", "放松", "散步", "冥想"],
+        ),
         (
             &["coffee", "咖啡", "饮品"],
             &[
@@ -2509,6 +2642,7 @@ fn collect_missing_required(
         .iter()
         .filter(|(name, spec)| {
             spec.deprecated_at.is_none()
+                && !spec.system
                 && spec.required
                 && spec.default.is_none()
                 && spec.field_type != FieldType::Timestamp
@@ -2543,7 +2677,7 @@ fn friendly_validation_error(err: &RuntimeError, spec: &FieldSpec) -> String {
     match err {
         RuntimeError::MissingRequiredField { .. } => "缺少必填项".to_string(),
         RuntimeError::FieldTypeMismatch { expected, .. } => match *expected {
-            "number" => "需要填写数字".to_string(),
+            "number" => "请输入有效数字".to_string(),
             "bool" => "需要填写是或否".to_string(),
             "timestamp" => "时间格式无效".to_string(),
             "enum" => "请选择列表中的有效选项".to_string(),
@@ -2730,7 +2864,7 @@ pub fn build_default_field_labels_bilingual(
     let mut zh_labels = BTreeMap::new();
     let mut en_labels = BTreeMap::new();
     for (field_name, spec) in &entity_spec.fields {
-        if spec.deprecated_at.is_some() {
+        if spec.deprecated_at.is_some() || spec.system {
             continue;
         }
         let (zh_fallback, en_fallback) = human_field_label(field_name);
@@ -2960,8 +3094,10 @@ mod tests {
             min: None,
             max: None,
             enum_values: None,
+            enum_labels: None,
             index_slot: None,
             deprecated_at: None,
+            system: false,
         }
     }
 
@@ -3311,8 +3447,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -3324,8 +3462,10 @@ mod tests {
                 min: Some(1.0),
                 max: Some(600.0),
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -3337,8 +3477,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -3350,8 +3492,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         let habit_spec = EntitySpec {
@@ -3498,8 +3642,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -3511,8 +3657,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -3524,8 +3672,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         let spec = EntitySpec {
@@ -3565,8 +3715,10 @@ mod tests {
                 min: Some(1.0),
                 max: Some(10.0),
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         p_fields.insert(
@@ -3578,8 +3730,10 @@ mod tests {
                 min: Some(1.0),
                 max: Some(10.0),
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         let mut entity_specs = BTreeMap::new();

@@ -32,6 +32,8 @@ const ICON_WHITELIST: &[&str] = &[
     "magnifyingglass",
     "star",
     "star.fill",
+    "seal",
+    "seal.fill",
     "heart",
     "heart.fill",
     "flame",
@@ -72,6 +74,8 @@ const ICON_WHITELIST: &[&str] = &[
     "figure.run",
     "figure.walk",
     "figure.mind.and.body",
+    "airplane",
+    "airplane.fill",
     "dumbbell",
     "dumbbell.fill",
     "bed.double",
@@ -101,6 +105,9 @@ const ICON_WHITELIST: &[&str] = &[
     "person.fill",
     "house",
     "house.fill",
+    "map",
+    "map.fill",
+    "island",
     "sparkles",
     "wand.and.stars",
     "arrow.uturn.backward",
@@ -225,6 +232,9 @@ pub fn run_gate1(ir: &IslandIr, errors: &mut Vec<DiagnosticError>) {
                     ));
                 }
             }
+        }
+        if let Some(custom) = theme.custom_design.as_ref() {
+            validate_custom_theme_design_gate1(custom, errors);
         }
     }
 
@@ -393,7 +403,7 @@ fn validate_field_spec(
         }
     }
 
-    // Enum values validation
+    // Enum values & enum_labels validation
     if spec.field_type == FieldType::Enum {
         match &spec.enum_values {
             None => errors.push(DiagnosticError::sanitized(
@@ -421,6 +431,73 @@ fn validate_field_spec(
                         "non-empty enum strings",
                         "blank entry",
                         "Remove blank entries from `enum_values`",
+                    ));
+                }
+            }
+        }
+    }
+
+    if let Some(labels) = &spec.enum_labels {
+        if spec.field_type != FieldType::Enum {
+            errors.push(DiagnosticError::sanitized(
+                1,
+                format!("{path}.enum_labels"),
+                "invalid_enum_labels",
+                "enum_labels on enum field only",
+                field_type_label(spec.field_type),
+                "Only define `enum_labels` on `enum` fields",
+            ));
+        } else {
+            let allowed = spec.enum_values.as_deref().unwrap_or(&[]);
+            for (k, v) in labels {
+                if !allowed.iter().any(|a| a == k) {
+                    errors.push(DiagnosticError::sanitized(
+                        1,
+                        format!("{path}.enum_labels.{k}"),
+                        "invalid_enum_labels",
+                        "key listed in enum_values",
+                        k.clone(),
+                        "Every `enum_labels` key must exist in `enum_values`",
+                    ));
+                }
+                if v.trim().is_empty() {
+                    errors.push(DiagnosticError::sanitized(
+                        1,
+                        format!("{path}.enum_labels.{k}"),
+                        "invalid_enum_labels",
+                        "non-empty display label",
+                        "blank label",
+                        "Provide a non-empty display label for every `enum_labels` entry",
+                    ));
+                }
+            }
+        }
+    }
+
+    // Engine-managed system field invariants (Item 99 A2)
+    if spec.system {
+        let allowed_system = matches!(spec.field_type, FieldType::Number | FieldType::Timestamp)
+            || spec.default.is_some();
+        if !allowed_system {
+            errors.push(DiagnosticError::sanitized(
+                1,
+                format!("{path}.system"),
+                "invalid_system_field",
+                "number, timestamp, or field with default",
+                field_type_label(spec.field_type),
+                "Only number, timestamp, or defaulted fields may be marked `system: true`",
+            ));
+        }
+        if spec.field_type == FieldType::Number {
+            if let Some(max) = spec.max {
+                if max.is_finite() && max < 1000.0 {
+                    errors.push(DiagnosticError::sanitized(
+                        1,
+                        format!("{path}.max"),
+                        "invalid_system_field_max",
+                        "max >= 1000 or omitted for system numeric field",
+                        format!("max={max}"),
+                        "Remove small `max` cap or set `max >= 1000` on `system: true` numeric fields",
                     ));
                 }
             }
@@ -547,9 +624,103 @@ fn validate_view_node_gate1(
     // Check icons on primitives that carry SF Symbol names
     match &node.kind {
         ViewNodeKind::EmptyState {
-            icon: Some(icon), ..
+            icon,
+            starter_prompts,
+            ..
+        } => {
+            if let Some(icon) = icon {
+                if !is_whitelisted_icon(icon) {
+                    errors.push(DiagnosticError::sanitized(
+                        1,
+                        format!("{path}.icon"),
+                        "unknown_icon",
+                        "whitelisted SF Symbol name",
+                        icon.clone(),
+                        "Use a whitelisted SF Symbol icon name",
+                    ));
+                }
+            }
+            if let Some(prompts) = starter_prompts {
+                if prompts.len() > 12 {
+                    errors.push(DiagnosticError::sanitized(
+                        1,
+                        format!("{path}.starter_prompts"),
+                        "invalid_starter_prompts",
+                        "at most 12 starter_prompts",
+                        format!("len={}", prompts.len()),
+                        "Keep `empty_state.starter_prompts` to at most 12 items",
+                    ));
+                }
+                let mut seen_prompt_ids = BTreeSet::new();
+                for (idx, item) in prompts.iter().enumerate() {
+                    if item.id.trim().is_empty() || !seen_prompt_ids.insert(item.id.clone()) {
+                        errors.push(DiagnosticError::sanitized(
+                            1,
+                            format!("{path}.starter_prompts[{idx}].id"),
+                            "invalid_starter_prompts",
+                            "unique non-empty starter prompt id",
+                            item.id.clone(),
+                            "Give every `starter_prompts` item a unique non-empty `id`",
+                        ));
+                    }
+                    if item.title.trim().is_empty() {
+                        errors.push(DiagnosticError::sanitized(
+                            1,
+                            format!("{path}.starter_prompts[{idx}].title"),
+                            "invalid_starter_prompts",
+                            "non-empty starter prompt title",
+                            "blank title",
+                            "Provide a non-empty `title` for every `starter_prompts` item",
+                        ));
+                    }
+                    if !item.prefill.is_empty()
+                        && item
+                            .target_form_id
+                            .as_deref()
+                            .map(str::trim)
+                            .is_none_or(str::is_empty)
+                    {
+                        errors.push(DiagnosticError::sanitized(
+                            1,
+                            format!("{path}.starter_prompts[{idx}].target_form_id"),
+                            "invalid_starter_prompts",
+                            "target_form_id when prefill is non-empty",
+                            "missing target_form_id",
+                            "Set `target_form_id` on any `starter_prompts` item that supplies `prefill`",
+                        ));
+                    }
+                }
+            }
         }
-        | ViewNodeKind::ChipItem {
+        ViewNodeKind::Form {
+            sample_prompts: Some(prompts),
+            ..
+        } => {
+            if prompts.len() > 6 {
+                errors.push(DiagnosticError::sanitized(
+                    1,
+                    format!("{path}.sample_prompts"),
+                    "invalid_sample_prompts",
+                    "at most 6 sample_prompts",
+                    format!("len={}", prompts.len()),
+                    "Keep `form.sample_prompts` to at most 6 items",
+                ));
+            }
+            for (idx, p) in prompts.iter().enumerate() {
+                let trimmed = p.trim();
+                if trimmed.is_empty() || trimmed.chars().count() > 60 {
+                    errors.push(DiagnosticError::sanitized(
+                        1,
+                        format!("{path}.sample_prompts[{idx}]"),
+                        "invalid_sample_prompts",
+                        "non-empty string <= 60 chars",
+                        format!("chars={}", trimmed.chars().count()),
+                        "Each `sample_prompts` entry must be non-empty and at most 60 characters",
+                    ));
+                }
+            }
+        }
+        ViewNodeKind::ChipItem {
             icon: Some(icon), ..
         }
         | ViewNodeKind::Button {
@@ -742,5 +913,166 @@ const fn expected_type_for_slot(slot: IndexSlot) -> &'static str {
         IndexSlot::Ts1 => "timestamp",
         IndexSlot::Num1 => "number",
         IndexSlot::Text1 => "text or enum",
+    }
+}
+
+const VALID_CUSTOM_SHADOW_STYLES: &[&str] = &["none", "soft", "hard", "recessed", "frosted"];
+const VALID_CUSTOM_SURFACE_PATTERNS: &[&str] = &[
+    "none",
+    "dots",
+    "grid",
+    "diagonal",
+    "paper_grain",
+    "linen_weave",
+    "halftone_soft",
+    "terrazzo_subtle",
+];
+
+fn validate_custom_theme_design_gate1(
+    custom: &holm_ir::CustomThemeDesign,
+    errors: &mut Vec<DiagnosticError>,
+) {
+    let color_fields: [(&str, Option<&str>); 8] = [
+        ("canvas_bg", custom.canvas_bg.as_deref()),
+        ("card_bg", custom.card_bg.as_deref()),
+        ("ink_primary", custom.ink_primary.as_deref()),
+        ("ink_secondary", custom.ink_secondary.as_deref()),
+        ("accent", custom.accent.as_deref()),
+        ("accent_fg", custom.accent_fg.as_deref()),
+        ("accent_secondary", custom.accent_secondary.as_deref()),
+        ("border_color", custom.border_color.as_deref()),
+    ];
+
+    for (field, val) in color_fields {
+        if let Some(raw) = val {
+            if !holm_ir::is_valid_hex_color(raw) {
+                errors.push(DiagnosticError::sanitized(
+                    1,
+                    format!("theme.custom_design.{field}"),
+                    "invalid_custom_theme_color",
+                    "#RRGGBB hex color",
+                    raw.to_string(),
+                    "Use strict 7-character #RRGGBB hex color strings",
+                ));
+            }
+        }
+    }
+
+    if let Some(radius) = custom.card_radius {
+        if radius > 24 {
+            errors.push(DiagnosticError::sanitized(
+                1,
+                "theme.custom_design.card_radius",
+                "invalid_custom_theme_bounds",
+                "0..=24",
+                radius.to_string(),
+                "Clamp `card_radius` to 0..=24",
+            ));
+        }
+    }
+    if let Some(width) = custom.border_width {
+        if width > 3 {
+            errors.push(DiagnosticError::sanitized(
+                1,
+                "theme.custom_design.border_width",
+                "invalid_custom_theme_bounds",
+                "0..=3",
+                width.to_string(),
+                "Clamp `border_width` to 0..=3",
+            ));
+        }
+    }
+    if let Some(shadow) = custom.shadow_style.as_deref() {
+        if !VALID_CUSTOM_SHADOW_STYLES.contains(&shadow) {
+            errors.push(DiagnosticError::sanitized(
+                1,
+                "theme.custom_design.shadow_style",
+                "invalid_custom_theme_token",
+                "none|soft|hard|recessed|frosted",
+                shadow.to_string(),
+                "Use one of the allowed shadow_style enum values",
+            ));
+        }
+    }
+    if let Some(pattern) = custom.surface_pattern.as_deref() {
+        if !VALID_CUSTOM_SURFACE_PATTERNS.contains(&pattern) {
+            errors.push(DiagnosticError::sanitized(
+                1,
+                "theme.custom_design.surface_pattern",
+                "invalid_custom_theme_token",
+                "none|dots|grid|diagonal|paper_grain|linen_weave|halftone_soft|terrazzo_subtle",
+                pattern.to_string(),
+                "Use one of the allowed surface_pattern enum values",
+            ));
+        }
+    }
+
+    let contrast_pairs: [(&str, Option<&str>, &str, Option<&str>); 5] = [
+        (
+            "ink_primary",
+            custom.ink_primary.as_deref(),
+            "canvas_bg",
+            custom.canvas_bg.as_deref(),
+        ),
+        (
+            "ink_primary",
+            custom.ink_primary.as_deref(),
+            "card_bg",
+            custom.card_bg.as_deref(),
+        ),
+        (
+            "ink_secondary",
+            custom.ink_secondary.as_deref(),
+            "card_bg",
+            custom.card_bg.as_deref(),
+        ),
+        (
+            "ink_secondary",
+            custom.ink_secondary.as_deref(),
+            "canvas_bg",
+            custom.canvas_bg.as_deref(),
+        ),
+        (
+            "accent_fg",
+            custom.accent_fg.as_deref(),
+            "accent",
+            custom.accent.as_deref(),
+        ),
+    ];
+
+    for (fg_name, fg_opt, bg_name, bg_opt) in contrast_pairs {
+        if let (Some(fg), Some(bg)) = (fg_opt, bg_opt) {
+            if let Some(ratio) = holm_ir::contrast_ratio_hex(fg, bg) {
+                if ratio < holm_ir::WCAG_AA_MIN_CONTRAST {
+                    errors.push(DiagnosticError::sanitized(
+                        1,
+                        format!("theme.custom_design.{fg_name}"),
+                        "low_custom_theme_contrast",
+                        "WCAG AA contrast >= 4.5:1",
+                        format!("{fg} on {bg} ({ratio:.2}:1 against {bg_name})"),
+                        "Adjust foreground/background lightness to meet WCAG AA >= 4.5:1 contrast",
+                    ));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_whitelisted_accent, is_whitelisted_icon};
+
+    #[test]
+    fn seal_icons_are_whitelisted() {
+        assert!(is_whitelisted_icon("seal"));
+        assert!(is_whitelisted_icon("seal.fill"));
+        assert!(!is_whitelisted_icon("seal.fill.unknown"));
+    }
+
+    #[test]
+    fn accent_whitelist_still_matches() {
+        assert!(!is_whitelisted_accent("vermilion"));
+        assert!(is_whitelisted_accent("red"));
+        assert!(!is_whitelisted_accent("not-a-color"));
     }
 }

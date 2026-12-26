@@ -162,11 +162,11 @@ public enum CommandPaletteMatcher: Sendable {
             CommandPaletteItem(
                 id: "cmd:open_model_hub",
                 group: .commands,
-                title: "打开 Model Hub 模型与渠道中心",
-                subtitle: "亦可使用系统设置 ⌘, 调整桌面菜单栏",
+                title: "打开 AI 设置",
+                subtitle: "配置 AI 模型、联网搜索与桌面菜单栏",
                 systemImage: "cpu",
                 shortcutHint: "⌘,",
-                keywords: ["model", "hub", "settings", "byok", "api", "key", "mx", "moxing", "模型", "设置", "菜单栏"],
+                keywords: ["ai", "model", "hub", "settings", "byok", "api", "key", "search", "mx", "moxing", "模型", "设置", "联网", "菜单栏"],
                 isEnabled: true,
                 action: .openModelHub
             ),
@@ -465,6 +465,18 @@ public enum CommandPaletteMatcher: Sendable {
             return ["jz", "jizhang", "rcjz", "ledger", "expense", "money"]
         case "habit_pulse":
             return ["xg", "xiguan", "dk", "daka", "habit", "fitness", "streak"]
+        case "decision_journal":
+            return ["xz", "xuanze", "decision", "journal", "choice", "review"]
+        case "life_lab":
+            return ["sh", "sy", "shiyan", "life", "lab", "experiment"]
+        case "temp_rule_lab":
+            return ["gz", "guize", "rule", "trial", "stamp"]
+        case "weekend_handoff":
+            return ["jj", "jiaojie", "handoff", "weekend", "board"]
+        case "object_afterlife":
+            return ["wp", "wupin", "object", "afterlife", "care", "archive"]
+        case "user_manual":
+            return ["sm", "shuomingshu", "manual", "me", "guide"]
         default:
             return []
         }

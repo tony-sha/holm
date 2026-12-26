@@ -15,6 +15,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import app.holm.ui.HolmRootApp
 import app.holm.ui.HolmViewModel
+import app.holm.ui.DropDataFormatPolicy
+import app.holm.ui.DropDataSourcePayload
+import app.holm.core.SafTreeImport
 import kotlinx.coroutines.launch
 import uniffi.holm_ffi.FfiHtmlExportMode
 
@@ -114,6 +117,49 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Item112 D-PICKER-01: dedicated data->island pickers. Previously the
+    // "choose data file / notes folder" buttons were both routed to the island
+    // package importer (HTML/JSON preview). A null Uri is the system cancel
+    // result and must stay silent; read/copy failures surface as a banner.
+    private val openDataFileLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val name = SafTreeImport.displayName(this@MainActivity, uri)
+                    ?: uri.lastPathSegment
+                    ?: "data"
+                val bytes = SafTreeImport.readDocumentBytes(this@MainActivity, uri)
+                viewModel.setDataToIslandSource(
+                    DropDataSourcePayload.Bytes(
+                        data = bytes,
+                        format = DropDataFormatPolicy.formatForFileName(name),
+                        titleHint = DropDataFormatPolicy.titleHintForFileName(name),
+                    ),
+                )
+            }.onFailure { err ->
+                viewModel.showBanner(err.message ?: "Failed to read data file")
+            }
+        }
+    }
+
+    private val openDataFolderLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val staged = SafTreeImport.stageTree(this@MainActivity, uri)
+                viewModel.setDataToIslandSource(
+                    DropDataSourcePayload.MarkdownFolder(staged.root.absolutePath),
+                )
+            }.onFailure { err ->
+                viewModel.showBanner(err.message ?: "Failed to read selected folder")
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         hasCameraPermission.value = ContextCompat.checkSelfPermission(
@@ -137,6 +183,12 @@ class MainActivity : ComponentActivity() {
                 },
                 onImportIslandFile = {
                     openIslandFileLauncher.launch(arrayOf("text/html", "application/json", "text/plain", "*/*"))
+                },
+                onPickDataFile = {
+                    openDataFileLauncher.launch(DropDataFormatPolicy.pickerMimeTypes)
+                },
+                onPickDataFolder = {
+                    openDataFolderLauncher.launch(null)
                 },
                 onExportHtml = { mode: FfiHtmlExportMode ->
                     lifecycleScope.launch {

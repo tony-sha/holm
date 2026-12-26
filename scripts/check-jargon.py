@@ -55,6 +55,15 @@ BANNED_TERMS = [
     r"\bNativeSketch\b",
     r"\bHolmCore\b",
     r"\bWS-[A-F]\b",
+    r"旗舰",
+    r"(?i)\bflagship\b",
+    r"精选推荐",
+    r"(?i)\bfeatured\s+1\.0\b",
+    r"例行简报",
+    r"(?i)\broutine\s+briefings?\b",
+    r"模型与渠道",
+    r"(?i)\bmodels\s*&\s*providers\b",
+    r"(?i)\bmagpie\b",
 ]
 COMPILED_RE = [re.compile(p) for p in BANNED_TERMS]
 
@@ -73,6 +82,15 @@ UI_PATHS = [
     ROOT / "apple/HolmKit/Sources/HolmKit/Media/LocalVisualGenerator.swift",
     ROOT / "apple/HolmKit/Sources/HolmKit/Agent/AgentTalkBarView.swift",
     ROOT / "apple/HolmApp/Shared/HolmHubView.swift",
+    ROOT / "apple/HolmApp/Shared/HolmApp.swift",
+    ROOT / "apple/HolmApp/macOS/HolmMacRootView.swift",
+    ROOT / "apple/HolmApp/iOS/HolmIOSRootView.swift",
+    ROOT / "apple/HolmKit/Sources/HolmKit/ModelHub/ModelHubSettingsView.swift",
+    ROOT / "apple/HolmKit/Sources/HolmKit/ModelHub/ModelQuickSwitcher.swift",
+    ROOT / "apple/HolmKit/Sources/HolmKit/DesignSystem/CommandPaletteMatcher.swift",
+    ROOT / "apple/HolmKit/Sources/HolmKit/Bridge/LlmHttpClient.swift",
+    ROOT / "apple/HolmKit/Sources/HolmKit/Bridge/OpenAICompatibleClient.swift",
+    ROOT / "apple/HolmKit/Sources/HolmKit/Bridge/ModelHubCoreClient.swift",
     ROOT / "apple/HolmKit/Sources/HolmKit/ThemeStudio/ThemeStudioView.swift",
     ROOT / "android/app/src/main/java/app/holm/agent/MiniWidgetBubble.kt",
     ROOT / "android/app/src/main/java/app/holm/agent/RoutineInbox.kt",
@@ -87,6 +105,12 @@ UI_PATHS = [
     ROOT / "android/app/src/main/java/app/holm/primitives/ArchetypeLayout.kt",
     ROOT / "android/app/src/main/java/app/holm/media/LocalVisualGenerator.kt",
     ROOT / "android/app/src/main/java/app/holm/agent/AgentTalkBar.kt",
+    ROOT / "android/app/src/main/java/app/holm/ui/HolmRootApp.kt",
+    ROOT / "android/app/src/main/java/app/holm/modelhub/ModelSettingsSheet.kt",
+    ROOT / "apple/HolmKit/Sources/HolmKit/Shaper/ShaperOverlayView.swift",
+    ROOT / "apple/HolmKit/Sources/HolmKit/Shaper/MemoryStatusCapsule.swift",
+    ROOT / "android/app/src/main/java/app/holm/shaper/ShaperSheet.kt",
+    ROOT / "android/app/src/main/java/app/holm/theme/ThemeStudioSheet.kt",
 ]
 
 UI_CALL_STRING_RE = re.compile(

@@ -73,6 +73,7 @@ PRODUCTS_GROUP = oid("group.products")
 CONFIG_GROUP = oid("group.config")
 SYNC_GROUP = oid("syncgroup.HolmApp")
 WIDGET_SYNC_GROUP = oid("syncgroup.HolmWidgetExtension")
+UITEST_SYNC_GROUP = oid("syncgroup.HolmAppUITests")
 BASE_XCCONFIG = oid("file.Base.xcconfig")
 LOCAL_EXAMPLE = oid("file.LocalSigning.xcconfig.example")
 PKG_REF = oid("package.local")
@@ -85,6 +86,10 @@ WIDGET_PROXY = oid("proxy.ios.widget")
 WIDGET_TARGET_DEP = oid("targetdep.ios.widget")
 WIDGET_EMBED_BUILD_FILE = oid("buildfile.embed.widget")
 IOS_EMBED_PHASE = oid("phase.embed.extensions.ios")
+
+# UI test bundle targeting the iOS Holm app
+UITEST_PROXY = oid("proxy.uitests.app")
+UITEST_TARGET_DEP = oid("targetdep.uitests.app")
 
 TARGETS = [
     {
@@ -183,6 +188,32 @@ TARGETS = [
             "Info.plist",
         ],
     },
+    {
+        "key": "uitests",
+        "name": "HolmUITests",
+        "comment": "HolmUITests (iOS UI tests)",
+        "product_name": "HolmUITests",
+        "product_path": "HolmUITests.xctest",
+        "explicit_file_type": "wrapper.cfbundle",
+        "product_type": "com.apple.product-type.bundle.ui-testing",
+        "sync_group": UITEST_SYNC_GROUP,
+        "sync_group_name": "HolmAppUITests",
+        "pkg_product": None,
+        "embed_widget": False,
+        "app_dependency": True,
+        "settings": {
+            "SDKROOT": "iphoneos",
+            "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
+            "TARGETED_DEVICE_FAMILY": "1,2",
+            "GENERATE_INFOPLIST_FILE": "YES",
+            "PRODUCT_NAME": "HolmUITests",
+            "PRODUCT_MODULE_NAME": "HolmUITests",
+            "PRODUCT_BUNDLE_IDENTIFIER": "$(HOLM_BUNDLE_ID_PREFIX).app.uitests",
+            "TEST_TARGET_NAME": "Holm",
+            "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks"],
+        },
+        "exceptions": [],
+    },
 ]
 
 for t in TARGETS:
@@ -195,8 +226,8 @@ for t in TARGETS:
     t["config_list"] = oid(f"configlist.{k}")
     t["debug"] = oid(f"config.{k}.debug")
     t["release"] = oid(f"config.{k}.release")
-    t["pkg_dep"] = oid(f"pkgdep.{t['pkg_product']}.{k}")
-    t["pkg_build_file"] = oid(f"buildfile.{t['pkg_product']}.{k}")
+    t["pkg_dep"] = oid(f"pkgdep.{t['pkg_product']}.{k}") if t.get("pkg_product") else None
+    t["pkg_build_file"] = oid(f"buildfile.{t['pkg_product']}.{k}") if t.get("pkg_product") else None
     t["exception_set"] = oid(f"exceptionset.{k}")
 
 TARGET_BY_KEY = {t["key"]: t for t in TARGETS}
@@ -254,6 +285,8 @@ def render() -> str:
     # PBXBuildFile
     w("/* Begin PBXBuildFile section */")
     for t in TARGETS:
+        if not t.get("pkg_product"):
+            continue
         w(
             f"\t\t{t['pkg_build_file']} /* {t['pkg_product']} in Frameworks */ = "
             f"{{isa = PBXBuildFile; productRef = {t['pkg_dep']} /* {t['pkg_product']} */; }};"
@@ -274,6 +307,14 @@ def render() -> str:
     w("\t\t\tproxyType = 1;")
     w(f"\t\t\tremoteGlobalIDString = {widget_target['id']};")
     w(f"\t\t\tremoteInfo = {widget_target['name']};")
+    w("\t\t};")
+    ios_target = TARGET_BY_KEY["ios"]
+    w(f"\t\t{UITEST_PROXY} /* PBXContainerItemProxy */ = {{")
+    w("\t\t\tisa = PBXContainerItemProxy;")
+    w(f"\t\t\tcontainerPortal = {PROJECT} /* Project object */;")
+    w("\t\t\tproxyType = 1;")
+    w(f"\t\t\tremoteGlobalIDString = {ios_target['id']};")
+    w(f"\t\t\tremoteInfo = {ios_target['name']};")
     w("\t\t};")
     w("/* End PBXContainerItemProxy section */")
     w("")
@@ -318,6 +359,8 @@ def render() -> str:
     # Exception sets
     w("/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */")
     for t in TARGETS:
+        if not t["exceptions"]:
+            continue
         w(
             f"\t\t{t['exception_set']} /* Exceptions for \"{t['sync_group_name']}\" folder in \"{t['name']}\" target */ = {{"
         )
@@ -337,7 +380,7 @@ def render() -> str:
     w("\t\t\tisa = PBXFileSystemSynchronizedRootGroup;")
     w("\t\t\texceptions = (")
     for t in TARGETS:
-        if t["sync_group"] == SYNC_GROUP:
+        if t["sync_group"] == SYNC_GROUP and t["exceptions"]:
             w(
                 f"\t\t\t\t{t['exception_set']} /* Exceptions for \"HolmApp\" folder in \"{t['name']}\" target */,"
             )
@@ -348,11 +391,17 @@ def render() -> str:
     w(f"\t\t{WIDGET_SYNC_GROUP} /* HolmWidgetExtension */ = {{")
     w("\t\t\tisa = PBXFileSystemSynchronizedRootGroup;")
     w("\t\t\texceptions = (")
-    w(
-        f"\t\t\t\t{widget_target['exception_set']} /* Exceptions for \"HolmWidgetExtension\" folder in \"HolmWidgetExtension\" target */,"
-    )
+    if widget_target["exceptions"]:
+        w(
+            f"\t\t\t\t{widget_target['exception_set']} /* Exceptions for \"HolmWidgetExtension\" folder in \"HolmWidgetExtension\" target */,"
+        )
     w("\t\t\t);")
     w("\t\t\tpath = HolmWidgetExtension;")
+    w('\t\t\tsourceTree = "<group>";')
+    w("\t\t};")
+    w(f"\t\t{UITEST_SYNC_GROUP} /* HolmAppUITests */ = {{")
+    w("\t\t\tisa = PBXFileSystemSynchronizedRootGroup;")
+    w("\t\t\tpath = HolmAppUITests;")
     w('\t\t\tsourceTree = "<group>";')
     w("\t\t};")
     w("/* End PBXFileSystemSynchronizedRootGroup section */")
@@ -365,7 +414,8 @@ def render() -> str:
         w("\t\t\tisa = PBXFrameworksBuildPhase;")
         w("\t\t\tbuildActionMask = 2147483647;")
         w("\t\t\tfiles = (")
-        w(f"\t\t\t\t{t['pkg_build_file']} /* {t['pkg_product']} in Frameworks */,")
+        if t.get("pkg_product"):
+            w(f"\t\t\t\t{t['pkg_build_file']} /* {t['pkg_product']} in Frameworks */,")
         w("\t\t\t);")
         w("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
         w("\t\t};")
@@ -379,6 +429,7 @@ def render() -> str:
     w("\t\t\tchildren = (")
     w(f"\t\t\t\t{SYNC_GROUP} /* HolmApp */,")
     w(f"\t\t\t\t{WIDGET_SYNC_GROUP} /* HolmWidgetExtension */,")
+    w(f"\t\t\t\t{UITEST_SYNC_GROUP} /* HolmAppUITests */,")
     w(f"\t\t\t\t{CONFIG_GROUP} /* Config */,")
     w(f"\t\t\t\t{PRODUCTS_GROUP} /* Products */,")
     w("\t\t\t);")
@@ -425,13 +476,16 @@ def render() -> str:
         w("\t\t\tdependencies = (")
         if t["embed_widget"]:
             w(f"\t\t\t\t{WIDGET_TARGET_DEP} /* PBXTargetDependency */,")
+        if t.get("app_dependency"):
+            w(f"\t\t\t\t{UITEST_TARGET_DEP} /* PBXTargetDependency */,")
         w("\t\t\t);")
         w("\t\t\tfileSystemSynchronizedGroups = (")
         w(f"\t\t\t\t{t['sync_group']} /* {t['sync_group_name']} */,")
         w("\t\t\t);")
         w(f"\t\t\tname = {t['name']};")
         w("\t\t\tpackageProductDependencies = (")
-        w(f"\t\t\t\t{t['pkg_dep']} /* {t['pkg_product']} */,")
+        if t.get("pkg_product"):
+            w(f"\t\t\t\t{t['pkg_dep']} /* {t['pkg_product']} */,")
         w("\t\t\t);")
         w(f"\t\t\tproductName = {q(t['product_name'])};")
         w(f"\t\t\tproductReference = {t['product_ref']} /* {t['product_path']} ({t['key']}) */;")
@@ -452,6 +506,8 @@ def render() -> str:
     for t in TARGETS:
         w(f"\t\t\t\t\t{t['id']} = {{")
         w("\t\t\t\t\t\tCreatedOnToolsVersion = 26.0;")
+        if t.get("app_dependency"):
+            w(f"\t\t\t\t\t\tTestTargetID = {ios_target['id']};")
         w("\t\t\t\t\t};")
     w("\t\t\t\t};")
     w("\t\t\t};")
@@ -513,6 +569,11 @@ def render() -> str:
     w("\t\t\tisa = PBXTargetDependency;")
     w(f"\t\t\ttarget = {widget_target['id']} /* {widget_target['name']} */;")
     w(f"\t\t\ttargetProxy = {WIDGET_PROXY} /* PBXContainerItemProxy */;")
+    w("\t\t};")
+    w(f"\t\t{UITEST_TARGET_DEP} /* PBXTargetDependency */ = {{")
+    w("\t\t\tisa = PBXTargetDependency;")
+    w(f"\t\t\ttarget = {ios_target['id']} /* {ios_target['name']} */;")
+    w(f"\t\t\ttargetProxy = {UITEST_PROXY} /* PBXContainerItemProxy */;")
     w("\t\t};")
     w("/* End PBXTargetDependency section */")
     w("")
@@ -584,6 +645,8 @@ def render() -> str:
 
     w("/* Begin XCSwiftPackageProductDependency section */")
     for t in TARGETS:
+        if not t.get("pkg_product"):
+            continue
         w(f"\t\t{t['pkg_dep']} /* {t['pkg_product']} */ = {{")
         w("\t\t\tisa = XCSwiftPackageProductDependency;")
         w(f"\t\t\tproductName = {q(t['pkg_product'])};")

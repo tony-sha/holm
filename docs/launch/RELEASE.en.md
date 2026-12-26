@@ -1,31 +1,24 @@
-# Holm 0.1.0 — early preview (unpublished draft)
+# Holm v1.0.0
 
-Maintainer checklist before using this text: replace the final revision and asset/checksum fields, settle licensing, rerun acceptance after feature integration, and select the truthful distribution paragraph below. Do not publish this checklist or the unused paragraph.
+> **Signing & verification notice:** `Holm-1.0.0-macos-arm64.dmg` is **ad hoc signed** (not Apple Developer ID signed or notarized). `Holm-1.0.0-android-preview.apk` is an unsigned minified Android preview APK. Verify `shasum -a 256 -c SHA256SUMS.txt` before opening and review [`docs/launch/INSTALL.md`](./INSTALL.md) for macOS Gatekeeper notes.
 
-Holm is a local-first runtime for small personal native tools: a caffeine tracker, a daily ledger, and a habit tracker you can reshape as your routine changes. The current Apple interface uses SwiftUI on a shared Rust core and local SQLite storage.
+Holm is a local-first, AI-malleable native app runtime built with **SwiftUI, Jetpack Compose, and Rust**. Personal tools ("islands") run natively on your device backed by SQLite WAL, optional zero-knowledge E2EE sync, offline single-file HTML export/import, and a zero-network local MCP server.
 
-## What you can try
+## Highlights in v1.0.0
 
-- Three built-in islands with local records, expressions, charts and forms, without an API key for everyday tracking.
-- True Point-to-Edit node selection with breadcrumb ascent, 20 native primitives, deterministic IR normalization/repair, Ghost preview before applying, Time Machine revisions and JSON export.
-- Explicit model selection with no built-in default model, plus a built-in no-key scripted shaping demo through the real validation pipeline. Free-form shaping needs a model you select; the scripted demo is not a remote-model benchmark.
-- Dual-pane macOS desktop shell with aligned sidebar actions, command palette (`⌘K`), Menu Bar micro-view, and keyboard shortcuts (`⌘J`, `⌘⇧N`, `⌘⇧T`).
-- Pure synchronous zero-knowledge E2EE incremental sync (`holm-sync`, XChaCha20-Poly1305 / BIP-39 / field-level HLC) with Folder (iCloud Drive / local), WebDAV, and S3-compatible transports, plus a 20-case Golden Eval v2 suite (`holm-eval`).
-
-The website is available in English and Simplified Chinese. The early native app still includes Chinese labels. The repository includes a checked-in multiplatform Xcode project (`apple/Holm.xcodeproj`) for macOS and iOS 18+; physical-device installation uses your own development signing. No App Store, TestFlight or prebuilt IPA is included. Android (Compose) and Intel Mac packaging are future work. Recheck this scope against the final integrated commit.
+- **Frozen `IslandSpec IR v1.0` contract (38 primitives)**: Sealed `ViewNodeKind == 38`, backward-compatible across `"0.5"` and `"1.0"`, orthogonal `node_style`, 5 page archetypes, 12 curated themes, and full formal specification in [`docs/ir-v1.0-spec.md`](../ir-v1.0-spec.md).
+- **9 built-in islands (6 life islands + 3 daily trackers, EN & ZH)**: `Life Lab`, `Weekend Handoff`, `Decision Journal`, `Object Afterlife`, `Temporary Rule Lab`, `User Manual of Me`, `Caffeine Tracker`, `Daily Ledger`, and `Habit Pulse`.
+- **5 in-island capture primitives & sortable lists**: `QuickActionBar` with inline `custom_form`, `InlineComposer`, zero-data `PromptStarter`, `NaturalDraftCard`, slimmed `CompactForm` with hidden auto-managed system fields (`system: true`), and atomic drag-to-reorder lists (`sortable` + `reorder_records`).
+- **BYOK cloud voice transcription & dynamic reasoning**: Record in-memory WAV audio and transcribe through your active OpenAI-compatible (`/audio/transcriptions`) or Gemini (`inlineData`) endpoint (with on-device dictation fallback), plus vendor-declared dynamic reasoning controls, transparent memory capsules, cross-island overview & links, and data-to-island import.
+- **18-template / 36-preview offline gallery & accessibility**: Regenerated zero-network CSP `sha256-` offline HTML previews, VoiceOver / macOS full-keyboard / Android TalkBack + 48dp touch targets, and reduced-motion compliance.
+- **Generic local gateway & vendored MPL-2.0 notices**: Loopback `:3425` OpenAI-compatible Local Gateway discovery with loopback-only placeholder auth isolation, plus vendored official Mozilla Public License 2.0 text for bundled UniFFI notices.
 
 ## Install
 
-Supported source packaging target: **Apple silicon, macOS 15+**. See [installation and iPhone developer instructions](https://github.com/tony-sha/holm/blob/main/docs/launch/INSTALL.md).
+- **macOS 15+ (Apple silicon)**: Download `Holm-1.0.0-macos-arm64.dmg` and `SHA256SUMS.txt`, run `shasum -a 256 -c SHA256SUMS.txt`, mount the DMG, and drag `Holm.app` to `Applications`.
+- **Android 8+**: Download `Holm-1.0.0-android-preview.apk` and verify against `SHA256SUMS.txt`.
+- **iOS 18+ / Source build**: See [`docs/launch/INSTALL.md`](./INSTALL.md).
 
-**Source-only paragraph:** This release has no reviewed binary download. Build with full Xcode, Swift 6 and Rust stable using the linked instructions. The local development package is ad hoc signed and is not notarized.
+## Privacy & License
 
-**Binary paragraph, only if approved and attached:** Download `Holm-0.1.0-macos-arm64.dmg` and `SHA256SUMS.txt` from this release. Run `shasum -a 256 -c SHA256SUMS.txt` with both files in the same directory before mounting the image. State exactly whether this asset is Developer ID signed and notarized; do not reuse the source package's ad hoc verification as evidence. Include any known Gatekeeper limitation rather than recommending global security bypasses.
-
-Final commit: **TO BE SET**. DMG SHA-256 (if included): **TO BE SET AFTER FINAL SIGNING / STAPLING**. Project license: **MIT License (Copyright (c) 2026 tony-sha)**. Matching third-party notices and source pointers must accompany any binary.
-
-## Data and feedback
-
-Records stay in local SQLite. An explicit shaping request sends your instruction, scoped structure/schema and synthetic examples to the model you select; do not include sensitive text in that instruction. Optional E2EE sync (`holm-sync`) encrypts incremental payloads client-side before writing to your chosen folder, WebDAV, or S3 transport. See [security and privacy](https://github.com/tony-sha/holm/blob/main/SECURITY.md).
-
-Report reproducible bugs with platform, build revision and steps; remove personal data, credentials and local paths from screenshots and logs. Use the private security reporting channel for sensitive issues, after maintainers verify it is enabled.
+All records stay in local SQLite WAL. Explicit AI requests send only your instruction, scoped IR/schema, and up to 3 synthetic samples to the provider you choose. See [`SECURITY.md`](../../SECURITY.md) and [`LICENSE`](../../LICENSE) (MIT License, Copyright (c) 2026 tony-sha).

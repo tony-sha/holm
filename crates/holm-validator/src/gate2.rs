@@ -5,40 +5,174 @@ use holm_expr::{
     ExprError,
 };
 use holm_ir::{
-    ActionBinding, ActionDef, ActionStep, BucketFillSpec, FieldType, IslandIr, QuerySpec, ViewNode,
-    ViewNodeKind,
+    ActionBinding, ActionDef, ActionStep, BucketFillSpec, EntitySpec, FieldSpec, FieldType,
+    FormMode, HolmValue, IslandIr, QuerySpec, SortDirection, ViewNode, ViewNodeKind,
 };
 use holm_runtime::{
     query_output_columns, topological_query_order, validate_reminders, RuntimeError,
 };
+use holm_storage::HolmStorage;
 
 use crate::diagnostic::DiagnosticError;
+
+enum RemoteQuerySchema<'a> {
+    /// Local query (no `source_island_id`).
+    Local,
+    /// Cross-island query validated without live `HolmStorage` (backward-compatible mode:
+    /// syntax & function existence still checked, remote entity fields unknown).
+    UnavailableNoStorage,
+    /// Cross-island target island does not exist in storage or head IR failed to parse.
+    MissingIsland { available_islands: Vec<String> },
+    /// Cross-island target island exists, but `qspec.entity` is missing from its schema.
+    MissingEntity { available_entities: Vec<String> },
+    /// Resolved remote target `EntitySpec`.
+    Resolved(&'a EntitySpec),
+}
+
+/// Options governing historical/sync backward compatibility in Gate 2.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Gate2Options {
+    /// When `true` (used by `validate_rollback` and `validate_synced_revision` for historical
+    /// pre-Item129 revisions), an existing `FormMode::Edit` missing `record_id` does not trigger
+    /// `edit_form_missing_record_id`. Always `false` for `validate_candidate` (which instead
+    /// grandfathers unchanged legacy edit forms already present in `base_ir`).
+    pub allow_legacy_edit_form_without_record_id: bool,
+}
 
 /// Runs Gate 2: static expression analysis, two-level context rules, reference integrity,
 /// cross-query DAG cycle detection, caller-vs-action arg matching, and schema backward compatibility.
 pub fn run_gate2(
     base_ir: Option<&IslandIr>,
     candidate_ir: &IslandIr,
+    storage: Option<&HolmStorage>,
     errors: &mut Vec<DiagnosticError>,
 ) {
+    run_gate2_with_options(
+        base_ir,
+        candidate_ir,
+        storage,
+        Gate2Options::default(),
+        errors,
+    );
+}
+
+/// Runs Gate 2 with explicit historical compatibility options.
+pub fn run_gate2_with_options(
+    base_ir: Option<&IslandIr>,
+    candidate_ir: &IslandIr,
+    storage: Option<&HolmStorage>,
+    options: Gate2Options,
+    errors: &mut Vec<DiagnosticError>,
+) {
+    // 0. Load remote head IRs for any cross-island queries when storage is available.
+    //    Only schema metadata is inspected; zero record values are ever read.
+    let mut remote_irs: BTreeMap<String, Option<IslandIr>> = BTreeMap::new();
+    let mut known_island_ids: Option<Vec<String>> = None;
+    if let Some(st) = storage {
+        for qspec in candidate_ir.queries.values() {
+            if let Some(ref source_id) = qspec.source_island_id {
+                let trimmed = source_id.trim();
+                if !trimmed.is_empty()
+                    && trimmed != candidate_ir.meta.island_id
+                    && !remote_irs.contains_key(trimmed)
+                {
+                    let loaded = st
+                        .get_head_revision(trimmed)
+                        .ok()
+                        .and_then(|head| serde_json::from_str::<IslandIr>(&head.ir_json).ok());
+                    if loaded.is_none() && known_island_ids.is_none() {
+                        known_island_ids = Some(
+                            st.list_islands()
+                                .unwrap_or_default()
+                                .into_iter()
+                                .map(|i| i.island_id)
+                                .filter(|id| id != &candidate_ir.meta.island_id)
+                                .take(20)
+                                .collect(),
+                        );
+                    }
+                    remote_irs.insert(trimmed.to_string(), loaded);
+                }
+            }
+        }
+    }
+
     // 1. Precompute query output columns for cross-query, view, and action checks.
     let mut query_cols: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut remote_schemas: BTreeMap<String, RemoteQuerySchema<'_>> = BTreeMap::new();
     for (qid, qspec) in &candidate_ir.queries {
-        let entity_spec = candidate_ir.schema.entities.get(&qspec.entity);
+        let (entity_spec, remote_schema) = match qspec.source_island_id.as_deref() {
+            None => (
+                candidate_ir.schema.entities.get(&qspec.entity),
+                RemoteQuerySchema::Local,
+            ),
+            Some(source_id) => {
+                let trimmed = source_id.trim();
+                if storage.is_none() || trimmed.is_empty() || trimmed == candidate_ir.meta.island_id
+                {
+                    (
+                        candidate_ir.schema.entities.get(&qspec.entity),
+                        RemoteQuerySchema::UnavailableNoStorage,
+                    )
+                } else {
+                    match remote_irs.get(trimmed).and_then(|opt| opt.as_ref()) {
+                        None => (
+                            None,
+                            RemoteQuerySchema::MissingIsland {
+                                available_islands: known_island_ids.clone().unwrap_or_default(),
+                            },
+                        ),
+                        Some(target_ir) => match target_ir.schema.entities.get(&qspec.entity) {
+                            Some(es) => (Some(es), RemoteQuerySchema::Resolved(es)),
+                            None => (
+                                None,
+                                RemoteQuerySchema::MissingEntity {
+                                    available_entities: target_ir
+                                        .schema
+                                        .entities
+                                        .keys()
+                                        .cloned()
+                                        .collect(),
+                                },
+                            ),
+                        },
+                    }
+                }
+            }
+        };
         query_cols.insert(qid.clone(), query_output_columns(qspec, entity_spec));
+        remote_schemas.insert(qid.clone(), remote_schema);
     }
 
     // 2. Validate every query's expressions, field/state/query refs, and compute DAG.
     for (qid, qspec) in &candidate_ir.queries {
-        validate_query_gate2(qid, qspec, candidate_ir, &query_cols, errors);
+        let remote_schema = remote_schemas.get(qid).unwrap_or(&RemoteQuerySchema::Local);
+        validate_query_gate2(qid, qspec, candidate_ir, remote_schema, &query_cols, errors);
     }
 
-    // 3. Cross-query DAG cycle check.
+    // 3. Cross-query DAG cycle check & expression fallback check (never swallow RuntimeError::Expr).
     if let Err(err) = topological_query_order(&candidate_ir.queries) {
-        if matches!(err, RuntimeError::QueryCycle { .. }) {
-            errors.push(DiagnosticError::from_runtime_error(
-                2, "queries", None, &err,
-            ));
+        match &err {
+            RuntimeError::QueryCycle { .. } => {
+                errors.push(DiagnosticError::from_runtime_error(
+                    2, "queries", None, &err,
+                ));
+            }
+            RuntimeError::Expr { .. } => {
+                let already_reported = errors
+                    .iter()
+                    .any(|e| e.gate == 2 && e.path.starts_with("queries."));
+                if !already_reported {
+                    errors.push(DiagnosticError::from_runtime_error(
+                        2, "queries", None, &err,
+                    ));
+                }
+            }
+            _ => {
+                errors.push(DiagnosticError::from_runtime_error(
+                    2, "queries", None, &err,
+                ));
+            }
         }
     }
 
@@ -70,7 +204,18 @@ pub fn run_gate2(
         action_form_keys.insert(aid.clone(), form_keys);
     }
 
-    // 5. Validate all views, bindings, args matching, and route params.
+    // 5. Validate all views, bindings, args matching, edit form record_id contract, and route params.
+    let mut grandfathered_edit_forms: BTreeSet<(String, String)> = BTreeSet::new();
+    if let Some(base) = base_ir {
+        for (view_id, root) in &base.views {
+            collect_legacy_edit_forms_missing_record_id(
+                view_id,
+                root,
+                &mut grandfathered_edit_forms,
+            );
+        }
+    }
+
     for (view_id, root) in &candidate_ir.views {
         let mut view_used_params = BTreeSet::new();
         validate_view_node_gate2(
@@ -85,6 +230,14 @@ pub fn run_gate2(
             &mut view_used_params,
             errors,
         );
+        validate_edit_form_record_ids_gate2(
+            view_id,
+            root,
+            options.allow_legacy_edit_form_without_record_id,
+            &grandfathered_edit_forms,
+            errors,
+        );
+        validate_system_fields_in_forms_gate2(view_id, root, candidate_ir, base_ir, errors);
         crate::primitives_v10::validate_cross_filter_view_gate2(view_id, root, errors);
 
         if view_id != "home" && !view_used_params.is_empty() {
@@ -151,11 +304,16 @@ fn validate_query_gate2(
     qid: &str,
     spec: &QuerySpec,
     ir: &IslandIr,
+    remote_schema: &RemoteQuerySchema<'_>,
     query_cols: &BTreeMap<String, BTreeSet<String>>,
     errors: &mut Vec<DiagnosticError>,
 ) {
     let base_path = format!("queries.{qid}");
-    if let Some(ref source_id) = spec.source_island_id {
+    let is_cross_island = spec.source_island_id.is_some();
+
+    let resolved_entity_spec: Option<&EntitySpec> = if let Some(ref source_id) =
+        spec.source_island_id
+    {
         if source_id.trim().is_empty() {
             errors.push(DiagnosticError::sanitized(
                 2,
@@ -178,77 +336,134 @@ fn validate_query_gate2(
             ));
             return;
         }
-        // Check chaining: disallow depending on another cross-island query (max hop = 1).
-        for (col, agg_raw) in &spec.aggregate {
-            let path = format!("{base_path}.aggregate.{col}");
-            if let Some(analysis) = check_expr_str(&path, agg_raw, EvalLevel::Group, errors) {
-                for (dep, _col) in &analysis.queries {
-                    if ir
-                        .queries
-                        .get(dep)
-                        .is_some_and(|q| q.source_island_id.is_some())
-                    {
-                        errors.push(DiagnosticError::sanitized(
-                            2,
-                            path.clone(),
-                            "cross_island_depth_exceeded",
-                            "local query or direct cross-island query",
-                            dep.clone(),
-                            "Cross-island queries cannot chain on another cross-island query",
-                        ));
-                    }
-                }
+        match remote_schema {
+            RemoteQuerySchema::Resolved(es) => Some(*es),
+            RemoteQuerySchema::MissingIsland { available_islands } => {
+                let hint = if available_islands.is_empty() {
+                    "Target `source_island_id` does not exist in storage. Use `list_islands` to inspect available islands.".to_string()
+                } else {
+                    format!(
+                        "Target `source_island_id` does not exist. Available islands: {}",
+                        available_islands.join(", ")
+                    )
+                };
+                errors.push(DiagnosticError::sanitized(
+                    2,
+                    format!("{base_path}.source_island_id"),
+                    "cross_island_unknown_source",
+                    "existing target island id",
+                    source_id.clone(),
+                    hint,
+                ));
+                None
             }
+            RemoteQuerySchema::MissingEntity { available_entities } => {
+                let hint = if available_entities.is_empty() {
+                    format!("Target island `{source_id}` has no schema entities to query.")
+                } else {
+                    format!(
+                        "Entity `{}` does not exist in target island `{source_id}`. Available entities: {}",
+                        spec.entity,
+                        available_entities.join(", ")
+                    )
+                };
+                errors.push(DiagnosticError::sanitized(
+                    2,
+                    format!("{base_path}.entity"),
+                    "cross_island_unknown_entity",
+                    format!("entity declared in `{source_id}`"),
+                    spec.entity.clone(),
+                    hint,
+                ));
+                None
+            }
+            RemoteQuerySchema::UnavailableNoStorage | RemoteQuerySchema::Local => None,
         }
-        // Cross-island entity schema is resolved lazily at runtime with graceful degradation.
-        return;
-    }
-    let Some(entity_spec) = ir.schema.entities.get(&spec.entity) else {
-        errors.push(DiagnosticError::sanitized(
-            2,
-            format!("{base_path}.entity"),
-            "unknown_entity",
-            "defined schema entity",
-            spec.entity.clone(),
-            "Bind the query to an entity declared in `schema.entities`",
-        ));
-        return;
+    } else {
+        let Some(entity_spec) = ir.schema.entities.get(&spec.entity) else {
+            errors.push(DiagnosticError::sanitized(
+                2,
+                format!("{base_path}.entity"),
+                "unknown_entity",
+                "defined schema entity",
+                spec.entity.clone(),
+                "Bind the query to an entity declared in `schema.entities`",
+            ));
+            return;
+        };
+        Some(entity_spec)
     };
 
-    let mut entity_cols: BTreeSet<String> = entity_spec.fields.keys().cloned().collect();
-    entity_cols.insert("_id".to_string());
-    entity_cols.insert("_created_at".to_string());
-    entity_cols.insert("_updated_at".to_string());
+    let entity_cols: Option<BTreeSet<String>> = resolved_entity_spec.map(|es| {
+        let mut cols: BTreeSet<String> = es.fields.keys().cloned().collect();
+        cols.insert("_id".to_string());
+        cols.insert("_created_at".to_string());
+        cols.insert("_updated_at".to_string());
+        cols
+    });
+
+    let check_chaining =
+        |path: &str, analysis: &ExprAnalysis, errors: &mut Vec<DiagnosticError>| {
+            if !is_cross_island {
+                return;
+            }
+            for (dep, _col) in &analysis.queries {
+                if ir
+                    .queries
+                    .get(dep)
+                    .is_some_and(|q| q.source_island_id.is_some())
+                {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        path.to_string(),
+                        "cross_island_depth_exceeded",
+                        "local query or direct cross-island query",
+                        dep.clone(),
+                        "Cross-island queries cannot chain on another cross-island query",
+                    ));
+                }
+            }
+        };
 
     if let Some(ref filter) = spec.filter {
         let path = format!("{base_path}.filter");
         if let Some(analysis) = check_expr_str(&path, filter, EvalLevel::Row, errors) {
-            check_analysis_refs(
-                &path,
-                &analysis,
-                ir,
-                query_cols,
-                Some(&entity_cols),
-                false,
-                false,
-                errors,
-            );
+            check_chaining(&path, &analysis, errors);
+            if let Some(ref cols) = entity_cols {
+                check_analysis_refs(
+                    &path,
+                    &analysis,
+                    ir,
+                    query_cols,
+                    Some(cols),
+                    false,
+                    false,
+                    errors,
+                );
+            } else {
+                check_analysis_refs_allow_any_field(&path, &analysis, ir, query_cols, errors);
+            }
         }
     }
 
     if let Some(ref group_by) = spec.group_by {
         let path = format!("{base_path}.group_by");
         if let Some(analysis) = check_expr_str(&path, group_by, EvalLevel::Row, errors) {
-            check_analysis_refs(
-                &path,
-                &analysis,
-                ir,
-                query_cols,
-                Some(&entity_cols),
-                false,
-                false,
-                errors,
-            );
+            check_chaining(&path, &analysis, errors);
+            if let Some(ref cols) = entity_cols {
+                check_analysis_refs(
+                    &path,
+                    &analysis,
+                    ir,
+                    query_cols,
+                    Some(cols),
+                    false,
+                    false,
+                    errors,
+                );
+            } else {
+                check_analysis_refs_allow_any_field(&path, &analysis, ir, query_cols, errors);
+            }
         }
     }
 
@@ -275,7 +490,7 @@ fn validate_query_gate2(
                         "`fill_empty_buckets` requires a `group_by` expression",
                     ));
                 }
-                if let Some(f) = field {
+                if let (Some(f), Some(entity_spec)) = (field, resolved_entity_spec) {
                     match entity_spec.fields.get(f) {
                         None => errors.push(DiagnosticError::sanitized(
                             2,
@@ -305,16 +520,21 @@ fn validate_query_gate2(
     for (col, agg_raw) in &spec.aggregate {
         let path = format!("{base_path}.aggregate.{col}");
         if let Some(analysis) = check_expr_str(&path, agg_raw, EvalLevel::Group, errors) {
-            check_analysis_refs(
-                &path,
-                &analysis,
-                ir,
-                query_cols,
-                Some(&entity_cols),
-                false,
-                false,
-                errors,
-            );
+            check_chaining(&path, &analysis, errors);
+            if let Some(ref cols) = entity_cols {
+                check_analysis_refs(
+                    &path,
+                    &analysis,
+                    ir,
+                    query_cols,
+                    Some(cols),
+                    false,
+                    false,
+                    errors,
+                );
+            } else {
+                check_analysis_refs_allow_any_field(&path, &analysis, ir, query_cols, errors);
+            }
         }
     }
 
@@ -329,31 +549,25 @@ fn validate_query_gate2(
         };
         match analyze_expr(&ast, EvalLevel::Group) {
             Ok(analysis) if analysis.uses_aggregates => {
-                check_analysis_refs(
-                    &path,
-                    &analysis,
-                    ir,
-                    query_cols,
-                    Some(&entity_cols),
-                    false,
-                    false,
-                    errors,
-                );
+                check_chaining(&path, &analysis, errors);
+                if let Some(ref cols) = entity_cols {
+                    check_analysis_refs(
+                        &path,
+                        &analysis,
+                        ir,
+                        query_cols,
+                        Some(cols),
+                        false,
+                        false,
+                        errors,
+                    );
+                } else {
+                    check_analysis_refs_allow_any_field(&path, &analysis, ir, query_cols, errors);
+                }
             }
             Ok(analysis) => {
-                check_analysis_refs(
-                    &path,
-                    &analysis,
-                    ir,
-                    query_cols,
-                    Some(output_cols),
-                    false,
-                    false,
-                    errors,
-                );
-            }
-            Err(ExprError::RowFieldOutsideAggregate { .. }) => {
-                if let Some(analysis) = check_expr_str(&path, comp_raw, EvalLevel::Row, errors) {
+                check_chaining(&path, &analysis, errors);
+                if entity_cols.is_some() {
                     check_analysis_refs(
                         &path,
                         &analysis,
@@ -364,6 +578,29 @@ fn validate_query_gate2(
                         false,
                         errors,
                     );
+                } else {
+                    check_analysis_refs_allow_any_field(&path, &analysis, ir, query_cols, errors);
+                }
+            }
+            Err(ExprError::RowFieldOutsideAggregate { .. }) => {
+                if let Some(analysis) = check_expr_str(&path, comp_raw, EvalLevel::Row, errors) {
+                    check_chaining(&path, &analysis, errors);
+                    if entity_cols.is_some() {
+                        check_analysis_refs(
+                            &path,
+                            &analysis,
+                            ir,
+                            query_cols,
+                            Some(output_cols),
+                            false,
+                            false,
+                            errors,
+                        );
+                    } else {
+                        check_analysis_refs_allow_any_field(
+                            &path, &analysis, ir, query_cols, errors,
+                        );
+                    }
                 }
             }
             Err(e) => {
@@ -375,18 +612,50 @@ fn validate_query_gate2(
     if let Some(ref order) = spec.order_by {
         let path = format!("{base_path}.order_by");
         if let Some(analysis) = check_expr_str(&path, &order.expr, EvalLevel::Row, errors) {
-            check_analysis_refs(
-                &path,
-                &analysis,
-                ir,
-                query_cols,
-                Some(output_cols),
-                false,
-                false,
-                errors,
-            );
+            check_chaining(&path, &analysis, errors);
+            if entity_cols.is_some() {
+                check_analysis_refs(
+                    &path,
+                    &analysis,
+                    ir,
+                    query_cols,
+                    Some(output_cols),
+                    false,
+                    false,
+                    errors,
+                );
+            } else {
+                check_analysis_refs_allow_any_field(&path, &analysis, ir, query_cols, errors);
+            }
         }
     }
+}
+
+/// Checks query/state/arg/form references for cross-island expressions when the remote
+/// entity schema is unavailable (e.g. `storage == None`), without emitting false
+/// `unbound_field_ref` errors for bare remote entity fields.
+fn check_analysis_refs_allow_any_field(
+    path: &str,
+    analysis: &ExprAnalysis,
+    ir: &IslandIr,
+    query_cols: &BTreeMap<String, BTreeSet<String>>,
+    errors: &mut Vec<DiagnosticError>,
+) {
+    let empty = BTreeSet::new();
+    let mut synthetic_allowed = empty;
+    for fname in &analysis.field_names {
+        synthetic_allowed.insert(fname.clone());
+    }
+    check_analysis_refs(
+        path,
+        analysis,
+        ir,
+        query_cols,
+        Some(&synthetic_allowed),
+        false,
+        false,
+        errors,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -584,6 +853,7 @@ fn validate_action_steps_gate2(
                 for (field_name, field_spec) in &entity_spec.fields {
                     if field_spec.required
                         && field_spec.default.is_none()
+                        && !field_spec.system
                         && !data.contains_key(field_name)
                     {
                         errors.push(DiagnosticError::sanitized(
@@ -1028,12 +1298,72 @@ fn validate_view_node_gate2(
         }
         ViewNodeKind::VStack { children, .. }
         | ViewNodeKind::HStack { children, .. }
-        | ViewNodeKind::MetricGrid { children, .. }
-        | ViewNodeKind::ActionChips { children } => {
+        | ViewNodeKind::MetricGrid { children, .. } => {
             for child in children {
                 validate_view_node_gate2(
                     view_id,
                     child,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    action_form_keys,
+                    list_item_cols,
+                    form_entity,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
+        ViewNodeKind::ActionChips {
+            children,
+            custom_label,
+            custom_form,
+        } => {
+            if let Some(lbl) = custom_label {
+                check_view_template(
+                    &format!("{path}.custom_label"),
+                    lbl,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            for child in children {
+                validate_view_node_gate2(
+                    view_id,
+                    child,
+                    ir,
+                    query_cols,
+                    action_required_args,
+                    action_form_keys,
+                    list_item_cols,
+                    form_entity,
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(cf) = custom_form.as_deref() {
+                if !matches!(
+                    cf.kind,
+                    ViewNodeKind::Form {
+                        mode: FormMode::Create,
+                        ..
+                    }
+                ) {
+                    errors.push(DiagnosticError::sanitized(
+                        2,
+                        format!("{path}.custom_form"),
+                        "invalid_action_chips_custom_form",
+                        "Form with mode=create",
+                        cf.kind.type_name(),
+                        "`ActionChips.custom_form` must be a `form` node with `mode: \"create\"`",
+                    ));
+                }
+                validate_view_node_gate2(
+                    view_id,
+                    cf,
                     ir,
                     query_cols,
                     action_required_args,
@@ -1130,6 +1460,12 @@ fn validate_view_node_gate2(
                         "Reference a query defined in `queries`",
                     )),
                     Some(cols) => {
+                        let avail: Vec<&str> = cols.iter().map(String::as_str).take(20).collect();
+                        let avail_note = if avail.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" Available columns: {}", avail.join(", "))
+                        };
                         if !cols.contains(x) {
                             errors.push(DiagnosticError::sanitized(
                                 2,
@@ -1137,7 +1473,9 @@ fn validate_view_node_gate2(
                                 "unknown_query_column",
                                 format!("column of queries.{qid}"),
                                 x.clone(),
-                                "Ensure chart `x` matches `group_alias` or an output column of the query",
+                                format!(
+                                    "Ensure chart `x` matches `group_alias` or an output column of `queries.{qid}`.{avail_note}"
+                                ),
                             ));
                         }
                         if !cols.contains(y) {
@@ -1147,7 +1485,9 @@ fn validate_view_node_gate2(
                                 "unknown_query_column",
                                 format!("numeric column of queries.{qid}"),
                                 y.clone(),
-                                "Ensure chart `y` matches an output column of the query",
+                                format!(
+                                    "Ensure chart `y` matches an output column of `queries.{qid}`.{avail_note}"
+                                ),
                             ));
                         }
                     }
@@ -1159,9 +1499,13 @@ fn validate_view_node_gate2(
             item_template,
             empty_state,
             on_delete,
+            sortable,
+            sort_field,
+            sortable_filter_state_key,
             ..
         } => {
-            let item_cols = match parse_query_data_ref(data) {
+            let parsed_qid = parse_query_data_ref(data);
+            let item_cols = match parsed_qid {
                 None => {
                     errors.push(DiagnosticError::sanitized(
                         2,
@@ -1188,6 +1532,98 @@ fn validate_view_node_gate2(
                     Some(cols) => Some(cols),
                 },
             };
+
+            if *sortable {
+                if let Some(qid) = parsed_qid {
+                    if let Some(qspec) = ir.queries.get(qid) {
+                        if qspec.source_island_id.is_some()
+                            || qspec.group_by.is_some()
+                            || !qspec.aggregate.is_empty()
+                        {
+                            errors.push(DiagnosticError::sanitized(
+                                2,
+                                format!("{path}.sortable"),
+                                "invalid_list_sortable",
+                                "local non-aggregated entity query",
+                                format!("queries.{qid}"),
+                                "Sortable lists must bind to a local, non-aggregated entity query",
+                            ));
+                        }
+                        if qspec.limit.is_some() {
+                            errors.push(DiagnosticError::sanitized(
+                                2,
+                                format!("{path}.sortable"),
+                                "sortable_list_forbids_limit",
+                                "query without limit",
+                                format!("queries.{qid}.limit"),
+                                "Remove `limit` from the query backing a `sortable: true` list",
+                            ));
+                        }
+                        let sf = sort_field
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty());
+                        match sf {
+                            None => errors.push(DiagnosticError::sanitized(
+                                2,
+                                format!("{path}.sort_field"),
+                                "invalid_list_sortable",
+                                "numeric field name on target entity",
+                                "missing sort_field",
+                                "Provide `sort_field` referencing a numeric field when `sortable: true`",
+                            )),
+                            Some(sf_name) => {
+                                let valid_num_field = ir
+                                    .schema
+                                    .entities
+                                    .get(&qspec.entity)
+                                    .and_then(|es| es.fields.get(sf_name))
+                                    .is_some_and(|fs| fs.field_type == FieldType::Number);
+                                if !valid_num_field {
+                                    errors.push(DiagnosticError::sanitized(
+                                        2,
+                                        format!("{path}.sort_field"),
+                                        "invalid_list_sortable",
+                                        format!("number field on entity `{}`", qspec.entity),
+                                        sf_name.to_string(),
+                                        "Bind `sort_field` to a `number` field on the list entity",
+                                    ));
+                                }
+                                let order_ok = qspec.order_by.as_ref().is_some_and(|ord| {
+                                    ord.expr.trim() == sf_name
+                                        && ord.direction == SortDirection::Asc
+                                });
+                                if !order_ok {
+                                    errors.push(DiagnosticError::sanitized(
+                                        2,
+                                        format!("{path}.sortable"),
+                                        "sortable_list_requires_asc_order_by",
+                                        format!("order_by `{sf_name}` asc"),
+                                        format!("queries.{qid}.order_by"),
+                                        "Set `order_by` to `{ expr: sort_field, direction: \"asc\" }` on queries backing a sortable list",
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some(sk) = sortable_filter_state_key
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    if !ir.state.contains_key(sk) {
+                        errors.push(DiagnosticError::sanitized(
+                            2,
+                            format!("{path}.sortable_filter_state_key"),
+                            "unknown_state_key",
+                            "key declared in `state`",
+                            sk.to_string(),
+                            "Bind `sortable_filter_state_key` to a key declared in `state`",
+                        ));
+                    }
+                }
+            }
 
             validate_view_node_gate2(
                 view_id,
@@ -1306,6 +1742,7 @@ fn validate_view_node_gate2(
             subtitle,
             action,
             action_label,
+            starter_prompts,
             ..
         } => {
             check_view_template(
@@ -1350,6 +1787,67 @@ fn validate_view_node_gate2(
                     view_used_params,
                     errors,
                 );
+            }
+            if let Some(prompts) = starter_prompts {
+                for (idx, item) in prompts.iter().enumerate() {
+                    let Some(fid) = item
+                        .target_form_id
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    else {
+                        continue;
+                    };
+                    let target_form = ir.views.get(view_id).and_then(|root| root.find_node(fid));
+                    let Some(ViewNodeKind::Form { entity, .. }) = target_form.map(|n| &n.kind)
+                    else {
+                        errors.push(DiagnosticError::sanitized(
+                            2,
+                            format!("{path}.starter_prompts[{idx}].target_form_id"),
+                            "invalid_prompt_starter_prefill",
+                            "id of a Form node in the same view",
+                            fid.to_string(),
+                            "Set `target_form_id` to an existing `form` node ID on the same view",
+                        ));
+                        continue;
+                    };
+                    if let Some(es) = ir.schema.entities.get(entity) {
+                        for (field_name, val) in &item.prefill {
+                            let Some(fspec) = es.fields.get(field_name) else {
+                                errors.push(DiagnosticError::sanitized(
+                                    2,
+                                    format!("{path}.starter_prompts[{idx}].prefill.{field_name}"),
+                                    "invalid_prompt_starter_prefill",
+                                    format!("field of entity `{entity}`"),
+                                    field_name.clone(),
+                                    "Only prefill fields defined on the target form's entity",
+                                ));
+                                continue;
+                            };
+                            if fspec.system {
+                                errors.push(DiagnosticError::sanitized(
+                                    2,
+                                    format!("{path}.starter_prompts[{idx}].prefill.{field_name}"),
+                                    "invalid_prompt_starter_prefill",
+                                    "non-system field",
+                                    field_name.clone(),
+                                    "PromptStarter `prefill` cannot set `system: true` fields",
+                                ));
+                                continue;
+                            }
+                            if !prefill_value_compatible(val, fspec) {
+                                errors.push(DiagnosticError::sanitized(
+                                    2,
+                                    format!("{path}.starter_prompts[{idx}].prefill.{field_name}"),
+                                    "invalid_prompt_starter_prefill",
+                                    format!("valid {:?} value", fspec.field_type),
+                                    val.type_name(),
+                                    "Ensure `starter_prompts.prefill` values match field type and enum_values",
+                                ));
+                            }
+                        }
+                    }
+                }
             }
         }
         ViewNodeKind::Text { content, .. } => {
@@ -1653,6 +2151,8 @@ fn validate_view_node_gate2(
             record_id,
             submit_action,
             submit_label,
+            trigger_label,
+            ai_assist_label,
             children,
             ..
         } => {
@@ -1681,6 +2181,28 @@ fn validate_view_node_gate2(
             if let Some(lbl) = submit_label {
                 check_view_template(
                     &format!("{path}.submit_label"),
+                    lbl,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(lbl) = trigger_label {
+                check_view_template(
+                    &format!("{path}.trigger_label"),
+                    lbl,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(lbl) = ai_assist_label {
+                check_view_template(
+                    &format!("{path}.ai_assist_label"),
                     lbl,
                     ir,
                     query_cols,
@@ -1757,6 +2279,7 @@ fn validate_view_node_gate2(
             field,
             label,
             placeholder,
+            ..
         } => {
             check_view_template(
                 &format!("{path}.label"),
@@ -2452,14 +2975,25 @@ fn check_analysis_refs(
                 format!("queries.{qid}.{col}"),
                 "Reference a query defined in `queries`",
             )),
-            Some(cols) if !cols.contains(col) => errors.push(DiagnosticError::sanitized(
-                2,
-                path,
-                "unknown_query_column",
-                format!("output column of `queries.{qid}`"),
-                format!("queries.{qid}.{col}"),
-                "Reference a column produced by the target query",
-            )),
+            Some(cols) if !cols.contains(col) => {
+                let avail: Vec<&str> = cols.iter().map(String::as_str).take(20).collect();
+                let hint = if avail.is_empty() {
+                    format!("Query `queries.{qid}` produces no output columns; check its aggregate/compute/entity schema")
+                } else {
+                    format!(
+                        "Reference a column produced by `queries.{qid}`. Available columns: {}",
+                        avail.join(", ")
+                    )
+                };
+                errors.push(DiagnosticError::sanitized(
+                    2,
+                    path,
+                    "unknown_query_column",
+                    format!("output column of `queries.{qid}`"),
+                    format!("queries.{qid}.{col}"),
+                    hint,
+                ));
+            }
             _ => {}
         }
     }
@@ -2702,6 +3236,72 @@ fn check_template_str(
     }
 }
 
+fn collect_legacy_edit_forms_missing_record_id(
+    view_id: &str,
+    node: &ViewNode,
+    out: &mut BTreeSet<(String, String)>,
+) {
+    if let ViewNodeKind::Form {
+        mode: holm_ir::FormMode::Edit,
+        record_id,
+        ..
+    } = &node.kind
+    {
+        if record_id
+            .as_deref()
+            .map(str::trim)
+            .is_none_or(str::is_empty)
+        {
+            out.insert((view_id.to_string(), node.id.clone()));
+        }
+    }
+    for (_, child) in node.all_child_nodes() {
+        collect_legacy_edit_forms_missing_record_id(view_id, child, out);
+    }
+}
+
+fn validate_edit_form_record_ids_gate2(
+    view_id: &str,
+    node: &ViewNode,
+    allow_legacy_edit_form_without_record_id: bool,
+    grandfathered_edit_forms: &BTreeSet<(String, String)>,
+    errors: &mut Vec<DiagnosticError>,
+) {
+    if let ViewNodeKind::Form {
+        mode: holm_ir::FormMode::Edit,
+        record_id,
+        ..
+    } = &node.kind
+    {
+        let missing_or_empty = record_id
+            .as_deref()
+            .map(str::trim)
+            .is_none_or(str::is_empty);
+        let is_grandfathered = allow_legacy_edit_form_without_record_id
+            || grandfathered_edit_forms.contains(&(view_id.to_string(), node.id.clone()));
+        if missing_or_empty && !is_grandfathered {
+            let path = format!("views.{view_id}.{}", node.id);
+            errors.push(DiagnosticError::sanitized(
+                2,
+                format!("{path}.record_id"),
+                "edit_form_missing_record_id",
+                "non-empty record_id template (e.g. \"{{params.record_id}}\")",
+                "missing or empty record_id",
+                "Edit forms must specify `record_id` (e.g. `\"{{params.record_id}}\"`) matching the navigate action params so the record hydrates and updates properly",
+            ));
+        }
+    }
+    for (_, child) in node.all_child_nodes() {
+        validate_edit_form_record_ids_gate2(
+            view_id,
+            child,
+            allow_legacy_edit_form_without_record_id,
+            grandfathered_edit_forms,
+            errors,
+        );
+    }
+}
+
 fn collect_field_input_ids(node: &ViewNode, out: &mut BTreeSet<String>) {
     if matches!(node.kind, ViewNodeKind::FieldInput { .. }) {
         out.insert(node.id.clone());
@@ -2724,5 +3324,147 @@ fn parse_expr_or_prefixed(input: &str) -> Result<Expr, ExprError> {
     match parse_prefixed_expr(input)? {
         Some(expr) => Ok(expr),
         None => parse_expr(input),
+    }
+}
+
+fn prefill_value_compatible(val: &HolmValue, spec: &FieldSpec) -> bool {
+    match (spec.field_type, val) {
+        (FieldType::Text, HolmValue::Text(_)) => true,
+        (FieldType::Enum, HolmValue::Text(s)) => spec
+            .enum_values
+            .as_ref()
+            .is_some_and(|vals| vals.iter().any(|v| v == s)),
+        (FieldType::Number, HolmValue::Int(_)) => true,
+        (FieldType::Number, HolmValue::Float(f)) => f.is_finite(),
+        (FieldType::Bool, HolmValue::Bool(_)) => true,
+        (FieldType::Timestamp, HolmValue::TimestampMs(_) | HolmValue::Int(_)) => true,
+        _ => false,
+    }
+}
+
+fn collect_action_data_form_keys(steps: &[ActionStep], entity: &str, out: &mut BTreeSet<String>) {
+    for step in steps {
+        match step {
+            ActionStep::InsertRecord {
+                entity: step_entity,
+                data,
+            }
+            | ActionStep::UpdateRecord {
+                entity: step_entity,
+                data,
+                ..
+            } if step_entity == entity => {
+                for expr_str in data.values() {
+                    let trimmed = expr_str.trim();
+                    let analysis = if trimmed.contains("{{") {
+                        analyze_template(trimmed, EvalLevel::Row).ok()
+                    } else {
+                        parse_expr_or_prefixed(trimmed)
+                            .ok()
+                            .and_then(|expr| analyze_expr(&expr, EvalLevel::Row).ok())
+                    };
+                    if let Some(a) = analysis {
+                        out.extend(a.form_keys);
+                    }
+                }
+            }
+            ActionStep::Branch {
+                then, else_steps, ..
+            } => {
+                collect_action_data_form_keys(then, entity, out);
+                collect_action_data_form_keys(else_steps, entity, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn validate_system_fields_in_forms_gate2(
+    view_id: &str,
+    node: &ViewNode,
+    candidate_ir: &IslandIr,
+    base_ir: Option<&IslandIr>,
+    errors: &mut Vec<DiagnosticError>,
+) {
+    if let ViewNodeKind::Form {
+        entity,
+        submit_action,
+        children,
+        ..
+    } = &node.kind
+    {
+        if let Some(es) = candidate_ir.schema.entities.get(entity) {
+            let base_view_root = base_ir.and_then(|b| b.views.get(view_id));
+            // 1. Disallow FieldInput binding to `system: true` unless unchanged in `base_ir`.
+            for child in children {
+                validate_form_descendant_system_inputs(view_id, child, es, base_view_root, errors);
+            }
+            // 2. Disallow `form.<system_field>` inside `submit_action` InsertRecord/UpdateRecord data
+            //    (including inside `coalesce(form.<system_field>, ...)`) unless form & action are unchanged in `base_ir`.
+            let form_unchanged = base_view_root
+                .and_then(|r| r.find_node(&node.id))
+                .is_some_and(|base_node| base_node == node);
+            let action_unchanged = base_ir
+                .and_then(|b| b.actions.get(submit_action))
+                .is_some_and(|base_act| candidate_ir.actions.get(submit_action) == Some(base_act));
+            let grandfathered = form_unchanged && action_unchanged;
+            if !grandfathered {
+                if let Some(adef) = candidate_ir.actions.get(submit_action) {
+                    let mut used_form_keys = BTreeSet::new();
+                    collect_action_data_form_keys(&adef.steps, entity, &mut used_form_keys);
+                    for fk in used_form_keys {
+                        if es.fields.get(&fk).is_some_and(|f| f.system) {
+                            errors.push(DiagnosticError::sanitized(
+                                2,
+                                format!("views.{view_id}.{}.submit_action", node.id),
+                                "system_field_in_form_action",
+                                "omit engine-managed system fields from form submit actions",
+                                format!("form.{fk}"),
+                                "Remove `form.<system_field>` references from form `insert_record`/`update_record`; the runtime manages `system: true` fields automatically",
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for (_, child) in node.all_child_nodes() {
+        validate_system_fields_in_forms_gate2(view_id, child, candidate_ir, base_ir, errors);
+    }
+}
+
+fn validate_form_descendant_system_inputs(
+    view_id: &str,
+    node: &ViewNode,
+    entity_spec: &EntitySpec,
+    base_view_root: Option<&ViewNode>,
+    errors: &mut Vec<DiagnosticError>,
+) {
+    if let ViewNodeKind::FieldInput { field, .. } = &node.kind {
+        if entity_spec.fields.get(field).is_some_and(|f| f.system) {
+            let grandfathered = base_view_root
+                .and_then(|r| r.find_node(&node.id))
+                .is_some_and(|base_node| {
+                    matches!(&base_node.kind, ViewNodeKind::FieldInput { field: bf, .. } if bf == field)
+                });
+            if !grandfathered {
+                errors.push(DiagnosticError::sanitized(
+                    2,
+                    format!("views.{view_id}.{}.field", node.id),
+                    "system_field_in_form",
+                    "non-system field",
+                    field.clone(),
+                    "Fields marked `system: true` are engine-managed and cannot be bound to a `field_input`",
+                ));
+            }
+        }
+        return;
+    }
+    if matches!(node.kind, ViewNodeKind::Form { .. }) {
+        return;
+    }
+    for (_, child) in node.all_child_nodes() {
+        validate_form_descendant_system_inputs(view_id, child, entity_spec, base_view_root, errors);
     }
 }

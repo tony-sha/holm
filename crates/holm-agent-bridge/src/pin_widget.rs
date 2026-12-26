@@ -39,6 +39,41 @@ pub struct MiniWidgetPayload {
     pub suggested_query: Option<QuerySpec>,
     pub preview_node: ViewNode,
     pub pin_node: ViewNode,
+    /// Structured source/value provenance for every grounded metric in the card.
+    ///
+    /// This is what a confirmed pin persists to `agent_messages.ui_meta_json`
+    /// and what the formal SQLite readback asserts against the rendered node
+    /// values. It is populated by the production `prepare_pin_mini_widget`
+    /// tool from [`crate::aggregate_query::execute_spec`]; callers building a
+    /// payload by hand may leave it empty (serde default on the wire).
+    #[serde(default)]
+    pub provenance: Vec<WidgetMetricProvenance>,
+}
+
+/// One independently computed metric source behind a mini-widget card.
+///
+/// Every numeric `value` here is produced by the shared aggregate/calendar core
+/// against real SQLite rows — never a placeholder. `window`/`ts_min`/`ts_max`
+/// record the exact effective window so an independent reviewer can recompute
+/// the number from the seeded records.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WidgetMetricProvenance {
+    pub label: String,
+    /// Canonical display number produced by `format_metric_number` (no unit).
+    pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    pub island_id: String,
+    pub entity: String,
+    pub fn_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    pub window: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ts_min: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ts_max: Option<i64>,
+    pub matched_rows: usize,
 }
 
 /// Result of preparing and validating a pin-to-island patch against live storage without committing.
@@ -194,11 +229,22 @@ fn dedup_node_ids_recursive(node: &mut ViewNode, occupied: &mut BTreeSet<String>
         | ViewNodeKind::VStack { children, .. }
         | ViewNodeKind::HStack { children, .. }
         | ViewNodeKind::MetricGrid { children, .. }
-        | ViewNodeKind::ActionChips { children }
         | ViewNodeKind::Form { children, .. }
         | ViewNodeKind::LayoutFrame { children, .. } => {
             for child in children.iter_mut() {
                 dedup_node_ids_recursive(child, occupied);
+            }
+        }
+        ViewNodeKind::ActionChips {
+            children,
+            custom_form,
+            ..
+        } => {
+            for child in children.iter_mut() {
+                dedup_node_ids_recursive(child, occupied);
+            }
+            if let Some(form) = custom_form.as_deref_mut() {
+                dedup_node_ids_recursive(form, occupied);
             }
         }
         ViewNodeKind::List {

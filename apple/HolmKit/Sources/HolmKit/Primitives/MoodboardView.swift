@@ -106,6 +106,16 @@ public enum MoodboardMath {
         let ny = (Double(center.y) - padY) / usableH
         return (clampNormalized(nx), clampNormalized(ny))
     }
+
+    /// Clamps a nudged normalized coordinate safely inside `[0.0, 1.0]`.
+    public static func nudgedCoordinate(
+        xNorm: Double,
+        yNorm: Double,
+        dx: Double,
+        dy: Double
+    ) -> (x: Double, y: Double) {
+        (clampNormalized(xNorm + dx), clampNormalized(yNorm + dy))
+    }
 }
 
 // MARK: - MoodboardView
@@ -117,6 +127,8 @@ public struct MoodboardView: View {
     public let items: [MoodboardItemModel]
     public let aspectRatio: CGFloat
     public let accentColor: Color
+    public let irNodeId: String?
+    public let renderContext: RenderContext?
     public let onMoveItem: (@MainActor (_ recordId: String, _ xNorm: Double, _ yNorm: Double) -> Void)?
     public let onTapItem: (@MainActor (MoodboardItemModel) -> Void)?
 
@@ -131,6 +143,8 @@ public struct MoodboardView: View {
         items: [MoodboardItemModel],
         aspectRatio: CGFloat = 4.0 / 3.0,
         accentColor: Color = .accentColor,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil,
         onMoveItem: (@MainActor (_ recordId: String, _ xNorm: Double, _ yNorm: Double) -> Void)? = nil,
         onTapItem: (@MainActor (MoodboardItemModel) -> Void)? = nil
     ) {
@@ -138,6 +152,8 @@ public struct MoodboardView: View {
         self.items = items
         self.aspectRatio = max(0.8, min(2.2, aspectRatio))
         self.accentColor = accentColor
+        self.irNodeId = irNodeId
+        self.renderContext = renderContext
         self.onMoveItem = onMoveItem
         self.onTapItem = onTapItem
     }
@@ -146,6 +162,8 @@ public struct MoodboardView: View {
         props: CreativeCanvasProps,
         items: [MoodboardItemModel] = [],
         accentColor: Color = .accentColor,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil,
         onMoveItem: (@MainActor (_ recordId: String, _ xNorm: Double, _ yNorm: Double) -> Void)? = nil,
         onTapItem: (@MainActor (MoodboardItemModel) -> Void)? = nil
     ) {
@@ -153,6 +171,8 @@ public struct MoodboardView: View {
             title: props.title,
             items: items,
             accentColor: accentColor,
+            irNodeId: irNodeId,
+            renderContext: renderContext,
             onMoveItem: onMoveItem,
             onTapItem: onTapItem
         )
@@ -165,11 +185,15 @@ public struct MoodboardView: View {
                     Text(title)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
+                        .holmAiHeaderLeadingCluster()
                     Spacer()
                     Text(HolmKitL10n.isEnglish() ? "Drag to arrange" : "拖动可微调")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                        .holmAiHeaderTrailingCluster()
                 }
+                .contentShape(Rectangle())
+                .holmAiModifiableHeaderOnly(irNodeId: irNodeId, context: renderContext)
             }
 
             // Strict INV-11 box: Color.clear.aspectRatio().overlay().clipped().clipShape()
@@ -211,6 +235,15 @@ public struct MoodboardView: View {
                                     polaroidCard(item: item, cardSize: cardSize, isDragging: isDragging)
                                         .position(liveCenter)
                                         .zIndex(isDragging ? 10 : 1)
+                                        .focusable()
+                                        .onKeyPress(.return) {
+                                            onTapItem?(item)
+                                            return .handled
+                                        }
+                                        .onKeyPress(.space) {
+                                            onTapItem?(item)
+                                            return .handled
+                                        }
                                         .gesture(
                                             DragGesture(minimumDistance: 3)
                                                 .onChanged { value in
@@ -226,16 +259,33 @@ public struct MoodboardView: View {
                                                         containerSize: containerSize,
                                                         cardSize: cardSize
                                                     )
-                                                    HolmReducedMotion.perform(.spring(response: 0.28, dampingFraction: 0.8), reduceMotion: reduceMotion) {
-                                                        dragOffsets.removeValue(forKey: item.recordId)
-                                                        localOverrides[item.recordId] = clamped
-                                                    }
-                                                    HolmSensoryEngine.shared.play(.tick)
-                                                    onMoveItem?(item.recordId, clamped.x, clamped.y)
+                                                    applyMove(itemId: item.recordId, target: clamped)
                                                 }
                                         )
                                         .onTapGesture {
                                             onTapItem?(item)
+                                        }
+                                        .accessibilityValue(positionDescription(coords))
+                                        .accessibilityHint(
+                                            HolmKitL10n.isEnglish()
+                                                ? "Double tap to open, or use rotor actions to move card"
+                                                : "轻点打开，或使用辅助操作微调卡片位置"
+                                        )
+                                        .accessibilityAddTraits(.isButton)
+                                        .accessibilityAction(named: Text(HolmKitL10n.isEnglish() ? "Move left" : "向左微调")) {
+                                            nudgeItem(item.recordId, from: coords, dx: -0.1, dy: 0)
+                                        }
+                                        .accessibilityAction(named: Text(HolmKitL10n.isEnglish() ? "Move right" : "向右微调")) {
+                                            nudgeItem(item.recordId, from: coords, dx: 0.1, dy: 0)
+                                        }
+                                        .accessibilityAction(named: Text(HolmKitL10n.isEnglish() ? "Move up" : "向上微调")) {
+                                            nudgeItem(item.recordId, from: coords, dx: 0, dy: -0.1)
+                                        }
+                                        .accessibilityAction(named: Text(HolmKitL10n.isEnglish() ? "Move down" : "向下微调")) {
+                                            nudgeItem(item.recordId, from: coords, dx: 0, dy: 0.1)
+                                        }
+                                        .accessibilityAction(named: Text(HolmKitL10n.isEnglish() ? "Move to top" : "置顶居中")) {
+                                            applyMove(itemId: item.recordId, target: (0.5, 0.08))
                                         }
                                 }
                             }
@@ -253,6 +303,28 @@ public struct MoodboardView: View {
             let validIds = Set(nextItems.map(\.recordId))
             localOverrides = localOverrides.filter { validIds.contains($0.key) }
         }
+    }
+
+    private func nudgeItem(_ recordId: String, from coords: (x: Double, y: Double), dx: Double, dy: Double) {
+        let clamped = MoodboardMath.nudgedCoordinate(xNorm: coords.x, yNorm: coords.y, dx: dx, dy: dy)
+        applyMove(itemId: recordId, target: clamped)
+    }
+
+    private func applyMove(itemId: String, target: (x: Double, y: Double)) {
+        HolmReducedMotion.perform(.spring(response: 0.28, dampingFraction: 0.8), reduceMotion: reduceMotion) {
+            dragOffsets.removeValue(forKey: itemId)
+            localOverrides[itemId] = target
+        }
+        HolmSensoryEngine.shared.play(.tick)
+        onMoveItem?(itemId, target.x, target.y)
+    }
+
+    private func positionDescription(_ coords: (x: Double, y: Double)) -> String {
+        let px = Int((coords.x * 100.0).rounded())
+        let py = Int((coords.y * 100.0).rounded())
+        return HolmKitL10n.isEnglish()
+            ? "Horizontal \(px) percent, vertical \(py) percent"
+            : "横向 \(px)%，纵向 \(py)%"
     }
 
     private var corkboardBackground: some View {

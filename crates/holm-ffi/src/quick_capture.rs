@@ -547,8 +547,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -560,8 +562,10 @@ mod tests {
                 min: Some(1.0),
                 max: Some(1000.0),
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -573,8 +577,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         let mut entities = BTreeMap::new();
@@ -598,6 +604,7 @@ mod tests {
                     toolbar: Vec::new(),
                     children: Vec::new(),
                     archetype: None,
+                    layout_explicit: false,
                 },
                 cross_filter: None,
                 node_style: None,

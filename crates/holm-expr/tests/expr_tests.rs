@@ -756,3 +756,37 @@ fn precedence_overflow_errors_and_midnight_days_since() {
         Err(ExprError::MissingQueryValue { .. })
     ));
 }
+
+#[test]
+fn if_builtin_selects_branch_only_on_literal_true() {
+    let clock = EvalClock::new(1_700_000_000_000, 0);
+    let visited = RowEvalContext::new(clock).with_field("visited", ExprValue::Bool(true));
+    let not_visited = RowEvalContext::new(clock).with_field("visited", ExprValue::Bool(false));
+    let missing = RowEvalContext::new(clock);
+
+    assert_eq!(
+        eval_row_str("if(visited, \"已打卡\", \"未打卡\")", &visited).unwrap(),
+        ExprValue::Text("已打卡".to_string())
+    );
+    assert_eq!(
+        eval_row_str("if(visited, \"已打卡\", \"未打卡\")", &not_visited).unwrap(),
+        ExprValue::Text("未打卡".to_string())
+    );
+    // Missing/null condition falls to else rather than rendering a debug bool.
+    assert_eq!(
+        eval_row_str("if(missing, \"yes\", \"no\")", &missing).unwrap(),
+        ExprValue::Text("no".to_string())
+    );
+    assert_eq!(
+        eval_row_str("if(1 == 1, \"a\", \"b\")", &visited).unwrap(),
+        ExprValue::Text("a".to_string())
+    );
+    // Arity is enforced.
+    assert!(eval_row_str("if(visited, \"a\")", &visited).is_err());
+    assert!(eval_row_str("if(visited, \"a\", \"b\", \"c\")", &visited).is_err());
+
+    // End-to-end template usage mirroring the Item114 projection.
+    let tmpl = "{{if(visited, \"已打卡\", \"未打卡\")}}";
+    assert_eq!(eval_template(tmpl, &visited).unwrap(), "已打卡");
+    assert_eq!(eval_template(tmpl, &not_visited).unwrap(), "未打卡");
+}

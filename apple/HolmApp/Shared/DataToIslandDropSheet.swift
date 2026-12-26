@@ -185,8 +185,9 @@ public struct DataToIslandDropSheet: View {
     @State private var selectedTheme = "native"
     @State private var selectedPrimitive = "list"
     @State private var isDropTargeted = false
-    @State private var isImporterPresented = false
-    @State private var isFolderImporterPresented = false
+    // Single `.fileImporter` host for both entry kinds: two stacked importers on
+    // one view replace each other's presenter on macOS (D-PICKER-01).
+    @State private var picker = DropImportPickerState()
     @State private var isBusy = false
     @State private var errorMessage: String?
 
@@ -202,14 +203,6 @@ public struct DataToIslandDropSheet: View {
 
     private var isEnglish: Bool {
         HolmKitL10n.isEnglish()
-    }
-
-    private var allowedFileTypes: [UTType] {
-        var types: [UTType] = [.commaSeparatedText, .tabSeparatedText, .json, .plainText]
-        if let md = UTType(filenameExtension: "md") {
-            types.append(md)
-        }
-        return types
     }
 
     public var body: some View {
@@ -248,18 +241,11 @@ public struct DataToIslandDropSheet: View {
                 }
             }
             .fileImporter(
-                isPresented: $isImporterPresented,
-                allowedContentTypes: allowedFileTypes,
+                isPresented: $picker.isPresented,
+                allowedContentTypes: picker.kind.contentTypes,
                 allowsMultipleSelection: false
             ) { result in
-                handleFileSelection(result, isFolder: false)
-            }
-            .fileImporter(
-                isPresented: $isFolderImporterPresented,
-                allowedContentTypes: [.folder],
-                allowsMultipleSelection: false
-            ) { result in
-                handleFileSelection(result, isFolder: true)
+                handleFileSelection(result)
             }
         }
         #if os(macOS)
@@ -292,14 +278,14 @@ public struct DataToIslandDropSheet: View {
 
             HStack(spacing: DesignTokens.Spacing.sm) {
                 Button {
-                    isImporterPresented = true
+                    picker.present(.dataFile)
                 } label: {
                     Label(isEnglish ? "Choose File" : "选择数据文件", systemImage: "doc.badge.plus")
                 }
                 .buttonStyle(.borderedProminent)
 
                 Button {
-                    isFolderImporterPresented = true
+                    picker.present(.notesFolder)
                 } label: {
                     Label(isEnglish ? "Choose Notes Folder" : "选择笔记文件夹", systemImage: "folder")
                 }
@@ -542,12 +528,17 @@ public struct DataToIslandDropSheet: View {
         return true
     }
 
-    private func handleFileSelection(_ result: Result<[URL], Error>, isFolder: Bool) {
+    private func handleFileSelection(_ result: Result<[URL], Error>) {
+        // Kind is retained by the state machine even though SwiftUI clears
+        // isPresented before this callback runs.
+        let forcedFolder = picker.kind.forcedFolder
         switch result {
         case .success(let urls):
             guard let url = urls.first else { return }
-            loadURL(url, forcedFolder: isFolder)
+            loadURL(url, forcedFolder: forcedFolder)
         case .failure(let error):
+            // Panel cancellation is not a product failure (no false error card).
+            guard !ImportPickerPolicy.isUserCancellation(error) else { return }
             errorMessage = error.localizedDescription
         }
     }

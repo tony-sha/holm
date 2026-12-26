@@ -27,6 +27,64 @@ public enum LayoutPageMode: String, CaseIterable, Sendable, Equatable, Hashable,
     }
 }
 
+/// UI-only selector choice for the page-layout segmented control.
+///
+/// `.default` represents a legacy/seed archetype page whose effective
+/// composition is the authored archetype (either because `layout_explicit` is
+/// false, or after `resetPageLayout` clears the marker). It is deliberately
+/// NOT a Rust `DesktopLayout` wire value: writing a concrete mode persists
+/// `layout_explicit = true`, while selecting `.default` on an explicit page
+/// sends the `resetPageLayout` tweak that clears the marker.
+public enum DirectLayoutModeChoice: String, CaseIterable, Sendable, Equatable, Hashable, Identifiable {
+    case `default`
+    case singleColumn
+    case twoColumn
+    case split
+
+    public var id: String { rawValue }
+
+    public func label(isEnglish: Bool) -> String {
+        switch self {
+        case .default: return isEnglish ? "Default" : "默认"
+        case .singleColumn: return LayoutPageMode.singleColumn.label(isEnglish: isEnglish)
+        case .twoColumn: return LayoutPageMode.twoColumn.label(isEnglish: isEnglish)
+        case .split: return LayoutPageMode.split.label(isEnglish: isEnglish)
+        }
+    }
+
+    /// The concrete wire mode written when this choice is selected. `nil` for
+    /// `.default`, which instead maps to the `resetPageLayout` tweak (clears
+    /// `layout_explicit` and restores the authored archetype composition).
+    public var pageMode: LayoutPageMode? {
+        switch self {
+        case .default: return nil
+        case .singleColumn: return .singleColumn
+        case .twoColumn: return .twoColumn
+        case .split: return .split
+        }
+    }
+
+    /// Derives the selector choice from the authoritative page state.
+    ///
+    /// A non-explicit page carrying an archetype always reads as `.default`,
+    /// even when its raw `desktop_layout` is `single_column` (the weekend_handoff
+    /// seed case). Every other state maps to the concrete persisted mode.
+    public static func resolve(
+        mode: LayoutPageMode,
+        hasArchetype: Bool,
+        layoutExplicit: Bool
+    ) -> DirectLayoutModeChoice {
+        if !layoutExplicit && hasArchetype {
+            return .default
+        }
+        switch mode {
+        case .singleColumn: return .singleColumn
+        case .twoColumn: return .twoColumn
+        case .split: return .split
+        }
+    }
+}
+
 /// Top-level column placement choices for direct children of a Page.
 public enum LayoutColumnPlacement: String, CaseIterable, Sendable, Equatable, Hashable, Identifiable {
     case left
@@ -70,6 +128,9 @@ public enum DirectLayoutTweakAction: Sendable, Equatable {
     case moveUp(nodeId: String)
     case moveDown(nodeId: String)
     case setPageLayout(LayoutPageMode)
+    /// Clear `layout_explicit` so an archetype page returns to its authored
+    /// Default composition. The authored archetype nodes are untouched.
+    case resetPageLayout
     case setNodeColumn(nodeId: String, column: LayoutColumnPlacement)
     case renameNode(nodeId: String, newTitle: String)
     case removeNode(nodeId: String)
@@ -191,6 +252,11 @@ public protocol DirectLayoutEditingEngine: Sendable {
 public final class DirectLayoutEditorState {
     public var isEditing: Bool = false
     public var currentPageLayout: LayoutPageMode
+    /// Whether the root Page carries an authored archetype, synced from the
+    /// authoritative arena. Drives the UI-only "Default" selector choice.
+    public var pageHasArchetype: Bool = false
+    /// The persisted `layout_explicit` marker, synced from the arena.
+    public var pageLayoutExplicit: Bool = false
     public var pendingRenameBlock: DirectLayoutBlockInfo?
     public var renameDraft: String = ""
     public var pendingDeleteBlock: DirectLayoutBlockInfo?
@@ -202,11 +268,64 @@ public final class DirectLayoutEditorState {
         self.currentPageLayout = initialLayout
     }
 
+    /// Selector choice matching the effective render branch (Default for a
+    /// legacy non-explicit archetype page; otherwise the concrete mode).
+    public var layoutChoice: DirectLayoutModeChoice {
+        DirectLayoutModeChoice.resolve(
+            mode: currentPageLayout,
+            hasArchetype: pageHasArchetype,
+            layoutExplicit: pageLayoutExplicit
+        )
+    }
+
+    /// Effective composition branch after applying the P2-3 truth table.
+    public var effectiveRenderBranch: HolmPageRenderBranch {
+        DirectLayoutPageBranch.resolve(
+            mode: currentPageLayout,
+            hasArchetype: pageHasArchetype,
+            layoutExplicit: pageLayoutExplicit
+        )
+    }
+
+    /// Column placement is accepted by Rust only in the effective dual/split
+    /// planner branch (never in the Default archetype composition or a plain
+    /// single stack).
+    public var columnPlacementAllowed: Bool {
+        effectiveRenderBranch == .plannerSegments
+    }
+
+    /// Syncs all page-layout selector inputs from an authoritative arena.
+    public func syncPageLayout(
+        mode: LayoutPageMode,
+        hasArchetype: Bool,
+        layoutExplicit: Bool
+    ) {
+        currentPageLayout = mode
+        pageHasArchetype = hasArchetype
+        pageLayoutExplicit = layoutExplicit
+    }
+
     public func toggleEditing() {
         isEditing.toggle()
         if !isEditing {
-            clearTransientPrompts()
+            exitEditing()
         }
+    }
+
+    /// Item 98 — explicit Cancel exit. Leaves edit mode and clears transient prompt
+    /// UI plus the state-level undo notice. It never calls the engine and never
+    /// touches `currentPageLayout` / `pageLayoutExplicit`; the production
+    /// 5-second undo toast owned by `IslandStore` is intentionally left alone.
+    public func exitEditing() {
+        isEditing = false
+        clearTransientPrompts()
+        activeUndoNotice = nil
+    }
+
+    /// Item 98 — the toolbar Cancel control is inert while a modal rename/delete
+    /// prompt is open, so the bar cannot be activated through the modal.
+    public var isCancelEnabled: Bool {
+        pendingRenameBlock == nil && pendingDeleteBlock == nil
     }
 
     public func clearTransientPrompts() {
@@ -277,6 +396,16 @@ public final class DirectLayoutEditorState {
             )
             if case let .setPageLayout(layout) = action {
                 currentPageLayout = layout
+                // The engine always persists `layout_explicit = true` for a
+                // concrete choice; reflect it immediately so the segmented
+                // control and placement gate match before the arena reload.
+                pageLayoutExplicit = true
+            }
+            if case .resetPageLayout = action {
+                // The engine clears `layout_explicit` (and leaves the stale
+                // concrete `desktop_layout` inert). Reflect it immediately so
+                // `.default` becomes selected before the arena reload.
+                pageLayoutExplicit = false
             }
             activeUndoNotice = DirectLayoutUndoNotice(
                 message: outcome.localizedSummary(isEnglish: isEnglish),

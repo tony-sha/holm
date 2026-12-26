@@ -18,7 +18,8 @@ use ulid::Ulid;
 use crate::context::{
     append_memories_to_user_prompt, append_other_islands_to_user_prompt, build_create_user_prompt,
     build_patch_user_prompt, build_refine_user_prompt, collect_other_islands_catalog,
-    pack_other_islands_catalog_block, wants_cross_island, SHAPER_SYSTEM_PROMPT,
+    pack_other_islands_catalog_block, wants_cross_island, wants_cross_island_navigation,
+    wants_cross_island_overview, CROSS_ISLAND_OVERVIEW_GUIDE, SHAPER_SYSTEM_PROMPT,
 };
 use crate::error::BridgeError;
 use crate::normalize::{normalize_output, AppliedRepair, NormalizeContext};
@@ -34,6 +35,18 @@ pub const MAX_HEAL_DIAGNOSTICS: usize = 8;
 
 /// Maximum bytes of the previous raw output embedded in a self-heal prompt (24 KiB keeps full complex L3 dashboards).
 pub const MAX_HEAL_PREV_OUTPUT_BYTES: usize = 24_576;
+
+/// Deterministic Item120 N6 guard state captured at `begin_shape`.
+///
+/// `None` means the session is not a cross-island overview create (or the catalog is empty), so
+/// the additive source-query/navigation checks stay inactive and ordinary creates are unaffected.
+#[derive(Debug, Clone)]
+struct CrossIslandOverviewGuard {
+    /// Real catalog island IDs that a `source_island_id` / `navigate_island` target may use.
+    catalog_ids: BTreeSet<String>,
+    /// Whether the instruction explicitly requires a navigation/entry action.
+    require_navigation: bool,
+}
 
 /// Self-heal escalation level (design §1.4.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,6 +197,10 @@ struct ShaperSession {
     captured_memories: Vec<holm_storage::ShaperMemory>,
     /// Compact read-only schema catalog of other islands captured at `begin_shape` (never records).
     other_islands_catalog_block: String,
+    /// Static no-mirror/real-source guide appended after the catalog and re-appended on refine.
+    cross_island_guide_block: String,
+    /// Additive N6 overview guard (`None` for ordinary/empty-catalog sessions).
+    cross_island_overview_guard: Option<CrossIslandOverviewGuard>,
     /// Original persisted IR in SQLite before this session started (`None` for `CreateIsland`).
     original_base_ir: Option<IslandIr>,
     /// Latest validated preview (always preserved during follow-up refine, cancel, or failure).
@@ -267,6 +284,26 @@ impl ShaperSessionStore {
             || wants_cross_island(&req.instruction, &other_islands);
         let (other_islands_catalog_block, _) =
             pack_other_islands_catalog_block(&other_islands, include_cross_island_hint);
+        let cross_island_guide_block =
+            if !other_islands.is_empty() && wants_cross_island(&req.instruction, &other_islands) {
+                CROSS_ISLAND_OVERVIEW_GUIDE.to_string()
+            } else {
+                String::new()
+            };
+        let cross_island_overview_guard = if matches!(&req.mode, ShapeMode::CreateIsland)
+            && !other_islands.is_empty()
+            && wants_cross_island_overview(&req.instruction)
+        {
+            Some(CrossIslandOverviewGuard {
+                catalog_ids: other_islands
+                    .iter()
+                    .map(|entry| entry.island_id.clone())
+                    .collect(),
+                require_navigation: wants_cross_island_navigation(&req.instruction),
+            })
+        } else {
+            None
+        };
 
         let (user_prompt, _included_memories) = if inject_memories {
             append_memories_to_user_prompt(&raw_user_prompt, &captured_memories)
@@ -275,6 +312,8 @@ impl ShaperSessionStore {
         };
         let user_prompt =
             append_other_islands_to_user_prompt(&user_prompt, &other_islands_catalog_block);
+        let user_prompt =
+            append_other_islands_to_user_prompt(&user_prompt, &cross_island_guide_block);
 
         let session_id = Ulid::new().to_string();
         let system_prompt = SHAPER_SYSTEM_PROMPT.to_string();
@@ -285,6 +324,8 @@ impl ShaperSessionStore {
             inject_memories,
             captured_memories,
             other_islands_catalog_block,
+            cross_island_guide_block,
+            cross_island_overview_guard,
             original_base_ir: base_ir.clone(),
             pending_commit: None,
             in_flight: Some(InFlightRefinement {
@@ -367,6 +408,8 @@ impl ShaperSessionStore {
         };
         let user_prompt =
             append_other_islands_to_user_prompt(&user_prompt, &entry.other_islands_catalog_block);
+        let user_prompt =
+            append_other_islands_to_user_prompt(&user_prompt, &entry.cross_island_guide_block);
         let next_round = prev.refinement_round + 1;
         let system_prompt = entry.system_prompt.clone();
 
@@ -794,6 +837,60 @@ enum AttemptEvaluation {
     },
 }
 
+/// Item120 N6 deterministic cross-island overview checks.
+///
+/// Returns gate-2 diagnostics with the exact fixed codes when the candidate IR lacks a real
+/// catalog-source query or (for navigation-intent instructions) a catalog-target
+/// `navigate_island` step. The hints are bounded by [`DiagnosticError::sanitized`] and explicitly
+/// direct the model to real `source_island_id`/entity names and to deleting local mirrors.
+fn evaluate_overview_guard(
+    candidate_ir: &IslandIr,
+    guard: &CrossIslandOverviewGuard,
+) -> Vec<DiagnosticError> {
+    let mut diagnostics = Vec::new();
+
+    let has_catalog_source_query = candidate_ir.queries.values().any(|query| {
+        query
+            .source_island_id
+            .as_deref()
+            .is_some_and(|source_id| guard.catalog_ids.contains(source_id))
+    });
+    if !has_catalog_source_query {
+        diagnostics.push(DiagnosticError::sanitized(
+            2,
+            "queries",
+            "cross_island_overview_requires_source_query",
+            "at least one query with source_island_id equal to a catalog island id",
+            "no catalog-backed source_island_id query",
+            "跨岛总览必须直接读取真实源小岛：给跨岛查询设置 source_island_id（逐字使用 catalog 中的真实 island_id）与真实 entity/字段名，并删除本岛镜像实体与镜像记录，禁止用本地 mirror 伪造汇总。",
+        ));
+    }
+
+    if guard.require_navigation {
+        let has_catalog_navigation = candidate_ir.actions.values().any(|action_def| {
+            action_def.steps.iter().any(|step| {
+                matches!(
+                    step,
+                    ActionStep::NavigateIsland { target_island_id, .. }
+                        if guard.catalog_ids.contains(target_island_id)
+                )
+            })
+        });
+        if !has_catalog_navigation {
+            diagnostics.push(DiagnosticError::sanitized(
+                2,
+                "actions",
+                "cross_island_overview_requires_navigation",
+                "at least one navigate_island step targeting a catalog island id",
+                "no catalog-target navigate_island step",
+                "需求明确要求跳转/入口：添加 {\"op\":\"navigate_island\",\"target_island_id\":\"<catalog 真实 island_id>\",\"view_id\":\"home\"}；查询仍须带真实 source_island_id 并删除本地镜像。",
+            ));
+        }
+    }
+
+    diagnostics
+}
+
 fn evaluate_llm_attempt(
     session: &ShaperSession,
     in_flight: &InFlightRefinement,
@@ -921,6 +1018,23 @@ fn evaluate_llm_attempt(
             diagnostics: report.errors,
             repairs,
         });
+    }
+
+    // Item120 N6 additive guard: a cross-island overview must read real catalog source islands
+    // (and carry a catalog-target navigation entry when the instruction asks for one). Runs only
+    // after every existing Gate passes, so it never weakens or replaces earlier checks.
+    if let Some(guard) = &session.cross_island_overview_guard {
+        let mut guard_diagnostics = evaluate_overview_guard(&candidate_ir, guard);
+        if !guard_diagnostics.is_empty() {
+            // Gate-2 diagnostics are capped/sanitized by `DiagnosticError::sanitized`; the
+            // concrete hints tell the model to use real ids and delete local mirrors so healing
+            // converges within the limited rounds.
+            guard_diagnostics.sort_by(|a, b| a.code.cmp(&b.code));
+            return Ok(AttemptEvaluation::Diagnostics {
+                diagnostics: guard_diagnostics,
+                repairs,
+            });
+        }
     }
 
     let diff_summary = build_diff_and_summary(session, &candidate_ir, patch_bundle_opt)?;

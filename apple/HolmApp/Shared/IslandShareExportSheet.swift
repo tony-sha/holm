@@ -18,6 +18,7 @@ public struct IslandShareExportSheet: View {
     public let initialFormat: IslandShareFormat
     public let openPosterInitially: Bool
     public let blueprintData: BlueprintCardData?
+    public let plainTextCard: String?
     public let handlers: IslandShareExportHandlers
     public let onDismiss: () -> Void
 
@@ -26,6 +27,7 @@ public struct IslandShareExportSheet: View {
     @State private var isExporting: Bool = false
     @State private var errorMessage: String?
     @State private var copied: Bool = false
+    @State private var copiedPlainText: Bool = false
     @State private var isFileExporterPresented: Bool = false
     @State private var isPosterSheetPresented: Bool = false
     @State private var hasAppliedInitialPoster: Bool = false
@@ -47,6 +49,7 @@ public struct IslandShareExportSheet: View {
         initialFormat: IslandShareFormat = .defaultFormat,
         openPosterInitially: Bool = false,
         blueprintData: BlueprintCardData? = nil,
+        plainTextCard: String? = nil,
         handlers: IslandShareExportHandlers,
         onDismiss: @escaping () -> Void
     ) {
@@ -56,6 +59,7 @@ public struct IslandShareExportSheet: View {
         self.initialFormat = initialFormat
         self.openPosterInitially = openPosterInitially
         self.blueprintData = blueprintData
+        self.plainTextCard = plainTextCard
         self.handlers = handlers
         self.onDismiss = onDismiss
         self._selectedFormat = State(initialValue: initialFormat)
@@ -397,6 +401,21 @@ public struct IslandShareExportSheet: View {
                 }
                 .buttonStyle(.bordered)
                 #endif
+
+                if let plainTextCard, !plainTextCard.isEmpty {
+                    Button {
+                        copyToClipboard(plainTextCard)
+                        copiedPlainText = true
+                    } label: {
+                        Label(
+                            copiedPlainText
+                                ? (isEnglish ? "Text Copied" : "已复制文字")
+                                : (isEnglish ? "Copy Text Card" : "复制纯文本"),
+                            systemImage: copiedPlainText ? "checkmark" : "text.alignleft"
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                }
 
                 Button {
                     copyToClipboard(lastContent)

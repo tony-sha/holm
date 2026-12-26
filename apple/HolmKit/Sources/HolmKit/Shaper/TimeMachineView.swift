@@ -13,6 +13,8 @@ public struct TimeMachineView: View {
     @State private var rollbackCandidate: RevisionInfo?
     @State private var viewMode: Int = 0
     public let onForkedIsland: (@Sendable (String) async -> Void)?
+    /// Effective UI language for display-only copy mapping.
+    private var isEnglish: Bool { HolmKitL10n.isEnglish() }
 
     public init(
         store: IslandStore,
@@ -107,9 +109,9 @@ public struct TimeMachineView: View {
                                                 .foregroundStyle(.green)
                                         }
                                     }
-                                    Text(rev.summary)
+                                    Text(RevisionHistoryCopy.summary(rev.summary, isEnglish: isEnglish))
                                         .font(.subheadline)
-                                    Text(formatTimestamp(rev.createdAtMs))
+                                    Text(RevisionHistoryCopy.timestampText(createdAtMs: rev.createdAtMs, isEnglish: isEnglish))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -117,11 +119,18 @@ public struct TimeMachineView: View {
                                 Spacer()
 
                                 if !rev.isHead {
-                                    Button("回滚至此版本") {
+                                    Button(isEnglish ? "Roll back" : "回滚至此版本") {
                                         rollbackCandidate = rev
                                     }
                                     .buttonStyle(.bordered)
                                     .controlSize(.small)
+                                    .accessibilityLabel(
+                                        RevisionHistoryCopy.rollbackAccessibilityLabel(
+                                            summary: rev.summary,
+                                            schemaRev: rev.schemaRev,
+                                            isEnglish: isEnglish
+                                        )
+                                    )
                                 }
                             }
                             .padding(.vertical, 4)
@@ -143,7 +152,7 @@ public struct TimeMachineView: View {
                 await reloadRevisions()
             }
             .confirmationDialog(
-                "确认无损回滚？",
+                isEnglish ? "Confirm lossless rollback?" : "确认无损回滚？",
                 isPresented: Binding(
                     get: { rollbackCandidate != nil },
                     set: { if !$0 { rollbackCandidate = nil } }
@@ -151,7 +160,7 @@ public struct TimeMachineView: View {
                 titleVisibility: .visible,
                 presenting: rollbackCandidate
             ) { target in
-                Button("回滚至 v\(target.schemaRev)") {
+                Button(RevisionHistoryCopy.rollbackActionLabel(schemaRev: target.schemaRev, isEnglish: isEnglish)) {
                     Task {
                         do {
                             _ = try await store.rollbackToRevision(target.revId)
@@ -162,11 +171,15 @@ public struct TimeMachineView: View {
                         }
                     }
                 }
-                Button("取消", role: .cancel) {
+                Button(isEnglish ? "Cancel" : "取消", role: .cancel) {
                     rollbackCandidate = nil
                 }
             } message: { target in
-                Text("将通过 Shadow Dry-Run 验证并追加新的 HEAD 版本，现有业务记录一行不删。")
+                Text(
+                    isEnglish
+                        ? "A shadow dry run verifies the rollback and appends a new HEAD revision. Existing records are never deleted."
+                        : "将通过 Shadow Dry-Run 验证并追加新的 HEAD 版本，现有业务记录一行不删。"
+                )
             }
                 }
             }
@@ -198,10 +211,5 @@ public struct TimeMachineView: View {
             errorMessage = error.localizedDescription
         }
         isLoading = false
-    }
-
-    private func formatTimestamp(_ ms: Int64) -> String {
-        let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
-        return date.formatted(date: .abbreviated, time: .shortened)
     }
 }

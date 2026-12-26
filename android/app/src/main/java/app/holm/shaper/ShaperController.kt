@@ -49,8 +49,8 @@ sealed interface ShaperUiState {
 }
 
 /**
- * Drives the Rust Shaper inversion-of-control loop (`beginShape` -> `stepShape`) on a
- * background-surviving coroutine scope so sheet dismissal/rotation never kills in-flight shaping.
+ * Preview carrier & thin proxy for `HolmAgentSession` sandbox previews, while preserving the
+ * 3-parameter constructor signature (`HolmApplication.kt:34`) and legacy offline regression shell.
  */
 class ShaperController(
     private val engine: HolmAndroidEngine,
@@ -179,6 +179,21 @@ class ShaperController(
             }
         }
     }
+
+    suspend fun renderAgentSandboxPreview(previewId: String): FfiResolvedArena? =
+        withContext(Dispatchers.IO) {
+            runCatching { engine.renderAgentSandboxPreview(previewId) }.getOrNull()
+        }
+
+    suspend fun confirmAgentSandboxPreview(previewId: String): String =
+        withContext(Dispatchers.IO) {
+            engine.confirmAgentSandboxPreview(previewId).islandId
+        }
+
+    suspend fun discardAgentSandboxPreview(previewId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            runCatching { engine.discardAgentSandboxPreview(previewId) }.getOrDefault(false)
+        }
 
     suspend fun commitPreview(): String? {
         val sessionId = activeSessionId ?: return null

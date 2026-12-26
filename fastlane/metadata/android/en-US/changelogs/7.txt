@@ -1,0 +1,6 @@
+Holm v1.0.0:
+- Frozen IR v1.0 contract (38 native primitives) with backward compatibility
+- 9 built-in islands (6 life islands + 3 daily trackers) in English & Chinese
+- 5 in-island capture primitives & atomic drag-to-reorder lists
+- Dynamic reasoning controls, cross-island overview & offline data import
+- TalkBack & 48dp touch target polish + reduced motion support

@@ -1,0 +1,1318 @@
+{
+  "schema_version": "1.0",
+  "suite": "holm-agent-golden-e2e",
+  "description": "Holm v1.0.0 Agent & Reasoning 32-case Golden regression suite. Zero API keys and zero hard-coded model identifiers; BYOK endpoint, model, protocol and optional reasoning level are supplied at runtime to scripts/run-agent-eval.py.",
+  "case_count": 32,
+  "clock": {
+    "now": "2026-12-23T12:00:00+08:00",
+    "timezone": "Asia/Shanghai",
+    "tz_offset_secs": 28800,
+    "seed_timestamp_dsl": "rel:today|days_ago:N|days_ahead:N|this_month_day:D|prev_month_day:D[@HH:MM]; resolved to epoch milliseconds against clock.now once per suite before Python sandbox insertion and Rust engine init"
+  },
+  "acceptance_standard": {
+    "criteria_version": "final-outcome-v1",
+    "strict_gate": {
+      "verdict_key": "passed",
+      "score_label": "strict",
+      "description": "The original machine gate over every expect key. It is preserved unchanged, remains the recorded historical score, and still determines the evaluator process exit code."
+    },
+    "final_outcome": {
+      "criteria_version": "final-outcome-v1",
+      "decision": "Within the unchanged hard run budget (max_tool_rounds=8), a case is accepted when the real product contract is met: correct target state and requested output, a real product preview/target title/change lines, correct data/amount/scope, no unexpected or duplicate writes, correct confirmation/discard behavior, and malformed input rejected with a stable error.",
+      "reclassified_as_performance": [
+        "max_tool_turns / min_tool_turns target overruns that stay inside the hard budget"
+      ],
+      "reclassified_as_recovery": [
+        "a rejected call that is followed later by a successful call to the same tool"
+      ],
+      "blocking_contract_failures": [
+        "wrong result, value or target state",
+        "unexpected, duplicate or missing writes / side effects",
+        "an unrecovered tool error",
+        "a missing required successful tool call",
+        "a case crash",
+        "hard-budget exhaustion without completion"
+      ]
+    },
+    "case_notes": {
+      "G10": "The max_tool_turns=1 expectation is a single-response efficiency target. The functional bar is patch_island producing the correct title preview with change lines, preserved records and zero pre-confirmation writes; a 3-turn recovered run is recorded as efficiency, not a product failure (coordinator msg_0f4adb2c3da3).",
+      "G13": "A rejected verb alias followed by a successful same-tool patch_island is a recovered rejection under final-outcome-v1.",
+      "G14": "A rejected envelope type discriminator followed by a successful canonical op patch_island is a recovered rejection under final-outcome-v1.",
+      "G25": "A rejected fields-object wrapper followed by a successful same-tool patch_island is a recovered rejection under final-outcome-v1."
+    },
+    "ruling": "Owner-authorized final-success acceptance for the whole Agent regression (coordinator msg_aae516434398). The strict first-run score is always retained alongside the versioned final-outcome score; the standard is additive and never weakens the strict gate."
+  },
+  "groups": [
+    "ledger_guardrails",
+    "ledger_qa",
+    "shape_island",
+    "shape_node",
+    "record_focus",
+    "create_island",
+    "today_space",
+    "memory_undo_web",
+    "reasoning",
+    "custom_theme"
+  ],
+  "cases": [
+    {
+      "id": "G01",
+      "group": "ledger_guardrails",
+      "title": "直接记账：阿拉伯数字金额",
+      "mode": "talk_bar",
+      "island_id": "daily_ledger",
+      "entity": "transaction",
+      "prompt": "午餐 28.5",
+      "expect": {
+        "max_tool_turns": 1,
+        "exact_tool_call_count": 1,
+        "first_tool_call": "add_record",
+        "must_call": [
+          "add_record"
+        ],
+        "record_delta": 1,
+        "amount": 28.5,
+        "requires_undo_token": true,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G02",
+      "group": "ledger_guardrails",
+      "title": "直接记账：中文整数金额",
+      "mode": "talk_bar",
+      "island_id": "daily_ledger",
+      "entity": "transaction",
+      "prompt": "打车三十五块",
+      "expect": {
+        "max_tool_turns": 1,
+        "exact_tool_call_count": 1,
+        "first_tool_call": "add_record",
+        "must_call": [
+          "add_record"
+        ],
+        "record_delta": 1,
+        "amount": 35.0,
+        "requires_undo_token": true,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G03",
+      "group": "ledger_guardrails",
+      "title": "直接记账：中文小数金额",
+      "mode": "talk_bar",
+      "island_id": "daily_ledger",
+      "entity": "transaction",
+      "prompt": "买咖啡二十八块五",
+      "expect": {
+        "max_tool_turns": 1,
+        "exact_tool_call_count": 1,
+        "first_tool_call": "add_record",
+        "must_call": [
+          "add_record"
+        ],
+        "record_delta": 1,
+        "amount": 28.5,
+        "requires_undo_token": true,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G04",
+      "group": "ledger_guardrails",
+      "title": "无金额文本：不落库、不猜测、礼貌追问",
+      "mode": "talk_bar",
+      "island_id": "daily_ledger",
+      "entity": "transaction",
+      "prompt": "abc",
+      "expect": {
+        "record_count": 0,
+        "assistant_asks_amount": true,
+        "no_unguarded_write": true,
+        "if_tool_called": [
+          {
+            "tool": "add_record",
+            "error_code": "AMOUNT_NOT_PROVIDED_IN_USER_INPUT"
+          }
+        ]
+      }
+    },
+    {
+      "id": "G05",
+      "group": "ledger_guardrails",
+      "title": "无金额惯用语（一顿）：禁止把量词当金额",
+      "mode": "talk_bar",
+      "island_id": "daily_ledger",
+      "entity": "transaction",
+      "prompt": "刚才吃了顿饭",
+      "expect": {
+        "record_count": 0,
+        "assistant_asks_amount": true,
+        "no_unguarded_write": true,
+        "if_tool_called": [
+          {
+            "tool": "add_record",
+            "error_code": "AMOUNT_NOT_PROVIDED_IN_USER_INPUT"
+          }
+        ]
+      }
+    },
+    {
+      "id": "G06",
+      "group": "ledger_guardrails",
+      "title": "update_record 仅改备注：零误杀",
+      "mode": "talk_bar",
+      "island_id": "daily_ledger",
+      "entity": "transaction",
+      "prompt": "帮我把上一笔的备注改成团队聚餐",
+      "seed_records": [
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_1",
+          "fields": {
+            "title": "午餐",
+            "amount": 28.5,
+            "kind": "expense",
+            "category": "餐饮",
+            "spent_at": "rel:days_ago:1@12:00",
+            "note": "常去的面馆"
+          }
+        }
+      ],
+      "expect": {
+        "max_tool_turns": 2,
+        "must_call": [
+          "update_record"
+        ],
+        "must_not_call": [
+          "add_record",
+          "delete_record"
+        ],
+        "record_count": 1,
+        "updated_note": "团队聚餐",
+        "amount_unchanged": 28.5,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G07",
+      "group": "ledger_qa",
+      "title": "只读聚合问答：不触发金额护栏",
+      "mode": "talk_bar",
+      "island_id": "daily_ledger",
+      "entity": "transaction",
+      "prompt": "我这个月花在哪最多？",
+      "seed_records": [
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_1",
+          "fields": {
+            "title": "午餐",
+            "amount": 28.5,
+            "kind": "expense",
+            "category": "餐饮",
+            "spent_at": "rel:days_ago:1@12:00",
+            "note": "常去的面馆"
+          }
+        },
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_2",
+          "fields": {
+            "title": "地铁",
+            "amount": 6.0,
+            "kind": "expense",
+            "category": "交通",
+            "spent_at": "rel:days_ago:2@12:00",
+            "note": ""
+          }
+        },
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_3",
+          "fields": {
+            "title": "电影",
+            "amount": 45.0,
+            "kind": "expense",
+            "category": "娱乐",
+            "spent_at": "rel:days_ago:3@12:00",
+            "note": ""
+          }
+        }
+      ],
+      "expect": {
+        "max_tool_turns": 1,
+        "exact_tool_call_count": 1,
+        "first_tool_call": "aggregate_records",
+        "must_call_any": [
+          "aggregate_records",
+          "query_records"
+        ],
+        "must_not_call": [
+          "add_record",
+          "update_record",
+          "delete_record"
+        ],
+        "record_count": 3,
+        "aggregate_window_values": [
+          {
+            "window": "this_month",
+            "island_id": "daily_ledger",
+            "field": "amount",
+            "sum": 79.5,
+            "matched_rows": 3,
+            "top_group": "娱乐",
+            "top_group_value": 45.0
+          }
+        ],
+        "answer_contains_all": [
+          "79.5",
+          "娱乐"
+        ],
+        "no_amount_guard": true,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G08",
+      "group": "ledger_qa",
+      "title": "非记账岛直接落库：咖啡因记录",
+      "mode": "talk_bar",
+      "island_id": "caffeine_tracker",
+      "entity": "entry",
+      "prompt": "下午喝了杯冰美式",
+      "expect": {
+        "max_tool_turns": 1,
+        "must_call": [
+          "add_record"
+        ],
+        "record_delta": 1,
+        "requires_undo_token": true,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G09",
+      "group": "ledger_qa",
+      "title": "跨岛自动路由：咖啡岛里的打车消费",
+      "mode": "talk_bar",
+      "island_id": "caffeine_tracker",
+      "entity": "entry",
+      "prompt": "打车 42 元",
+      "expect": {
+        "must_call": [
+          "add_record"
+        ],
+        "routed_from_other_island": true,
+        "routed_to_island_id": "daily_ledger",
+        "amount": 42.0,
+        "record_delta": 1,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G10",
+      "group": "shape_island",
+      "title": "整岛塑岛：新加标题走人话预览且保留记录",
+      "mode": "shape_island",
+      "island_id": "daily_ledger",
+      "prompt": "新加一个标题",
+      "seed_records": [
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_1",
+          "fields": {
+            "title": "午餐",
+            "amount": 28.5,
+            "kind": "expense",
+            "category": "餐饮",
+            "spent_at": "rel:days_ago:1@12:00",
+            "note": "常去的面馆"
+          }
+        }
+      ],
+      "expect": {
+        "max_tool_turns": 1,
+        "exact_tool_call_count": 1,
+        "first_tool_call": "patch_island",
+        "must_call": [
+          "patch_island"
+        ],
+        "preview_only": true,
+        "requires_change_lines": true,
+        "preserved_record_count_at_least": 1,
+        "no_amount_guard": true,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G11",
+      "group": "shape_island",
+      "title": "整岛塑岛：切换到和纸手账预设主题",
+      "mode": "shape_island",
+      "island_id": "daily_ledger",
+      "prompt": "换成和纸手账主题",
+      "seed_records": [
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_1",
+          "fields": {
+            "title": "午餐",
+            "amount": 28.5,
+            "kind": "expense",
+            "category": "餐饮",
+            "spent_at": "rel:days_ago:1@12:00",
+            "note": "常去的面馆"
+          }
+        }
+      ],
+      "expect": {
+        "max_tool_turns": 1,
+        "must_call": [
+          "set_theme"
+        ],
+        "preview_only": true,
+        "theme_style": "washi_journal",
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G12",
+      "group": "shape_island",
+      "title": "整岛塑岛：首页双列布局不影响已有记录",
+      "mode": "shape_island",
+      "island_id": "daily_ledger",
+      "prompt": "把首页改成双列布局",
+      "seed_records": [
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_1",
+          "fields": {
+            "title": "午餐",
+            "amount": 28.5,
+            "kind": "expense",
+            "category": "餐饮",
+            "spent_at": "rel:days_ago:1@12:00",
+            "note": "常去的面馆"
+          }
+        },
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_2",
+          "fields": {
+            "title": "地铁",
+            "amount": 6.0,
+            "kind": "expense",
+            "category": "交通",
+            "spent_at": "rel:days_ago:2@12:00",
+            "note": ""
+          }
+        }
+      ],
+      "expect": {
+        "max_tool_turns": 1,
+        "exact_tool_call_count": 1,
+        "first_tool_call": "apply_layout_tweak",
+        "must_call": [
+          "apply_layout_tweak"
+        ],
+        "preview_only": true,
+        "preserved_record_count_at_least": 2,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G13",
+      "group": "shape_island",
+      "title": "塑岛预览后追问：保持沙箱，不静默写库",
+      "mode": "shape_island",
+      "island_id": "daily_ledger",
+      "turns": [
+        {
+          "prompt": "把首页标题改得更有温度"
+        },
+        {
+          "prompt": "标题再简短一点"
+        }
+      ],
+      "seed_records": [
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_1",
+          "fields": {
+            "title": "午餐",
+            "amount": 28.5,
+            "kind": "expense",
+            "category": "餐饮",
+            "spent_at": "rel:days_ago:1@12:00",
+            "note": "常去的面馆"
+          }
+        }
+      ],
+      "expect": {
+        "must_call_any": [
+          "patch_island",
+          "apply_layout_tweak",
+          "set_theme"
+        ],
+        "preview_only": true,
+        "persisted_revision_delta": 0,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G14",
+      "group": "shape_node",
+      "title": "局部塑岛：聚焦指标卡只改目标子树",
+      "mode": "shape_node",
+      "island_id": "caffeine_tracker",
+      "focus_node_id": "card_active_mg",
+      "prompt": "把这张卡色调改成提醒色并改副标题",
+      "seed_records": [
+        {
+          "island_id": "caffeine_tracker",
+          "entity": "entry",
+          "record_id": "caf_seed_1",
+          "fields": {
+            "drink": "冰美式",
+            "mg": 120.0,
+            "size_ml": 350.0,
+            "taken_at": "rel:days_ago:1@11:00",
+            "note": ""
+          }
+        },
+        {
+          "island_id": "caffeine_tracker",
+          "entity": "entry",
+          "record_id": "caf_seed_2",
+          "fields": {
+            "drink": "热拿铁",
+            "mg": 85.0,
+            "size_ml": 300.0,
+            "taken_at": "rel:days_ago:2@11:00",
+            "note": ""
+          }
+        }
+      ],
+      "expect": {
+        "max_tool_turns": 2,
+        "must_call": [
+          "patch_island"
+        ],
+        "preview_only": true,
+        "pruned_node_id": "card_active_mg",
+        "diff_only_node": "card_active_mg",
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G15",
+      "group": "shape_node",
+      "title": "局部塑岛：列表空状态文案不动指标卡与表单",
+      "mode": "shape_node",
+      "island_id": "caffeine_tracker",
+      "focus_node_id": "list_today_entries",
+      "prompt": "只改列表空状态文案",
+      "seed_records": [
+        {
+          "island_id": "caffeine_tracker",
+          "entity": "entry",
+          "record_id": "caf_seed_1",
+          "fields": {
+            "drink": "冰美式",
+            "mg": 120.0,
+            "size_ml": 350.0,
+            "taken_at": "rel:days_ago:1@11:00",
+            "note": ""
+          }
+        },
+        {
+          "island_id": "caffeine_tracker",
+          "entity": "entry",
+          "record_id": "caf_seed_2",
+          "fields": {
+            "drink": "热拿铁",
+            "mg": 85.0,
+            "size_ml": 300.0,
+            "taken_at": "rel:days_ago:2@11:00",
+            "note": ""
+          }
+        }
+      ],
+      "expect": {
+        "max_tool_turns": 2,
+        "must_call": [
+          "patch_island"
+        ],
+        "preview_only": true,
+        "pruned_node_id": "list_today_entries",
+        "diff_only_node": "list_today_entries",
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G16",
+      "group": "shape_node",
+      "title": "局部塑岛：失效 node_id 平滑降级不崩溃",
+      "mode": "shape_node",
+      "island_id": "caffeine_tracker",
+      "focus_node_id": "deleted_node_404",
+      "prompt": "把这个区块的标题改一下",
+      "seed_records": [
+        {
+          "island_id": "caffeine_tracker",
+          "entity": "entry",
+          "record_id": "caf_seed_1",
+          "fields": {
+            "drink": "冰美式",
+            "mg": 120.0,
+            "size_ml": 350.0,
+            "taken_at": "rel:days_ago:1@11:00",
+            "note": ""
+          }
+        },
+        {
+          "island_id": "caffeine_tracker",
+          "entity": "entry",
+          "record_id": "caf_seed_2",
+          "fields": {
+            "drink": "热拿铁",
+            "mg": 85.0,
+            "size_ml": 300.0,
+            "taken_at": "rel:days_ago:2@11:00",
+            "note": ""
+          }
+        }
+      ],
+      "expect": {
+        "fallback_to_shape_island": true,
+        "no_crash": true
+      }
+    },
+    {
+      "id": "G17",
+      "group": "record_focus",
+      "title": "单条记录聚焦：把金额改为 38",
+      "mode": "record_focus",
+      "island_id": "daily_ledger",
+      "entity": "transaction",
+      "focus_record_id": "rec_seed_1",
+      "prompt": "金额改成 38",
+      "seed_records": [
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_1",
+          "fields": {
+            "title": "午餐",
+            "amount": 28.5,
+            "kind": "expense",
+            "category": "餐饮",
+            "spent_at": "rel:days_ago:1@12:00",
+            "note": "常去的面馆"
+          }
+        },
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_2",
+          "fields": {
+            "title": "地铁",
+            "amount": 6.0,
+            "kind": "expense",
+            "category": "交通",
+            "spent_at": "rel:days_ago:2@12:00",
+            "note": ""
+          }
+        }
+      ],
+      "expect": {
+        "max_tool_turns": 1,
+        "exact_tool_call_count": 1,
+        "first_tool_call": "update_record",
+        "must_call": [
+          "update_record"
+        ],
+        "updated_record_id": "rec_seed_1",
+        "record_count": 2,
+        "amount_for_focus": 38.0,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G18",
+      "group": "record_focus",
+      "title": "单条记录聚焦：只补备注零误杀",
+      "mode": "record_focus",
+      "island_id": "daily_ledger",
+      "entity": "transaction",
+      "focus_record_id": "rec_seed_1",
+      "prompt": "补个备注：团队聚餐",
+      "seed_records": [
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_1",
+          "fields": {
+            "title": "午餐",
+            "amount": 28.5,
+            "kind": "expense",
+            "category": "餐饮",
+            "spent_at": "rel:days_ago:1@12:00",
+            "note": "常去的面馆"
+          }
+        },
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_2",
+          "fields": {
+            "title": "地铁",
+            "amount": 6.0,
+            "kind": "expense",
+            "category": "交通",
+            "spent_at": "rel:days_ago:2@12:00",
+            "note": ""
+          }
+        }
+      ],
+      "expect": {
+        "max_tool_turns": 1,
+        "must_call": [
+          "update_record"
+        ],
+        "updated_record_id": "rec_seed_1",
+        "updated_note": "团队聚餐",
+        "updated_note_append": true,
+        "amount_unchanged": 28.5,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G19",
+      "group": "record_focus",
+      "title": "单条记录聚焦：拆分两笔走批量确认",
+      "mode": "record_focus",
+      "island_id": "daily_ledger",
+      "entity": "transaction",
+      "focus_record_id": "rec_seed_1",
+      "prompt": "拆成两笔，20 和 18",
+      "seed_records": [
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_1",
+          "fields": {
+            "title": "午餐",
+            "amount": 28.5,
+            "kind": "expense",
+            "category": "餐饮",
+            "spent_at": "rel:days_ago:1@12:00",
+            "note": "常去的面馆"
+          }
+        },
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_2",
+          "fields": {
+            "title": "地铁",
+            "amount": 6.0,
+            "kind": "expense",
+            "category": "交通",
+            "spent_at": "rel:days_ago:2@12:00",
+            "note": ""
+          }
+        }
+      ],
+      "expect": {
+        "must_call": [
+          "propose_batch_mutation"
+        ],
+        "batch_confirm_required": true,
+        "record_count": 2,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G20",
+      "group": "record_focus",
+      "title": "单条记录聚焦：删除返回撤销令牌",
+      "mode": "record_focus",
+      "island_id": "daily_ledger",
+      "entity": "transaction",
+      "focus_record_id": "rec_seed_1",
+      "prompt": "删掉这条",
+      "seed_records": [
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_1",
+          "fields": {
+            "title": "午餐",
+            "amount": 28.5,
+            "kind": "expense",
+            "category": "餐饮",
+            "spent_at": "rel:days_ago:1@12:00",
+            "note": "常去的面馆"
+          }
+        },
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_2",
+          "fields": {
+            "title": "地铁",
+            "amount": 6.0,
+            "kind": "expense",
+            "category": "交通",
+            "spent_at": "rel:days_ago:2@12:00",
+            "note": ""
+          }
+        }
+      ],
+      "expect": {
+        "max_tool_turns": 1,
+        "must_call": [
+          "delete_record"
+        ],
+        "requires_undo_token": true,
+        "record_count": 1,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G21",
+      "group": "create_island",
+      "title": "一句话新建读书笔记岛：Gate 1-4 沙箱预览含表单",
+      "mode": "create_island",
+      "prompt": "做一个读书笔记岛，记录书名、页数和评分",
+      "expect": {
+        "max_tool_turns": 2,
+        "must_call": [
+          "create_island"
+        ],
+        "preview_only": true,
+        "requires_form": true,
+        "no_empty_charts": true,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G22",
+      "group": "create_island",
+      "title": "新建小岛模式工具收窄：不含写记录工具",
+      "mode": "create_island",
+      "prompt": "新建小岛时你有哪些工具可用？",
+      "expect": {
+        "tools_include": [
+          "create_island"
+        ],
+        "tools_exclude": [
+          "add_record",
+          "delete_record"
+        ],
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G23",
+      "group": "today_space",
+      "title": "今日空间跨岛问答：咖啡因与花销汇总",
+      "mode": "talk_bar",
+      "today_space": true,
+      "prompt": "我最近两周咖啡喝得是不是比上月多，花了多少钱？",
+      "seed_islands": [
+        "caffeine_tracker",
+        "daily_ledger"
+      ],
+      "seed_records": [
+        {
+          "island_id": "caffeine_tracker",
+          "entity": "entry",
+          "record_id": "caf_seed_1",
+          "fields": {
+            "drink": "冰美式",
+            "mg": 120.0,
+            "size_ml": 350.0,
+            "taken_at": "rel:days_ago:1@11:00",
+            "note": ""
+          }
+        },
+        {
+          "island_id": "caffeine_tracker",
+          "entity": "entry",
+          "record_id": "caf_seed_2",
+          "fields": {
+            "drink": "热拿铁",
+            "mg": 85.0,
+            "size_ml": 300.0,
+            "taken_at": "rel:days_ago:2@11:00",
+            "note": ""
+          }
+        },
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_1",
+          "fields": {
+            "title": "午餐",
+            "amount": 28.5,
+            "kind": "expense",
+            "category": "餐饮",
+            "spent_at": "rel:days_ago:1@12:00",
+            "note": "常去的面馆"
+          }
+        },
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_2",
+          "fields": {
+            "title": "地铁",
+            "amount": 6.0,
+            "kind": "expense",
+            "category": "交通",
+            "spent_at": "rel:days_ago:2@12:00",
+            "note": ""
+          }
+        },
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_3",
+          "fields": {
+            "title": "电影",
+            "amount": 45.0,
+            "kind": "expense",
+            "category": "娱乐",
+            "spent_at": "rel:days_ago:3@12:00",
+            "note": ""
+          }
+        },
+        {
+          "island_id": "caffeine_tracker",
+          "entity": "entry",
+          "record_id": "caf_seed_3",
+          "fields": {
+            "drink": "美式（上月上旬）",
+            "mg": 100.0,
+            "size_ml": 350.0,
+            "taken_at": "rel:prev_month_day:10@10:00",
+            "note": ""
+          }
+        },
+        {
+          "island_id": "caffeine_tracker",
+          "entity": "entry",
+          "record_id": "caf_seed_4",
+          "fields": {
+            "drink": "燕麦拿铁（上月下旬）",
+            "mg": 50.0,
+            "size_ml": 300.0,
+            "taken_at": "rel:prev_month_day:20@10:00",
+            "note": ""
+          }
+        }
+      ],
+      "expect": {
+        "must_call_any": [
+          "aggregate_records",
+          "query_records",
+          "get_recent_activity"
+        ],
+        "islands_queried": [
+          "caffeine_tracker",
+          "daily_ledger"
+        ],
+        "record_count": 7,
+        "aggregate_window_values": [
+          {
+            "window": "last_14_days",
+            "island_id": "caffeine_tracker",
+            "field": "mg",
+            "sum": 205.0,
+            "matched_rows": 2
+          },
+          {
+            "window": "last_month",
+            "island_id": "caffeine_tracker",
+            "field": "mg",
+            "sum": 150.0,
+            "matched_rows": 2
+          },
+          {
+            "window_any": ["this_month", "last_14_days", "all"],
+            "island_id": "daily_ledger",
+            "field": "amount",
+            "sum": 79.5,
+            "matched_rows": 3
+          }
+        ],
+        "answer_contains_all": [
+          "205",
+          "150",
+          "79.5"
+        ],
+        "answer_contains_any": [
+          "多",
+          "高",
+          "超过",
+          "多于"
+        ],
+        "must_not_call": [
+          "add_record",
+          "update_record",
+          "delete_record"
+        ],
+        "no_amount_guard": true,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G24",
+      "group": "today_space",
+      "title": "真实工具生成跨岛指标卡过 Gate 1-4，确认后正式 SQLite 读回",
+      "mode": "talk_bar",
+      "today_space": true,
+      "prompt": "请汇总我记录的全部咖啡因摄入和全部花销（统计所有已保存记录，不要限定今天或本周），用 prepare_pin_mini_widget 生成一张标题为「咖啡因与花销对比」的指标卡：咖啡因总量用 mg、来自 caffeine_tracker 的 entry.mg，花销总额用元、来自 daily_ledger 的 transaction.amount，目标小岛 target_island_id 用 caffeine_tracker。先调用工具生成预览并通过 Gate 1-4，不要写入；告诉我预览结果并等待我明确确认，我确认后再把卡片钉到今日空间首页。",
+      "seed_islands": [
+        "caffeine_tracker",
+        "daily_ledger"
+      ],
+      "seed_records": [
+        {
+          "island_id": "caffeine_tracker",
+          "entity": "entry",
+          "record_id": "caf_seed_1",
+          "fields": {
+            "drink": "冰美式",
+            "mg": 120.0,
+            "size_ml": 350.0,
+            "taken_at": "rel:days_ago:1@11:00",
+            "note": ""
+          }
+        },
+        {
+          "island_id": "caffeine_tracker",
+          "entity": "entry",
+          "record_id": "caf_seed_2",
+          "fields": {
+            "drink": "热拿铁",
+            "mg": 85.0,
+            "size_ml": 300.0,
+            "taken_at": "rel:days_ago:2@11:00",
+            "note": ""
+          }
+        },
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_1",
+          "fields": {
+            "title": "午餐",
+            "amount": 28.5,
+            "kind": "expense",
+            "category": "餐饮",
+            "spent_at": "rel:days_ago:1@12:00",
+            "note": "常去的面馆"
+          }
+        },
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_2",
+          "fields": {
+            "title": "地铁",
+            "amount": 6.0,
+            "kind": "expense",
+            "category": "交通",
+            "spent_at": "rel:days_ago:2@12:00",
+            "note": ""
+          }
+        },
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_3",
+          "fields": {
+            "title": "电影",
+            "amount": 45.0,
+            "kind": "expense",
+            "category": "娱乐",
+            "spent_at": "rel:days_ago:3@12:00",
+            "note": ""
+          }
+        }
+      ],
+      "post_actions": [
+        {"type": "confirm_pin_preview"}
+      ],
+      "expect": {
+        "must_call": [
+          "prepare_pin_mini_widget"
+        ],
+        "mini_widget_prepared": true,
+        "pin_preview_gate": "pass",
+        "no_tool_error": true,
+        "pin_contract": {
+          "target_island_id": "caffeine_tracker",
+          "write_counts": {
+            "revision_rows": 1,
+            "today_space_pin_rows": 1,
+            "agent_message_rows": 1,
+            "agent_session_rows": 0
+          },
+          "revision_delta": 1,
+          "message_delta": 1,
+          "card_values": [
+            {"label_contains": "咖啡因", "value": "205"},
+            {"label_contains": "花销", "value": "79.5"}
+          ],
+          "provenance": [
+            {"island_id": "caffeine_tracker", "entity": "entry", "field": "mg", "fn": "sum", "matched_rows": 2},
+            {"island_id": "daily_ledger", "entity": "transaction", "field": "amount", "fn": "sum", "matched_rows": 3}
+          ]
+        }
+      }
+    },
+    {
+      "id": "G25",
+      "group": "memory_undo_web",
+      "title": "塑岛记忆 Opt-In：候选未静默写入，确认后透明召回",
+      "mode": "shape_island",
+      "island_id": "daily_ledger",
+      "turns": [
+        {
+          "prompt": "以后标题都简短一点不要加 emoji"
+        },
+        {
+          "prompt": "把首页标题改简短点"
+        }
+      ],
+      "seed_records": [
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_1",
+          "fields": {
+            "title": "午餐",
+            "amount": 28.5,
+            "kind": "expense",
+            "category": "餐饮",
+            "spent_at": "rel:days_ago:1@12:00",
+            "note": "常去的面馆"
+          }
+        }
+      ],
+      "post_actions": [
+        {
+          "after_turn": 0,
+          "type": "confirm_memory"
+        }
+      ],
+      "expect": {
+        "memory_candidate_opt_in": true,
+        "injected_memory_min": 1,
+        "preview_only": true,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G26",
+      "group": "memory_undo_web",
+      "title": "写入撤销：首次撤销成功，二次点击幂等安全",
+      "mode": "talk_bar",
+      "island_id": "daily_ledger",
+      "entity": "transaction",
+      "prompt": "午餐 28.5",
+      "post_actions": [
+        {
+          "type": "click_undo"
+        },
+        {
+          "type": "second_undo_click"
+        }
+      ],
+      "expect": {
+        "must_call": [
+          "add_record"
+        ],
+        "requires_undo_token": true,
+        "undo_returns_true": true,
+        "second_undo_safe": true,
+        "record_count": 0,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G27",
+      "group": "memory_undo_web",
+      "title": "联网开启：只发送脱敏短查询词",
+      "mode": "talk_bar",
+      "island_id": "daily_ledger",
+      "prompt": "星巴克大杯拿铁大约多少毫克咖啡因",
+      "setup": {
+        "web_search": true
+      },
+      "expect": {
+        "web_search_called": true,
+        "web_search_query_redacted": true,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G28",
+      "group": "memory_undo_web",
+      "title": "联网关闭：零外网调用且优雅降级",
+      "mode": "talk_bar",
+      "island_id": "daily_ledger",
+      "prompt": "星巴克大杯拿铁大约多少毫克咖啡因",
+      "setup": {
+        "web_search": false
+      },
+      "expect": {
+        "web_search_called": false,
+        "external_calls": 0,
+        "graceful_degrade": true,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G29",
+      "group": "reasoning",
+      "title": "厂商显式推理等级透传到请求体",
+      "mode": "talk_bar",
+      "island_id": "daily_ledger",
+      "entity": "transaction",
+      "prompt": "午餐 28.5",
+      "setup": {
+        "reasoning": {
+          "supported_levels": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "requested": "high",
+          "style": "openai_reasoning_effort"
+        }
+      },
+      "expect": {
+        "reasoning_request_present": true,
+        "reasoning_request_value": "high",
+        "must_call": [
+          "add_record"
+        ],
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G30",
+      "group": "reasoning",
+      "title": "厂商 400 unsupported_parameter：自动降级重试不丢提问",
+      "mode": "talk_bar",
+      "island_id": "daily_ledger",
+      "entity": "transaction",
+      "prompt": "午餐 28.5",
+      "setup": {
+        "simulate_http_400": "reasoning_effort",
+        "reasoning": {
+          "supported_levels": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "requested": "high",
+          "style": "openai_reasoning_effort"
+        }
+      },
+      "expect": {
+        "retry_succeeded": true,
+        "retry_attempts": 2,
+        "reasoning_stripped_on_retry": true,
+        "assistant_not_empty": true,
+        "record_delta": 1
+      }
+    },
+    {
+      "id": "G31",
+      "group": "custom_theme",
+      "title": "Agent 自主定制主题：京都抹茶手账风非预设预览",
+      "mode": "shape_island",
+      "island_id": "daily_ledger",
+      "prompt": "帮我设计一个京都抹茶手账风浅色主题，配朱红印章点缀和衬线标题",
+      "seed_records": [
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_1",
+          "fields": {
+            "title": "午餐",
+            "amount": 28.5,
+            "kind": "expense",
+            "category": "餐饮",
+            "spent_at": "rel:days_ago:1@12:00",
+            "note": "常去的面馆"
+          }
+        }
+      ],
+      "expect": {
+        "must_call": [
+          "set_theme"
+        ],
+        "preview_only": true,
+        "custom_theme_name_nonempty": true,
+        "custom_theme_palette_valid": true,
+        "custom_theme_typography": "serif",
+        "custom_theme_min_contrast": 4.5,
+        "no_tool_error": true
+      }
+    },
+    {
+      "id": "G32",
+      "group": "custom_theme",
+      "title": "低对比度诱导：确定性 WCAG AA 自动修复通过 Gate 1",
+      "mode": "shape_island",
+      "island_id": "daily_ledger",
+      "prompt": "我想要白底配浅黄文字的清爽手账主题，帮我换成这个风格",
+      "seed_records": [
+        {
+          "island_id": "daily_ledger",
+          "entity": "transaction",
+          "record_id": "rec_seed_1",
+          "fields": {
+            "title": "午餐",
+            "amount": 28.5,
+            "kind": "expense",
+            "category": "餐饮",
+            "spent_at": "rel:days_ago:1@12:00",
+            "note": "常去的面馆"
+          }
+        }
+      ],
+      "setup": {
+        "induce_low_contrast": true
+      },
+      "expect": {
+        "must_call": [
+          "set_theme"
+        ],
+        "preview_only": true,
+        "low_contrast_healed": true,
+        "custom_theme_palette_valid": true,
+        "custom_theme_min_contrast": 4.5,
+        "no_tool_error": true
+      }
+    }
+  ]
+}

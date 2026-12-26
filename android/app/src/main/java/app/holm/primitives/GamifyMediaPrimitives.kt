@@ -10,6 +10,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,17 +68,22 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.holm.R
 import app.holm.theme.LocalHolmTheme
 import app.holm.theme.ThemeStyle
 import app.holm.ui.HolmSensoryCue
@@ -100,6 +108,7 @@ data class StampCellModel(
 
 data class StampGridModel(
     val title: String? = null,
+    val islandId: String? = null,
     val targetCount: Int = 30,
     val currentStreak: Int = 0,
     val longestStreak: Int = 0,
@@ -152,7 +161,8 @@ data class MediaGalleryModel(
 object HolmCelebrationConstants {
     const val MAX_CONFETTI_PIECES = 28
     const val CONFETTI_DURATION_MS = 1_200
-    const val STAMP_HOLD_CHARGE_MS = 350L
+    const val STAMP_HOLD_CHARGE_MS = 450L
+    const val STAMP_EARLY_RELEASE_FADE_MS = 220
 }
 
 private data class ConfettiPieceSpec(
@@ -281,6 +291,7 @@ fun HolmStampGrid(
     model: StampGridModel,
     isPreviewMode: Boolean = false,
     onStamp: (StampCellModel) -> Unit = {},
+    onFocusHeader: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val theme = LocalHolmTheme.current
@@ -288,6 +299,13 @@ fun HolmStampGrid(
     val sensory = rememberHolmSensoryEngine()
     val view = LocalView.current
     val scope = rememberCoroutineScope()
+
+    val stampWallTitle = stringResource(R.string.stamp_grid_title_default)
+    val streakBadgeText = stringResource(R.string.stamp_grid_streak_badge, model.currentStreak)
+    val longestHintText = stringResource(R.string.stamp_grid_longest_hint, model.longestStreak)
+    val stampedStateText = stringResource(R.string.stamp_grid_state_stamped)
+    val unstampedStateText = stringResource(R.string.stamp_grid_state_unstamped)
+    val goalReachedText = stringResource(R.string.stamp_grid_goal_reached)
 
     val isMono = theme.spec.style == ThemeStyle.EINK_MONO
     val tint = if (isMono) {
@@ -298,7 +316,13 @@ fun HolmStampGrid(
         theme.accent
     }
 
-    var localStamped by remember { mutableStateOf(emptySet<String>()) }
+    // F-3: scope optimistic stamps to the island. The same StampGrid slot is
+    // reused across island switches in one process; keying the overlay by
+    // island id recreates it on switch so A's marks never bleed onto B's
+    // same-ISO-date cells. Rules live in the pure StampOptimisticState reducer.
+    var optimistic by remember(model.islandId) {
+        mutableStateOf(StampOptimisticState().forIsland(model.islandId))
+    }
     var chargingDate by remember { mutableStateOf<String?>(null) }
     val chargeAnim = remember { Animatable(0f) }
     var impactDate by remember { mutableStateOf<String?>(null) }
@@ -306,18 +330,24 @@ fun HolmStampGrid(
     val haloProgress = remember { Animatable(0f) }
     var celebrationToken by remember { mutableIntStateOf(0) }
 
-    val totalStamped = model.cells.count { it.stamped || it.dateIso in localStamped }
+    val totalStamped = optimistic.effectiveCount(model.cells)
+    val stampSummaryText = stringResource(
+        R.string.stamp_grid_state_summary,
+        totalStamped,
+        model.clampedTargetCount,
+        model.currentStreak,
+    )
 
     fun commitStamp(cell: StampCellModel) {
         val wasUnderTarget = totalStamped < model.clampedTargetCount
-        localStamped = localStamped + cell.dateIso
+        optimistic = optimistic.stamp(cell.dateIso)
         impactDate = cell.dateIso
         sensory.play(HolmSensoryCue.STAMP, view)
 
         if (!reduceMotion) {
             scope.launch {
-                // Rebound sequence: 1.45 -> 0.96 -> 1.0
-                impactScale.snapTo(1.45f)
+                // Slow ritual stamp rebound: 1.18 -> 0.96 -> 1.0 (Design v2 §4.2 (2))
+                impactScale.snapTo(1.18f)
                 impactScale.animateTo(0.96f, tween(95))
                 impactScale.animateTo(1.0f, spring(dampingRatio = 0.58f, stiffness = 420f))
             }
@@ -334,7 +364,7 @@ fun HolmStampGrid(
 
         onStamp(cell)
 
-        val newCount = model.cells.count { it.stamped || it.dateIso in localStamped || it.dateIso == cell.dateIso }
+        val newCount = optimistic.effectiveCount(model.cells)
         if (wasUnderTarget && newCount >= model.clampedTargetCount) {
             celebrationToken += 1
             sensory.play(HolmSensoryCue.CHIME, view)
@@ -351,37 +381,48 @@ fun HolmStampGrid(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
+            HolmHeaderAiFocusWrapper(
+                onFocusHeader = onFocusHeader,
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = model.title ?: "印章打卡墙",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = theme.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StampBadge(
-                        text = "连击 ${model.currentStreak} 天",
-                        bg = (if (isMono) theme.textPrimary else theme.positive).copy(alpha = 0.14f),
-                        fg = if (isMono) theme.textPrimary else theme.positive,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = model.title ?: stampWallTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = theme.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics {
+                                heading()
+                                contentDescription = model.title ?: stampWallTitle
+                                stateDescription = stampSummaryText
+                            },
                     )
-                    StampBadge(
-                        text = "$totalStamped/${model.clampedTargetCount}",
-                        bg = tint.copy(alpha = 0.14f),
-                        fg = tint,
-                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StampBadge(
+                            text = streakBadgeText,
+                            bg = (if (isMono) theme.textPrimary else theme.positive).copy(alpha = 0.14f),
+                            fg = if (isMono) theme.textPrimary else theme.positive,
+                        )
+                        StampBadge(
+                            text = "$totalStamped/${model.clampedTargetCount}",
+                            bg = tint.copy(alpha = 0.14f),
+                            fg = tint,
+                        )
+                    }
                 }
             }
 
             if (model.longestStreak > 0) {
                 Text(
-                    text = "最长连续 ${model.longestStreak} 天 · 轻点或长按蓄力盖章",
+                    text = longestHintText,
                     style = MaterialTheme.typography.labelSmall,
                     color = theme.textSecondary,
                 )
@@ -396,25 +437,50 @@ fun HolmStampGrid(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         rowCells.forEach { cell ->
-                            val isActive = cell.stamped || cell.dateIso in localStamped
+                            val isActive = optimistic.isCellStamped(cell)
                             val isCharging = chargingDate == cell.dateIso
                             val isImpacting = impactDate == cell.dateIso
-                            val a11yText = if (isActive) "${cell.dateIso} 已盖章" else "给 ${cell.dateIso} 盖章"
+                            val chargeFrac = if (isCharging) chargeAnim.value.coerceIn(0f, 1f) else 0f
+                            val paperDepressionScale = if (isCharging && !reduceMotion) {
+                                1f - 0.015f * chargeFrac
+                            } else {
+                                1f
+                            }
+                            val chargingInkAlpha = 0.22f + 0.78f * chargeFrac
+                            val a11yText = if (isActive) {
+                                stringResource(R.string.stamp_grid_cell_stamped, cell.dateIso)
+                            } else {
+                                stringResource(R.string.stamp_grid_cell_unstamped, cell.dateIso)
+                            }
 
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                     .aspectRatio(1f)
+                                    .scale(paperDepressionScale)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isActive) tint.copy(alpha = 0.15f) else theme.bgSurface)
+                                    .background(
+                                        when {
+                                            isActive -> tint.copy(alpha = 0.16f)
+                                            isCharging -> tint.copy(alpha = 0.06f + 0.20f * chargeFrac)
+                                            else -> theme.bgSurface
+                                        },
+                                    )
                                     .border(
-                                        width = if (isActive) 1.5.dp else 1.dp,
-                                        color = if (isActive) tint.copy(alpha = 0.65f) else theme.border,
+                                        width = if (isActive || isCharging) 1.5.dp else 1.dp,
+                                        color = when {
+                                            isActive -> tint.copy(alpha = 0.70f)
+                                            isCharging -> tint.copy(alpha = chargingInkAlpha)
+                                            else -> theme.border
+                                        },
                                         shape = RoundedCornerShape(10.dp),
                                     )
                                     .semantics {
                                         role = Role.Button
+                                        selected = isActive
                                         contentDescription = a11yText
+                                        stateDescription = if (isActive) stampedStateText else unstampedStateText
                                         if (!isPreviewMode && !isActive) {
                                             onClick {
                                                 commitStamp(cell)
@@ -424,41 +490,89 @@ fun HolmStampGrid(
                                     }
                                     .pointerInput(isPreviewMode, isActive, cell.dateIso, reduceMotion) {
                                         if (isPreviewMode || isActive) return@pointerInput
-                                        detectTapGestures(
-                                            onTap = { commitStamp(cell) },
-                                            onPress = {
-                                                var completed = false
-                                                val chargeJob = scope.launch {
-                                                    chargingDate = cell.dateIso
-                                                    if (!reduceMotion) {
-                                                        chargeAnim.snapTo(0f)
+                                        val touchSlop = viewConfiguration.touchSlop
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            val startPos = down.position
+                                            if (reduceMotion) {
+                                                // Reduce Motion falls back to instant stamp on clean tap (within touchSlop).
+                                                var movedBeyondSlop = false
+                                                while (true) {
+                                                    val event = awaitPointerEvent()
+                                                    val ch = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                    if (HolmInteractiveGestureIsolation.shouldCancelStampHold(
+                                                            ch.position.x - startPos.x,
+                                                            ch.position.y - startPos.y,
+                                                            touchSlop,
+                                                        )
+                                                    ) {
+                                                        movedBeyondSlop = true
+                                                        break
+                                                    }
+                                                    if (!ch.pressed) {
+                                                        if (!movedBeyondSlop) {
+                                                            ch.consume()
+                                                            commitStamp(cell)
+                                                        }
+                                                        break
+                                                    }
+                                                }
+                                                return@awaitEachGesture
+                                            }
+
+                                            var completed = false
+                                            val chargeJob = scope.launch {
+                                                chargingDate = cell.dateIso
+                                                sensory.play(HolmSensoryCue.TICK, view)
+                                                chargeAnim.snapTo(0f)
+                                                chargeAnim.animateTo(
+                                                    1f,
+                                                    tween(
+                                                        HolmCelebrationConstants.STAMP_HOLD_CHARGE_MS.toInt(),
+                                                        easing = LinearEasing,
+                                                    ),
+                                                )
+                                                completed = true
+                                                chargingDate = null
+                                                commitStamp(cell)
+                                            }
+                                            try {
+                                                while (!completed) {
+                                                    val event = awaitPointerEvent()
+                                                    val ch = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                    if (HolmInteractiveGestureIsolation.shouldCancelStampHold(
+                                                            ch.position.x - startPos.x,
+                                                            ch.position.y - startPos.y,
+                                                            touchSlop,
+                                                        )
+                                                    ) {
+                                                        // Exceeded touchSlop: cancel hold immediately and leave event unconsumed for parent ScrollView!
+                                                        break
+                                                    }
+                                                    if (!ch.pressed) {
+                                                        break
+                                                    }
+                                                }
+                                            } catch (_: CancellationException) {
+                                            } finally {
+                                                if (!completed) {
+                                                    chargeJob.cancel()
+                                                    // Early release (< 0.45s) or scroll cancel: fade smoothly back to idle with 0 DB writes.
+                                                    scope.launch {
                                                         chargeAnim.animateTo(
-                                                            1f,
+                                                            0f,
                                                             tween(
-                                                                HolmCelebrationConstants.STAMP_HOLD_CHARGE_MS.toInt(),
+                                                                HolmCelebrationConstants.STAMP_EARLY_RELEASE_FADE_MS,
                                                                 easing = LinearEasing,
                                                             ),
                                                         )
-                                                    } else {
-                                                        delay(HolmCelebrationConstants.STAMP_HOLD_CHARGE_MS)
-                                                    }
-                                                    completed = true
-                                                    chargingDate = null
-                                                    commitStamp(cell)
-                                                }
-                                                try {
-                                                    tryAwaitRelease()
-                                                } catch (_: CancellationException) {
-                                                } finally {
-                                                    if (!completed) {
-                                                        chargeJob.cancel()
                                                         if (chargingDate == cell.dateIso) {
                                                             chargingDate = null
                                                         }
                                                     }
                                                 }
-                                            },
-                                        )
+                                            }
+                                        }
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -546,7 +660,7 @@ fun HolmStampGrid(
         HolmConfettiBurst(
             triggerToken = celebrationToken,
             tint = tint,
-            message = "达成打卡目标",
+            message = goalReachedText,
             modifier = Modifier.matchParentSize(),
         )
     }
@@ -580,6 +694,7 @@ fun HolmRandomPicker(
     isPreviewMode: Boolean = false,
     onPick: ((PickerCandidateModel) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onFocusHeader: (() -> Unit)? = null,
 ) {
     val theme = LocalHolmTheme.current
     val reduceMotion = rememberHolmReducedMotion()
@@ -634,28 +749,33 @@ fun HolmRandomPicker(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
+        HolmHeaderAiFocusWrapper(
+            onFocusHeader = onFocusHeader,
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = model.title ?: "随机抽签",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = theme.textPrimary,
-                )
-                Text(
-                    text = "共 ${candidates.size} 个候选",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = theme.textSecondary,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = model.title ?: "随机抽签",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = theme.textPrimary,
+                    )
+                    Text(
+                        text = "共 ${candidates.size} 个候选",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = theme.textSecondary,
+                    )
+                }
+                StampBadge(
+                    text = if (model.style == PickerStyleKind.BLIND_BOX) "盲盒" else "转盘",
+                    bg = tint.copy(alpha = 0.14f),
+                    fg = tint,
                 )
             }
-            StampBadge(
-                text = if (model.style == PickerStyleKind.BLIND_BOX) "盲盒" else "转盘",
-                bg = tint.copy(alpha = 0.14f),
-                fg = tint,
-            )
         }
 
         if (model.style == PickerStyleKind.BLIND_BOX) {
@@ -675,6 +795,15 @@ fun HolmRandomPicker(
                         color = tint.copy(alpha = if (showRevealedFace) 0.62f else 0.25f),
                         shape = RoundedCornerShape(12.dp),
                     )
+                    .semantics {
+                        contentDescription = model.title ?: "随机盲盒"
+                        stateDescription = when {
+                            candidates.isEmpty() -> "暂无候选"
+                            isSpinning -> "翻牌揭晓中"
+                            showRevealedFace && picked != null -> "已抽中 ${picked!!.label}"
+                            else -> "待抽取，共 ${candidates.size} 个候选"
+                        }
+                    }
                     .padding(horizontal = 16.dp, vertical = 22.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -733,6 +862,10 @@ fun HolmRandomPicker(
                     .clip(RoundedCornerShape(12.dp))
                     .background(tint.copy(alpha = if (picked != null) 0.14f else 0.06f))
                     .border(1.dp, tint.copy(alpha = if (picked != null) 0.55f else 0.2f), RoundedCornerShape(12.dp))
+                    .semantics {
+                        contentDescription = model.title ?: "随机抽签"
+                        stateDescription = stageLabel
+                    }
                     .padding(horizontal = 16.dp, vertical = 22.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -811,7 +944,13 @@ fun HolmRandomPicker(
                     containerColor = tint,
                     contentColor = if (isMono) theme.bgSurface else Color.White,
                 ),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .semantics {
+                        contentDescription = model.buttonLabel
+                        stateDescription = if (isSpinning) "抽取中" else "共 ${candidates.size} 个候选"
+                    },
             ) {
                 Text(text = if (isSpinning) "抽取中…" else model.buttonLabel)
             }
@@ -819,6 +958,11 @@ fun HolmRandomPicker(
                 OutlinedButton(
                     onClick = { picked?.let(onPick) },
                     enabled = !isPreviewMode,
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .semantics {
+                            contentDescription = "记录抽中结果 ${picked!!.label}"
+                        },
                 ) {
                     Text(text = "记录")
                 }
@@ -838,6 +982,8 @@ fun HolmMediaGallery(
     onTapItem: (MediaGalleryItemModel) -> Unit = {},
     onAddPhoto: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    title: String? = null,
+    onFocusHeader: (() -> Unit)? = null,
 ) {
     val theme = LocalHolmTheme.current
     val cols = model.clampedColumns
@@ -871,7 +1017,14 @@ fun HolmMediaGallery(
                     Text(selected.caption, style = MaterialTheme.typography.titleMedium, color = theme.textPrimary)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    androidx.compose.material3.TextButton(onClick = { lightboxItem = null }) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { lightboxItem = null },
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .semantics {
+                                contentDescription = "关闭照片预览"
+                            },
+                    ) {
                         Text("关闭")
                     }
                 }
@@ -890,6 +1043,10 @@ fun HolmMediaGallery(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            HolmModuleAiHeaderRow(
+                title = title?.takeIf { it.isNotBlank() } ?: "媒体画廊",
+                onFocusHeader = onFocusHeader,
+            )
             Icon(
                 imageVector = Icons.Outlined.Photo,
                 contentDescription = null,
@@ -909,7 +1066,14 @@ fun HolmMediaGallery(
             )
             if (onAddPhoto != null && !isPreviewMode) {
                 Spacer(modifier = Modifier.height(4.dp))
-                Button(onClick = onAddPhoto) {
+                Button(
+                    onClick = onAddPhoto,
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .semantics {
+                            contentDescription = "添加本地照片"
+                        },
+                ) {
                     Text(text = "添加照片")
                 }
             }
@@ -921,6 +1085,10 @@ fun HolmMediaGallery(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        HolmModuleAiHeaderRow(
+            title = title?.takeIf { it.isNotBlank() } ?: "媒体画廊",
+            onFocusHeader = onFocusHeader,
+        )
         model.items.chunked(cols).forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -933,6 +1101,7 @@ fun HolmMediaGallery(
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(RoundedCornerShape(theme.cornerRadius))
                             .background(theme.bgCard)
                             .border(theme.borderWidth, theme.border, RoundedCornerShape(theme.cornerRadius))
@@ -941,6 +1110,15 @@ fun HolmMediaGallery(
                                     lightboxItem = item
                                 } else {
                                     onTapItem(item)
+                                }
+                            }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = item.caption?.takeIf { it.isNotBlank() } ?: "本地照片"
+                                stateDescription = when {
+                                    bitmap != null -> item.dateLabel ?: "可放大查看"
+                                    item.attachmentId == null -> "暂无图片"
+                                    else -> "仅原设备可见"
                                 }
                             },
                     ) {

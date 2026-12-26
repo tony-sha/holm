@@ -242,66 +242,119 @@ pub fn render_compare_slider_html(
     let lbl_before = before_label.unwrap_or(if is_en { "Before" } else { "之前" });
     let lbl_after = after_label.unwrap_or(if is_en { "After" } else { "之后" });
 
-    let (before_id, after_id) = if dual_record_mode {
-        let first = pairs.first().and_then(|p| {
-            p.after_attachment_id
+    let first_pair = pairs.first();
+    let has_text_pair = first_pair.is_some_and(|p| {
+        p.before_attachment_id.is_none()
+            && p.after_attachment_id.is_none()
+            && (p
+                .before_text
                 .as_deref()
-                .or(p.before_attachment_id.as_deref())
-        });
-        let last = pairs.last().and_then(|p| {
-            p.after_attachment_id
-                .as_deref()
-                .or(p.before_attachment_id.as_deref())
-        });
-        (first, if pairs.len() > 1 { last } else { first })
-    } else {
-        let first = pairs.first();
-        (
-            first.and_then(|p| p.before_attachment_id.as_deref()),
-            first.and_then(|p| p.after_attachment_id.as_deref()),
-        )
-    };
+                .is_some_and(|s| !s.trim().is_empty())
+                || p.after_text
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty()))
+    });
 
-    let resolve_img = |maybe_id: Option<&str>, alt: &str, cls: &str| -> String {
-        let maybe_uri = if is_template_mode {
-            None
+    let (before_html, after_html, mode_badge, text_cls) = if has_text_pair {
+        let pair = first_pair.expect("checked has_text_pair");
+        let empty_before = if is_en {
+            "No notes recorded yet"
         } else {
-            inlined_uris
-                .and_then(|map| maybe_id.and_then(|id| map.get(id)))
-                .filter(|uri| is_valid_jpeg_data_uri(uri))
+            "暂未写下当时判断"
         };
-        if let Some(uri) = maybe_uri {
-            format!(
-                "<img class=\"holm-compare-img {cls}\" src=\"{}\" alt=\"{}\" loading=\"lazy\">",
-                escape_html(uri),
-                escape_html(alt),
-            )
+        let empty_after = if is_en {
+            "Waiting for check-in"
         } else {
-            let ph = if is_template_mode {
-                alt
-            } else {
-                missing_photo_label(is_en)
-            };
-            format!(
-                "<div class=\"holm-compare-placeholder {cls}\"><span>{}</span></div>",
-                escape_html(ph),
-            )
-        }
-    };
-
-    let before_html = resolve_img(before_id, lbl_before, "is-before");
-    let after_html = resolve_img(after_id, lbl_after, "is-after");
-
-    let mode_badge = if dual_record_mode {
-        if is_en {
-            "Dual-record"
+            "等待回看写下实际结果"
+        };
+        let b_txt = pair.before_text.as_deref().unwrap_or(empty_before);
+        let a_txt = pair.after_text.as_deref().unwrap_or(empty_after);
+        let pair_title_html = pair
+            .title
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(|t| {
+                format!(
+                    "<div class=\"holm-compare-text-title\">{}</div>",
+                    escape_html(t)
+                )
+            })
+            .unwrap_or_default();
+        let b_html = format!(
+            "<div class=\"holm-compare-text-pane is-before\">{pair_title_html}<p class=\"holm-compare-text-body\">{}</p></div>",
+            escape_html(b_txt)
+        );
+        let a_html = format!(
+            "<div class=\"holm-compare-text-pane is-after\">{pair_title_html}<p class=\"holm-compare-text-body\">{}</p></div>",
+            escape_html(a_txt)
+        );
+        let badge = if is_en {
+            "Then vs Now"
         } else {
-            "双记录对比"
-        }
-    } else if is_en {
-        "Pair compare"
+            "当时 vs 现在"
+        };
+        (b_html, a_html, badge, " is-text-mode")
     } else {
-        "单记录双图"
+        let (before_id, after_id) = if dual_record_mode {
+            let first = pairs.first().and_then(|p| {
+                p.after_attachment_id
+                    .as_deref()
+                    .or(p.before_attachment_id.as_deref())
+            });
+            let last = pairs.last().and_then(|p| {
+                p.after_attachment_id
+                    .as_deref()
+                    .or(p.before_attachment_id.as_deref())
+            });
+            (first, if pairs.len() > 1 { last } else { first })
+        } else {
+            (
+                first_pair.and_then(|p| p.before_attachment_id.as_deref()),
+                first_pair.and_then(|p| p.after_attachment_id.as_deref()),
+            )
+        };
+
+        let resolve_img = |maybe_id: Option<&str>, alt: &str, cls: &str| -> String {
+            let maybe_uri = if is_template_mode {
+                None
+            } else {
+                inlined_uris
+                    .and_then(|map| maybe_id.and_then(|id| map.get(id)))
+                    .filter(|uri| is_valid_jpeg_data_uri(uri))
+            };
+            if let Some(uri) = maybe_uri {
+                format!(
+                    "<img class=\"holm-compare-img {cls}\" src=\"{}\" alt=\"{}\" loading=\"lazy\">",
+                    escape_html(uri),
+                    escape_html(alt),
+                )
+            } else {
+                let ph = if is_template_mode {
+                    alt
+                } else {
+                    missing_photo_label(is_en)
+                };
+                format!(
+                    "<div class=\"holm-compare-placeholder {cls}\"><span>{}</span></div>",
+                    escape_html(ph),
+                )
+            }
+        };
+
+        let b_html = resolve_img(before_id, lbl_before, "is-before");
+        let a_html = resolve_img(after_id, lbl_after, "is-after");
+        let badge = if dual_record_mode {
+            if is_en {
+                "Dual-record"
+            } else {
+                "双记录对比"
+            }
+        } else if is_en {
+            "Pair compare"
+        } else {
+            "单记录双图"
+        };
+        (b_html, a_html, badge, "")
     };
 
     let notice_html = budget_notice
@@ -315,7 +368,7 @@ pub fn render_compare_slider_html(
     };
 
     format!(
-        "<section class=\"holm-section holm-compare-slider{style_cls}\" data-primitive=\"compare_slider\" data-pair-count=\"{count}\" data-dual-mode=\"{dual}\">\
+        "<section class=\"holm-section holm-compare-slider{style_cls}{text_cls}\" data-primitive=\"compare_slider\" data-pair-count=\"{count}\" data-dual-mode=\"{dual}\">\
            <div class=\"holm-media-v5-header\">\
              <h3 class=\"holm-section-title\">{heading}</h3>\
              <span class=\"holm-pill\">{mode_badge}</span>\
@@ -377,6 +430,15 @@ pub const MEDIA_V5_CSS: &str = r#"
 .holm-compare-tag.is-right { right:10px; }
 .holm-compare-range { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:ew-resize; margin:0; }
 .holm-compare-slider.is-eink .holm-compare-placeholder.is-before { background:var(--bg-card); color:var(--text-primary); }
+.holm-compare-slider.is-text-mode .holm-compare-stage { aspect-ratio:auto; min-height:176px; background:var(--bg-card); }
+.holm-compare-text-pane { width:100%; height:100%; padding:40px 18px 18px; box-sizing:border-box; display:flex; flex-direction:column; gap:6px; font-family:var(--font-serif, Georgia, serif); }
+.holm-compare-text-pane.is-before { background:var(--bg-card); color:var(--text-primary); }
+.holm-compare-text-pane.is-after { background:var(--bg-subtle); color:var(--text-primary); }
+.holm-compare-text-title { font-size:13px; font-weight:700; color:var(--text-secondary); }
+.holm-compare-text-body { margin:0; font-size:14px; line-height:1.6; white-space:pre-wrap; }
+.holm-compare-slider.is-text-mode .holm-compare-divider { width:2.5px; background:#B43B2E; box-shadow:none; }
+.holm-compare-slider.is-text-mode .holm-compare-knob { background:#B43B2E; color:#FCF9F2; border-color:#FCF9F2; }
+.holm-compare-slider.is-text-mode .holm-compare-tag { background:rgba(34,29,24,.78); color:#FCF9F2; }
 @media (prefers-reduced-motion: reduce) { .holm-pin-bubble, .holm-compare-layer { transition:none; } }
 "#;
 
@@ -470,6 +532,8 @@ mod tests {
             record_id: "c1".into(),
             before_attachment_id: Some("a".repeat(64)),
             after_attachment_id: Some("b".repeat(64)),
+            before_text: None,
+            after_text: None,
             date_label: Some("2026-06-02".into()),
             title: Some("对比".into()),
         }];
@@ -487,6 +551,32 @@ mod tests {
         );
         assert!(cmp_html.contains("type=\"range\""));
         assert!(cmp_html.contains("is-eink"));
+
+        let text_pairs = vec![ComparePairItem {
+            record_id: "dj1".into(),
+            before_attachment_id: None,
+            after_attachment_id: None,
+            before_text: Some("预计两周理顺 <script>bad</script>".into()),
+            after_text: Some("实际三周平稳落地".into()),
+            date_label: Some("2026-06-15".into()),
+            title: Some("跨团队重构".into()),
+        }];
+        let text_html = render_compare_slider_html(
+            Some("当时 vs 现在"),
+            Some("当时判断"),
+            Some("实际结果"),
+            false,
+            &text_pairs,
+            None,
+            None,
+            ThemeStyle::EditorialPaper,
+            false,
+            false,
+        );
+        assert!(text_html.contains("is-text-mode"));
+        assert!(text_html.contains("预计两周理顺 &lt;script&gt;bad&lt;/script&gt;"));
+        assert!(text_html.contains("实际三周平稳落地"));
+        assert!(!text_html.contains("<script>"));
         assert!(!MEDIA_V5_INLINE_JS.contains("innerHTML"));
         assert!(!MEDIA_V5_INLINE_JS.contains("eval("));
         assert!(!MEDIA_V5_INLINE_JS.contains("fetch("));

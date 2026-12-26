@@ -2,6 +2,7 @@
 """Check static site semantics, SEO metadata, gallery CSP templates, and every local URL."""
 import json
 import pathlib
+import re
 import struct
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -188,7 +189,19 @@ def main():
     release = json.loads((ROOT / "site/release.json").read_text())
     catalog = json.loads((ROOT / "site/gallery/catalog.json").read_text())
     assert set(copies["en"]) == set(copies["zh"]), "Translation keys differ"
-    assert len(catalog["templates"]) >= 6, "Gallery must include at least 6 templates"
+    templates = catalog["templates"]
+    starter_templates = [t for t in templates if t.get("tier") == "starter"]
+    classic_templates = [t for t in templates if t.get("tier") == "classic"]
+    assert len(templates) == 18, f"Expected 18 gallery templates, found {len(templates)}"
+    assert len(starter_templates) == 6, f"Expected 6 starter templates, found {len(starter_templates)}"
+    assert len(classic_templates) == 12, f"Expected 12 classic templates, found {len(classic_templates)}"
+    for gallery_rel in ("gallery/index.html", "zh/gallery/index.html"):
+        gallery_html = (SITE / gallery_rel).read_text()
+        filter_values = re.findall(r'data-filter="([^"]+)"', gallery_html)
+        non_all_filters = [f for f in filter_values if f != "all"]
+        assert len(non_all_filters) == 12 and len(set(non_all_filters)) == 12, (
+            f"Expected 12 unique theme filter buttons in {gallery_rel}, found {non_all_filters}"
+        )
 
     home_hreflangs = {
         "en": SITE_URL,
@@ -247,6 +260,22 @@ def main():
             if parsed.fragment and target in seo_pages:
                 assert parsed.fragment in seo_pages[target].ids, f"Missing anchor: {link}"
             link_count += 1
+
+    banned_site_patterns = [
+        (re.compile(r"旗舰"), "旗舰"),
+        (re.compile(r"\bflagship\b", re.IGNORECASE), "flagship"),
+        (re.compile(r"精选推荐"), "精选推荐"),
+        (re.compile(r"\bfeatured\s+1\.0\b", re.IGNORECASE), "featured 1.0"),
+        (re.compile(r"例行简报"), "例行简报"),
+        (re.compile(r"\broutine\s+briefings?\b", re.IGNORECASE), "routine briefing"),
+        (re.compile(r"模型与渠道"), "模型与渠道"),
+        (re.compile(r"\bmodels\s*&\s*providers\b", re.IGNORECASE), "models & providers"),
+        (re.compile(r"\bmagpie\b", re.IGNORECASE), "magpie"),
+    ]
+    for path in seo_pages:
+        content = path.read_text()
+        for pat, label in banned_site_patterns:
+            assert not pat.search(content), f"Banned marketing/jargon term '{label}' found in {path}"
 
     assert all((SITE / "assets" / name).stat().st_size > 1000 for name in ("local-island.svg", "ghost-preview.svg"))
     print(

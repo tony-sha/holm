@@ -106,6 +106,7 @@ fun HolmHeatmapGrid(
     isEnglish: Boolean = false,
     crossFilterChannel: String? = null,
     onDayTap: ((HeatmapCellModel) -> Unit)? = null,
+    onFocusHeader: (() -> Unit)? = null,
 ) {
     val theme = LocalHolmTheme.current
     val crossFilter = LocalHolmCrossFilter.current
@@ -138,30 +139,35 @@ fun HolmHeatmapGrid(
             .padding(theme.cardPadding),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
+        HolmHeaderAiFocusWrapper(
+            onFocusHeader = onFocusHeader,
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = title?.takeIf { it.isNotBlank() } ?: if (isEnglish) "Activity Heatmap" else "日历热力图",
-                style = MaterialTheme.typography.titleMedium,
-                color = theme.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            SingleChoiceSegmentedButtonRow {
-                HeatmapRange.entries.forEachIndexed { idx, opt ->
-                    SegmentedButton(
-                        selected = selectedRange == opt,
-                        onClick = { selectedRange = opt },
-                        shape = SegmentedButtonDefaults.itemShape(idx, HeatmapRange.entries.size),
-                    ) {
-                        Text(
-                            text = if (isEnglish) opt.labelEn else opt.labelZh,
-                            style = MaterialTheme.typography.labelSmall,
-                        )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = title?.takeIf { it.isNotBlank() } ?: if (isEnglish) "Activity Heatmap" else "日历热力图",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = theme.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                SingleChoiceSegmentedButtonRow {
+                    HeatmapRange.entries.forEachIndexed { idx, opt ->
+                        SegmentedButton(
+                            selected = selectedRange == opt,
+                            onClick = { selectedRange = opt },
+                            shape = SegmentedButtonDefaults.itemShape(idx, HeatmapRange.entries.size),
+                        ) {
+                            Text(
+                                text = if (isEnglish) opt.labelEn else opt.labelZh,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
                     }
                 }
             }
@@ -272,6 +278,7 @@ fun HolmLiveTimer(
     modifier: Modifier = Modifier,
     isEnglish: Boolean = false,
     onComplete: ((elapsedSeconds: Int) -> Unit)? = null,
+    onFocusHeader: (() -> Unit)? = null,
 ) {
     val theme = LocalHolmTheme.current
     val accent = theme.toneColor(tone)
@@ -325,29 +332,34 @@ fun HolmLiveTimer(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
+        HolmHeaderAiFocusWrapper(
+            onFocusHeader = onFocusHeader,
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = title?.takeIf { it.isNotBlank() } ?: if (isEnglish) "Focus Timer" else "专注计时",
-                style = MaterialTheme.typography.titleMedium,
-                color = theme.textPrimary,
-            )
-            Text(
-                text = if (mode == HolmTimerMode.COUNTDOWN) {
-                    if (isEnglish) "Countdown" else "倒计时"
-                } else {
-                    if (isEnglish) "Stopwatch" else "正计时"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = theme.accentFg,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(accent)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = title?.takeIf { it.isNotBlank() } ?: if (isEnglish) "Focus Timer" else "专注计时",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = theme.textPrimary,
+                )
+                Text(
+                    text = if (mode == HolmTimerMode.COUNTDOWN) {
+                        if (isEnglish) "Countdown" else "倒计时"
+                    } else {
+                        if (isEnglish) "Stopwatch" else "正计时"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = theme.accentFg,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(accent)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
         }
 
         Box(
@@ -463,9 +475,11 @@ fun HolmTimeline(
     tone: String? = "neutral",
     modifier: Modifier = Modifier,
     isEnglish: Boolean = false,
+    title: String? = null,
     emptyTitle: String? = null,
     thumbnailLoader: (String) -> androidx.compose.ui.graphics.ImageBitmap? = { null },
     onTap: ((TimelineEntryModel) -> Unit)? = null,
+    onFocusHeader: (() -> Unit)? = null,
 ) {
     val theme = LocalHolmTheme.current
     val accent = theme.toneColor(tone)
@@ -484,6 +498,11 @@ fun HolmTimeline(
             .padding(theme.cardPadding),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        HolmModuleAiHeaderRow(
+            title = title?.takeIf { it.isNotBlank() }
+                ?: if (isEnglish) "Timeline" else "时间轴",
+            onFocusHeader = onFocusHeader,
+        )
         if (entries.isEmpty()) {
             Text(
                 text = emptyTitle ?: if (isEnglish) "No timeline entries yet" else "暂无时间轴记录",

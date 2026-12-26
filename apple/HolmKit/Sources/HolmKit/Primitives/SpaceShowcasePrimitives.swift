@@ -447,6 +447,10 @@ public struct HolmCoverShelfView: View {
     public let tone: SemanticTone
     public let items: [CoverItemModel]
     public let context: RenderContext?
+    /// Item 101: optional module title sourced from `CoverShelfProps.title`.
+    public let title: String?
+    /// Item 101: exact IR node id for the module-header AI entry.
+    public let irNodeId: String?
     public let coverImageProvider: (@Sendable (String) -> Image?)?
     public let onSelectItem: (@MainActor (CoverItemModel) -> Void)?
 
@@ -458,6 +462,8 @@ public struct HolmCoverShelfView: View {
         tone: SemanticTone = .accent,
         items: [CoverItemModel],
         context: RenderContext? = nil,
+        title: String? = nil,
+        irNodeId: String? = nil,
         coverImageProvider: (@Sendable (String) -> Image?)? = nil,
         onSelectItem: (@MainActor (CoverItemModel) -> Void)? = nil
     ) {
@@ -465,6 +471,8 @@ public struct HolmCoverShelfView: View {
         self.tone = tone
         self.items = items
         self.context = context
+        self.title = title
+        self.irNodeId = irNodeId
         self.coverImageProvider = coverImageProvider
         self.onSelectItem = onSelectItem
     }
@@ -472,30 +480,44 @@ public struct HolmCoverShelfView: View {
     public var body: some View {
         let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
         let isEnglish = HolmKitL10n.isEnglish()
+        let headerTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
-        if items.isEmpty {
-            VStack(spacing: DesignTokens.Spacing.sm) {
-                Image(systemName: "books.vertical")
-                    .font(.title2)
-                    .foregroundStyle(theme.textTertiaryColor)
-                Text(isEnglish ? "No covers yet" : "书架还没有封面")
-                    .font(.system(.subheadline, design: theme.bodyFontDesign, weight: .medium))
-                    .foregroundStyle(theme.textSecondaryColor)
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            // Item 101: compact module header above the grid/empty card; never wraps covers.
+            if !headerTitle.isEmpty
+                || HolmAiModuleHeaderGate.showsInlineButton(context)
+                || HolmAiModuleHeaderGate.showsHoverCapsule(context) {
+                HolmAiModuleHeaderBar(
+                    title: headerTitle.isEmpty ? nil : headerTitle,
+                    irNodeId: irNodeId,
+                    context: context
+                )
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 28)
-            .holmThemedCard(theme: theme, radius: theme.radiusMD)
-        } else {
-            #if os(iOS)
-            let colCount = min(SpaceShowcaseMath.clampShelfColumns(columns), 3)
-            #else
-            let colCount = SpaceShowcaseMath.clampShelfColumns(columns)
-            #endif
-            let gridColumns = Array(repeating: GridItem(.flexible(), spacing: DesignTokens.Spacing.md), count: colCount)
 
-            LazyVGrid(columns: gridColumns, spacing: DesignTokens.Spacing.md) {
-                ForEach(items) { item in
-                    coverCard(item: item, theme: theme)
+            if items.isEmpty {
+                VStack(spacing: DesignTokens.Spacing.sm) {
+                    Image(systemName: "books.vertical")
+                        .font(.title2)
+                        .foregroundStyle(theme.textTertiaryColor)
+                    Text(isEnglish ? "No covers yet" : "书架还没有封面")
+                        .font(.system(.subheadline, design: theme.bodyFontDesign, weight: .medium))
+                        .foregroundStyle(theme.textSecondaryColor)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 28)
+                .holmThemedCard(theme: theme, radius: theme.radiusMD)
+            } else {
+                #if os(iOS)
+                let colCount = min(SpaceShowcaseMath.clampShelfColumns(columns), 3)
+                #else
+                let colCount = SpaceShowcaseMath.clampShelfColumns(columns)
+                #endif
+                let gridColumns = Array(repeating: GridItem(.flexible(), spacing: DesignTokens.Spacing.md), count: colCount)
+
+                LazyVGrid(columns: gridColumns, spacing: DesignTokens.Spacing.md) {
+                    ForEach(items) { item in
+                        coverCard(item: item, theme: theme)
+                    }
                 }
             }
         }
@@ -616,6 +638,8 @@ public struct HolmKanbanBoardView: View {
     public let onMove: ActionInvocation
     public let groupField: String?
     public let context: RenderContext?
+    /// Item 101: exact IR node id for the compact board-header AI entry.
+    public let irNodeId: String?
     public let onMoveItem: (@MainActor (_ recordId: String, _ targetGroup: String) -> Void)?
     public let onSelectItem: (@MainActor (KanbanItemModel) -> Void)?
 
@@ -630,6 +654,7 @@ public struct HolmKanbanBoardView: View {
         onMove: ActionInvocation,
         groupField: String? = nil,
         context: RenderContext? = nil,
+        irNodeId: String? = nil,
         onMoveItem: (@MainActor (_ recordId: String, _ targetGroup: String) -> Void)? = nil,
         onSelectItem: (@MainActor (KanbanItemModel) -> Void)? = nil
     ) {
@@ -639,6 +664,7 @@ public struct HolmKanbanBoardView: View {
         self.onMove = onMove
         self.groupField = groupField
         self.context = context
+        self.irNodeId = irNodeId
         self.onMoveItem = onMoveItem
         self.onSelectItem = onSelectItem
     }
@@ -648,33 +674,42 @@ public struct HolmKanbanBoardView: View {
         let grouped = SpaceShowcaseMath.groupKanbanItems(columns: columns, items: items)
         let isEnglish = HolmKitL10n.isEnglish()
 
-        if grouped.isEmpty {
-            VStack(spacing: DesignTokens.Spacing.sm) {
-                Image(systemName: "rectangle.split.3x1")
-                    .font(.title2)
-                    .foregroundStyle(theme.textTertiaryColor)
-                Text(isEnglish ? "No board columns yet" : "看板暂时为空")
-                    .font(.system(.subheadline, design: theme.bodyFontDesign, weight: .medium))
-                    .foregroundStyle(theme.textSecondaryColor)
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            // Item 101: entry-only header row above the horizontal lane scroller. The
+            // ScrollView/lanes are never wrapped by the AI modifier (A7).
+            if HolmAiModuleHeaderGate.showsInlineButton(context)
+                || HolmAiModuleHeaderGate.showsHoverCapsule(context) {
+                HolmAiModuleHeaderBar(title: nil, irNodeId: irNodeId, context: context)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 28)
-            .holmThemedCard(theme: theme, radius: theme.radiusMD)
-        } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: DesignTokens.Spacing.md) {
-                    ForEach(Array(grouped.enumerated()), id: \.element.column.key) { colIndex, entry in
-                        laneView(
-                            column: entry.column,
-                            laneItems: entry.items,
-                            columnIndex: colIndex,
-                            allColumns: grouped.map(\.column),
-                            theme: theme,
-                            isEnglish: isEnglish
-                        )
-                    }
+
+            if grouped.isEmpty {
+                VStack(spacing: DesignTokens.Spacing.sm) {
+                    Image(systemName: "rectangle.split.3x1")
+                        .font(.title2)
+                        .foregroundStyle(theme.textTertiaryColor)
+                    Text(isEnglish ? "No board columns yet" : "看板暂时为空")
+                        .font(.system(.subheadline, design: theme.bodyFontDesign, weight: .medium))
+                        .foregroundStyle(theme.textSecondaryColor)
                 }
-                .padding(.vertical, 2)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 28)
+                .holmThemedCard(theme: theme, radius: theme.radiusMD)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: DesignTokens.Spacing.md) {
+                        ForEach(Array(grouped.enumerated()), id: \.element.column.key) { colIndex, entry in
+                            laneView(
+                                column: entry.column,
+                                laneItems: entry.items,
+                                columnIndex: colIndex,
+                                allColumns: grouped.map(\.column),
+                                theme: theme,
+                                isEnglish: isEnglish
+                            )
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
             }
         }
     }
@@ -874,6 +909,8 @@ public struct HolmQuadrantBoardView: View {
     public let tone: SemanticTone
     public let points: [QuadrantPointModel]
     public let context: RenderContext?
+    /// Item 101: exact IR node id for the module-header AI entry.
+    public let irNodeId: String?
     public let crossFilter: CrossFilterSpec?
     public let onSelectPoint: (@MainActor (QuadrantPointModel) -> Void)?
 
@@ -881,6 +918,7 @@ public struct HolmQuadrantBoardView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.holmCrossFilterStore) private var crossFilterStore
     @State private var inspectedPoint: QuadrantPointModel?
+    @State private var selectedQuadrantIndex: Int?
 
     public init(
         label: String,
@@ -888,6 +926,7 @@ public struct HolmQuadrantBoardView: View {
         tone: SemanticTone = .accent,
         points: [QuadrantPointModel],
         context: RenderContext? = nil,
+        irNodeId: String? = nil,
         crossFilter: CrossFilterSpec? = nil,
         onSelectPoint: (@MainActor (QuadrantPointModel) -> Void)? = nil
     ) {
@@ -896,6 +935,7 @@ public struct HolmQuadrantBoardView: View {
         self.tone = tone
         self.points = points
         self.context = context
+        self.irNodeId = irNodeId
         self.crossFilter = crossFilter
         self.onSelectPoint = onSelectPoint
     }
@@ -913,11 +953,23 @@ public struct HolmQuadrantBoardView: View {
                 Text(label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (isEnglish ? "Quadrant" : "四象限") : label)
                     .font(.system(.subheadline, design: theme.headingFontDesign, weight: .semibold))
                     .foregroundStyle(theme.textPrimaryColor)
+                    .holmAiHeaderLeadingCluster()
                 Spacer()
-                Text(isEnglish ? "\(points.count) pts" : "\(points.count) 个点")
-                    .font(.system(.caption, design: theme.bodyFontDesign).monospacedDigit())
-                    .foregroundStyle(theme.textTertiaryColor)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if let irNodeId, let context {
+                        HolmAiModuleInlineButton(irNodeId: irNodeId, context: context)
+                    }
+                    Text(isEnglish ? "\(points.count) pts" : "\(points.count) 个点")
+                        .font(.system(.caption, design: theme.bodyFontDesign).monospacedDigit())
+                        .foregroundStyle(theme.textTertiaryColor)
+                }
+                .holmAiHeaderTrailingCluster()
             }
+            .holmAiModifiableHeaderOnly(
+                irNodeId: irNodeId,
+                context: context,
+                showsHoverCapsule: HolmAiModuleHeaderGate.showsHoverCapsule(context)
+            )
 
             GeometryReader { geo in
                 let size = geo.size
@@ -986,15 +1038,15 @@ public struct HolmQuadrantBoardView: View {
                     // Four corner quadrant labels: [Q1 top-right, Q2 top-left, Q3 bottom-left, Q4 bottom-right]
                     VStack {
                         HStack {
-                            quadrantCornerLabel(labels[1], theme: theme)
+                            quadrantCornerButton(index: 1, text: labels[1], theme: theme)
                             Spacer()
-                            quadrantCornerLabel(labels[0], theme: theme)
+                            quadrantCornerButton(index: 0, text: labels[0], theme: theme)
                         }
                         Spacer()
                         HStack {
-                            quadrantCornerLabel(labels[2], theme: theme)
+                            quadrantCornerButton(index: 2, text: labels[2], theme: theme)
                             Spacer()
-                            quadrantCornerLabel(labels[3], theme: theme)
+                            quadrantCornerButton(index: 3, text: labels[3], theme: theme)
                         }
                     }
                     .padding(10)
@@ -1005,9 +1057,16 @@ public struct HolmQuadrantBoardView: View {
                             .foregroundStyle(theme.textTertiaryColor)
                             .position(x: midX, y: midY)
                     } else {
+                        let activeFilterVal: String? = {
+                            if case let .source(channel, _)? = crossFilter {
+                                return crossFilterStore?.value(for: channel)
+                            }
+                            return nil
+                        }()
                         ForEach(points) { pt in
                             let xn = SpaceShowcaseMath.clampUnit(pt.xNorm)
                             let yn = SpaceShowcaseMath.clampUnit(pt.yNorm)
+                            let qIdx = (xn >= 0.5 ? (yn >= 0.5 ? 0 : 3) : (yn >= 0.5 ? 1 : 2))
                             let pos = CGPoint(
                                 x: size.width * CGFloat(0.10 + xn * 0.80),
                                 y: size.height * CGFloat(0.14 + (1.0 - yn) * 0.72)
@@ -1018,13 +1077,18 @@ public struct HolmQuadrantBoardView: View {
                             let alignRight = xn > 0.65
                             let alignLeft = xn < 0.35
                             let placeAbove = yn < 0.22
+                            let isPointSelected = inspectedPoint?.id == pt.id || activeFilterVal == pt.label
+                            let isDimmed = (selectedQuadrantIndex != nil && selectedQuadrantIndex != qIdx)
+                                || (activeFilterVal != nil && activeFilterVal != pt.label)
                             Button {
                                 guard !(context?.blocksBusinessInteraction ?? false) else { return }
                                 inspectedPoint = (inspectedPoint?.id == pt.id) ? nil : pt
+                                selectedQuadrantIndex = nil
+                                HolmSensoryEngine.shared.play(.tick)
                                 if case let .source(channel, _)? = crossFilter {
-                                    let qIdx = (xn >= 0.5 ? (yn >= 0.5 ? 0 : 3) : (yn >= 0.5 ? 1 : 2))
-                                    let qLabel = labels.indices.contains(qIdx) ? labels[qIdx] : pt.label
-                                    crossFilterStore?.toggle(channel: channel, value: qLabel)
+                                    crossFilterStore?.toggle(channel: channel, value: pt.label)
+                                } else {
+                                    crossFilterStore?.toggle(channel: "quadrant_selection", value: pt.label)
                                 }
                                 if let onSelectPoint {
                                     onSelectPoint(pt)
@@ -1033,9 +1097,14 @@ public struct HolmQuadrantBoardView: View {
                                 }
                             } label: {
                                 ZStack {
+                                    if isPointSelected {
+                                        Circle()
+                                            .strokeBorder(accent.opacity(0.45), lineWidth: 2)
+                                            .frame(width: 24, height: 24)
+                                    }
                                     Circle()
                                         .fill(theme.isMonochrome ? theme.cardColor : accent)
-                                        .frame(width: 14, height: 14)
+                                        .frame(width: isPointSelected ? 16 : 14, height: isPointSelected ? 16 : 14)
                                         .overlay(
                                             Circle().strokeBorder(
                                                 theme.isMonochrome ? theme.textPrimaryColor : theme.cardColor,
@@ -1043,24 +1112,28 @@ public struct HolmQuadrantBoardView: View {
                                             )
                                         )
                                     Text(shortLabel)
-                                        .font(.system(size: 10, weight: .medium, design: theme.bodyFontDesign))
+                                        .font(.system(size: 10, weight: isPointSelected ? .bold : .medium, design: theme.bodyFontDesign))
                                         .foregroundStyle(theme.textPrimaryColor)
                                         .lineLimit(1)
                                         .fixedSize()
                                         .padding(.horizontal, 5)
                                         .padding(.vertical, 1)
-                                        .background(theme.cardColor.opacity(0.90), in: Capsule())
+                                        .background(theme.cardColor.opacity(0.92), in: Capsule())
                                         .offset(
                                             x: alignRight ? -46 : (alignLeft ? 46 : 0),
                                             y: placeAbove ? -18 : 16
                                         )
                                 }
-                                .frame(width: 18, height: 18)
+                                .opacity(isDimmed ? 0.35 : 1.0)
+                                .frame(width: 36, height: 36)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .position(pos)
                             .accessibilityLabel("\(pt.label), \(String(format: "%.1f, %.1f", pt.rawX, pt.rawY))")
+                            .accessibilityValue(isPointSelected ? (isEnglish ? "Selected" : "已选中") : (isEnglish ? "Not selected" : "未选中"))
+                            .accessibilityHint(isEnglish ? "Double tap to inspect and filter related records" : "轻点查看并联动筛选对应记录")
+                            .accessibilityAddTraits(isPointSelected ? [.isSelected] : [])
                         }
                         if let inspected = inspectedPoint {
                             HStack(spacing: 6) {
@@ -1100,9 +1173,39 @@ public struct HolmQuadrantBoardView: View {
         .holmThemedCard(theme: theme, radius: theme.radiusMD)
     }
 
-    private func quadrantCornerLabel(_ text: String, theme: HolmResolvedTheme) -> some View {
-        Text(text)
-            .font(.system(.caption2, design: theme.bodyFontDesign, weight: .semibold))
-            .foregroundStyle(theme.textSecondaryColor)
+    private func quadrantCornerButton(index: Int, text: String, theme: HolmResolvedTheme) -> some View {
+        let isSelected = selectedQuadrantIndex == index
+        return Button {
+            guard !(context?.blocksBusinessInteraction ?? false) else { return }
+            selectedQuadrantIndex = isSelected ? nil : index
+            inspectedPoint = nil
+            HolmSensoryEngine.shared.play(.tick)
+            if case let .source(channel, _)? = crossFilter {
+                if let firstInQuad = points.first(where: { pt in
+                    let xn = SpaceShowcaseMath.clampUnit(pt.xNorm)
+                    let yn = SpaceShowcaseMath.clampUnit(pt.yNorm)
+                    let qIdx = (xn >= 0.5 ? (yn >= 0.5 ? 0 : 3) : (yn >= 0.5 ? 1 : 2))
+                    return qIdx == index
+                }) {
+                    if isSelected {
+                        crossFilterStore?.clear(channel: channel)
+                    } else {
+                        crossFilterStore?.toggle(channel: channel, value: firstInQuad.label)
+                    }
+                } else {
+                    crossFilterStore?.clear(channel: channel)
+                }
+            }
+        } label: {
+            Text(text)
+                .font(.system(.caption2, design: theme.bodyFontDesign, weight: isSelected ? .bold : .semibold))
+                .foregroundStyle(isSelected ? theme.accentForegroundColor : theme.textSecondaryColor)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(isSelected ? theme.accentColor : Color.clear, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(text)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }

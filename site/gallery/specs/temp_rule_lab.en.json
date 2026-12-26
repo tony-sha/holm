@@ -1,0 +1,487 @@
+{
+  "ir_version": "1.0",
+  "meta": {
+    "island_id": "temp_rule_lab",
+    "name": "Temporary Rule Lab",
+    "description": "Skip forever promises — test one small rule for 14 days, stamp daily friction notes, then choose to keep, tweak, or drop it.",
+    "icon": "flame.fill",
+    "accent": "orange",
+    "capabilities": [
+      "local_storage"
+    ]
+  },
+  "theme": {
+    "style": "swiss_brutal",
+    "accent": "orange",
+    "surface": "flat",
+    "typography": "mono",
+    "density": "compact",
+    "banner": "grid",
+    "progress_style": "bar_sharp",
+    "divider_style": "double_rule",
+    "chart_geometry": "stepped",
+    "elevation_model": "hard_offset"
+  },
+  "reminders": [
+    {
+      "id": "evening_rule_check",
+      "title": "Evening rule check-in",
+      "body": "Spend 10 seconds noting whether today's rule held and where friction showed up.",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 20,
+        "minute": 0
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "rule_check": {
+        "label": "Rule Checks",
+        "fields": {
+          "day_num": {
+            "field_type": "number",
+            "required": true,
+            "min": 1.0,
+            "max": 14.0,
+            "index_slot": "num_1"
+          },
+          "checked_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          },
+          "kept": {
+            "field_type": "bool",
+            "required": true,
+            "default": true
+          },
+          "friction_note": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "verdict": {
+            "field_type": "enum",
+            "required": true,
+            "default": "keep",
+            "enum_values": [
+              "keep",
+              "tweak",
+              "drop"
+            ],
+            "enum_labels": {
+              "keep": "Keep",
+              "tweak": "Tweak",
+              "drop": "Drop"
+            }
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "verdict_view": {
+      "field_type": "text",
+      "default": "keep"
+    }
+  },
+  "queries": {
+    "rule_summary": {
+      "entity": "rule_check",
+      "aggregate": {
+        "total_days": "count()"
+      }
+    },
+    "kept_summary": {
+      "entity": "rule_check",
+      "filter": "kept == true",
+      "aggregate": {
+        "kept_days": "count()"
+      }
+    },
+    "all_checks": {
+      "entity": "rule_check",
+      "order_by": {
+        "expr": "day_num",
+        "direction": "desc"
+      },
+      "limit": 30
+    }
+  },
+  "views": {
+    "home": {
+      "id": "trl_home_page",
+      "type": "page",
+      "title": "Temporary Rule Lab",
+      "subtitle": "No work messages after 3 PM · 14-day trial before deciding",
+      "desktop_layout": "two_column",
+      "archetype": "artifact_card",
+      "toolbar": [
+        {
+          "id": "trl_tb_add",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "Stamp Today",
+          "shortcut": "cmd+n",
+          "action": {
+            "action": "open_create"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "trl_hero_metric",
+          "type": "metric_card",
+          "label": "14-Day Trial Progress",
+          "value": "{{queries.kept_summary.kept_days}} / 14",
+          "subtitle": "{{queries.rule_summary.total_days}} days logged · Tweak anytime",
+          "tone": "accent",
+          "variant": "hero",
+          "target": "14",
+          "node_style": {
+            "surface": "tinted",
+            "emphasis": "hero",
+            "shape": "sharp",
+            "span": "full"
+          }
+        },
+        {
+          "id": "trl_sec_stamps",
+          "type": "section",
+          "title": "14-Day Trial Stamps",
+          "subtitle": "Fill the card, then decide — no failure, only field notes",
+          "node_style": {
+            "surface": "card",
+            "emphasis": "elevated",
+            "shape": "sharp"
+          },
+          "children": [
+            {
+              "id": "trl_stamp_grid",
+              "type": "stamp_grid",
+              "data": "queries.all_checks",
+              "date_field": "checked_at",
+              "title": "Trial Stamp Card",
+              "target_count": 14,
+              "stamp_icon": "checkmark.circle.fill",
+              "tone": "accent",
+              "on_stamp": {
+                "action": "open_create"
+              }
+            }
+          ]
+        },
+        {
+          "id": "trl_sec_feedback",
+          "type": "section",
+          "title": "Friction & Flow Timeline",
+          "subtitle": "Noting the exact moment a rule pinches helps more than willpower",
+          "children": [
+            {
+              "id": "trl_timeline",
+              "type": "timeline",
+              "data": "queries.all_checks",
+              "date_field": "checked_at",
+              "title": "Day {{item.day_num}} · {{item.verdict}}",
+              "subtitle": "{{item.friction_note}}",
+              "badge": "{{item.verdict}}",
+              "tone": "warning",
+              "on_tap": {
+                "action": "open_edit",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              },
+              "empty_state": {
+                "id": "trl_empty",
+                "type": "empty_state",
+                "icon": "flame",
+                "title": "No trial checks yet",
+                "subtitle": "Stamp day 1 and see whether the rule helps or gets in the way",
+                "action_label": "Stamp Day 1",
+                "action": {
+                  "action": "open_create"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "trl_sec_verdict",
+          "type": "section",
+          "title": "Day-14 Verdict",
+          "subtitle": "When the trial ends, pick one: Keep, Tweak, or Drop",
+          "node_style": {
+            "surface": "outlined",
+            "emphasis": "elevated",
+            "shape": "sharp"
+          },
+          "children": [
+            {
+              "id": "trl_verdict_segment",
+              "type": "segmented_control",
+              "state_key": "verdict_view",
+              "label": "Current leaning",
+              "options": [
+                {
+                  "value": "keep",
+                  "label": "Keep"
+                },
+                {
+                  "value": "tweak",
+                  "label": "Tweak"
+                },
+                {
+                  "value": "drop",
+                  "label": "Drop"
+                }
+              ]
+            },
+            {
+              "id": "trl_verdict_caption",
+              "type": "text",
+              "content": "A good rule fits like a tailored coat — after 14 days, alter it or fold it away if it pinches.",
+              "style": "subheadline",
+              "tone": "accent"
+            },
+            {
+              "id": "trl_btn_log",
+              "type": "button",
+              "label": "Log Today's Check",
+              "icon": "plus",
+              "style": "primary",
+              "action": {
+                "action": "open_create"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_check": {
+      "id": "trl_create_page",
+      "type": "page",
+      "title": "New Trial Check",
+      "children": [
+        {
+          "id": "trl_form_create",
+          "type": "form",
+          "entity": "rule_check",
+          "mode": "create",
+          "submit_action": "create_check",
+          "submit_label": "Stamp Day",
+          "children": [
+            {
+              "id": "trl_in_day",
+              "type": "field_input",
+              "field": "day_num",
+              "label": "Day (1-14)",
+              "placeholder": "e.g. 1"
+            },
+            {
+              "id": "trl_in_time",
+              "type": "field_input",
+              "field": "checked_at",
+              "label": "Checked At"
+            },
+            {
+              "id": "trl_in_kept",
+              "type": "field_input",
+              "field": "kept",
+              "label": "Kept Today"
+            },
+            {
+              "id": "trl_in_verdict",
+              "type": "field_input",
+              "field": "verdict",
+              "label": "Trial Leaning"
+            },
+            {
+              "id": "trl_in_note",
+              "type": "field_input",
+              "field": "friction_note",
+              "label": "Friction or Flow Note",
+              "placeholder": "e.g. Peeked at 15:20; muting dock badges helped",
+              "input_style": "multiline"
+            }
+          ]
+        }
+      ]
+    },
+    "edit_check": {
+      "id": "trl_edit_page",
+      "type": "page",
+      "title": "Edit Trial Check",
+      "children": [
+        {
+          "id": "trl_form_edit",
+          "type": "form",
+          "entity": "rule_check",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_check",
+          "submit_label": "Save Changes",
+          "children": [
+            {
+              "id": "trl_ed_day",
+              "type": "field_input",
+              "field": "day_num",
+              "label": "Day (1-14)"
+            },
+            {
+              "id": "trl_ed_time",
+              "type": "field_input",
+              "field": "checked_at",
+              "label": "Checked At"
+            },
+            {
+              "id": "trl_ed_kept",
+              "type": "field_input",
+              "field": "kept",
+              "label": "Kept Today"
+            },
+            {
+              "id": "trl_ed_verdict",
+              "type": "field_input",
+              "field": "verdict",
+              "label": "Trial Leaning"
+            },
+            {
+              "id": "trl_ed_note",
+              "type": "field_input",
+              "field": "friction_note",
+              "label": "Friction or Flow Note",
+              "input_style": "multiline"
+            }
+          ]
+        },
+        {
+          "id": "trl_btn_del",
+          "type": "button",
+          "label": "Delete Check",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_check",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "open_create": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_check",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "open_edit": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_check",
+          "presentation": "sheet",
+          "params": {
+            "record_id": "args.record_id"
+          }
+        }
+      ]
+    },
+    "create_check": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "form.day_num >= 1 && form.day_num <= 14",
+          "field_id": "trl_in_day",
+          "message": "Enter a day number between 1 and 14"
+        },
+        {
+          "op": "insert_record",
+          "entity": "rule_check",
+          "data": {
+            "day_num": "form.day_num",
+            "checked_at": "coalesce(form.checked_at, now())",
+            "kept": "coalesce(form.kept, true)",
+            "verdict": "coalesce(form.verdict, 'keep')",
+            "friction_note": "coalesce(form.friction_note, '')"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "Day stamped",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "update_check": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "form.day_num >= 1 && form.day_num <= 14",
+          "field_id": "trl_ed_day",
+          "message": "Enter a day number between 1 and 14"
+        },
+        {
+          "op": "update_record",
+          "entity": "rule_check",
+          "record_id": "params.record_id",
+          "data": {
+            "day_num": "form.day_num",
+            "checked_at": "form.checked_at",
+            "kept": "coalesce(form.kept, true)",
+            "verdict": "coalesce(form.verdict, 'keep')",
+            "friction_note": "coalesce(form.friction_note, '')"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Check updated",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "delete_check": {
+      "confirm": {
+        "title": "Delete this trial check?",
+        "message": "The stamp card and timeline will refresh right away.",
+        "confirm_label": "Delete",
+        "cancel_label": "Keep",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "rule_check",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "Check deleted",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    }
+  }
+}

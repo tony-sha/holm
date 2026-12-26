@@ -122,36 +122,42 @@ pub fn validate_filmstrip_gate1(
 }
 
 /// Validates `CompareSlider` static constraints in Gate 1.
+#[allow(clippy::too_many_arguments)]
 pub fn validate_compare_slider_gate1(
     path: &str,
     data: Option<&str>,
     media_field: Option<&str>,
     before_media_field: Option<&str>,
     after_media_field: Option<&str>,
+    before_text_field: Option<&str>,
+    after_text_field: Option<&str>,
     errors: &mut Vec<DiagnosticError>,
 ) {
     let has_dual = media_field.is_some_and(|f| !f.trim().is_empty());
-    let has_before = before_media_field.is_some_and(|f| !f.trim().is_empty());
-    let has_after = after_media_field.is_some_and(|f| !f.trim().is_empty());
+    let has_before_media = before_media_field.is_some_and(|f| !f.trim().is_empty());
+    let has_after_media = after_media_field.is_some_and(|f| !f.trim().is_empty());
+    let has_before_text = before_text_field.is_some_and(|f| !f.trim().is_empty());
+    let has_after_text = after_text_field.is_some_and(|f| !f.trim().is_empty());
+    let has_text_pair = has_before_text || has_after_text;
 
-    if !has_dual && !has_before && !has_after {
+    if !has_dual && !has_before_media && !has_after_media && !has_text_pair {
         errors.push(DiagnosticError::sanitized(
             1,
             path.to_string(),
             "missing_compare_media_source",
-            "media_field or before_media_field/after_media_field",
+            "media_field, before_media_field/after_media_field, or before_text_field/after_text_field",
             "none provided",
-            "Provide `media_field` (dual-record mode) or `before_media_field`/`after_media_field` (pair mode)",
+            "Provide `media_field`, `before_media_field`/`after_media_field`, or `before_text_field`/`after_text_field`",
         ));
     }
-    if has_dual && !data.is_some_and(|d| !d.trim().is_empty()) {
+    if (has_dual || has_text_pair) && !data.is_some_and(|d| !d.trim().is_empty()) {
         errors.push(DiagnosticError::sanitized(
             1,
             format!("{path}.data"),
             "missing_compare_data",
-            "non-empty query reference when using media_field",
+            "non-empty query reference when using media_field or text compare fields",
             "empty",
-            "Bind `compare_slider.data` to a query when using dual-record self-pick mode",
+            "Bind `compare_slider.data` to a query when using dual-record or text compare mode",
         ));
     }
 }
@@ -190,6 +196,8 @@ pub fn validate_media_v5_node_gate1(
             media_field,
             before_media_field,
             after_media_field,
+            before_text_field,
+            after_text_field,
             ..
         } => validate_compare_slider_gate1(
             path,
@@ -197,6 +205,8 @@ pub fn validate_media_v5_node_gate1(
             media_field.as_deref(),
             before_media_field.as_deref(),
             after_media_field.as_deref(),
+            before_text_field.as_deref(),
+            after_text_field.as_deref(),
             errors,
         ),
         _ => {}
@@ -274,6 +284,8 @@ pub fn validate_media_v5_node_fields_gate2(
             media_field,
             before_media_field,
             after_media_field,
+            before_text_field,
+            after_text_field,
             ..
         } => {
             if let Some(mf) = media_field.as_deref() {
@@ -284,6 +296,27 @@ pub fn validate_media_v5_node_fields_gate2(
             }
             if let Some(af) = after_media_field.as_deref() {
                 validate_media_field_gate2(path, ir, data, af, errors);
+            }
+            if let Some(qid) = data.strip_prefix("queries.") {
+                if let Some(cols) = query_cols.get(qid) {
+                    for (prop, maybe_field) in [
+                        ("before_text_field", before_text_field.as_deref()),
+                        ("after_text_field", after_text_field.as_deref()),
+                    ] {
+                        if let Some(f) = maybe_field.map(str::trim).filter(|s| !s.is_empty()) {
+                            if !cols.contains(f) {
+                                errors.push(DiagnosticError::sanitized(
+                                    2,
+                                    format!("{path}.{prop}"),
+                                    "unknown_compare_text_field",
+                                    format!("column in query '{qid}'"),
+                                    f.to_string(),
+                                    "Choose an existing text field exposed by the bound query",
+                                ));
+                            }
+                        }
+                    }
+                }
             }
         }
         _ => {}
@@ -321,11 +354,20 @@ mod tests {
         assert_eq!(errs.len(), 3);
 
         errs.clear();
-        validate_compare_slider_gate1("v.home", None, None, None, None, &mut errs);
+        validate_compare_slider_gate1("v.home", None, None, None, None, None, None, &mut errs);
         assert_eq!(errs.len(), 1);
 
         errs.clear();
-        validate_compare_slider_gate1("v.home", None, Some("photo"), None, None, &mut errs);
+        validate_compare_slider_gate1(
+            "v.home",
+            None,
+            Some("photo"),
+            None,
+            None,
+            None,
+            None,
+            &mut errs,
+        );
         assert_eq!(errs.len(), 1);
 
         errs.clear();
@@ -333,6 +375,8 @@ mod tests {
             "v.home",
             Some("queries.photos"),
             Some("photo"),
+            None,
+            None,
             None,
             None,
             &mut errs,
@@ -346,6 +390,21 @@ mod tests {
             None,
             Some("before_photo"),
             Some("after_photo"),
+            None,
+            None,
+            &mut errs,
+        );
+        assert!(errs.is_empty(), "{errs:?}");
+
+        errs.clear();
+        validate_compare_slider_gate1(
+            "v.home",
+            Some("queries.reviewed"),
+            None,
+            None,
+            None,
+            Some("thesis"),
+            Some("actual_outcome"),
             &mut errs,
         );
         assert!(errs.is_empty(), "{errs:?}");

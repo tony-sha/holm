@@ -1,0 +1,972 @@
+{
+  "ir_version": "1.0",
+  "meta": {
+    "island_id": "user_manual",
+    "name": "User Manual of Me",
+    "description": "A gentle personal guide for new collaborators, friends, and your future self. Every preference note waits for your confirmation before taking effect.",
+    "icon": "person.fill",
+    "accent": "amber",
+    "capabilities": [
+      "local_storage"
+    ]
+  },
+  "theme": {
+    "style": "washi_journal",
+    "accent": "amber",
+    "surface": "textured",
+    "typography": "serif",
+    "density": "comfortable",
+    "banner": "wash",
+    "progress_style": "ink_brush",
+    "divider_style": "double_rule",
+    "chart_geometry": "smooth",
+    "elevation_model": "flat"
+  },
+  "schema": {
+    "entities": {
+      "manual_chapter": {
+        "label": "Chapters",
+        "fields": {
+          "chapter": {
+            "field_type": "enum",
+            "required": true,
+            "default": "rhythm",
+            "enum_values": [
+              "rhythm",
+              "communication",
+              "focus",
+              "recharge"
+            ],
+            "enum_labels": {
+              "rhythm": "Rhythm & Energy",
+              "communication": "Communication",
+              "focus": "Focus & Work",
+              "recharge": "Recharge"
+            }
+          },
+          "title": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "body": {
+            "field_type": "text",
+            "required": true
+          },
+          "order_idx": {
+            "field_type": "number",
+            "required": true,
+            "min": 1.0,
+            "index_slot": "num_1",
+            "system": true
+          },
+          "audience": {
+            "field_type": "enum",
+            "required": false,
+            "default": "both",
+            "enum_values": [
+              "both",
+              "self",
+              "partner"
+            ],
+            "enum_labels": {
+              "both": "Everyone",
+              "self": "Self Only",
+              "partner": "For Collaborators"
+            }
+          }
+        }
+      },
+      "memory_candidate": {
+        "label": "Preference Inbox",
+        "fields": {
+          "summary": {
+            "field_type": "text",
+            "required": true
+          },
+          "source_hint": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "status": {
+            "field_type": "enum",
+            "required": true,
+            "default": "inbox",
+            "enum_values": [
+              "inbox",
+              "confirmed",
+              "dismissed"
+            ],
+            "enum_labels": {
+              "inbox": "Inbox",
+              "confirmed": "Confirmed",
+              "dismissed": "Dismissed"
+            }
+          },
+          "created_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1",
+            "system": true
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "audience_view": {
+      "field_type": "text",
+      "default": "all"
+    },
+    "inbox_filter": {
+      "field_type": "text",
+      "default": "all"
+    }
+  },
+  "queries": {
+    "chapters": {
+      "entity": "manual_chapter",
+      "filter": "state.audience_view == 'all' || audience == 'both' || audience == state.audience_view",
+      "order_by": {
+        "expr": "order_idx",
+        "direction": "asc"
+      }
+    },
+    "chapter_stats": {
+      "entity": "manual_chapter",
+      "aggregate": {
+        "chapter_count": "count()"
+      }
+    },
+    "candidates": {
+      "entity": "memory_candidate",
+      "filter": "state.inbox_filter == 'all' || status == state.inbox_filter",
+      "order_by": {
+        "expr": "created_at",
+        "direction": "desc"
+      },
+      "limit": 30
+    },
+    "inbox_stats": {
+      "entity": "memory_candidate",
+      "filter": "status == 'inbox'",
+      "aggregate": {
+        "waiting_count": "count()"
+      }
+    }
+  },
+  "views": {
+    "home": {
+      "id": "um_home_page",
+      "type": "page",
+      "title": "User Manual of Me",
+      "subtitle": "Rhythm, communication boundaries, and recharge habits · Quiet by default",
+      "desktop_layout": "two_column",
+      "archetype": "editorial_magazine",
+      "toolbar": [
+        {
+          "id": "um_tb_add_chapter",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "Write Chapter",
+          "shortcut": "cmd+n",
+          "action": {
+            "action": "open_create_chapter"
+          }
+        },
+        {
+          "id": "um_tb_add_candidate",
+          "type": "icon_button",
+          "icon": "bookmark.fill",
+          "label": "Add Preference",
+          "action": {
+            "action": "open_create_candidate"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "um_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "um_card_chapters",
+              "type": "metric_card",
+              "label": "Chapters",
+              "value": "{{queries.chapter_stats.chapter_count}}",
+              "subtitle": "Exportable offline card for collaborators",
+              "tone": "accent",
+              "variant": "tile"
+            },
+            {
+              "id": "um_card_inbox",
+              "type": "metric_card",
+              "label": "Awaiting Your Say",
+              "value": "{{queries.inbox_stats.waiting_count}}",
+              "subtitle": "Nothing is saved silently without you",
+              "tone": "warning",
+              "variant": "tile"
+            }
+          ]
+        },
+        {
+          "id": "um_sec_chapters",
+          "type": "section",
+          "title": "How I Work & Recharge",
+          "subtitle": "Write slowly and revise as seasons change",
+          "variant": "notebook",
+          "node_style": {
+            "surface": "tinted",
+            "emphasis": "default",
+            "shape": "rounded",
+            "pattern": "paper_grain"
+          },
+          "children": [
+            {
+              "id": "inline_chapter_composer",
+              "type": "form",
+              "entity": "manual_chapter",
+              "mode": "create",
+              "presentation": "inline_composer",
+              "collapsible": true,
+              "trigger_label": "+ Write Chapter",
+              "ai_assist_label": "Suggest title & chapter",
+              "submit_action": "create_chapter",
+              "submit_label": "Add to Manual",
+              "children": [
+                {
+                  "id": "um_ic_title",
+                  "type": "field_input",
+                  "field": "title",
+                  "label": "Chapter Title",
+                  "placeholder": "e.g. I have the most patience in the morning (auto-filled if blank)",
+                  "role": "title"
+                },
+                {
+                  "id": "um_ic_body",
+                  "type": "field_input",
+                  "field": "body",
+                  "label": "Body",
+                  "placeholder": "Describe your rhythm, boundaries, or communication style in a few honest sentences",
+                  "input_style": "multiline",
+                  "role": "body"
+                },
+                {
+                  "id": "um_ic_chapter",
+                  "type": "field_input",
+                  "field": "chapter",
+                  "label": "Chapter Theme",
+                  "input_style": "pills",
+                  "role": "meta"
+                },
+                {
+                  "id": "um_ic_audience",
+                  "type": "field_input",
+                  "field": "audience",
+                  "label": "Audience",
+                  "input_style": "segmented",
+                  "role": "meta"
+                }
+              ]
+            },
+            {
+              "id": "um_audience_segment",
+              "type": "segmented_control",
+              "state_key": "audience_view",
+              "label": "Audience",
+              "options": [
+                {
+                  "value": "all",
+                  "label": "All"
+                },
+                {
+                  "value": "self",
+                  "label": "For Me"
+                },
+                {
+                  "value": "partner",
+                  "label": "For Collaborators"
+                }
+              ]
+            },
+            {
+              "id": "um_list_chapters",
+              "type": "list",
+              "data": "queries.chapters",
+              "sortable": true,
+              "sort_field": "order_idx",
+              "sortable_filter_state_key": "audience_view",
+              "card_layout": {
+                "atom": "col",
+                "spacing": 4,
+                "children": [
+                  {
+                    "atom": "row",
+                    "spacing": 6,
+                    "children": [
+                      {
+                        "atom": "micro_badge",
+                        "label": "{{item.chapter}}",
+                        "tone_expr": "chapter == 'recharge' ? 'positive' : (chapter == 'focus' ? 'warning' : 'accent')"
+                      },
+                      {
+                        "atom": "micro_text",
+                        "value": "{{item.title}}",
+                        "style": "headline",
+                        "max_lines": 1
+                      }
+                    ]
+                  },
+                  {
+                    "atom": "micro_text",
+                    "value": "{{item.body}}",
+                    "style": "body",
+                    "max_lines": 3
+                  }
+                ]
+              },
+              "item_template": {
+                "id": "um_row_chapter",
+                "type": "record_row",
+                "title": "{{item.title}}",
+                "subtitle": "{{item.body}}",
+                "badge": "{{item.chapter}}",
+                "variant": "card",
+                "on_tap": {
+                  "action": "open_edit_chapter",
+                  "params": {
+                    "record_id": "{{item._id}}"
+                  }
+                }
+              },
+              "empty_state": {
+                "id": "um_empty_chapters",
+                "type": "empty_state",
+                "icon": "person",
+                "title": "Blank page for now",
+                "subtitle": "Describe your best hours, preferred feedback style, and how you recharge",
+                "action_label": "Write Chapter 1",
+                "action": {
+                  "action": "open_create_chapter"
+                },
+                "starter_prompts": [
+                  {
+                    "id": "sp_rhythm_morning",
+                    "badge": "Rhythm & Energy",
+                    "title": "My peak energy hours",
+                    "hint": "Are mornings or late nights best for your deep work?",
+                    "prefill": {
+                      "chapter": "rhythm",
+                      "title": "My peak energy hours",
+                      "audience": "both"
+                    },
+                    "target_form_id": "inline_chapter_composer"
+                  },
+                  {
+                    "id": "sp_comm_sync",
+                    "badge": "Communication",
+                    "title": "How I prefer to communicate & sync",
+                    "hint": "Async message first, or jump straight on a call?",
+                    "prefill": {
+                      "chapter": "communication",
+                      "title": "How I prefer to communicate & sync",
+                      "audience": "partner"
+                    },
+                    "target_form_id": "inline_chapter_composer"
+                  },
+                  {
+                    "id": "sp_focus_block",
+                    "badge": "Focus & Work",
+                    "title": "Uninterrupted deep-work habits",
+                    "hint": "When do you need quiet, and what counts as urgent?",
+                    "prefill": {
+                      "chapter": "focus",
+                      "title": "Uninterrupted deep-work habits",
+                      "audience": "partner"
+                    },
+                    "target_form_id": "inline_chapter_composer"
+                  },
+                  {
+                    "id": "sp_recharge_way",
+                    "badge": "Recharge",
+                    "title": "What genuinely recharges my battery",
+                    "hint": "Your most reliable way to unwind when drained",
+                    "prefill": {
+                      "chapter": "recharge",
+                      "title": "What genuinely recharges my battery",
+                      "audience": "self"
+                    },
+                    "target_form_id": "inline_chapter_composer"
+                  },
+                  {
+                    "id": "sp_comm_feedback",
+                    "badge": "Communication",
+                    "title": "How I like to receive feedback",
+                    "hint": "Lead with the conclusion, or walk through context first?",
+                    "prefill": {
+                      "chapter": "communication",
+                      "title": "How I like to receive feedback",
+                      "audience": "partner"
+                    },
+                    "target_form_id": "inline_chapter_composer"
+                  },
+                  {
+                    "id": "sp_rhythm_boundary",
+                    "badge": "Rhythm & Energy",
+                    "title": "After-hours & weekend response boundaries",
+                    "hint": "Hours when you stay offline by default",
+                    "prefill": {
+                      "chapter": "rhythm",
+                      "title": "After-hours & weekend response boundaries",
+                      "audience": "both"
+                    },
+                    "target_form_id": "inline_chapter_composer"
+                  }
+                ]
+              },
+              "on_delete": {
+                "action": "delete_chapter",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "um_sec_inbox",
+          "type": "section",
+          "title": "Preference Memory Inbox",
+          "subtitle": "Every draft waits for your explicit confirm or dismiss — never applied silently",
+          "node_style": {
+            "surface": "card",
+            "emphasis": "elevated",
+            "shape": "rounded"
+          },
+          "children": [
+            {
+              "id": "um_inbox_chips",
+              "type": "action_chips",
+              "children": [
+                {
+                  "id": "um_chip_all",
+                  "type": "chip_item",
+                  "label": "All",
+                  "active": "state.inbox_filter == 'all'",
+                  "action": {
+                    "action": "set_inbox_filter",
+                    "params": {
+                      "status": "'all'"
+                    }
+                  }
+                },
+                {
+                  "id": "um_chip_waiting",
+                  "type": "chip_item",
+                  "label": "Inbox",
+                  "icon": "clock",
+                  "active": "state.inbox_filter == 'inbox'",
+                  "action": {
+                    "action": "set_inbox_filter",
+                    "params": {
+                      "status": "'inbox'"
+                    }
+                  }
+                },
+                {
+                  "id": "um_chip_confirmed",
+                  "type": "chip_item",
+                  "label": "Confirmed",
+                  "icon": "checkmark.circle",
+                  "active": "state.inbox_filter == 'confirmed'",
+                  "action": {
+                    "action": "set_inbox_filter",
+                    "params": {
+                      "status": "'confirmed'"
+                    }
+                  }
+                },
+                {
+                  "id": "um_chip_dismissed",
+                  "type": "chip_item",
+                  "label": "Dismissed",
+                  "icon": "xmark.circle",
+                  "active": "state.inbox_filter == 'dismissed'",
+                  "action": {
+                    "action": "set_inbox_filter",
+                    "params": {
+                      "status": "'dismissed'"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "um_list_inbox",
+              "type": "list",
+              "data": "queries.candidates",
+              "item_template": {
+                "id": "um_row_candidate",
+                "type": "record_row",
+                "title": "{{item.summary}}",
+                "subtitle": "Source hint: {{item.source_hint}}",
+                "badge": "{{item.status}}",
+                "variant": "card",
+                "tone_expr": "status == 'confirmed' ? 'positive' : (status == 'dismissed' ? 'neutral' : 'warning')",
+                "on_tap": {
+                  "action": "open_review_candidate",
+                  "params": {
+                    "record_id": "{{item._id}}"
+                  }
+                }
+              },
+              "empty_state": {
+                "id": "um_empty_inbox",
+                "type": "empty_state",
+                "icon": "sparkles",
+                "title": "Quiet inbox",
+                "subtitle": "Park a preference note here whenever you notice a pattern worth keeping",
+                "action_label": "Add Preference",
+                "action": {
+                  "action": "open_create_candidate"
+                }
+              },
+              "on_delete": {
+                "action": "delete_candidate",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_chapter": {
+      "id": "um_create_chapter_page",
+      "type": "page",
+      "title": "Write Chapter",
+      "children": [
+        {
+          "id": "um_form_create_chapter",
+          "type": "form",
+          "entity": "manual_chapter",
+          "mode": "create",
+          "submit_action": "create_chapter",
+          "submit_label": "Add to Manual",
+          "children": [
+            {
+              "id": "um_ch_kind",
+              "type": "field_input",
+              "field": "chapter",
+              "label": "Chapter Theme",
+              "input_style": "pills"
+            },
+            {
+              "id": "um_ch_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "Chapter Title",
+              "placeholder": "e.g. Mornings are my calmest window"
+            },
+            {
+              "id": "um_ch_body",
+              "type": "field_input",
+              "field": "body",
+              "label": "Body",
+              "placeholder": "A few warm, honest sentences",
+              "input_style": "multiline"
+            },
+            {
+              "id": "um_ch_audience",
+              "type": "field_input",
+              "field": "audience",
+              "label": "Audience",
+              "input_style": "segmented"
+            }
+          ]
+        }
+      ]
+    },
+    "edit_chapter": {
+      "id": "um_edit_chapter_page",
+      "type": "page",
+      "title": "Edit Chapter",
+      "children": [
+        {
+          "id": "um_form_edit_chapter",
+          "type": "form",
+          "entity": "manual_chapter",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_chapter",
+          "submit_label": "Save Changes",
+          "children": [
+            {
+              "id": "um_ed_ch_kind",
+              "type": "field_input",
+              "field": "chapter",
+              "label": "Theme",
+              "input_style": "pills"
+            },
+            {
+              "id": "um_ed_ch_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "Chapter Title"
+            },
+            {
+              "id": "um_ed_ch_body",
+              "type": "field_input",
+              "field": "body",
+              "label": "Body",
+              "input_style": "multiline"
+            },
+            {
+              "id": "um_ed_ch_audience",
+              "type": "field_input",
+              "field": "audience",
+              "label": "Audience",
+              "input_style": "segmented"
+            }
+          ]
+        },
+        {
+          "id": "um_btn_del_chapter",
+          "type": "button",
+          "label": "Delete Chapter",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_chapter",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        }
+      ]
+    },
+    "create_candidate": {
+      "id": "um_create_cand_page",
+      "type": "page",
+      "title": "Add Preference Draft",
+      "children": [
+        {
+          "id": "um_form_create_cand",
+          "type": "form",
+          "entity": "memory_candidate",
+          "mode": "create",
+          "submit_action": "create_candidate",
+          "submit_label": "Park in Inbox",
+          "children": [
+            {
+              "id": "um_cand_summary",
+              "type": "field_input",
+              "field": "summary",
+              "label": "Preference Summary",
+              "placeholder": "e.g. Lead with the conclusion before diving into detail"
+            },
+            {
+              "id": "um_cand_hint",
+              "type": "field_input",
+              "field": "source_hint",
+              "label": "Source Hint",
+              "placeholder": "e.g. Recent weekly retro"
+            },
+            {
+              "id": "um_cand_status",
+              "type": "field_input",
+              "field": "status",
+              "label": "Status",
+              "input_style": "segmented"
+            }
+          ]
+        }
+      ]
+    },
+    "review_candidate": {
+      "id": "um_review_cand_page",
+      "type": "page",
+      "title": "Review Preference Draft",
+      "children": [
+        {
+          "id": "um_review_note",
+          "type": "text",
+          "content": "Tapping Confirm marks this draft inside the inbox first. The app will ask you a second time before saving it to global preferences.",
+          "style": "subheadline",
+          "tone": "warning"
+        },
+        {
+          "id": "um_btn_confirm",
+          "type": "button",
+          "label": "Confirm Preference",
+          "icon": "checkmark.circle.fill",
+          "style": "primary",
+          "action": {
+            "action": "confirm_candidate",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        },
+        {
+          "id": "um_btn_dismiss",
+          "type": "button",
+          "label": "Dismiss Draft",
+          "icon": "xmark",
+          "style": "secondary",
+          "action": {
+            "action": "dismiss_candidate",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        },
+        {
+          "id": "um_btn_delete_cand",
+          "type": "button",
+          "label": "Delete Draft",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_candidate",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "set_inbox_filter": {
+      "steps": [
+        {
+          "op": "set_state",
+          "key": "inbox_filter",
+          "value": "args.status"
+        }
+      ]
+    },
+    "open_create_chapter": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_chapter",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "open_edit_chapter": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_chapter",
+          "presentation": "sheet",
+          "params": {
+            "record_id": "args.record_id"
+          }
+        }
+      ]
+    },
+    "open_create_candidate": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_candidate",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "open_review_candidate": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "review_candidate",
+          "presentation": "sheet",
+          "params": {
+            "record_id": "args.record_id"
+          }
+        }
+      ]
+    },
+    "confirm_candidate": {
+      "steps": [
+        {
+          "op": "update_record",
+          "entity": "memory_candidate",
+          "record_id": "args.record_id",
+          "data": {
+            "status": "'confirmed'"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "Marked as confirmed",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "dismiss_candidate": {
+      "steps": [
+        {
+          "op": "update_record",
+          "entity": "memory_candidate",
+          "record_id": "args.record_id",
+          "data": {
+            "status": "'dismissed'"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Draft dismissed",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "create_chapter": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "um_ch_title",
+          "message": "Please enter a chapter title"
+        },
+        {
+          "op": "insert_record",
+          "entity": "manual_chapter",
+          "data": {
+            "chapter": "coalesce(form.chapter, 'rhythm')",
+            "title": "form.title",
+            "body": "form.body",
+            "audience": "coalesce(form.audience, 'both')"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Chapter added",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "update_chapter": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "um_ed_ch_title",
+          "message": "Please enter a chapter title"
+        },
+        {
+          "op": "update_record",
+          "entity": "manual_chapter",
+          "record_id": "params.record_id",
+          "data": {
+            "chapter": "coalesce(form.chapter, 'rhythm')",
+            "title": "form.title",
+            "body": "form.body",
+            "audience": "coalesce(form.audience, 'both')"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Chapter updated",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "delete_chapter": {
+      "confirm": {
+        "title": "Delete this chapter?",
+        "message": "You can always write it anew later.",
+        "confirm_label": "Delete",
+        "cancel_label": "Keep",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "manual_chapter",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "Chapter deleted",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "create_candidate": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.summary) > 0",
+          "field_id": "um_cand_summary",
+          "message": "Please enter a preference summary"
+        },
+        {
+          "op": "insert_record",
+          "entity": "memory_candidate",
+          "data": {
+            "summary": "form.summary",
+            "source_hint": "coalesce(form.source_hint, '')",
+            "status": "coalesce(form.status, 'inbox')"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Parked in inbox",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "delete_candidate": {
+      "confirm": {
+        "title": "Delete this draft?",
+        "message": "Confirmed preferences will remain untouched.",
+        "confirm_label": "Delete",
+        "cancel_label": "Keep",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "memory_candidate",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "Draft deleted",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    }
+  }
+}

@@ -3,10 +3,13 @@
 //! Strictly flat enums/records with zero arbitrary CSS or hex strings.
 //! Persisting a theme appends a new immutable revision so Time Machine can roll back anytime.
 
-use holm_agent_bridge::theme_normalize::CURATED_THEME_ACCENTS;
+use holm_agent_bridge::theme_normalize::{
+    enforce_eink_mono_custom_design, normalize_custom_theme_struct, CURATED_THEME_ACCENTS,
+};
 use holm_ir::{
-    IslandIr, ThemeBanner, ThemeChartGeometry, ThemeDensity, ThemeDividerStyle,
-    ThemeElevationModel, ThemeProgressStyle, ThemeSpec, ThemeStyle, ThemeSurface, ThemeTypography,
+    CustomThemeDesign, IslandIr, ThemeAppearance, ThemeBanner, ThemeChartGeometry, ThemeDensity,
+    ThemeDividerStyle, ThemeElevationModel, ThemePackModePalette, ThemePackPalette,
+    ThemeProgressStyle, ThemeSpec, ThemeStyle, ThemeSurface, ThemeTypography,
 };
 
 use crate::{current_unix_ms, FfiRevisionInfo, HolmEngine, HolmFfiError};
@@ -336,7 +339,156 @@ impl From<FfiThemeElevationModel> for ThemeElevationModel {
     }
 }
 
-/// Flat declarative ThemeSpec exported over UniFFI (including 4 v0.6.0 morphological tokens).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, uniffi::Enum)]
+pub enum FfiThemeAppearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl From<ThemeAppearance> for FfiThemeAppearance {
+    fn from(v: ThemeAppearance) -> Self {
+        match v {
+            ThemeAppearance::System => Self::System,
+            ThemeAppearance::Light => Self::Light,
+            ThemeAppearance::Dark => Self::Dark,
+        }
+    }
+}
+
+impl From<FfiThemeAppearance> for ThemeAppearance {
+    fn from(v: FfiThemeAppearance) -> Self {
+        match v {
+            FfiThemeAppearance::System => Self::System,
+            FfiThemeAppearance::Light => Self::Light,
+            FfiThemeAppearance::Dark => Self::Dark,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiThemePackModePalette {
+    pub bg_surface: String,
+    pub bg_card: String,
+    pub text_primary: String,
+    pub text_secondary: String,
+    pub accent: String,
+    pub accent_fg: String,
+}
+
+impl From<ThemePackModePalette> for FfiThemePackModePalette {
+    fn from(v: ThemePackModePalette) -> Self {
+        Self {
+            bg_surface: v.bg_surface,
+            bg_card: v.bg_card,
+            text_primary: v.text_primary,
+            text_secondary: v.text_secondary,
+            accent: v.accent,
+            accent_fg: v.accent_fg,
+        }
+    }
+}
+
+impl From<FfiThemePackModePalette> for ThemePackModePalette {
+    fn from(v: FfiThemePackModePalette) -> Self {
+        Self {
+            bg_surface: v.bg_surface,
+            bg_card: v.bg_card,
+            text_primary: v.text_primary,
+            text_secondary: v.text_secondary,
+            accent: v.accent,
+            accent_fg: v.accent_fg,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiThemePackPalette {
+    pub light: FfiThemePackModePalette,
+    pub dark: FfiThemePackModePalette,
+}
+
+impl From<ThemePackPalette> for FfiThemePackPalette {
+    fn from(v: ThemePackPalette) -> Self {
+        Self {
+            light: v.light.into(),
+            dark: v.dark.into(),
+        }
+    }
+}
+
+impl From<FfiThemePackPalette> for ThemePackPalette {
+    fn from(v: FfiThemePackPalette) -> Self {
+        Self {
+            light: v.light.into(),
+            dark: v.dark.into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiCustomThemeDesign {
+    pub custom_theme_name: Option<String>,
+    pub appearance: Option<FfiThemeAppearance>,
+    pub canvas_bg: Option<String>,
+    pub card_bg: Option<String>,
+    pub ink_primary: Option<String>,
+    pub ink_secondary: Option<String>,
+    pub accent: Option<String>,
+    pub accent_fg: Option<String>,
+    pub accent_secondary: Option<String>,
+    pub border_color: Option<String>,
+    pub card_radius: Option<u8>,
+    pub border_width: Option<u8>,
+    pub shadow_style: Option<String>,
+    pub surface_pattern: Option<String>,
+}
+
+impl From<CustomThemeDesign> for FfiCustomThemeDesign {
+    fn from(v: CustomThemeDesign) -> Self {
+        Self {
+            custom_theme_name: v.custom_theme_name,
+            appearance: v.appearance.map(Into::into),
+            canvas_bg: v.canvas_bg,
+            card_bg: v.card_bg,
+            ink_primary: v.ink_primary,
+            ink_secondary: v.ink_secondary,
+            accent: v.accent,
+            accent_fg: v.accent_fg,
+            accent_secondary: v.accent_secondary,
+            border_color: v.border_color,
+            card_radius: v.card_radius,
+            border_width: v.border_width,
+            shadow_style: v.shadow_style,
+            surface_pattern: v.surface_pattern,
+        }
+    }
+}
+
+impl From<FfiCustomThemeDesign> for CustomThemeDesign {
+    fn from(v: FfiCustomThemeDesign) -> Self {
+        Self {
+            custom_theme_name: v.custom_theme_name,
+            appearance: v.appearance.map(Into::into),
+            canvas_bg: v.canvas_bg,
+            card_bg: v.card_bg,
+            ink_primary: v.ink_primary,
+            ink_secondary: v.ink_secondary,
+            accent: v.accent,
+            accent_fg: v.accent_fg,
+            accent_secondary: v.accent_secondary,
+            border_color: v.border_color,
+            card_radius: v.card_radius,
+            border_width: v.border_width,
+            shadow_style: v.shadow_style,
+            surface_pattern: v.surface_pattern,
+        }
+    }
+}
+
+/// Flat declarative ThemeSpec exported over UniFFI (including 4 v0.6.0 morphological tokens,
+/// v1.0.0 `pack_palette` and `custom_design`).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiThemeSpec {
     pub style: FfiThemeStyle,
@@ -349,6 +501,8 @@ pub struct FfiThemeSpec {
     pub divider_style: FfiThemeDividerStyle,
     pub chart_geometry: FfiThemeChartGeometry,
     pub elevation_model: FfiThemeElevationModel,
+    pub pack_palette: Option<FfiThemePackPalette>,
+    pub custom_design: Option<FfiCustomThemeDesign>,
 }
 
 impl From<ThemeSpec> for FfiThemeSpec {
@@ -364,6 +518,8 @@ impl From<ThemeSpec> for FfiThemeSpec {
             divider_style: v.divider_style.into(),
             chart_geometry: v.chart_geometry.into(),
             elevation_model: v.elevation_model.into(),
+            pack_palette: v.pack_palette.map(Into::into),
+            custom_design: v.custom_design.map(Into::into),
         }
     }
 }
@@ -377,11 +533,12 @@ impl From<FfiThemeSpec> for ThemeSpec {
             typography: v.typography.into(),
             density: v.density.into(),
             banner: v.banner.into(),
-            pack_palette: None,
+            pack_palette: v.pack_palette.map(Into::into),
             progress_style: v.progress_style.into(),
             divider_style: v.divider_style.into(),
             chart_geometry: v.chart_geometry.into(),
             elevation_model: v.elevation_model.into(),
+            custom_design: v.custom_design.map(Into::into),
         }
     }
 }
@@ -417,6 +574,18 @@ impl HolmEngine {
             }
             spec.accent = Some(lowered);
         }
+        if let Some(mut design) = spec.custom_design.take() {
+            normalize_custom_theme_struct(&mut design, spec.style)
+                .map_err(|message| HolmFfiError::InvalidInput { message })?;
+            if spec.style == ThemeStyle::EinkMono {
+                enforce_eink_mono_custom_design(&mut design);
+            }
+            spec.custom_design = if design == CustomThemeDesign::default() {
+                None
+            } else {
+                Some(design)
+            };
+        }
         if spec.style == ThemeStyle::EinkMono {
             spec.accent = None;
         }
@@ -440,7 +609,16 @@ impl HolmEngine {
         } else {
             current_unix_ms()
         };
-        let summary = format!("更新主题为 {}", spec.style.as_str());
+        let summary = match spec
+            .custom_design
+            .as_ref()
+            .and_then(|d| d.custom_theme_name.as_deref())
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+        {
+            Some(name) => format!("应用定制主题「{name}」"),
+            None => format!("更新主题为 {}", spec.style.as_str()),
+        };
         let rev =
             storage.commit_revision(&island_id, None, &next_ir_json, None, &summary, false, ts)?;
         Ok(rev.into())
@@ -463,7 +641,7 @@ mod tests {
         let initial = engine
             .get_island_theme(island_id.clone())
             .expect("get default theme");
-        assert_eq!(initial.style, FfiThemeStyle::Native);
+        assert_eq!(initial.style, FfiThemeStyle::WarmClay);
 
         let rev = engine
             .set_island_theme(
@@ -479,6 +657,8 @@ mod tests {
                     divider_style: FfiThemeDividerStyle::DoubleRule,
                     chart_geometry: FfiThemeChartGeometry::Smooth,
                     elevation_model: FfiThemeElevationModel::SoftShadow,
+                    pack_palette: None,
+                    custom_design: None,
                 },
                 1_797_818_400_000,
             )
@@ -514,6 +694,8 @@ mod tests {
                     divider_style: FfiThemeDividerStyle::Auto,
                     chart_geometry: FfiThemeChartGeometry::Auto,
                     elevation_model: FfiThemeElevationModel::Auto,
+                    pack_palette: None,
+                    custom_design: None,
                 },
                 1_797_818_401_000,
             )
@@ -534,6 +716,8 @@ mod tests {
                     divider_style: FfiThemeDividerStyle::Auto,
                     chart_geometry: FfiThemeChartGeometry::Auto,
                     elevation_model: FfiThemeElevationModel::Auto,
+                    pack_palette: None,
+                    custom_design: None,
                 },
                 1_797_818_402_000,
             )

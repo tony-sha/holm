@@ -12,6 +12,9 @@ use crate::hlc::SEED_HLC;
 use crate::types::{op_kind, RevisionRow};
 use crate::HolmStorage;
 
+/// Local-only `sync_meta` marker indicating the one-time starter island seeding has run.
+pub const STARTER_ISLANDS_SEEDED_META_KEY: &str = "v1_starter_islands_seeded";
+
 /// Crockford Base32 alphabet used by ULIDs.
 const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
@@ -68,6 +71,86 @@ pub fn deterministic_seed_ids(island_id: &str, ir_json: &str) -> Result<SeedIds>
 }
 
 impl HolmStorage {
+    /// Local-only `sync_meta` marker indicating the one-time starter island seeding has run.
+    pub const STARTER_ISLANDS_SEEDED_META_KEY: &'static str = STARTER_ISLANDS_SEEDED_META_KEY;
+
+    /// Runs at most once per local DB: installs missing starter islands (skipping any island
+    /// currently present, previously tombstoned locally via `oplog.op_kind = 'island_delete'`,
+    /// or absent from `islands` while already referenced in `sync_applied_ops`), then persists
+    /// local-only `sync_meta[marker_key] = "1"` (strictly 0 `oplog` writes for the marker).
+    pub fn seed_missing_starter_islands_once(
+        &self,
+        marker_key: &str,
+        seeds: &[(&str, &str, &str, &str)],
+        now_ms: i64,
+    ) -> Result<Vec<String>> {
+        if marker_key.trim().is_empty() {
+            return Err(StorageError::InvalidArgument(
+                "marker_key must not be empty".to_string(),
+            ));
+        }
+        if self.get_sync_meta(marker_key)?.as_deref() == Some("1") {
+            return Ok(Vec::new());
+        }
+
+        let mut installed = Vec::new();
+        for &(island_id, name, ir_json, summary) in seeds {
+            let skip = {
+                let inner = self.lock_inner()?;
+                let in_islands = inner
+                    .conn
+                    .query_row(
+                        "SELECT 1 FROM islands WHERE island_id = ?1 LIMIT 1",
+                        params![island_id],
+                        |_| Ok(()),
+                    )
+                    .optional()?
+                    .is_some();
+                if in_islands {
+                    true
+                } else {
+                    let locally_deleted = inner
+                        .conn
+                        .query_row(
+                            "SELECT 1 FROM oplog WHERE island_id = ?1 AND op_kind = ?2 LIMIT 1",
+                            params![island_id, op_kind::ISLAND_DELETE],
+                            |_| Ok(()),
+                        )
+                        .optional()?
+                        .is_some();
+                    if locally_deleted {
+                        true
+                    } else {
+                        // `sync_applied_ops` has no `op_kind` column: if an island is absent from
+                        // `islands` yet already appears in `sync_applied_ops`, it was previously
+                        // synced and deleted remotely, so skip re-seeding it.
+                        inner
+                            .conn
+                            .query_row(
+                                "SELECT 1 FROM sync_applied_ops WHERE island_id = ?1 LIMIT 1",
+                                params![island_id],
+                                |_| Ok(()),
+                            )
+                            .optional()?
+                            .is_some()
+                    }
+                }
+            };
+            if skip {
+                continue;
+            }
+            if self
+                .install_deterministic_seed(island_id, name, ir_json, summary, now_ms)?
+                .is_some()
+            {
+                installed.push(island_id.to_string());
+            }
+        }
+
+        self.set_sync_meta(marker_key, "1")?;
+        Ok(installed)
+    }
+
     /// Install a built-in seed island with a fully deterministic revision (`rev_id`, `op_id`,
     /// `hlc_ts = SEED_HLC`, `created_at = 0`). Idempotent: returns `Ok(None)` when the island exists.
     /// The local `islands` row timestamps use `now_ms` (local metadata, never replicated).

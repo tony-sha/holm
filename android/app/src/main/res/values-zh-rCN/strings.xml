@@ -29,7 +29,7 @@
     <string name="menu_theme_studio">外观主题</string>
     <string name="menu_reminders">提醒设置</string>
     <string name="menu_sync_settings">端到端加密同步</string>
-    <string name="menu_model_settings">AI 模型设置（BYOK）</string>
+    <string name="menu_model_settings">AI 设置</string>
     <string name="menu_time_machine">版本历史</string>
     <string name="menu_delete_island">删除小岛…</string>
 
@@ -37,12 +37,12 @@
     <string name="hub_title">我的小岛</string>
     <string name="hub_new_island">新建小岛</string>
     <string name="hub_empty_title">还没有小岛</string>
-    <string name="hub_empty_subtitle">一键恢复 3 座内置种子小岛，或使用 Shaper 新建。</string>
-    <string name="hub_restore_seeds">一键恢复种子小岛</string>
+    <string name="hub_empty_subtitle">可随时恢复初始小岛，或新建一座属于自己的小岛。</string>
+    <string name="hub_restore_seeds">恢复初始小岛</string>
     <string name="hub_record_count">%1$d 条记录</string>
     <string name="hub_delete_title">确认删除“%1$s”？</string>
     <string name="hub_delete_message">将永久删除该小岛、修订历史、本地记录以及本机相关的提醒与跨岛授权数据，无法恢复。</string>
-    <string name="hub_seeds_restored">已恢复种子小岛</string>
+    <string name="hub_seeds_restored">已恢复初始小岛</string>
 
     <!-- Quick-log Undo & Form -->
     <string name="toast_record_saved">已保存</string>
@@ -55,8 +55,8 @@
     <string name="form_submit_default">提交</string>
     <string name="form_date_pick">选择日期与时间</string>
     <string name="form_enum_select">选择%1$s</string>
-    <string name="error_placeholder_title">视图节点暂不可用</string>
-    <string name="error_placeholder_action">在 Shaper 中修复</string>
+    <string name="error_placeholder_title">这块内容暂时打不开</string>
+    <string name="error_placeholder_action">试着自动修一下</string>
 
     <!-- Theme Studio -->
     <string name="theme_studio_title">外观主题</string>
@@ -93,15 +93,15 @@
     <string name="shaper_apply_changes">应用变更</string>
     <string name="shaper_discard">丢弃</string>
     <string name="shaper_no_model_title">请先配置 AI 模型</string>
-    <string name="shaper_no_model_body">在模型设置中填入 OpenAI 兼容接口密钥，或局域网本地服务（Ollama / LM Studio / MLX）。</string>
-    <string name="shaper_open_model_settings">打开模型设置</string>
+    <string name="shaper_no_model_body">在 AI 设置中填入接口密钥，或局域网本地服务（Ollama / LM Studio / MLX）。</string>
+    <string name="shaper_open_model_settings">打开 AI 设置</string>
     <string name="shaper_unsupported_title">超出当前离线小岛能力边界</string>
     <string name="shaper_unsupported_note">你可以试试下面这些支持的能力替代方案：</string>
     <string name="shaper_failed_title">塑形失败</string>
 
-    <!-- Model Settings (BYOK) -->
-    <string name="model_title">AI 模型设置（BYOK）</string>
-    <string name="model_provider_label">渠道预设</string>
+    <!-- AI 设置 -->
+    <string name="model_title">AI 设置</string>
+    <string name="model_provider_label">常用模型</string>
     <string name="model_base_url_label">接口地址（Base URL）</string>
     <string name="model_id_label">模型 ID</string>
     <string name="model_api_key_label">API Key</string>
@@ -191,16 +191,71 @@
     <string name="external_assistant_title">外部助手接入</string>
     <string name="external_assistant_subtitle">通过本地 MCP 协议接入外部 AI 助手</string>
 
-    <!-- v0.6.0 Integrations -->
-    <string name="today_space_title">今日</string>
+    <!-- v0.6.0 / v1.0.0 Integrations -->
+    <string name="today_space_title">今天</string>
     <string name="today_space_empty_hint">把常用小岛置顶到这里，一屏看完今天的动态。</string>
-    <string name="routine_inbox_title">简报箱</string>
-    <string name="routine_inbox_empty">暂时没有新简报</string>
-    <string name="routine_readonly_badge">只读安全</string>
+    <string name="routine_inbox_title">自动任务</string>
+    <string name="routine_inbox_empty">暂时没有新动态</string>
+    <string name="routine_readonly_badge">本地守护</string>
+    <string name="web_search_title">联网搜索</string>
+    <string name="web_search_privacy_note">仅发送脱敏后的简短搜索词，绝不附带你的小岛私密记录或个人偏好。</string>
+    <string name="web_search_running">正在联网查一下…</string>
+    <string name="island_switcher_hint">换岛</string>
     <string name="mini_widget_pin_button">钉到首页</string>
     <string name="cover_generator_title">小岛封面</string>
     <string name="cover_generator_offline">生成离线专属封面</string>
     <string name="pebble_jar_shake_hint">点按或摇一摇滚动弹珠</string>
     <string name="sketch_save_button">保存涂鸦</string>
     <string name="moodboard_drag_hint">拖动可微调</string>
+
+    <!-- v1.0.0 User Manual confirmation -->
+    <string name="user_manual_memory_confirm_title">确认写入偏好记忆？</string>
+    <string name="user_manual_memory_confirm_body">是否将这条已确认的偏好写入本地偏好记忆？\n\n%1$s</string>
+    <string name="user_manual_memory_confirm_button">确认写入偏好记忆</string>
+    <string name="user_manual_memory_saved">已写入全局偏好记忆</string>
+
+    <!-- v1.0.0 思考深度（仅展示模型提供方给出的选项） -->
+    <string name="model_refresh_list">刷新模型列表</string>
+    <string name="model_search_hint">搜索模型…</string>
+    <string name="reasoning_section_title">思考深度</string>
+    <string name="reasoning_default_provider">默认（跟随厂商）</string>
+    <string name="reasoning_toggle_on">开启</string>
+    <string name="reasoning_toggle_off">关闭</string>
+    <string name="reasoning_provider_param_note">当前模型只提供思考开/关，没有细分档位。</string>
+    <string name="reasoning_state3_honest_note">当前模型没有提供思考档位信息，将保持厂商默认设置。</string>
+    <string name="reasoning_hide_advanced">收起高级设置</string>
+    <string name="reasoning_show_advanced">高级设置（可选）</string>
+    <string name="reasoning_manual_override_label">自定义思考参数（可选）</string>
+    <string name="reasoning_fallback_reset_notice">当前模型不支持刚才选择的思考深度，已自动切回默认并重试。</string>
+
+    <!-- v1.0.0 AI 定制主题 -->
+    <string name="theme_custom_badge">AI 定制主题</string>
+    <string name="theme_custom_default_name">专属定制主题</string>
+    <string name="theme_reset_to_preset">切回预设</string>
+    <string name="theme_refine_with_ai">继续微调</string>
+
+    <!-- v1.0.0 塑岛统一流程 -->
+    <string name="shaper_mode_node">塑形选中区块</string>
+    <string name="shaper_continue_refine">继续微调</string>
+    <string name="shaper_changes_title">这次会改什么</string>
+    <string name="shaper_preserved_records">保留已有 %1$d 条记录，不受影响</string>
+    <string name="shaper_live_preview">实时预览</string>
+    <string name="shaper_new_conversation">新对话</string>
+    <string name="shaper_memory_using">本次参考了你的 %1$d 条习惯</string>
+    <string name="shaper_memory_manage">习惯管理</string>
+    <string name="shaper_memory_none">本次没有参考任何习惯</string>
+    <string name="shaper_write_card_view">查看</string>
+    <string name="shaper_write_card_undo">撤销</string>
+    <string name="shaper_write_card_undone">已撤销</string>
+
+    <!-- 印章打卡墙文案（F-2 本地化，中文保持原样） -->
+    <string name="stamp_grid_title_default">印章打卡墙</string>
+    <string name="stamp_grid_state_summary">已打卡 %1$d/%2$d，连击 %3$d 天</string>
+    <string name="stamp_grid_streak_badge">连击 %1$d 天</string>
+    <string name="stamp_grid_longest_hint">最长连续 %1$d 天 · 长按 0.45 秒蓄力落印，提前松手不误触</string>
+    <string name="stamp_grid_cell_stamped">%1$s 已盖章</string>
+    <string name="stamp_grid_cell_unstamped">给 %1$s 盖章</string>
+    <string name="stamp_grid_state_stamped">已盖章</string>
+    <string name="stamp_grid_state_unstamped">未盖章</string>
+    <string name="stamp_grid_goal_reached">达成打卡目标</string>
 </resources>

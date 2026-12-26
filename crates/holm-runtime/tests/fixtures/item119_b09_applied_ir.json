@@ -1,0 +1,106 @@
+{
+  "ir_version": "1.0",
+  "meta": {
+    "island_id": "travel_wishlist",
+    "name": "旅行愿望清单",
+    "icon": "sparkles",
+    "accent": "blue",
+    "capabilities": []
+  },
+  "schema": {
+    "entities": {
+      "wish": {
+        "label": "旅行愿望",
+        "fields": {
+          "desire": {
+            "field_type": "number",
+            "required": false,
+            "default": 3,
+            "min": 1.0,
+            "max": 5.0
+          },
+          "done": {
+            "field_type": "bool",
+            "required": false,
+            "default": false
+          },
+          "place": {
+            "field_type": "text",
+            "required": false
+          },
+          "title": {
+            "field_type": "text",
+            "required": true
+          }
+        }
+      }
+    }
+  },
+  "state": {},
+  "queries": {
+    "wish_list": {
+      "entity": "wish",
+      "aggregate": {},
+      "compute": {}
+    }
+  },
+  "views": {
+    "add_form": {
+      "id": "add_form",
+      "type": "form",
+      "entity": "wish",
+      "mode": "create",
+      "submit_action": "add_wish",
+      "submit_label": "添加",
+      "children": [
+        { "id": "input_title", "type": "field_input", "field": "title", "label": "title" },
+        { "id": "input_place", "type": "field_input", "field": "place", "label": "place" },
+        { "id": "input_desire", "type": "field_input", "field": "desire", "label": "desire" }
+      ]
+    },
+    "home": {
+      "id": "wish_list",
+      "type": "list",
+      "data": "queries.wish_list",
+      "item_template": {
+        "id": "wish_list_row",
+        "type": "record_row",
+        "title": "{{item.title}}",
+        "subtitle": "{{item.place}}"
+      },
+      "empty_state": {
+        "id": "wish_list_empty",
+        "type": "empty_state",
+        "title": "还没有愿望",
+        "subtitle": "填一个想去的地方，慢慢打卡"
+      }
+    }
+  },
+  "actions": {
+    "add_wish": {
+      "steps": [
+        {
+          "op": "insert_record",
+          "entity": "wish",
+          "data": {
+            "desire": "form.desire",
+            "done": "false",
+            "place": "form.place",
+            "title": "form.title"
+          }
+        }
+      ]
+    },
+    "check_in": {
+      "steps": [
+        {
+          "op": "update_record",
+          "entity": "wish",
+          "record_id": "args.id",
+          "data": { "done": "true" }
+        }
+      ]
+    }
+  },
+  "theme": {}
+}

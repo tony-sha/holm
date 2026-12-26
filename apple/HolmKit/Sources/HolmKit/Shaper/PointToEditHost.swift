@@ -93,6 +93,13 @@ public struct PointToEditHost<Content: View>: View {
                 }
             }
             #endif
+            // A7 Gesture Isolation (Design v2 §2.7.3):
+            // Restrict page-wide `.contextMenu` to macOS right-click only. On iOS, a root-level
+            // `UIContextMenuInteraction` (~0.5s hold) collides with tactile primitives like
+            // `StampGrid` (0.45s charge), `PebbleJar`, `NativeSketch`, `CompareSlider`,
+            // `TactileDial`, `Moodboard`, and `VisualPlot`. On iOS, users enter local AI modify via
+            // the Point-to-Edit toolbar button or by long-pressing section / primitive headers.
+            #if os(macOS)
             .contextMenu {
                 if canAmbientFocus {
                     let target = ambientHoveredNode ?? selection.map {
@@ -118,6 +125,7 @@ public struct PointToEditHost<Content: View>: View {
                     }
                 }
             }
+            #endif
             .onPreferenceChange(ResolvedBoundsPreferenceKey.self) { newValue in
                 if resolvedBounds != newValue {
                     resolvedBounds = newValue

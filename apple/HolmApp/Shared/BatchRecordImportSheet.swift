@@ -25,6 +25,7 @@ public struct BatchRecordImportSheet: View {
     @State private var pendingAiDisclosure: PendingAiAction?
     @State private var editingCell: EditingCellKey?
     @State private var editingDraftText = ""
+    @State private var isMappingConfirmationPresented = false
     @FocusState private var isInlineEditorFocused: Bool
 
     private struct EditingCellKey: Equatable, Hashable {
@@ -79,6 +80,17 @@ public struct BatchRecordImportSheet: View {
             return false
         }
         return !name.isEmpty
+    }
+
+    /// Effective column coverage + rejected-row reasons for the current session
+    /// (honors manual "忽略此列" overrides, unlike the raw parse result).
+    private var preflight: BatchImportPreflightSummary? {
+        guard let result = session.parseResult else { return nil }
+        return BatchImportPreflight.summarize(
+            result: result,
+            columnOverrides: session.columnOverrides,
+            selectedRowIndices: session.selectedRowIndices
+        )
     }
 
     public var body: some View {
@@ -137,6 +149,21 @@ public struct BatchRecordImportSheet: View {
                 allowsMultipleSelection: false
             ) { result in
                 handleFileImport(result)
+            }
+            .alert(
+                isEnglish ? "Unmapped columns: partial import" : "有未映射列，将部分导入",
+                isPresented: $isMappingConfirmationPresented,
+                presenting: preflight
+            ) { summary in
+                Button(isEnglish ? "Back to mapping" : "返回调整映射", role: .cancel) {}
+                Button(
+                    isEnglish ? "Import \(summary.selectedRowCount) valid rows anyway" : "仍导入 \(summary.selectedRowCount) 条",
+                    role: .destructive
+                ) {
+                    Task { await runAtomicCommit() }
+                }
+            } message: { summary in
+                Text(mappingConfirmationMessage(summary))
             }
         }
         #if os(macOS)
@@ -357,13 +384,21 @@ public struct BatchRecordImportSheet: View {
     // MARK: - Column Mapping Section (Channel 2A)
 
     private func columnMappingSection(result: BatchParseResult, spec: BatchEntitySpecSummary) -> some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+        // Effective mapping honors manual "忽略此列" overrides; the raw
+        // `result.unmappedColumns` would miss columns explicitly ignored.
+        let effectiveUnmapped = BatchImportPreflight.summarize(
+            result: result,
+            columnOverrides: session.columnOverrides,
+            selectedRowIndices: session.selectedRowIndices
+        ).unmappedColumns
+
+        return VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
             HStack(spacing: DesignTokens.Spacing.sm) {
                 Label("列映射（\(result.detectedFormat.displayName)）", systemImage: "arrow.left.arrow.right")
                     .font(.subheadline.weight(.medium))
 
-                if result.hasUnmappedColumns {
-                    Text("\(result.unmappedColumns.count) 列未匹配")
+                if !effectiveUnmapped.isEmpty {
+                    Text("\(effectiveUnmapped.count) 列未匹配")
                         .font(.caption2.weight(.medium))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -374,7 +409,7 @@ public struct BatchRecordImportSheet: View {
 
                 Spacer()
 
-                if result.hasUnmappedColumns, callbacks.onSmartMapColumns != nil {
+                if !effectiveUnmapped.isEmpty, callbacks.onSmartMapColumns != nil {
                     Button {
                         requestSmartColumnMapping(result: result)
                     } label: {
@@ -443,12 +478,53 @@ public struct BatchRecordImportSheet: View {
                     }
                 }
             }
+
+            if !effectiveUnmapped.isEmpty {
+                unmappedColumnsWarningCard(columns: effectiveUnmapped)
+            }
         }
         .padding(DesignTokens.Spacing.md)
         .background(DesignTokens.cardBackground.opacity(0.65), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.md))
         .overlay(
             RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
                 .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
+        )
+    }
+
+    /// D-SCHEMA-MAP-01: name the exact columns that will be ignored so a low
+    /// mapping coverage never reads as a full import. The commit alert repeats
+    /// the list and requires explicit confirmation.
+    private func unmappedColumnsWarningCard(columns: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(
+                isEnglish
+                    ? "\(columns.count) unmapped column(s) will be skipped"
+                    : "\(columns.count) 列未映射，导入时将忽略这些列",
+                systemImage: "exclamationmark.triangle.fill"
+            )
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(DesignTokens.toneColor(.warning))
+
+            Text(columns.map { "「\($0)」" }.joined(separator: "、"))
+                .font(.caption)
+                .foregroundStyle(DesignTokens.toneColor(.warning))
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text(
+                isEnglish
+                    ? "Map them to a model field above, or use Smart Match. Otherwise their values are not written to the island."
+                    : "请在上方把这些列映射到模型字段，或使用「智能匹配列名」；否则这些列的内容不会写入小岛。"
+            )
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(DesignTokens.Spacing.sm)
+        .background(DesignTokens.toneColor(.warning).opacity(0.08), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                .strokeBorder(DesignTokens.toneColor(.warning).opacity(0.3), lineWidth: 1)
         )
     }
 
@@ -468,31 +544,10 @@ public struct BatchRecordImportSheet: View {
                     .foregroundStyle(.tertiary)
 
                 Spacer()
+            }
 
-                if invalidCount > 0, callbacks.onRepairInvalidRows != nil {
-                    Button {
-                        requestRepairInvalidRows(invalidCount: invalidCount)
-                    } label: {
-                        Label(
-                            isEnglish
-                                ? "Repair \(invalidCount) Invalid Rows"
-                                : "用模型修复这 \(invalidCount) 条异常行",
-                            systemImage: "sparkles"
-                        )
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(isBusy)
-                }
-
-                if invalidCount > 0 {
-                    Button("仅选合法行") {
-                        session.selectOnlyValidRows()
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(isBusy)
-                }
+            if invalidCount > 0, let summary = preflight {
+                rejectedRowsReasonsCard(summary: summary, spec: spec)
             }
 
             ScrollViewReader { proxy in
@@ -523,6 +578,95 @@ public struct BatchRecordImportSheet: View {
                 }
             }
         }
+    }
+
+    /// D-CSV-ENUM-01: enumerate every rejected row with its per-field reasons
+    /// (e.g. closed enum mismatch), ordered by the spec's field order. The
+    /// footer offers the executable next steps (model repair / keep valid
+    /// rows). Validation is never weakened: invalid rows stay uncommittable.
+    private func rejectedRowsReasonsCard(summary: BatchImportPreflightSummary, spec: BatchEntitySpecSummary) -> some View {
+        let maxListedRows = 50
+        let listed = Array(summary.rejectedRows.prefix(maxListedRows))
+        let hiddenCount = summary.rejectedRows.count - listed.count
+        let fieldOrder = Dictionary(uniqueKeysWithValues: spec.fields.enumerated().map { ($1.name, $0) })
+
+        return VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            Label(
+                isEnglish
+                    ? "\(summary.rejectedRows.count) row(s) rejected — reasons listed"
+                    : "\(summary.rejectedRows.count) 行未通过校验，原因如下",
+                systemImage: "xmark.octagon.fill"
+            )
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(DesignTokens.toneColor(.critical))
+
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(listed) { rejected in
+                    let orderedErrors = rejected.fieldErrors
+                        .sorted { lhs, rhs in
+                            let lOrder = fieldOrder[lhs.key] ?? Int.max
+                            let rOrder = fieldOrder[rhs.key] ?? Int.max
+                            if lOrder != rOrder { return lOrder < rOrder }
+                            return lhs.key < rhs.key
+                        }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(isEnglish ? "Row \(rejected.rowIndex)" : "第 \(rejected.rowIndex) 行")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(DesignTokens.toneColor(.critical))
+                        ForEach(orderedErrors, id: \.key) { entry in
+                            Text("· \(entry.key)：\(entry.value)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                if hiddenCount > 0 {
+                    Text(
+                        isEnglish
+                            ? "…and \(hiddenCount) more rejected row(s); the table below highlights every invalid row."
+                            : "…另有 \(hiddenCount) 行未列出；下方预览表已高亮全部异常行。"
+                    )
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                }
+            }
+
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                if callbacks.onRepairInvalidRows != nil {
+                    Button {
+                        requestRepairInvalidRows(invalidCount: summary.rejectedRows.count)
+                    } label: {
+                        Label(
+                            isEnglish
+                                ? "Repair \(summary.rejectedRows.count) Invalid Rows"
+                                : "用模型修复这 \(summary.rejectedRows.count) 条异常行",
+                            systemImage: "sparkles"
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(isBusy)
+                }
+
+                Button(isEnglish ? "Select valid rows only" : "仅选合法行") {
+                    session.selectOnlyValidRows()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(isBusy)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(DesignTokens.Spacing.sm)
+        .background(DesignTokens.toneColor(.critical).opacity(0.06), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                .strokeBorder(DesignTokens.toneColor(.critical).opacity(0.28), lineWidth: 1)
+        )
     }
 
     private func tableHeaderRow(spec: BatchEntitySpecSummary) -> some View {
@@ -686,6 +830,16 @@ public struct BatchRecordImportSheet: View {
                         .font(.caption2)
                         .foregroundStyle(DesignTokens.toneColor(.critical))
                 }
+                if let unmapped = preflight?.unmappedColumns, !unmapped.isEmpty {
+                    Text(
+                        isEnglish
+                            ? "\(unmapped.count) unmapped column(s) skipped on import: \(unmapped.joined(separator: ", "))"
+                            : "\(unmapped.count) 列未映射，导入时将忽略：\(unmapped.joined(separator: "、"))"
+                    )
+                        .font(.caption2)
+                        .foregroundStyle(DesignTokens.toneColor(.warning))
+                        .lineLimit(2)
+                }
             }
 
             Spacer()
@@ -695,7 +849,14 @@ public struct BatchRecordImportSheet: View {
                 .disabled(isBusy)
 
             Button("确认导入 \(session.selectedRows.count) 条") {
-                Task { await runAtomicCommit() }
+                // D-SCHEMA-MAP-01: a partial mapping needs an explicit,
+                // informed confirmation before commit. Invalid-row gating in
+                // `canCommit` is untouched, so this never admits bad rows.
+                if preflight?.requiresMappingConfirmation == true {
+                    isMappingConfirmationPresented = true
+                } else {
+                    Task { await runAtomicCommit() }
+                }
             }
             .buttonStyle(.borderedProminent)
             .disabled(isBusy || !session.canCommit)
@@ -703,6 +864,23 @@ public struct BatchRecordImportSheet: View {
         .padding(.horizontal, DesignTokens.Spacing.lg)
         .padding(.vertical, DesignTokens.Spacing.md)
         .background(DesignTokens.cardBackground)
+    }
+
+    private func mappingConfirmationMessage(_ summary: BatchImportPreflightSummary) -> String {
+        let names = summary.unmappedColumns
+            .map { isEnglish ? "\u{201C}\($0)\u{201D}" : "「\($0)」" }
+            .joined(separator: isEnglish ? ", " : "、")
+        let coverage = Int((summary.mappingCoverage * 100).rounded())
+        if isEnglish {
+            return "\(summary.unmappedColumns.count) unmapped column(s) will not be written to the island: \(names).\n"
+                + "Mapping coverage is about \(coverage)% (\(summary.mappedColumnCount)/\(summary.totalColumns) columns). "
+                + "Only mapped fields from the \(summary.selectedRowCount) selected valid row(s) will be imported. "
+                + "Confirm this partial import, or go back and map the columns for a full import."
+        }
+        return "以下 \(summary.unmappedColumns.count) 列未映射，不会写入小岛：\(names)。\n"
+            + "当前列映射覆盖率约 \(coverage)%（\(summary.mappedColumnCount)/\(summary.totalColumns) 列），"
+            + "本次仅导入已映射字段的数据（共 \(summary.selectedRowCount) 条已勾选合法行）。"
+            + "请确认这是预期的部分导入；如需完整导入，请返回调整列映射。"
     }
 
     private func feedbackBanner(
@@ -756,6 +934,7 @@ public struct BatchRecordImportSheet: View {
                 session.errorBanner = "无法读取文件：\(error.localizedDescription)"
             }
         case let .failure(error):
+            guard !ImportPickerPolicy.isUserCancellation(error) else { return }
             session.errorBanner = "文件选择失败：\(error.localizedDescription)"
         }
     }

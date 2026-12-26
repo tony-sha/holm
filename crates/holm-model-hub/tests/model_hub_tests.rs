@@ -1,10 +1,13 @@
 use holm_model_hub::{
-    build_chat_request, build_models_request, build_probe_request, clean_display_model_name,
-    get_provider_preset, infer_capability_tier, list_provider_presets, map_llm_error, mask_api_key,
+    build_agent_chat_request, build_chat_request, build_models_request, build_probe_request,
+    clean_display_model_name, extract_reasoning_capability, get_provider_preset,
+    infer_capability_tier, list_provider_presets, map_llm_error, mask_api_key,
     merge_and_filter_models, normalize_base_url, parse_chat_response, parse_models_response,
-    parse_ollama_tags_response, sniff_api_key_prefix, AuthInjection, CapabilityTier,
-    ChatRequestParams, DiscoveredModelRaw, HttpMethod, HubCodecError, KeySniffMatch,
-    LlmErrorCategory, ModelSourceGroup, ProtocolFamily, ProviderLayer, TransportErrorKind,
+    parse_ollama_show_capability, parse_ollama_tags_response, should_strip_reasoning_on_error,
+    sniff_api_key_prefix, AgentChatMessage, AgentChatRequestParams, AgentMessageRole,
+    AuthInjection, CapabilityTier, ChatRequestParams, DiscoveredModelRaw, HttpMethod,
+    HubCodecError, KeySniffMatch, LlmErrorCategory, ModelSourceGroup, ProtocolFamily,
+    ProviderLayer, ReasoningCapabilitySupport, ReasoningParameterStyle, TransportErrorKind,
 };
 use serde_json::Value;
 
@@ -23,14 +26,14 @@ fn presets_integrity_six_official_and_four_local() {
     assert_eq!(official.len(), 6);
     assert_eq!(local.len(), 4);
 
-    let magpie = get_provider_preset("magpie").expect("magpie preset");
-    assert_eq!(magpie.display_name, "Magpie 本机网关");
-    assert_eq!(magpie.layer, ProviderLayer::LocalDiscovered);
-    assert_eq!(magpie.protocol_family, ProtocolFamily::OpenAiCompatible);
-    assert_eq!(magpie.default_base_url, "http://127.0.0.1:3425/v1");
-    assert!(!magpie.requires_api_key);
-    assert_eq!(magpie.default_model_id, "");
-    assert!(magpie.curated_models.is_empty());
+    let local_gw = get_provider_preset("local_gateway").expect("local_gateway preset");
+    assert_eq!(local_gw.display_name, "Local Gateway");
+    assert_eq!(local_gw.layer, ProviderLayer::LocalDiscovered);
+    assert_eq!(local_gw.protocol_family, ProtocolFamily::OpenAiCompatible);
+    assert_eq!(local_gw.default_base_url, "http://127.0.0.1:3425/v1");
+    assert!(!local_gw.requires_api_key);
+    assert_eq!(local_gw.default_model_id, "");
+    assert!(local_gw.curated_models.is_empty());
 
     let mlx = get_provider_preset("mlx").expect("mlx preset");
     assert_eq!(mlx.display_name, "MLX（本机）");
@@ -315,7 +318,7 @@ fn openai_compatible_standard_and_reasoning_requests_and_parsing() {
 }
 
 #[test]
-fn magpie_openai_compatible_models_filtering_display_name_and_local_grouping() {
+fn local_gateway_openai_compatible_models_filtering_display_name_and_local_grouping() {
     let raw = r#"{
         "data": [
             {"id": "auto/gpt-6.2-sol", "display_name": "GPT-6.2 Sol", "owned_by": "codex"},
@@ -347,7 +350,7 @@ fn magpie_openai_compatible_models_filtering_display_name_and_local_grouping() {
         ("GPT-6.3-Astra".to_string(), Some("codex".to_string()))
     );
 
-    let merged = merge_and_filter_models("magpie", Some(&parsed), None, "codex astra");
+    let merged = merge_and_filter_models("local_gateway", Some(&parsed), None, "codex astra");
     assert_eq!(merged.len(), 1);
     assert_eq!(merged[0].raw_id, "codex/gpt-6.3-astra");
     assert_eq!(merged[0].source_group, ModelSourceGroup::LocalRunning);
@@ -358,6 +361,7 @@ fn magpie_openai_compatible_models_filtering_display_name_and_local_grouping() {
         display_hint: None,
         owned_by: Some("mlx".to_string()),
         parameter_size: None,
+        reasoning_capability: None,
     }];
     let mlx_merged = merge_and_filter_models("mlx", Some(&mlx_models), None, "");
     assert_eq!(mlx_merged.len(), 1);
@@ -644,18 +648,21 @@ fn model_name_cleaning_tier_inference_and_merging() {
             display_hint: None,
             owned_by: Some("openai".to_string()),
             parameter_size: None,
+            reasoning_capability: None,
         },
         DiscoveredModelRaw {
             raw_id: "o4-mini".to_string(),
             display_hint: None,
             owned_by: Some("openai".to_string()),
             parameter_size: None,
+            reasoning_capability: None,
         },
         DiscoveredModelRaw {
             raw_id: "gpt-4o".to_string(),
             display_hint: None,
             owned_by: Some("openai".to_string()),
             parameter_size: None,
+            reasoning_capability: None,
         },
     ];
     let merged = merge_and_filter_models("openai", Some(&remote), Some("custom-ft-model"), "");
@@ -839,4 +846,632 @@ fn diagnostics_maps_all_errors_without_leaking_json() {
         TransportErrorKind::None,
     );
     assert_eq!(missing.category, LlmErrorCategory::MissingCredentials);
+}
+
+fn chat_params(
+    protocol: ProtocolFamily,
+    model_id: &str,
+    effort: Option<&str>,
+    style: Option<ReasoningParameterStyle>,
+) -> AgentChatRequestParams {
+    AgentChatRequestParams {
+        protocol,
+        base_url: match protocol {
+            ProtocolFamily::OpenAiCompatible => "https://api.example.invalid/v1",
+            ProtocolFamily::AnthropicMessages => "https://api.example.invalid/v1",
+            ProtocolFamily::GeminiGenerateContent => "https://api.example.invalid/v1beta",
+        }
+        .to_string(),
+        model_id: model_id.to_string(),
+        system_prompt: "You are Holm.".to_string(),
+        messages: vec![AgentChatMessage {
+            role: AgentMessageRole::User,
+            content_text: "记录午餐 28.5".to_string(),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+            tool_name: None,
+            image_data_url: None,
+        }],
+        tools_json: None,
+        stream: false,
+        temperature: 0.2,
+        max_tokens: Some(1024),
+        timeout_secs: 30,
+        has_api_key: true,
+        is_reasoning_model: Some(false),
+        reasoning_effort: effort.map(str::to_string),
+        reasoning_style: style,
+    }
+}
+
+fn parse_request_body(params: &AgentChatRequestParams) -> Value {
+    let spec = build_agent_chat_request(params).expect("request spec");
+    serde_json::from_str(&spec.body_json.expect("body_json")).expect("valid JSON body")
+}
+
+#[test]
+fn reasoning_capability_is_metadata_driven_across_five_ecosystems_without_name_heuristics() {
+    // Raw model-name heuristics are strictly forbidden: the same famous names without metadata
+    // must yield None across every protocol.
+    for (protocol, id) in [
+        (ProtocolFamily::OpenAiCompatible, "o3-mini"),
+        (ProtocolFamily::OpenAiCompatible, "deepseek-r1"),
+        (ProtocolFamily::OpenAiCompatible, "claude-3-7-sonnet"),
+        (ProtocolFamily::OpenAiCompatible, "gemini-2.5-pro"),
+        (ProtocolFamily::AnthropicMessages, "claude-3-7-sonnet"),
+        (ProtocolFamily::GeminiGenerateContent, "gemini-2.5-pro"),
+    ] {
+        let item = serde_json::json!({ "id": id, "name": id, "display_name": id });
+        assert_eq!(
+            extract_reasoning_capability(protocol, &item),
+            None,
+            "{protocol:?} {id} must not infer reasoning from model name"
+        );
+    }
+
+    // OpenAI-compatible explicit effort levels + default + dedupe/order preservation.
+    let openai_explicit = serde_json::json!({
+        "id": "vendor-model-a",
+        "supported_reasoning_efforts": ["low", "medium", "high", "high"],
+        "default_reasoning_effort": "medium"
+    });
+    let cap = extract_reasoning_capability(ProtocolFamily::OpenAiCompatible, &openai_explicit)
+        .expect("explicit levels");
+    assert_eq!(cap.support, ReasoningCapabilitySupport::ExplicitLevels);
+    assert_eq!(cap.available_levels, vec!["low", "medium", "high"]);
+    assert_eq!(cap.default_level.as_deref(), Some("medium"));
+    assert_eq!(
+        cap.parameter_style,
+        ReasoningParameterStyle::OpenAiReasoningEffort
+    );
+
+    // OpenAI-compatible supported_parameters -> boolean toggle (no guessed level list).
+    let openai_toggle = serde_json::json!({
+        "id": "vendor-model-b",
+        "supported_parameters": ["temperature", "reasoning_effort"]
+    });
+    let cap = extract_reasoning_capability(ProtocolFamily::OpenAiCompatible, &openai_toggle)
+        .expect("boolean toggle");
+    assert_eq!(cap.support, ReasoningCapabilitySupport::BooleanToggle);
+    assert!(cap.available_levels.is_empty());
+    assert_eq!(
+        cap.parameter_style,
+        ReasoningParameterStyle::OpenAiReasoningEffort
+    );
+
+    // OpenAI-compatible aggregator nested `reasoning` shape.
+    let openai_nested = serde_json::json!({
+        "id": "vendor-model-c",
+        "supported_parameters": ["reasoning"],
+        "reasoning": { "levels": ["low", "high"] }
+    });
+    let cap = extract_reasoning_capability(ProtocolFamily::OpenAiCompatible, &openai_nested)
+        .expect("nested levels");
+    assert_eq!(cap.support, ReasoningCapabilitySupport::ExplicitLevels);
+    assert_eq!(
+        cap.parameter_style,
+        ReasoningParameterStyle::OpenAiNestedReasoning
+    );
+
+    // Anthropic effort levels -> output_config.effort.
+    let anthropic_effort = serde_json::json!({
+        "id": "vendor-claude",
+        "capabilities": { "effort": { "levels": ["low", "medium", "high"], "default": "high" } }
+    });
+    let cap = extract_reasoning_capability(ProtocolFamily::AnthropicMessages, &anthropic_effort)
+        .expect("anthropic effort");
+    assert_eq!(cap.support, ReasoningCapabilitySupport::ExplicitLevels);
+    assert_eq!(
+        cap.parameter_style,
+        ReasoningParameterStyle::AnthropicOutputConfigEffort
+    );
+    assert_eq!(cap.default_level.as_deref(), Some("high"));
+
+    // Anthropic thinking toggle with budget bounds.
+    let anthropic_thinking = serde_json::json!({
+        "id": "vendor-claude-2",
+        "capabilities": { "thinking": { "supported": true, "budget_min": 1024, "budget_max": 8192 } }
+    });
+    let cap = extract_reasoning_capability(ProtocolFamily::AnthropicMessages, &anthropic_thinking)
+        .expect("anthropic thinking");
+    assert_eq!(cap.support, ReasoningCapabilitySupport::BooleanToggle);
+    assert_eq!(
+        cap.parameter_style,
+        ReasoningParameterStyle::AnthropicThinking
+    );
+    assert_eq!(cap.budget_min, Some(1024));
+    assert_eq!(cap.budget_max, Some(8192));
+
+    // Gemini explicit thinking levels.
+    let gemini_levels = serde_json::json!({
+        "name": "models/vendor-gemini",
+        "supportedThinkingLevels": ["low", "high"],
+        "defaultThinkingLevel": "low"
+    });
+    let cap = extract_reasoning_capability(ProtocolFamily::GeminiGenerateContent, &gemini_levels)
+        .expect("gemini levels");
+    assert_eq!(cap.support, ReasoningCapabilitySupport::ExplicitLevels);
+    assert_eq!(
+        cap.parameter_style,
+        ReasoningParameterStyle::GeminiThinkingLevel
+    );
+    assert_eq!(cap.default_level.as_deref(), Some("low"));
+
+    // Gemini thinking budget toggle with bounds.
+    let gemini_budget = serde_json::json!({
+        "name": "models/vendor-gemini-2",
+        "thinkingBudget": { "min": 0, "max": 24576 }
+    });
+    let cap = extract_reasoning_capability(ProtocolFamily::GeminiGenerateContent, &gemini_budget)
+        .expect("gemini budget");
+    assert_eq!(cap.support, ReasoningCapabilitySupport::BooleanToggle);
+    assert_eq!(
+        cap.parameter_style,
+        ReasoningParameterStyle::GeminiThinkingBudget
+    );
+    assert_eq!(cap.budget_min, Some(0));
+    assert_eq!(cap.budget_max, Some(24576));
+
+    // Ollama `/api/show` local capability (explicit levels and boolean toggle).
+    let ollama_levels = parse_ollama_show_capability(
+        r#"{"thinking_levels":["low","medium","high"],"default_thinking_level":"low"}"#,
+    )
+    .expect("ollama levels");
+    assert_eq!(
+        ollama_levels.support,
+        ReasoningCapabilitySupport::ExplicitLevels
+    );
+    assert_eq!(
+        ollama_levels.parameter_style,
+        ReasoningParameterStyle::OllamaThink
+    );
+    assert_eq!(ollama_levels.default_level.as_deref(), Some("low"));
+    let ollama_toggle =
+        parse_ollama_show_capability(r#"{"capabilities":["completion","thinking"]}"#)
+            .expect("ollama toggle");
+    assert_eq!(
+        ollama_toggle.support,
+        ReasoningCapabilitySupport::BooleanToggle
+    );
+    assert_eq!(
+        ollama_toggle.parameter_style,
+        ReasoningParameterStyle::OllamaThink
+    );
+    assert_eq!(
+        parse_ollama_show_capability(r#"{"capabilities":["completion"]}"#),
+        None
+    );
+}
+
+#[test]
+fn reasoning_capability_parity_handles_object_level_arrays_defaults_and_bool_flags() {
+    // Local gateway-style metadata: `reasoning_levels` strings plus object-form
+    // `supported_reasoning_levels: [{"effort": ...}]` and nested `reasoning` param.
+    let gateway_like = serde_json::json!({
+        "id": "gateway/thinker",
+        "reasoning": true,
+        "reasoning_levels": ["low", "high"],
+        "supported_reasoning_levels": [{"effort": "low"}, {"effort": "high"}],
+        "supported_parameters": ["tools", "tool_choice", "reasoning"]
+    });
+    let cap = extract_reasoning_capability(ProtocolFamily::OpenAiCompatible, &gateway_like)
+        .expect("gateway-like explicit levels");
+    assert_eq!(cap.support, ReasoningCapabilitySupport::ExplicitLevels);
+    assert_eq!(cap.available_levels, vec!["low", "high"]);
+    assert_eq!(
+        cap.parameter_style,
+        ReasoningParameterStyle::OpenAiNestedReasoning
+    );
+
+    // Object-form levels are accepted even when no string array is present, and
+    // `reasoning.default` supplies the provider-declared default.
+    let object_levels = serde_json::json!({
+        "id": "vendor-object-levels",
+        "supported_reasoning_levels": [{"effort": "minimal"}, {"level": "max"}],
+        "reasoning": {"default": "max"}
+    });
+    let cap = extract_reasoning_capability(ProtocolFamily::OpenAiCompatible, &object_levels)
+        .expect("object levels");
+    assert_eq!(cap.available_levels, vec!["minimal", "max"]);
+    assert_eq!(cap.default_level.as_deref(), Some("max"));
+    assert_eq!(
+        cap.parameter_style,
+        ReasoningParameterStyle::OpenAiReasoningEffort
+    );
+
+    // Boolean capability flags (without supported_parameters) map to a toggle.
+    for flag_item in [
+        serde_json::json!({"id": "vendor-flag-1", "supports_reasoning": true}),
+        serde_json::json!({
+            "id": "vendor-flag-2",
+            "capabilities": {"thinking": {"supported": true}}
+        }),
+    ] {
+        let cap = extract_reasoning_capability(ProtocolFamily::OpenAiCompatible, &flag_item)
+            .expect("bool flag toggle");
+        assert_eq!(cap.support, ReasoningCapabilitySupport::BooleanToggle);
+        assert_eq!(
+            cap.parameter_style,
+            ReasoningParameterStyle::OpenAiReasoningEffort
+        );
+    }
+    assert_eq!(
+        extract_reasoning_capability(
+            ProtocolFamily::OpenAiCompatible,
+            &serde_json::json!({"id": "o3-mini", "supports_reasoning": false})
+        ),
+        None
+    );
+
+    // Anthropic top-level `thinking: true` + top-level budgets, plus object-form levels.
+    let anthropic_top = serde_json::json!({
+        "id": "vendor-claude-top",
+        "thinking": true,
+        "min_budget_tokens": 2048,
+        "max_budget_tokens": 16384
+    });
+    let cap = extract_reasoning_capability(ProtocolFamily::AnthropicMessages, &anthropic_top)
+        .expect("anthropic top thinking");
+    assert_eq!(cap.support, ReasoningCapabilitySupport::BooleanToggle);
+    assert_eq!(
+        cap.parameter_style,
+        ReasoningParameterStyle::AnthropicThinking
+    );
+    assert_eq!(cap.budget_min, Some(2048));
+    assert_eq!(cap.budget_max, Some(16384));
+
+    let anthropic_levels = serde_json::json!({
+        "id": "vendor-claude-levels",
+        "capabilities": {
+            "thinking": {
+                "levels": [{"effort": "low"}, {"effort": "high"}],
+                "default": "high",
+                "supported": true
+            }
+        }
+    });
+    let cap = extract_reasoning_capability(ProtocolFamily::AnthropicMessages, &anthropic_levels)
+        .expect("anthropic object levels");
+    assert_eq!(cap.support, ReasoningCapabilitySupport::ExplicitLevels);
+    assert_eq!(cap.available_levels, vec!["low", "high"]);
+    assert_eq!(cap.default_level.as_deref(), Some("high"));
+    assert_eq!(
+        cap.parameter_style,
+        ReasoningParameterStyle::AnthropicOutputConfigEffort
+    );
+
+    // Gemini object-form levels and thinking-object defaults/budgets.
+    let gemini_obj = serde_json::json!({
+        "name": "models/vendor-gemini-obj",
+        "supportedThinkingLevels": [{"effort": "LOW"}, {"effort": "HIGH"}],
+        "thinking": {"default": "MEDIUM", "defaultLevel": "HIGH"}
+    });
+    let cap = extract_reasoning_capability(ProtocolFamily::GeminiGenerateContent, &gemini_obj)
+        .expect("gemini object levels");
+    assert_eq!(cap.available_levels, vec!["LOW", "HIGH"]);
+    assert_eq!(cap.default_level.as_deref(), Some("MEDIUM"));
+    assert_eq!(
+        cap.parameter_style,
+        ReasoningParameterStyle::GeminiThinkingLevel
+    );
+
+    let gemini_thinking_obj = serde_json::json!({
+        "name": "models/vendor-gemini-toggle",
+        "thinking": {"defaultLevel": "HIGH", "minBudget": 1024, "maxBudget": 8192}
+    });
+    let cap =
+        extract_reasoning_capability(ProtocolFamily::GeminiGenerateContent, &gemini_thinking_obj)
+            .expect("gemini thinking object toggle");
+    assert_eq!(cap.support, ReasoningCapabilitySupport::BooleanToggle);
+    assert_eq!(cap.default_level.as_deref(), Some("HIGH"));
+    assert_eq!(cap.budget_min, Some(1024));
+    assert_eq!(cap.budget_max, Some(8192));
+    assert_eq!(
+        cap.parameter_style,
+        ReasoningParameterStyle::GeminiThinkingBudget
+    );
+
+    // Ollama also accepts `supported_thinking_levels` and object-form levels.
+    let ollama = parse_ollama_show_capability(
+        r#"{"supported_thinking_levels":[{"effort":"low"},{"effort":"high"}]}"#,
+    )
+    .expect("ollama supported_thinking_levels");
+    assert_eq!(ollama.support, ReasoningCapabilitySupport::ExplicitLevels);
+    assert_eq!(ollama.available_levels, vec!["low", "high"]);
+    assert_eq!(ollama.parameter_style, ReasoningParameterStyle::OllamaThink);
+}
+
+#[test]
+fn parse_models_response_and_normalization_carry_reasoning_metadata() {
+    let openai_body = r#"{
+        "data": [
+            { "id": "o3-mini" },
+            { "id": "vendor-explicit", "supported_reasoning_efforts": ["low", "high"], "default_reasoning_effort": "low" }
+        ]
+    }"#;
+    let parsed = parse_models_response(ProtocolFamily::OpenAiCompatible, openai_body).unwrap();
+    let heuristic = parsed.iter().find(|m| m.raw_id == "o3-mini").unwrap();
+    assert!(heuristic.reasoning_capability.is_none());
+    let explicit = parsed
+        .iter()
+        .find(|m| m.raw_id == "vendor-explicit")
+        .unwrap();
+    let cap = explicit.reasoning_capability.as_ref().unwrap();
+    assert_eq!(cap.support, ReasoningCapabilitySupport::ExplicitLevels);
+    assert_eq!(cap.available_levels, vec!["low", "high"]);
+
+    let normalized = merge_and_filter_models("local_gateway", Some(&parsed), None, "");
+    let item = normalized
+        .iter()
+        .find(|m| m.raw_id == "vendor-explicit")
+        .expect("normalized item");
+    assert_eq!(
+        item.reasoning_capability.as_ref().map(|c| c.support),
+        Some(ReasoningCapabilitySupport::ExplicitLevels)
+    );
+    assert!(normalized
+        .iter()
+        .find(|m| m.raw_id == "o3-mini")
+        .unwrap()
+        .reasoning_capability
+        .is_none());
+
+    let anthropic_body =
+        r#"{"data":[{"id":"vendor-a","capabilities":{"thinking":{"supported":true}}}]}"#;
+    let parsed = parse_models_response(ProtocolFamily::AnthropicMessages, anthropic_body).unwrap();
+    assert_eq!(
+        parsed[0]
+            .reasoning_capability
+            .as_ref()
+            .map(|c| c.parameter_style),
+        Some(ReasoningParameterStyle::AnthropicThinking)
+    );
+
+    let gemini_body = r#"{"models":[{"name":"models/vendor-g","supportedGenerationMethods":["generateContent"],"supportedThinkingLevels":["low","high"]}]}"#;
+    let parsed = parse_models_response(ProtocolFamily::GeminiGenerateContent, gemini_body).unwrap();
+    assert_eq!(
+        parsed[0]
+            .reasoning_capability
+            .as_ref()
+            .map(|c| c.parameter_style),
+        Some(ReasoningParameterStyle::GeminiThinkingLevel)
+    );
+}
+
+#[test]
+fn chat_request_serializes_reasoning_params_per_protocol_and_style() {
+    // 1. OpenAI-compatible top-level reasoning_effort.
+    let body = parse_request_body(&chat_params(
+        ProtocolFamily::OpenAiCompatible,
+        "vendor-model",
+        Some("high"),
+        Some(ReasoningParameterStyle::OpenAiReasoningEffort),
+    ));
+    assert_eq!(body["reasoning_effort"], "high");
+    assert!(body.get("think").is_none());
+    assert!(body.get("reasoning").is_none());
+
+    let body = parse_request_body(&chat_params(
+        ProtocolFamily::OpenAiCompatible,
+        "vendor-model",
+        Some("__off__"),
+        None,
+    ));
+    assert_eq!(body["reasoning_effort"], "none");
+
+    // "__on__" without explicit style must NOT invent a level.
+    let body = parse_request_body(&chat_params(
+        ProtocolFamily::OpenAiCompatible,
+        "vendor-model",
+        Some("__on__"),
+        None,
+    ));
+    assert!(body.get("reasoning_effort").is_none());
+
+    // 2. Ollama think toggle.
+    let body = parse_request_body(&chat_params(
+        ProtocolFamily::OpenAiCompatible,
+        "vendor-model",
+        Some("__on__"),
+        Some(ReasoningParameterStyle::OllamaThink),
+    ));
+    assert_eq!(body["think"], true);
+    assert!(body.get("reasoning_effort").is_none());
+    let body = parse_request_body(&chat_params(
+        ProtocolFamily::OpenAiCompatible,
+        "vendor-model",
+        Some("__off__"),
+        Some(ReasoningParameterStyle::OllamaThink),
+    ));
+    assert_eq!(body["think"], false);
+    let body = parse_request_body(&chat_params(
+        ProtocolFamily::OpenAiCompatible,
+        "vendor-model",
+        Some("high"),
+        Some(ReasoningParameterStyle::OllamaThink),
+    ));
+    assert_eq!(body["reasoning_effort"], "high");
+
+    // 3. OpenAI-compatible aggregator nested reasoning object.
+    let body = parse_request_body(&chat_params(
+        ProtocolFamily::OpenAiCompatible,
+        "vendor-model",
+        Some("high"),
+        Some(ReasoningParameterStyle::OpenAiNestedReasoning),
+    ));
+    assert_eq!(body["reasoning"], serde_json::json!({ "effort": "high" }));
+    assert!(body.get("reasoning_effort").is_none());
+    let body = parse_request_body(&chat_params(
+        ProtocolFamily::OpenAiCompatible,
+        "vendor-model",
+        Some("__off__"),
+        Some(ReasoningParameterStyle::OpenAiNestedReasoning),
+    ));
+    assert_eq!(body["reasoning"], serde_json::json!({ "enabled": false }));
+
+    // 4. Anthropic output_config.effort style.
+    let body = parse_request_body(&chat_params(
+        ProtocolFamily::AnthropicMessages,
+        "vendor-claude",
+        Some("high"),
+        Some(ReasoningParameterStyle::AnthropicOutputConfigEffort),
+    ));
+    assert_eq!(body["output_config"]["effort"], "high");
+    assert!(body.get("thinking").is_none());
+
+    // 5. Anthropic thinking style: enabled with budget, temperature removed, max_tokens uplift.
+    let body = parse_request_body(&chat_params(
+        ProtocolFamily::AnthropicMessages,
+        "vendor-claude",
+        Some("__on__"),
+        Some(ReasoningParameterStyle::AnthropicThinking),
+    ));
+    assert_eq!(
+        body["thinking"],
+        serde_json::json!({ "type": "enabled", "budget_tokens": 2048 })
+    );
+    assert!(
+        body.get("temperature").is_none(),
+        "temperature must be removed"
+    );
+    assert_eq!(body["max_tokens"], 4096);
+
+    // Explicit numeric budget raises max_tokens above budget.
+    let body = parse_request_body(&chat_params(
+        ProtocolFamily::AnthropicMessages,
+        "vendor-claude",
+        Some("1500"),
+        Some(ReasoningParameterStyle::AnthropicThinking),
+    ));
+    assert_eq!(
+        body["thinking"],
+        serde_json::json!({ "type": "enabled", "budget_tokens": 1500 })
+    );
+    assert_eq!(body["max_tokens"], 3548);
+
+    let body = parse_request_body(&chat_params(
+        ProtocolFamily::AnthropicMessages,
+        "vendor-claude",
+        Some("__off__"),
+        Some(ReasoningParameterStyle::AnthropicThinking),
+    ));
+    assert_eq!(body["thinking"], serde_json::json!({ "type": "disabled" }));
+    assert!(
+        body.get("temperature").is_none(),
+        "Anthropic agent requests omit temperature (hard constraint)"
+    );
+
+    // Large existing max_tokens is not reduced.
+    let mut params = chat_params(
+        ProtocolFamily::AnthropicMessages,
+        "vendor-claude",
+        Some("2048"),
+        Some(ReasoningParameterStyle::AnthropicThinking),
+    );
+    params.max_tokens = Some(8000);
+    let body = parse_request_body(&params);
+    assert_eq!(body["max_tokens"], 8000);
+
+    // 6. Gemini thinkingLevel vs thinkingBudget mutual exclusion.
+    let body = parse_request_body(&chat_params(
+        ProtocolFamily::GeminiGenerateContent,
+        "models/vendor-gemini",
+        Some("high"),
+        Some(ReasoningParameterStyle::GeminiThinkingLevel),
+    ));
+    let tc = &body["generationConfig"]["thinkingConfig"];
+    assert_eq!(tc["thinkingLevel"], "high");
+    assert!(
+        tc.get("thinkingBudget").is_none(),
+        "thinkingLevel must not mix thinkingBudget"
+    );
+
+    let body = parse_request_body(&chat_params(
+        ProtocolFamily::GeminiGenerateContent,
+        "models/vendor-gemini",
+        Some("1024"),
+        Some(ReasoningParameterStyle::GeminiThinkingBudget),
+    ));
+    let tc = &body["generationConfig"]["thinkingConfig"];
+    assert_eq!(tc["thinkingBudget"], 1024);
+    assert!(tc.get("thinkingLevel").is_none());
+
+    let body = parse_request_body(&chat_params(
+        ProtocolFamily::GeminiGenerateContent,
+        "models/vendor-gemini",
+        Some("__off__"),
+        Some(ReasoningParameterStyle::GeminiThinkingBudget),
+    ));
+    assert_eq!(
+        body["generationConfig"]["thinkingConfig"]["thinkingBudget"],
+        0
+    );
+
+    for effort in ["__on__", "__off__"] {
+        let body = parse_request_body(&chat_params(
+            ProtocolFamily::GeminiGenerateContent,
+            "models/vendor-gemini",
+            Some(effort),
+            Some(ReasoningParameterStyle::GeminiThinkingLevel),
+        ));
+        assert!(
+            body.get("generationConfig").is_none(),
+            "Gemini thinkingLevel must omit config for {effort}"
+        );
+    }
+}
+
+#[test]
+fn reasoning_parameter_error_detection_is_strict_and_degradable() {
+    for (status, body) in [
+        (
+            Some(400),
+            r#"{"error":{"message":"Unsupported parameter: reasoning_effort"}}"#,
+        ),
+        (
+            Some(422),
+            r#"{"error":{"message":"thinkingConfig invalid"}}"#,
+        ),
+        (
+            Some(400),
+            r#"{"error":{"type":"invalid_request_error","param":"output_config"}}"#,
+        ),
+        (
+            Some(400),
+            r#"{"error":{"message":"Extra inputs are not permitted: extra_forbidden"}}"#,
+        ),
+        (
+            Some(400),
+            r#"{"error":{"message":"unknown field budget_tokens"}}"#,
+        ),
+        (
+            Some(400),
+            r#"{"error":{"type":"invalid_request_error","message":"effort unsupported"}}"#,
+        ),
+    ] {
+        assert!(
+            should_strip_reasoning_on_error(status, body),
+            "expected strip for {status:?} {body}"
+        );
+    }
+    for (status, body) in [
+        (Some(400), r#"{"error":{"message":"model not found"}}"#),
+        (
+            Some(401),
+            r#"{"error":{"message":"invalid api key reasoning"}}"#,
+        ),
+        (
+            Some(500),
+            r#"{"error":{"message":"unsupported_parameter reasoning_effort"}}"#,
+        ),
+        (
+            None,
+            r#"{"error":{"message":"reasoning_effort unsupported"}}"#,
+        ),
+    ] {
+        assert!(
+            !should_strip_reasoning_on_error(status, body),
+            "did not expect strip for {status:?} {body}"
+        );
+    }
 }

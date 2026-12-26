@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use chrono::{FixedOffset, NaiveDate, NaiveDateTime, TimeZone};
 use holm_expr::{EvalClock, ExprValue};
 use holm_ir::{EntitySpec, FieldSpec, FieldType, HolmValue, IndexSlot, IslandIr, StateFieldSpec};
 use holm_storage::{IndexSlotBinding, StoredRecord};
@@ -359,6 +360,306 @@ pub fn coerce_and_validate_field(
     Ok(coerced)
 }
 
+/// Item118 N1: structured, field-path-addressable normalization error for record writes.
+///
+/// Messages are bounded and user-facing: they name the entity/field and the
+/// stable constraint code, never the raw Rust `Debug` representation of a schema.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordFieldError {
+    pub entity: String,
+    pub field_path: String,
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl RecordFieldError {
+    #[must_use]
+    pub fn new(
+        entity: impl Into<String>,
+        field_path: impl Into<String>,
+        code: &'static str,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            entity: entity.into(),
+            field_path: field_path.into(),
+            code,
+            message: message.into(),
+        }
+    }
+
+    #[must_use]
+    pub fn to_json_value(&self) -> Value {
+        serde_json::json!({
+            "entity": self.entity,
+            "field_path": self.field_path,
+            "code": self.code,
+            "message": self.message,
+        })
+    }
+}
+
+/// Item118 N1: fallback offset for legacy offset-less timestamp text read from
+/// storage. The QA R3-94 defect seed uses `+08:00` wall time; offset-less dates
+/// are interpreted as China Standard Time day boundaries.
+pub const LEGACY_TIMESTAMP_FALLBACK_OFFSET_SECS: i32 = 8 * 3600;
+
+/// Parses agent/model-supplied timestamp text into epoch milliseconds.
+///
+/// Accepted forms:
+/// - pure integer text: existing convention, treated as epoch milliseconds;
+/// - RFC3339 / ISO-8601 with explicit offset (`2026-12-24T08:43:00+08:00`,
+///   trailing `Z`): exact instant;
+/// - offset-less date/datetime (`2026-12-24`, `2026-12-24 08:43:00`):
+///   interpreted in `fallback_offset_secs` (the write path passes the agent
+///   clock offset; the read path passes [`LEGACY_TIMESTAMP_FALLBACK_OFFSET_SECS`]).
+///
+/// Returns `None` for empty/unparseable text so callers can degrade instead of
+/// failing a whole record or island.
+#[must_use]
+pub fn parse_timestamp_text_ms(text: &str, fallback_offset_secs: i32) -> Option<i64> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    // Numeric text keeps the historical i64-millis convention.
+    if let Ok(ms) = trimmed.parse::<i64>() {
+        return Some(ms);
+    }
+    // Explicit-offset RFC3339 (handles `T` and `Z`).
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(trimmed) {
+        return Some(dt.timestamp_millis());
+    }
+    // Some models emit a space instead of `T` while keeping an explicit offset.
+    if let Some((date_part, time_part)) = trimmed.split_once(' ') {
+        let replaced = format!("{date_part}T{time_part}");
+        if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&replaced) {
+            return Some(dt.timestamp_millis());
+        }
+    }
+
+    let offset = FixedOffset::east_opt(fallback_offset_secs)
+        .or_else(|| FixedOffset::east_opt(LEGACY_TIMESTAMP_FALLBACK_OFFSET_SECS))?;
+
+    let naive = if let Ok(nd) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M:%S%.f") {
+        Some(nd)
+    } else if let Ok(nd) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%d %H:%M:%S%.f") {
+        Some(nd)
+    } else if let Ok(nd) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M:%S") {
+        Some(nd)
+    } else if let Ok(nd) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%d %H:%M:%S") {
+        Some(nd)
+    } else if let Ok(nd) = NaiveDateTime::parse_from_str(trimmed, "%Y/%m/%d %H:%M:%S") {
+        Some(nd)
+    } else if let Ok(d) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d")
+        .or_else(|_| NaiveDate::parse_from_str(trimmed, "%Y/%m/%d"))
+    {
+        d.and_hms_opt(0, 0, 0)
+    } else {
+        None
+    }?;
+
+    offset
+        .from_local_datetime(&naive)
+        .single()
+        .map(|dt| dt.timestamp_millis())
+}
+
+fn record_error_from_runtime(entity: &str, field: &str, err: RuntimeError) -> RecordFieldError {
+    match err {
+        RuntimeError::MissingRequiredField { .. } => RecordFieldError::new(
+            entity,
+            field,
+            "required_field_missing",
+            format!("必填字段 `{field}` 缺失或为 null"),
+        ),
+        RuntimeError::FieldTypeMismatch {
+            expected,
+            actual_type,
+            ..
+        } => RecordFieldError::new(
+            entity,
+            field,
+            "field_type_mismatch",
+            format!("字段 `{field}` 需要 {expected} 类型，收到 {actual_type}"),
+        ),
+        RuntimeError::ConstraintViolation { code, message, .. } => RecordFieldError::new(
+            entity,
+            field,
+            code,
+            format!("字段 `{field}` 未通过约束校验（{code}）：{message}"),
+        ),
+        _ => RecordFieldError::new(
+            entity,
+            field,
+            "invalid_field_value",
+            format!("字段 `{field}` 未通过 schema 校验"),
+        ),
+    }
+}
+
+/// Item118 N1: uniform schema-on-write normalization for agent record writes.
+///
+/// - Rejects every unknown key (callers may still surface the two-choice
+///   `SCHEMA_CHOICE_REQUIRED` UX before calling this helper).
+/// - For `create`: absent fields receive schema defaults; required fields must be
+///   present and non-null.
+/// - For `update`: only explicit keys are emitted; setting a required field to
+///   null is rejected.
+/// - Timestamp text (RFC3339/ISO/date) is converted to integer milliseconds
+///   using `tz_offset_secs` for offset-less values; numbers/bools converge with
+///   the same semantics as [`coerce_and_validate_field`]; enum/min/max guards
+///   stay enforced.
+///
+/// Returns canonical storage JSON (`timestamp` as integer ms, bool as bool).
+/// On any field error the whole call fails with every collected field error so
+/// callers can reject the entire record/batch before persisting.
+pub fn normalize_record_payload(
+    entity: &str,
+    entity_spec: &EntitySpec,
+    raw: &BTreeMap<String, Value>,
+    create: bool,
+    tz_offset_secs: i32,
+) -> Result<BTreeMap<String, Value>, Vec<RecordFieldError>> {
+    let mut errors: Vec<RecordFieldError> = Vec::new();
+    let mut out: BTreeMap<String, Value> = BTreeMap::new();
+
+    for key in raw.keys() {
+        if !entity_spec.fields.contains_key(key) {
+            errors.push(RecordFieldError::new(
+                entity,
+                key.clone(),
+                "unknown_field",
+                format!("字段 `{key}` 未在实体 `{entity}` 的 schema 中定义"),
+            ));
+        }
+    }
+
+    for (name, spec) in &entity_spec.fields {
+        let Some(raw_val) = raw.get(name) else {
+            if create {
+                if spec.system {
+                    // System fields are auto-filled by `fill_system_fields_*` at insert time.
+                    continue;
+                }
+                if let Some(default) = &spec.default {
+                    match holm_to_storage_json(default) {
+                        Ok(stored) => {
+                            out.insert(name.clone(), stored);
+                        }
+                        Err(err) => errors.push(record_error_from_runtime(entity, name, err)),
+                    }
+                } else if spec.required {
+                    errors.push(RecordFieldError::new(
+                        entity,
+                        name,
+                        "required_field_missing",
+                        format!("必填字段 `{name}` 缺失"),
+                    ));
+                }
+            }
+            continue;
+        };
+
+        if raw_val.is_null() {
+            if spec.system {
+                // Ignore null writes on system fields so inserts auto-fill and updates never clobber.
+                continue;
+            }
+            if spec.required {
+                errors.push(RecordFieldError::new(
+                    entity,
+                    name,
+                    "required_field_null",
+                    format!("必填字段 `{name}` 不能设置为 null"),
+                ));
+            } else {
+                out.insert(name.clone(), Value::Null);
+            }
+            continue;
+        }
+
+        let candidate = if spec.field_type == FieldType::Timestamp {
+            match raw_val {
+                Value::String(text) => match parse_timestamp_text_ms(text, tz_offset_secs) {
+                    Some(ms) => HolmValue::TimestampMs(ms),
+                    None => {
+                        errors.push(RecordFieldError::new(
+                            entity,
+                            name,
+                            "invalid_timestamp",
+                            format!(
+                                "字段 `{name}` 的时间文本无法解析，需要 RFC3339/ISO 日期时间或毫秒整数"
+                            ),
+                        ));
+                        continue;
+                    }
+                },
+                other => match HolmValue::from_json_value(other) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        errors.push(RecordFieldError::new(
+                            entity,
+                            name,
+                            "field_type_mismatch",
+                            format!("字段 `{name}` 的时间值类型无效"),
+                        ));
+                        continue;
+                    }
+                },
+            }
+        } else {
+            match HolmValue::from_json_value(raw_val) {
+                Ok(value) => value,
+                Err(_) => {
+                    errors.push(RecordFieldError::new(
+                        entity,
+                        name,
+                        "field_type_mismatch",
+                        format!("字段 `{name}` 的值无法转换为 schema 类型"),
+                    ));
+                    continue;
+                }
+            }
+        };
+
+        match coerce_and_validate_field(entity, name, spec, candidate) {
+            Ok(coerced) => match holm_to_storage_json(&coerced) {
+                Ok(stored) => {
+                    out.insert(name.clone(), stored);
+                }
+                Err(err) => errors.push(record_error_from_runtime(entity, name, err)),
+            },
+            Err(err) => errors.push(record_error_from_runtime(entity, name, err)),
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(out)
+    } else {
+        Err(errors)
+    }
+}
+
+/// Read-side tolerant timestamp conversion for [`hydrate_record`].
+///
+/// Numeric/object timestamp encodings keep using the strict typed converter;
+/// legacy text is parsed with the fixed +08:00 fallback. Returns `None` when the
+/// value cannot be interpreted so the caller can degrade to default/Null.
+fn hydrate_timestamp_holm(val: &Value) -> Option<HolmValue> {
+    match val {
+        Value::String(text) => parse_timestamp_text_ms(text, LEGACY_TIMESTAMP_FALLBACK_OFFSET_SECS)
+            .map(HolmValue::TimestampMs),
+        other => json_to_holm(
+            other,
+            "legacy_record",
+            "timestamp",
+            Some(FieldType::Timestamp),
+        )
+        .ok(),
+    }
+}
+
 /// Hydrates a [`StoredRecord`] into a typed row map, applying schema `default` backfill for missing fields.
 pub fn hydrate_record(
     record: &StoredRecord,
@@ -379,8 +680,17 @@ pub fn hydrate_record(
     for (field_name, field_spec) in &entity_spec.fields {
         match record.payload.get(field_name) {
             Some(val) if !val.is_null() => {
-                let parsed =
-                    json_to_holm(val, entity_name, field_name, Some(field_spec.field_type))?;
+                // Item118 N1: one malformed legacy timestamp must not fail the
+                // whole-island query/startup. Timestamps degrade to default/Null;
+                // other field types retain strict propagation.
+                let parsed = if field_spec.field_type == FieldType::Timestamp {
+                    match hydrate_timestamp_holm(val) {
+                        Some(parsed) => parsed,
+                        None => field_spec.default.clone().unwrap_or(HolmValue::Null),
+                    }
+                } else {
+                    json_to_holm(val, entity_name, field_name, Some(field_spec.field_type))?
+                };
                 row.insert(field_name.clone(), parsed);
             }
             _ => {

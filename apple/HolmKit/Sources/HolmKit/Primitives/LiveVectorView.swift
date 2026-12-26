@@ -125,9 +125,18 @@ public struct LiveVectorView: View {
     public let caption: String?
     public let tone: SemanticTone?
     public let accentColor: Color
+    /// Item 101: exact IR node id for the module-header AI entry (never a render id).
+    public let irNodeId: String?
+    /// Item 101: render context carrying the AI handler / preview & selection gates.
+    public let renderContext: RenderContext?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.holmThemeSpec) private var themeSpec
+
+    private var theme: HolmResolvedTheme {
+        DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
+    }
 
     public init(
         preset: LiveVectorPreset,
@@ -137,7 +146,9 @@ public struct LiveVectorView: View {
         title: String? = nil,
         caption: String? = nil,
         tone: SemanticTone? = nil,
-        accentColor: Color = .accentColor
+        accentColor: Color = .accentColor,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil
     ) {
         self.preset = preset
         self.value = value
@@ -147,6 +158,8 @@ public struct LiveVectorView: View {
         self.caption = caption
         self.tone = tone
         self.accentColor = accentColor
+        self.irNodeId = irNodeId
+        self.renderContext = renderContext
     }
 
     public init(
@@ -155,7 +168,9 @@ public struct LiveVectorView: View {
         value: Double,
         maxValue: Double = 100.0,
         secondaryValue: Double? = nil,
-        accentColor: Color = .accentColor
+        accentColor: Color = .accentColor,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil
     ) {
         self.init(
             preset: preset,
@@ -165,7 +180,9 @@ public struct LiveVectorView: View {
             title: props.title,
             caption: props.caption,
             tone: props.tone,
-            accentColor: accentColor
+            accentColor: accentColor,
+            irNodeId: irNodeId,
+            renderContext: renderContext
         )
     }
 
@@ -180,22 +197,42 @@ public struct LiveVectorView: View {
     }
 
     private var primaryColor: Color {
-        DesignTokens.toneColor(resolved.tone, accent: accentColor)
+        if themeSpec != .default {
+            return DesignTokens.toneColor(resolved.tone, theme: theme)
+        }
+        return DesignTokens.toneColor(resolved.tone, accent: accentColor)
     }
 
     public var body: some View {
         let state = resolved
+        let hasTitle = title.map { !$0.isEmpty } ?? false
+        let headerEntryActive = HolmAiModuleHeaderGate.showsInlineButton(renderContext)
+            || HolmAiModuleHeaderGate.showsHoverCapsule(renderContext)
         VStack(alignment: .leading, spacing: 8) {
-            if let title, !title.isEmpty {
+            if hasTitle || headerEntryActive {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
+                    if hasTitle, let title {
+                        Text(title)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .holmAiHeaderLeadingCluster()
+                    }
                     Spacer()
-                    Text(percentOrStageLabel(for: state))
-                        .font(.caption.monospacedDigit().weight(.medium))
-                        .foregroundStyle(primaryColor)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        if let irNodeId, let renderContext {
+                            HolmAiModuleInlineButton(irNodeId: irNodeId, context: renderContext)
+                        }
+                        Text(percentOrStageLabel(for: state))
+                            .font(.caption.monospacedDigit().weight(.medium))
+                            .foregroundStyle(primaryColor)
+                    }
+                    .holmAiHeaderTrailingCluster()
                 }
+                .holmAiModifiableHeaderOnly(
+                    irNodeId: irNodeId,
+                    context: renderContext,
+                    showsHoverCapsule: HolmAiModuleHeaderGate.showsHoverCapsule(renderContext)
+                )
             }
 
             Color.clear
@@ -221,6 +258,7 @@ public struct LiveVectorView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibilityLabel(for: state))
                 .accessibilityValue(percentOrStageLabel(for: state))
+                .accessibilityHint(Self.accessibilityHint(for: state.preset, reduceMotion: reduceMotion, isEnglish: HolmKitL10n.isEnglish()))
 
             if let caption, !caption.isEmpty {
                 Text(caption)
@@ -230,10 +268,7 @@ public struct LiveVectorView: View {
             }
         }
         .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.03))
-        )
+        .holmThemedCard(theme: theme, radius: theme.radiusLG)
     }
 
     // MARK: - Presets Drawing
@@ -281,10 +316,10 @@ public struct LiveVectorView: View {
         cupPath.addLine(to: CGPoint(x: cx + topHalf, y: topY))
         cupPath.closeSubpath()
 
-        // Base glass fill.
+        // Base glass fill (paper-toned in light mode, clean glass in dark mode).
         context.fill(
             cupPath,
-            with: .color(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.04))
+            with: .color(colorScheme == .dark ? Color.white.opacity(0.08) : theme.subtleColor.opacity(0.82))
         )
 
         // Clipped liquid body.
@@ -641,6 +676,20 @@ public struct LiveVectorView: View {
             let pctDouble = state.rawRatio.isFinite ? min(999.0, max(0.0, state.rawRatio * 100.0)) : 0.0
             let pct = Int(pctDouble.rounded())
             return "\(pct)%"
+        }
+    }
+
+    public static func accessibilityHint(for preset: LiveVectorPreset, reduceMotion: Bool, isEnglish: Bool) -> String {
+        let motionNote = reduceMotion
+            ? (isEnglish ? " (still display)" : "（静止展示）")
+            : ""
+        switch preset {
+        case .liquidCup:
+            return (isEnglish ? "Reflects current intake level relative to your target" : "展示当前摄入进度与目标液面") + motionNote
+        case .sproutPot:
+            return (isEnglish ? "Reflects growth stage as consecutive days accumulate" : "随连续天数成长并展示当前阶段") + motionNote
+        case .budgetOrb:
+            return (isEnglish ? "Reflects spending ratio against your budget" : "展示当前支出占预算的比例状态") + motionNote
         }
     }
 

@@ -81,19 +81,35 @@ public struct IslandSchemaBrief: Sendable, Equatable, Codable {
     public let entities: [EntitySchemaBrief]
     public let actionIds: [String]
     public let viewIds: [String]
+    /// Cross-island links recognized from this island's current head IR.
+    public let crossIslandLinks: [CrossIslandLinkRecord]
 
     public init(
         islandId: String,
         name: String,
         entities: [EntitySchemaBrief] = [],
         actionIds: [String] = [],
-        viewIds: [String] = []
+        viewIds: [String] = [],
+        crossIslandLinks: [CrossIslandLinkRecord] = []
     ) {
         self.islandId = islandId
         self.name = name
         self.entities = entities
         self.actionIds = actionIds
         self.viewIds = viewIds
+        self.crossIslandLinks = crossIslandLinks
+    }
+
+    /// Older cached briefs predate `crossIslandLinks`; decode it as empty rather
+    /// than failing the whole brief.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        islandId = try container.decode(String.self, forKey: .islandId)
+        name = try container.decode(String.self, forKey: .name)
+        entities = try container.decodeIfPresent([EntitySchemaBrief].self, forKey: .entities) ?? []
+        actionIds = try container.decodeIfPresent([String].self, forKey: .actionIds) ?? []
+        viewIds = try container.decodeIfPresent([String].self, forKey: .viewIds) ?? []
+        crossIslandLinks = try container.decodeIfPresent([CrossIslandLinkRecord].self, forKey: .crossIslandLinks) ?? []
     }
 }
 

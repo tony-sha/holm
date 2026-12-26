@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -43,17 +44,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.holm.agent.RoutineBriefingStrip
+import app.holm.agent.dismissKeyboardOnOutsideTap
+import app.holm.agent.rememberDismissKeyboardOnScrollConnection
 import app.holm.primitives.IconMapper
 import app.holm.theme.HolmThemeCatalog
+import app.holm.theme.HolmThemeTokens
 import app.holm.theme.LocalHolmTheme
+import app.holm.theme.ThemeStyle
 import app.holm.ui.rememberHolmReducedMotion
 import uniffi.holm_ffi.FfiIslandSummary
 
@@ -96,21 +111,25 @@ fun TodaySpaceScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isChinese) "今日空间" else "Today",
+                    text = if (isChinese) "今天" else "Today",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = theme.textPrimary,
+                    modifier = Modifier.semantics { heading() },
                 )
-                if (uiState.isUsingRecommendations && uiState.tiles.isNotEmpty()) {
-                    Text(
-                        text = if (isChinese) "自动展示最近活跃小岛，可随时固定你的专属组合" else "Showing recent islands — pin your favorites anytime",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = theme.textSecondary,
-                    )
-                }
             }
             OutlinedButton(
                 onClick = { showPinPicker = true },
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .semantics {
+                        contentDescription = if (isChinese) "管理今天显示的小岛" else "Manage Today islands"
+                        stateDescription = if (isChinese) {
+                            "当前 ${uiState.tiles.size} 座小岛"
+                        } else {
+                            "${uiState.tiles.size} islands shown"
+                        }
+                    },
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Tune,
@@ -118,7 +137,7 @@ fun TodaySpaceScreen(
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.size(5.dp))
-                Text(if (isChinese) "置顶管理" else "Customize")
+                Text(if (isChinese) "管理" else "Manage")
             }
         }
 
@@ -189,8 +208,19 @@ fun TodaySpaceScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .sizeIn(minHeight = 48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable(enabled = !isDone) { onCompleteTodo(todo.todoId) }
+                                .semantics {
+                                    role = Role.Checkbox
+                                    selected = isDone
+                                    contentDescription = todo.title
+                                    stateDescription = if (isDone) {
+                                        if (isChinese) "已完成" else "Done"
+                                    } else {
+                                        if (isChinese) "未完成" else "Pending"
+                                    }
+                                }
                                 .padding(vertical = 4.dp, horizontal = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -248,33 +278,50 @@ private fun TodayBentoTileCard(
 ) {
     val theme = LocalHolmTheme.current
     val reduceMotion = rememberHolmReducedMotion()
-    val palette = remember(tile.themeStyle, theme.isDark) {
-        HolmThemeCatalog.rawPalette(tile.themeStyle, theme.isDark)
+    val tileTokens = remember(tile.themeSpec, theme.isDark) {
+        HolmThemeTokens.resolve(tile.themeSpec, theme.isDark)
     }
-    val tileAccent = Color(palette.accent.toInt())
-    val shape = RoundedCornerShape(16.dp)
+    val tileAccent = tileTokens.accent
+    val shape = RoundedCornerShape(tileTokens.cornerRadius.coerceIn(4.dp, 16.dp))
+
+    val displayValue = tile.metricValue ?: tile.summary.recordCount.toString()
+    val displayLabel = tile.metricLabel ?: if (isChinese) "条记录" else "entries"
+    val excerptTitle = tile.latestExcerptTitle?.takeIf { it.isNotBlank() }
+    val excerptSubtitle = tile.latestExcerptSubtitle?.takeIf { it.isNotBlank() }
+    val recordCountFooter = if (isChinese) "${tile.summary.recordCount} 条记录" else "${tile.summary.recordCount} entries"
 
     Surface(
         shape = shape,
-        color = theme.bgCard,
-        border = BorderStroke(1.dp, theme.border),
+        color = tileTokens.bgCard,
+        border = BorderStroke(tileTokens.borderWidth, tileTokens.border),
         modifier = modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .clip(shape)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .semantics {
+                role = Role.Button
+                contentDescription = tile.summary.name
+                stateDescription = excerptTitle ?: "$displayValue $displayLabel"
+            },
     ) {
         Column {
-            // Subtle theme-coded top accent strip (Canvas using .dp.toPx() only)
+            // Editorial top paper accent bar (differentiates islands even in monochrome)
+            val topRuleHeight = when (tile.themeStyle) {
+                ThemeStyle.EDITORIAL_PAPER -> 3.dp
+                ThemeStyle.SWISS_BRUTAL -> 4.dp
+                ThemeStyle.FILM_STUDIO -> 2.dp
+                else -> 3.dp
+            }
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)),
+                    .height(topRuleHeight),
             ) {
-                drawRect(color = tileAccent.copy(alpha = 0.85f), size = size)
-                if (!reduceMotion && size.width > 0f) {
-                    val segW = size.width * 0.28f
+                drawRect(color = tileAccent.copy(alpha = 0.90f), size = size)
+                if (!reduceMotion && tile.themeStyle == ThemeStyle.WASHI_JOURNAL && size.width > 0f) {
+                    val segW = size.width * 0.22f
                     drawRect(
-                        color = tileAccent.copy(alpha = 0.35f),
+                        color = Color(0xFFB83B2A),
                         topLeft = Offset(size.width - segW, 0f),
                         size = Size(segW, size.height),
                     )
@@ -283,8 +330,9 @@ private fun TodayBentoTileCard(
 
             Column(
                 modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                // Quiet eyebrow row: icon + island name + subtle cover button (zero system-noise badges)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -297,84 +345,118 @@ private fun TodayBentoTileCard(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(26.dp)
                                 .clip(CircleShape)
-                                .background(tileAccent.copy(alpha = 0.14f)),
+                                .background(tileAccent.copy(alpha = 0.12f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = IconMapper.fromSymbolName(tile.summary.icon),
                                 contentDescription = null,
                                 tint = tileAccent,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(15.dp),
                             )
                         }
                         Text(
                             text = tile.summary.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = theme.textPrimary,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = tileTokens.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                     IconButton(
                         onClick = onGenerateCover,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = if (isChinese) {
+                                    "为 ${tile.summary.name} 生成封面"
+                                } else {
+                                    "Generate cover for ${tile.summary.name}"
+                                }
+                            },
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.AutoAwesome,
-                            contentDescription = if (isChinese) "生成封面" else "Generate cover",
-                            tint = theme.textSecondary,
-                            modifier = Modifier.size(15.dp),
+                            contentDescription = null,
+                            tint = tileTokens.textSecondary.copy(alpha = 0.75f),
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
 
-                // Primary live aggregated metric
-                val displayValue = tile.metricValue ?: tile.summary.recordCount.toString()
-                val displayLabel = tile.metricLabel ?: if (isChinese) "累计记录" else "Entries"
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = displayValue,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = theme.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = displayLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = theme.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(bottom = 3.dp),
-                    )
+                // Visual hero: user's latest real record excerpt in the island's own typography
+                if (excerptTitle != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = excerptTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = tileTokens.titleFontFamily,
+                            ),
+                            fontWeight = FontWeight.SemiBold,
+                            color = tileTokens.textPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (excerptSubtitle != null) {
+                            Text(
+                                text = excerptSubtitle,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = tileTokens.fontFamily,
+                                ),
+                                color = tileTokens.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = displayValue,
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontFamily = tileTokens.titleFontFamily,
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = tileTokens.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = displayLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tileTokens.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(bottom = 3.dp),
+                        )
+                    }
                 }
 
-                // Mini indicator gauge drawn strictly with .dp.toPx()
-                if (tile.pin.showLiveVector) {
-                    val ratio = (tile.progressRatio ?: (tile.summary.recordCount.toFloat() / 20f)).coerceIn(0.06f, 1f)
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(999.dp)),
-                    ) {
-                        val r = CornerRadius(3.dp.toPx(), 3.dp.toPx())
-                        drawRoundRect(
-                            color = theme.border.copy(alpha = 0.65f),
-                            size = size,
-                            cornerRadius = r,
-                        )
-                        drawRoundRect(
-                            color = tileAccent,
-                            size = Size(size.width * ratio, size.height),
-                            cornerRadius = r,
+                // Quiet footer: left record count, right short date (Design v2 §3.3)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = recordCountFooter,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tileTokens.textSecondary,
+                        maxLines = 1,
+                    )
+                    tile.lastUpdatedShortDate?.let { shortDate ->
+                        Text(
+                            text = shortDate,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tileTokens.textSecondary,
+                            maxLines = 1,
                         )
                     }
                 }
@@ -455,11 +537,16 @@ private fun TodaySpacePinPickerSheet(
 ) {
     val theme = LocalHolmTheme.current
     val pinMap = remember(pins) { pins.associateBy { it.islandId } }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val scrollDismissConnection = rememberDismissKeyboardOnScrollConnection(focusManager, keyboardController)
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .dismissKeyboardOnOutsideTap(focusManager, keyboardController)
+                .nestedScroll(scrollDismissConnection)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -540,6 +627,20 @@ private fun TodaySpacePinPickerSheet(
                                     selected = isPinned,
                                     enabled = canAdd,
                                     onClick = { onTogglePin(island.islandId, isPinned) },
+                                    modifier = Modifier
+                                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                        .semantics {
+                                            contentDescription = if (isChinese) {
+                                                "置顶 ${island.name}"
+                                            } else {
+                                                "Pin ${island.name}"
+                                            }
+                                            stateDescription = if (isPinned) {
+                                                if (isChinese) "已置顶" else "Pinned"
+                                            } else {
+                                                if (isChinese) "未置顶" else "Not pinned"
+                                            }
+                                        },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Outlined.PushPin,
@@ -563,11 +664,29 @@ private fun TodaySpacePinPickerSheet(
                                     FilterChip(
                                         selected = existing.tileSpan == "1",
                                         onClick = { onUpdateSpan(island.islandId, "1") },
+                                        modifier = Modifier
+                                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                            .semantics {
+                                                stateDescription = if (existing.tileSpan == "1") {
+                                                    if (isChinese) "已选半宽" else "Half width selected"
+                                                } else {
+                                                    if (isChinese) "未选半宽" else "Half width"
+                                                }
+                                            },
                                         label = { Text(if (isChinese) "半宽" else "Half") },
                                     )
                                     FilterChip(
                                         selected = existing.tileSpan == "full",
                                         onClick = { onUpdateSpan(island.islandId, "full") },
+                                        modifier = Modifier
+                                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                            .semantics {
+                                                stateDescription = if (existing.tileSpan == "full") {
+                                                    if (isChinese) "已选整行" else "Full width selected"
+                                                } else {
+                                                    if (isChinese) "未选整行" else "Full width"
+                                                }
+                                            },
                                         label = { Text(if (isChinese) "整行" else "Full") },
                                     )
                                 }

@@ -1,12 +1,24 @@
 {
-  "ir_version": "0.5",
+  "ir_version": "1.0",
   "meta": {
     "island_id": "habit_pulse",
     "name": "习惯与健身打卡",
-    "description": "支持连续天数 streak 统计、一键打卡/撤销切换与近 7 日打卡趋势",
+    "description": "连续天数统计、弹珠罐积攒、停表计时打卡与近 7 日节律趋势",
     "icon": "figure.run",
-    "accent": "indigo",
+    "accent": "emerald",
     "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "botanical_zen",
+    "accent": "emerald",
+    "surface": "textured",
+    "typography": "serif",
+    "density": "comfortable",
+    "banner": "wash",
+    "progress_style": "ink_brush",
+    "divider_style": "double_rule",
+    "chart_geometry": "smooth",
+    "elevation_model": "flat"
   },
   "schema": {
     "entities": {
@@ -98,6 +110,14 @@
         "direction": "desc"
       },
       "limit": 30
+    },
+    "all_pebble_checkins": {
+      "entity": "checkins",
+      "order_by": {
+        "expr": "checked_at",
+        "direction": "desc"
+      },
+      "limit": 48
     }
   },
   "views": {
@@ -107,6 +127,7 @@
       "title": "习惯与健身打卡",
       "subtitle": "当前目标：{{state.selected_habit}}",
       "desktop_layout": "two_column",
+      "archetype": "journey_path",
       "toolbar": [
         {
           "id": "toolbar_add_checkin",
@@ -123,6 +144,31 @@
         {
           "id": "habit_selector_chips",
           "type": "action_chips",
+          "custom_label": "+ 自定义",
+          "custom_form": {
+            "id": "habit_custom_form",
+            "type": "form",
+            "entity": "checkins",
+            "mode": "create",
+            "submit_action": "quick_custom_checkin",
+            "submit_label": "打卡",
+            "children": [
+              {
+                "id": "habit_custom_name",
+                "type": "field_input",
+                "field": "habit",
+                "label": "习惯",
+                "placeholder": "如 游泳"
+              },
+              {
+                "id": "habit_custom_duration",
+                "type": "field_input",
+                "field": "duration_min",
+                "label": "时长 (分钟)",
+                "placeholder": "30"
+              }
+            ]
+          },
           "children": [
             {
               "id": "chip_habit_strength",
@@ -198,6 +244,60 @@
           "action": {
             "action": "toggle_today_checkin"
           }
+        },
+        {
+          "id": "sec_habit_jar",
+          "type": "section",
+          "title": "弹珠罐与习惯嫩芽",
+          "subtitle": "每次打卡投入一颗矿物色弹珠，摇一摇感受日积月累",
+          "children": [
+            {
+              "id": "jar_habit_pebbles",
+              "type": "pebble_jar",
+              "data": "queries.all_pebble_checkins",
+              "label_field": "habit",
+              "value_field": "duration_min",
+              "date_field": "checked_at",
+              "capacity": 48,
+              "jar_shape": "mason",
+              "title": "习惯弹珠罐",
+              "shake_enabled": true
+            },
+            {
+              "id": "scene_sprout_pot",
+              "type": "living_scene",
+              "scene_kind": "live_vector",
+              "vector_preset": "sprout_pot",
+              "value_expr": "queries.habit_summary.streak_days",
+              "max_expr": "21",
+              "title": "连续习惯嫩芽",
+              "caption": "21 天长成稳稳的日常节律",
+              "tone": "positive"
+            }
+          ]
+        },
+        {
+          "id": "sec_habit_timer",
+          "type": "section",
+          "title": "专注计时打卡",
+          "subtitle": "计时结束后自动为当前习惯记一笔并投石入罐",
+          "children": [
+            {
+              "id": "timer_habit_focus",
+              "type": "live_timer",
+              "title": "当前计时：{{state.selected_habit}}",
+              "mode": "stopwatch",
+              "default_seconds": 1800,
+              "preset_seconds": [600, 1200, 1800, 2700],
+              "tone": "accent",
+              "on_complete": {
+                "action": "complete_timer_checkin",
+                "params": {
+                  "elapsed_seconds": "1800"
+                }
+              }
+            }
+          ]
         },
         {
           "id": "sec_habit_trend",
@@ -419,6 +519,29 @@
         }
       ]
     },
+    "complete_timer_checkin": {
+      "steps": [
+        {
+          "op": "insert_record",
+          "entity": "checkins",
+          "data": {
+            "habit": "coalesce(state.selected_habit, '力量训练')",
+            "checked_at": "now()",
+            "duration_min": "max(1, round(coalesce(args.elapsed_seconds, 1800) / 60, 0))",
+            "note": "'计时打卡'"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "计时完成，已投石入罐",
+          "tone": "positive"
+        }
+      ]
+    },
     "open_create": {
       "steps": [
         {
@@ -469,6 +592,35 @@
         },
         {
           "op": "dismiss"
+        }
+      ]
+    },
+    "quick_custom_checkin": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(coalesce(form.habit, '')) > 0",
+          "field_id": "habit_custom_name",
+          "message": "请输入习惯项目名称"
+        },
+        {
+          "op": "insert_record",
+          "entity": "checkins",
+          "data": {
+            "habit": "form.habit",
+            "duration_min": "coalesce(form.duration_min, 30)",
+            "checked_at": "now()",
+            "note": "''"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "已记录自定义打卡",
+          "tone": "positive"
         }
       ]
     },

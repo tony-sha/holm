@@ -1,0 +1,106 @@
+{
+ "id": "reading_notes",
+ "name": "读书笔记",
+ "icon": "📚",
+ "theme": {
+  "style": "paper"
+ },
+ "entities": [
+  {
+   "id": "book",
+   "name": "书籍",
+   "fields": [
+    {
+     "key": "title",
+     "label": "书名",
+     "type": "text",
+     "required": true
+    },
+    {
+     "key": "author",
+     "label": "作者",
+     "type": "text"
+    },
+    {
+     "key": "pages",
+     "label": "页数",
+     "type": "number",
+     "unit": "页",
+     "required": true
+    },
+    {
+     "key": "rating",
+     "label": "评分",
+     "type": "rating",
+     "max": 5,
+     "required": true
+    },
+    {
+     "key": "status",
+     "label": "状态",
+     "type": "select",
+     "options": [
+      "想读",
+      "在读",
+      "已读完"
+     ],
+     "default": "已读完"
+    },
+    {
+     "key": "finished_at",
+     "label": "读完日期",
+     "type": "date",
+     "default": "today"
+    },
+    {
+     "key": "note",
+     "label": "短评",
+     "type": "longtext"
+    }
+   ]
+  }
+ ],
+ "views": [
+  {
+   "id": "shelf",
+   "type": "list",
+   "title": "我的书架",
+   "entity": "book",
+   "fields": [
+    "title",
+    "author",
+    "pages",
+    "rating"
+   ],
+   "sort": [
+    {
+     "field": "finished_at",
+     "dir": "desc"
+    }
+   ],
+   "empty": {
+    "title": "书架还是空的",
+    "text": "记下第一本书的页数和评分吧",
+    "action": "create_book"
+   }
+  }
+ ],
+ "forms": [
+  {
+   "id": "create_book",
+   "type": "create",
+   "title": "记录一本书",
+   "entity": "book",
+   "fields": [
+    "title",
+    "author",
+    "pages",
+    "rating",
+    "status",
+    "finished_at",
+    "note"
+   ],
+   "submit": "记下这本"
+  }
+ ]
+}

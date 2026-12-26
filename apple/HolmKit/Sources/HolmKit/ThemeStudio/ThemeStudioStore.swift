@@ -27,10 +27,24 @@ public final class ThemeStudioStore {
 
     public func selectStyle(_ style: HolmThemeStyle) {
         draft.style = style
+        // Switching to any curated preset clears Agent custom theme overrides & pack palette (Design v2 A8).
+        draft.customDesign = nil
+        draft.packPalette = nil
         // Keep E-Ink Mono strictly zero-color by clearing any explicit chromatic accent.
         if style == .einkMono {
             draft.accent = nil
         }
+    }
+
+    public func clearCustomDesign() {
+        draft.customDesign = nil
+        draft.packPalette = nil
+    }
+
+    public func updateCustomDesign(_ mutate: (inout HolmCustomThemeDesign) -> Void) {
+        var current = draft.customDesign ?? HolmCustomThemeDesign()
+        mutate(&current)
+        draft.customDesign = current.isEmpty ? nil : current
     }
 
     public func setAccent(_ accent: String?) {

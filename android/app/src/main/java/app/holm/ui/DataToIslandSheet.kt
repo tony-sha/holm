@@ -156,6 +156,7 @@ private val kPrimitiveOptions = listOf(
 fun DataToIslandSheet(
     callbacks: DataToIslandSheetCallbacks,
     initialSource: DropDataSourcePayload? = null,
+    sourceRevision: Long = 0L,
     onPickFile: () -> Unit,
     onPickFolder: () -> Unit,
     onCreated: (DropDataCommitResultUi) -> Unit,
@@ -164,35 +165,34 @@ fun DataToIslandSheet(
     val isEnglish = remember { Locale.getDefault().language.startsWith("en") }
     val scope = rememberCoroutineScope()
 
-    var activeInput by remember(initialSource) { mutableStateOf(initialSource) }
-    var preview by remember { mutableStateOf<DropDataPreviewUi?>(null) }
-    var islandNameDraft by remember { mutableStateOf("") }
-    var selectedTheme by remember { mutableStateOf("native") }
-    var selectedPrimitive by remember { mutableStateOf("list") }
-    var isBusy by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    // Key the whole per-source session on the delivery revision: a new SAF
+    // selection recreates the state synchronously, so preview/name/theme/
+    // primitive/error/busy can never survive a source change (Item112 P1).
+    var session by remember(sourceRevision) {
+        mutableStateOf(DropImportSession.initial(initialSource, sourceRevision))
+    }
     var themeMenuOpen by remember { mutableStateOf(false) }
     var primitiveMenuOpen by remember { mutableStateOf(false) }
 
-    fun triggerPreview(input: DropDataSourcePayload, useOverrides: Boolean) {
-        isBusy = true
-        errorMessage = null
-        val themeArg = if (useOverrides) selectedTheme else null
-        val primArg = if (useOverrides) selectedPrimitive else null
-        val nameArg = if (useOverrides && islandNameDraft.isNotBlank()) islandNameDraft.trim() else null
+    fun runPreview(base: DropImportSessionState, useOverrides: Boolean) {
+        val input = base.source ?: return
+        session = DropImportSession.previewStarted(base)
+        val themeArg = if (useOverrides) base.themeId else null
+        val primArg = if (useOverrides) base.primitiveId else null
+        val nameArg = if (useOverrides && base.nameDraft.isNotBlank()) base.nameDraft.trim() else null
         scope.launch {
             try {
                 val res = callbacks.preview(input, themeArg, primArg, nameArg)
-                preview = res
-                if (!useOverrides) {
-                    islandNameDraft = res.suggestedName
-                    selectedTheme = res.suggestedTheme
-                    selectedPrimitive = res.suggestedPrimitive
-                }
+                session = DropImportSession.previewSucceeded(
+                    session,
+                    res,
+                    applySuggestions = !useOverrides,
+                )
             } catch (e: Throwable) {
-                errorMessage = e.message ?: if (isEnglish) "Failed to preview file" else "预览失败，请检查文件格式"
-            } finally {
-                isBusy = false
+                session = DropImportSession.previewFailed(
+                    session,
+                    e.message ?: if (isEnglish) "Failed to preview file" else "预览失败，请检查文件格式",
+                )
             }
         }
     }
@@ -256,21 +256,24 @@ fun DataToIslandSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onPickFile, enabled = !isBusy) {
+                        Button(onClick = onPickFile, enabled = !session.busy) {
                             Icon(Icons.Outlined.UploadFile, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
                             Text(if (isEnglish) "Data File" else "选择数据文件")
                         }
-                        OutlinedButton(onClick = onPickFolder, enabled = !isBusy) {
+                        OutlinedButton(onClick = onPickFolder, enabled = !session.busy) {
                             Icon(Icons.Outlined.FolderOpen, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
                             Text(if (isEnglish) "Notes Folder" else "笔记文件夹")
                         }
                     }
-                    if (activeInput != null && preview == null) {
+                    // Shown whenever the current source lacks a preview for
+                    // itself. A stale preview from a previous source can never
+                    // hide this button because selecting a source resets it.
+                    if (session.needsPreview) {
                         TextButton(
-                            onClick = { activeInput?.let { triggerPreview(it, false) } },
-                            enabled = !isBusy,
+                            onClick = { runPreview(session, false) },
+                            enabled = !session.busy,
                         ) {
                             Text(if (isEnglish) "Generate Preview" else "生成实时预览")
                         }
@@ -278,14 +281,15 @@ fun DataToIslandSheet(
                 }
             }
 
-            errorMessage?.let { msg ->
+            session.errorMessage?.let { msg ->
                 DropBannerCard(text = msg, isError = true)
             }
 
-            preview?.let { data ->
+            // Only render a preview that belongs to the current source revision.
+            session.preview?.takeIf { session.previewCurrent }?.let { data ->
                 OutlinedTextField(
-                    value = islandNameDraft,
-                    onValueChange = { islandNameDraft = it },
+                    value = session.nameDraft,
+                    onValueChange = { session = DropImportSession.nameChanged(session, it) },
                     label = { Text(if (isEnglish) "Island Name" else "小岛名称") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -296,14 +300,14 @@ fun DataToIslandSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(modifier = Modifier.weight(1f)) {
-                        val activeTheme = kThemeOptions.find { it.id == selectedTheme }
+                        val activeTheme = kThemeOptions.find { it.id == session.themeId }
                         OutlinedButton(
                             onClick = { themeMenuOpen = true },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
                                 text = activeTheme?.let { if (isEnglish) it.labelEn else it.labelZh }
-                                    ?: selectedTheme,
+                                    ?: session.themeId,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -316,9 +320,10 @@ fun DataToIslandSheet(
                                 DropdownMenuItem(
                                     text = { Text(if (isEnglish) option.labelEn else option.labelZh) },
                                     onClick = {
-                                        selectedTheme = option.id
+                                        val updated = DropImportSession.themeSelected(session, option.id)
+                                        session = updated
                                         themeMenuOpen = false
-                                        activeInput?.let { triggerPreview(it, true) }
+                                        runPreview(updated, true)
                                     },
                                 )
                             }
@@ -326,14 +331,14 @@ fun DataToIslandSheet(
                     }
 
                     Box(modifier = Modifier.weight(1f)) {
-                        val activePrim = kPrimitiveOptions.find { it.id == selectedPrimitive }
+                        val activePrim = kPrimitiveOptions.find { it.id == session.primitiveId }
                         OutlinedButton(
                             onClick = { primitiveMenuOpen = true },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
                                 text = activePrim?.let { if (isEnglish) it.labelEn else it.labelZh }
-                                    ?: selectedPrimitive,
+                                    ?: session.primitiveId,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -346,9 +351,10 @@ fun DataToIslandSheet(
                                 DropdownMenuItem(
                                     text = { Text(if (isEnglish) option.labelEn else option.labelZh) },
                                     onClick = {
-                                        selectedPrimitive = option.id
+                                        val updated = DropImportSession.primitiveSelected(session, option.id)
+                                        session = updated
                                         primitiveMenuOpen = false
-                                        activeInput?.let { triggerPreview(it, true) }
+                                        runPreview(updated, true)
                                     },
                                 )
                             }
@@ -451,27 +457,31 @@ fun DataToIslandSheet(
 
                 Button(
                     onClick = {
-                        val src = activeInput ?: return@Button
-                        isBusy = true
-                        errorMessage = null
+                        val current = session
+                        val src = current.source ?: return@Button
+                        // Defense in depth: never commit unless the rendered
+                        // preview was generated for this exact source revision.
+                        if (!current.previewCurrent) return@Button
+                        session = DropImportSession.commitStarted(current)
                         scope.launch {
                             try {
                                 val outcome = callbacks.commit(
                                     src,
-                                    selectedTheme,
-                                    selectedPrimitive,
-                                    islandNameDraft.trim().ifEmpty { null },
+                                    current.themeId,
+                                    current.primitiveId,
+                                    current.commitNameOverride,
                                 )
                                 onCreated(outcome)
                             } catch (e: Throwable) {
-                                errorMessage = e.message
-                                    ?: if (isEnglish) "Failed to create island" else "创建小岛失败"
-                            } finally {
-                                isBusy = false
+                                session = DropImportSession.commitFailed(
+                                    session,
+                                    e.message
+                                        ?: if (isEnglish) "Failed to create island" else "创建小岛失败",
+                                )
                             }
                         }
                     },
-                    enabled = !isBusy,
+                    enabled = session.canCommit,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(if (isEnglish) "Create Island" else "创建小岛")

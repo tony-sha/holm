@@ -12,11 +12,17 @@ public struct ArenaRootView: View {
     public let allowPointToEditInPreview: Bool
     public let isShortcutSuppressed: Bool
     public let onRequestAiModify: (@MainActor (_ irNodeId: String, _ suggestedPrompt: String?) -> Void)?
+    public let onFocusRecord: (@MainActor (_ irNodeId: String, _ recordId: String, _ displayLabel: String?) -> Void)?
     public let onOpenBatchImport: (@MainActor () -> Void)?
     /// Shared Point-to-Edit state. `nil` (the default) keeps Ghost Preview and legacy call sites inert.
     public let pointToEdit: PointToEditController?
+    /// Direct-layout editing scope (state + island/view + engine). When `nil`, no
+    /// block overlays are mounted and every render path stays browse-only.
+    public let layoutScope: DirectLayoutEditingScope?
     /// Ephemeral Cross-Filter state scoped strictly to this view tree (zero SQLite writes).
     @State private var crossFilterStore = HolmCrossFilterStore()
+    /// Ephemeral canvas-level coordinator for `PromptStarter` -> `InlineComposer` expand & prefill.
+    @State private var formPrefillCoordinator = HolmFormPrefillCoordinator()
 
     public init(
         arena: ResolvedArena,
@@ -27,8 +33,10 @@ public struct ArenaRootView: View {
         allowPointToEditInPreview: Bool = false,
         isShortcutSuppressed: Bool = false,
         onRequestAiModify: (@MainActor (_ irNodeId: String, _ suggestedPrompt: String?) -> Void)? = nil,
+        onFocusRecord: (@MainActor (_ irNodeId: String, _ recordId: String, _ displayLabel: String?) -> Void)? = nil,
         onOpenBatchImport: (@MainActor () -> Void)? = nil,
-        pointToEdit: PointToEditController? = nil
+        pointToEdit: PointToEditController? = nil,
+        layoutScope: DirectLayoutEditingScope? = nil
     ) {
         self.arena = arena
         self.store = store
@@ -38,8 +46,10 @@ public struct ArenaRootView: View {
         self.allowPointToEditInPreview = allowPointToEditInPreview
         self.isShortcutSuppressed = isShortcutSuppressed
         self.onRequestAiModify = onRequestAiModify
+        self.onFocusRecord = onFocusRecord
         self.onOpenBatchImport = onOpenBatchImport
         self.pointToEdit = pointToEdit
+        self.layoutScope = layoutScope
     }
 
     /// Ghost preview disables selection unless explicitly enabled for a New Island (L3) preview;
@@ -64,6 +74,7 @@ public struct ArenaRootView: View {
             allowPointToEditInPreview: allowPointToEditInPreview,
             isShortcutSuppressed: isShortcutSuppressed,
             onRequestAiModify: onRequestAiModify,
+            onFocusRecord: onFocusRecord,
             onOpenBatchImport: onOpenBatchImport,
             isSelectionMode: isSelectionMode
         )
@@ -104,8 +115,12 @@ public struct ArenaRootView: View {
         }
         .onChange(of: store.currentIslandId) { _, _ in
             crossFilterStore.clearAll()
+            formPrefillCoordinator.clear()
         }
+        .holmDismissKeyboardOnOutsideTap()
         .environment(\.holmCrossFilterStore, crossFilterStore)
+        .environment(\.holmFormPrefillCoordinator, formPrefillCoordinator)
+        .environment(\.directLayoutEditingScope, layoutScope)
     }
 
     private func reconcileSelection() {
@@ -169,8 +184,12 @@ public struct ArenaRootView: View {
                 pending.spec.confirmLabel,
                 role: pending.spec.isDestructive ? .destructive : nil
             ) {
+                // Capture the presented value and confirm it explicitly. The dialog dismissal
+                // binding runs `cancelPendingAction()` (nilling the store slot) before this
+                // deferred Task executes, so re-reading `store.pendingConfirmation` here would
+                // silently no-op (Item113 E-DELETE-01).
                 Task {
-                    await store.confirmPendingAction()
+                    await store.confirmPendingAction(pending)
                 }
             }
             Button(pending.spec.cancelLabel, role: .cancel) {
@@ -259,6 +278,8 @@ public struct ArenaNodeView: View {
             HolmHeatmapGridView(
                 props: props,
                 crossFilter: node.crossFilter,
+                irNodeId: node.irNodeId,
+                renderContext: context,
                 onDayTap: onDayTap.map { binding in
                     { @MainActor cell in
                         guard !context.isPreviewMode else { return }
@@ -276,6 +297,8 @@ public struct ArenaNodeView: View {
         case let .liveTimer(props, onComplete):
             HolmLiveTimerView(
                 props: props,
+                irNodeId: node.irNodeId,
+                renderContext: context,
                 onComplete: onComplete.map { binding in
                     { @MainActor elapsedSeconds in
                         guard !context.isPreviewMode else { return }
@@ -295,7 +318,9 @@ public struct ArenaNodeView: View {
             HolmTimelineView(
                 props: props,
                 thumbnailLoader: cache.map { c in { id in c.loadThumbnailData(attachmentId: id) } },
-                fullImageLoader: cache.map { c in { id in c.loadFullImageData(attachmentId: id) } }
+                fullImageLoader: cache.map { c in { id in c.loadFullImageData(attachmentId: id) } },
+                irNodeId: node.irNodeId,
+                renderContext: context
             )
         case let .coverShelf(props):
             let cache = context.store.localMediaCache
@@ -304,6 +329,8 @@ public struct ArenaNodeView: View {
                 tone: props.tone,
                 items: props.items,
                 context: context,
+                title: props.title,
+                irNodeId: node.irNodeId,
                 coverImageProvider: cache.map { c in { @Sendable id in c.loadThumbnailImage(attachmentId: id) } }
             )
         case let .kanbanBoard(props):
@@ -313,7 +340,8 @@ public struct ArenaNodeView: View {
                 tone: props.tone,
                 onMove: props.onMove,
                 groupField: props.groupField,
-                context: context
+                context: context,
+                irNodeId: node.irNodeId
             )
         case let .quadrantBoard(props):
             HolmQuadrantBoardView(
@@ -322,6 +350,7 @@ public struct ArenaNodeView: View {
                 tone: props.tone,
                 points: props.points,
                 context: context,
+                irNodeId: node.irNodeId,
                 crossFilter: node.crossFilter
             )
         case let .stampGrid(props, onStamp):
@@ -329,6 +358,8 @@ public struct ArenaNodeView: View {
                 props: props,
                 accentColor: context.accentColor,
                 isPreviewMode: context.isPreviewMode,
+                irNodeId: node.irNodeId,
+                renderContext: context,
                 onStamp: onStamp.map { binding in
                     { cell in
                         var args = binding.args
@@ -359,7 +390,9 @@ public struct ArenaNodeView: View {
                             )
                         }
                     }
-                }
+                },
+                irNodeId: node.irNodeId,
+                renderContext: context
             )
         case let .mediaGallery(props, onAdd):
             let cache = context.store.localMediaCache
@@ -378,7 +411,9 @@ public struct ArenaNodeView: View {
                             )
                         }
                     }
-                }
+                },
+                irNodeId: node.irNodeId,
+                renderContext: context
             )
         case let .imagePinboard(props):
             let cache = context.store.localMediaCache
@@ -386,6 +421,8 @@ public struct ArenaNodeView: View {
                 props: props,
                 accentColor: context.accentColor,
                 isPreviewMode: context.isPreviewMode,
+                irNodeId: node.irNodeId,
+                renderContext: context,
                 imageLoader: cache.map { c in { id in c.loadFullImageData(attachmentId: id) ?? c.loadThumbnailData(attachmentId: id) } },
                 onPinTap: { pin in
                     guard !context.isPreviewMode, let binding = pin.onTap else { return }
@@ -435,7 +472,9 @@ public struct ArenaNodeView: View {
                             overrideViewId: context.viewId
                         )
                     }
-                }
+                },
+                irNodeId: node.irNodeId,
+                renderContext: context
             )
         case let .compareSlider(props):
             let cache = context.store.localMediaCache
@@ -443,6 +482,8 @@ public struct ArenaNodeView: View {
                 props: props,
                 accentColor: context.accentColor,
                 isPreviewMode: context.isPreviewMode,
+                irNodeId: node.irNodeId,
+                renderContext: context,
                 imageLoader: cache.map { c in { id in c.loadFullImageData(attachmentId: id) ?? c.loadThumbnailData(attachmentId: id) } }
             )
         case let .tactileDial(props, onChange):
@@ -461,6 +502,8 @@ public struct ArenaNodeView: View {
                 accentColor: context.accentColor,
                 isPreviewMode: context.isPreviewMode,
                 externalValue: stateValue,
+                irNodeId: node.irNodeId,
+                renderContext: context,
                 onChange: { newValue in
                     guard !context.isPreviewMode else { return }
                     if let key = props.stateKey {
@@ -490,6 +533,8 @@ public struct ArenaNodeView: View {
             HolmVisualPlotView(
                 props: props,
                 crossFilter: node.crossFilter,
+                irNodeId: node.irNodeId,
+                renderContext: context,
                 onSelectPoint: onSelect.map { binding in
                     { @MainActor idx, pt in
                         guard !context.isPreviewMode else { return }
@@ -510,9 +555,20 @@ public struct ArenaNodeView: View {
             if let builder = HolmLivingPrimitiveDelegates.pebbleJarBuilder {
                 builder(props, onPebbleTap, context)
             } else {
+                let pebbleItems = props.pebbles.map { p in
+                    PebbleItemModel(
+                        recordId: p.recordId,
+                        label: p.label,
+                        value: max(1.0, p.radius * 100.0),
+                        tone: p.tone
+                    )
+                }
                 PebbleJarView(
                     props: props,
+                    items: pebbleItems,
                     accentColor: context.accentColor,
+                    irNodeId: node.irNodeId,
+                    renderContext: context,
                     onPebbleTap: onPebbleTap.map { binding in
                         { @MainActor pebble in
                             guard !context.isPreviewMode else { return }
@@ -530,20 +586,36 @@ public struct ArenaNodeView: View {
             }
         case let .livingScene(props):
             if let builder = HolmLivingPrimitiveDelegates.livingSceneBuilder {
-                builder(props, context)
+                builder(props, node.irNodeId, context)
             } else if props.sceneKind == "living_diorama" {
+                let state: LivingDioramaState = props.dioramaState.map { ds in
+                    LivingDioramaState(
+                        dayPhase: DioramaDayPhase(rawPhase: ds.dayPhase),
+                        weather: DioramaWeather(rawWeather: ds.weather),
+                        flourishLevel: ds.flourishLevel,
+                        beaconLit: ds.beaconLit
+                    )
+                } ?? LivingDioramaState()
                 LivingDioramaView(
                     props: props,
-                    state: LivingDioramaState(),
-                    accentColor: context.accentColor
+                    state: state,
+                    accentColor: context.accentColor,
+                    irNodeId: node.irNodeId,
+                    renderContext: context
                 )
             } else {
+                let vf = props.vectorFrame
+                let preset = vf.map { LiveVectorPreset(rawPreset: $0.preset) } ?? .liquidCup
+                let resolvedMax = vf.flatMap { $0.maxValue > 0 ? $0.maxValue : nil } ?? 100.0
+                let resolvedVal = vf.map { $0.value } ?? 0.0
                 LiveVectorView(
                     props: props,
-                    preset: .liquidCup,
-                    value: 0.0,
-                    maxValue: 100.0,
-                    accentColor: context.accentColor
+                    preset: preset,
+                    value: resolvedVal,
+                    maxValue: resolvedMax,
+                    accentColor: context.accentColor,
+                    irNodeId: node.irNodeId,
+                    renderContext: context
                 )
             }
         case let .creativeCanvas(props, onSaveSketch, onMoveItem):
@@ -556,6 +628,8 @@ public struct ArenaNodeView: View {
                     props: props,
                     baseImageData: baseImage,
                     accentColor: context.accentColor,
+                    irNodeId: node.irNodeId,
+                    renderContext: context,
                     onSave: onSaveSketch.map { binding in
                         { @MainActor _ in
                             guard !context.isPreviewMode else { return }
@@ -572,6 +646,8 @@ public struct ArenaNodeView: View {
                 MoodboardView(
                     props: props,
                     accentColor: context.accentColor,
+                    irNodeId: node.irNodeId,
+                    renderContext: context,
                     onMoveItem: onMoveItem.map { binding in
                         { @MainActor recordId, xNorm, yNorm in
                             guard !context.isPreviewMode else { return }
@@ -597,6 +673,6 @@ public struct ArenaNodeView: View {
 /// living primitive views (`PebbleJarView`, `LiveVectorView`, `LivingDioramaView`, `MoodboardView`, `NativeSketchView`).
 public enum HolmLivingPrimitiveDelegates {
     @MainActor public static var pebbleJarBuilder: ((PebbleJarProps, ActionInvocation?, RenderContext) -> AnyView)?
-    @MainActor public static var livingSceneBuilder: ((LivingSceneProps, RenderContext) -> AnyView)?
+    @MainActor public static var livingSceneBuilder: ((LivingSceneProps, String, RenderContext) -> AnyView)?
     @MainActor public static var creativeCanvasBuilder: ((CreativeCanvasProps, ActionInvocation?, ActionInvocation?, RenderContext) -> AnyView)?
 }

@@ -1,6 +1,6 @@
 use holm_ir::{
-    ThemeBanner, ThemeDensity, ThemePackModePalette, ThemePackPalette, ThemeSpec, ThemeStyle,
-    ThemeSurface, ThemeTypography, Tone,
+    CustomThemeDesign, ThemeAppearance, ThemeBanner, ThemeDensity, ThemePackModePalette,
+    ThemePackPalette, ThemeSpec, ThemeStyle, ThemeSurface, ThemeTypography, Tone,
 };
 
 use crate::error::HtmlError;
@@ -186,7 +186,45 @@ pub fn build_root_theme_classes(meta_accent: &str, theme: Option<&ThemeSpec>) ->
         }
     }
 
+    if let Some(custom) = resolved.custom_design.as_ref() {
+        if let Some(shadow) = custom.shadow_style.as_deref() {
+            if let Some(cls) = custom_shadow_class(shadow) {
+                classes.push(cls);
+            }
+        }
+        if let Some(pattern) = custom.surface_pattern.as_deref() {
+            if let Some(cls) = custom_surface_pattern_class(pattern) {
+                classes.push(cls);
+            }
+        }
+    }
+
     classes.join(" ")
+}
+
+fn custom_shadow_class(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "none" => Some("custom-shadow-none"),
+        "soft" => Some("custom-shadow-soft"),
+        "hard" => Some("custom-shadow-hard"),
+        "recessed" => Some("custom-shadow-recessed"),
+        "frosted" => Some("custom-shadow-frosted"),
+        _ => None,
+    }
+}
+
+fn custom_surface_pattern_class(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "none" => Some("custom-pattern-none"),
+        "dots" => Some("custom-pattern-dots"),
+        "grid" => Some("custom-pattern-grid"),
+        "diagonal" => Some("custom-pattern-diagonal"),
+        "paper_grain" => Some("custom-pattern-paper-grain"),
+        "linen_weave" => Some("custom-pattern-linen-weave"),
+        "halftone_soft" => Some("custom-pattern-halftone-soft"),
+        "terrazzo_subtle" => Some("custom-pattern-terrazzo-subtle"),
+        _ => None,
+    }
 }
 
 /// Maps an IR `Tone` strictly via match to a static CSS class name.
@@ -255,6 +293,73 @@ pub fn build_pack_palette_style(palette: &ThemePackPalette) -> Result<String, Ht
     Ok(format!(
         "<style id=\"holm-pack-palette\">:root{{{light_vars}}}@media (prefers-color-scheme: dark){{:root:not([data-theme=\"light\"]){{{dark_vars}}}}}[data-theme=\"dark\"]{{{dark_vars}}}</style>"
     ))
+}
+
+/// Validates and serializes an Agent-authored [`CustomThemeDesign`] into an inline
+/// `<style id="holm-custom-theme">` block emitting ONLY strict `#RRGGBB` color and bounded integer
+/// CSS custom properties (zero external URLs, zero `@import`, zero arbitrary CSS).
+pub fn build_custom_theme_style(design: &CustomThemeDesign) -> Result<String, HtmlError> {
+    let mut vars = String::new();
+    let color_slots: [(&str, &str, Option<&str>); 8] = [
+        ("canvas_bg", "--bg-surface", design.canvas_bg.as_deref()),
+        ("card_bg", "--bg-card", design.card_bg.as_deref()),
+        (
+            "ink_primary",
+            "--text-primary",
+            design.ink_primary.as_deref(),
+        ),
+        (
+            "ink_secondary",
+            "--text-secondary",
+            design.ink_secondary.as_deref(),
+        ),
+        ("accent", "--accent", design.accent.as_deref()),
+        ("accent_fg", "--accent-fg", design.accent_fg.as_deref()),
+        (
+            "accent_secondary",
+            "--accent-secondary",
+            design.accent_secondary.as_deref(),
+        ),
+        (
+            "border_color",
+            "--border-color",
+            design.border_color.as_deref(),
+        ),
+    ];
+
+    for (slot_name, css_var, raw) in color_slots {
+        if let Some(val) = raw {
+            let clean = validate_strict_hex_rgb(&format!("custom_design.{slot_name}"), val)?;
+            vars.push_str(css_var);
+            vars.push(':');
+            vars.push_str(&clean);
+            vars.push(';');
+        }
+    }
+
+    if let Some(radius) = design.card_radius {
+        let clamped = radius.min(24);
+        vars.push_str(&format!("--card-radius:{clamped}px;"));
+    }
+    if let Some(width) = design.border_width {
+        let clamped = width.min(3);
+        vars.push_str(&format!("--border-width:{clamped}px;"));
+    }
+
+    if vars.is_empty() {
+        return Ok(String::new());
+    }
+
+    let css = match design.appearance.unwrap_or(ThemeAppearance::System) {
+        ThemeAppearance::Light => format!(
+            ":root,:root[data-theme=\"light\"]{{{vars}}}@media (prefers-color-scheme: dark){{:root:not([data-theme=\"dark\"]){{{vars}}}}}"
+        ),
+        ThemeAppearance::Dark => format!(
+            ":root,:root[data-theme=\"dark\"]{{{vars}}}@media (prefers-color-scheme: light){{:root:not([data-theme=\"light\"]){{{vars}}}}}"
+        ),
+        ThemeAppearance::System => format!(":root{{{vars}}}"),
+    };
+    Ok(format!("<style id=\"holm-custom-theme\">{css}</style>"))
 }
 
 /// Pure-Rust FIPS 180-4 SHA-256 (zero external crate dependencies).

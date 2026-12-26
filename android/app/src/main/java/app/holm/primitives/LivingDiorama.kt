@@ -29,6 +29,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +66,7 @@ fun HolmLivingDiorama(
     modifier: Modifier = Modifier,
     title: String? = null,
     caption: String? = null,
+    onFocusHeader: (() -> Unit)? = null,
 ) {
     val theme = LocalHolmTheme.current
     val reduceMotion = rememberHolmReducedMotion()
@@ -91,6 +95,22 @@ fun HolmLivingDiorama(
         else -> Color(0xFF4D7C55)
     }
     val flourish = state.flourishLevel.coerceIn(0, 4)
+    val sceneDesc = buildString {
+        append(title?.takeIf { it.isNotBlank() } ?: "Living Diorama")
+        if (!caption.isNullOrBlank()) {
+            append(", ")
+            append(caption)
+        }
+    }
+    val sceneState = buildString {
+        append("${state.dayPhase}, ${state.weather}, flourish $flourish/4")
+        if (state.beaconLit || state.dayPhase.lowercase() == "night") {
+            append(", beacon lit")
+        }
+        if (reduceMotion) {
+            append(", static")
+        }
+    }
     val shape = RoundedCornerShape(theme.cornerRadius)
 
     Column(
@@ -99,25 +119,38 @@ fun HolmLivingDiorama(
             .clip(shape)
             .background(theme.bgCard)
             .border(theme.borderWidth, theme.border, shape)
+            .semantics {
+                contentDescription = sceneDesc
+                stateDescription = sceneState
+            }
             .padding(theme.cardPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (!title.isNullOrBlank()) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = theme.textPrimary,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        if (!title.isNullOrBlank() || onFocusHeader != null) {
+            HolmHeaderAiFocusWrapper(
+                onFocusHeader = onFocusHeader,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = title?.takeIf { it.isNotBlank() } ?: "Living Diorama",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = theme.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(150.dp)
-                .clip(RoundedCornerShape(12.dp)),
+                .clip(RoundedCornerShape(12.dp))
+                .semantics {
+                    contentDescription = sceneDesc
+                    stateDescription = sceneState
+                },
         ) {
             val w = size.width
             val h = size.height

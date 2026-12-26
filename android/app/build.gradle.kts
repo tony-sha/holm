@@ -12,8 +12,8 @@ android {
         applicationId = "app.holm"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
@@ -82,6 +82,8 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // Item114 P1 layout regression renders real Compose nodes under Robolectric.
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -127,4 +129,22 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.org.json)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.ui.test.junit4)
+    // ui-test-manifest contributes the ComponentActivity registration that
+    // Robolectric's ActivityScenario resolves. A testImplementation manifest is
+    // not merged into the unit-test variant manifest, so this must be a
+    // debugImplementation: testDebugUnitTest runs the real-Compose layout
+    // regression (Item114RowLayoutRobolectricTest) against the debug manifest.
+    debugImplementation(libs.androidx.ui.test.manifest)
 }
+
+// The Robolectric Compose layout regression needs the debug-variant host
+// activity from ui-test-manifest. Release unit tests compile the same shared
+// sources but cannot resolve that activity; the deterministic glyph/width
+// policy tests (Item114SubtitleWidthPolicyTest) run in BOTH variants.
+tasks.withType(org.gradle.api.tasks.testing.Test::class.java)
+    .matching { it.name == "testReleaseUnitTest" }
+    .configureEach {
+        exclude("**/Item114RowLayoutRobolectricTest.class")
+    }

@@ -6,8 +6,8 @@
 # It locates the repository root, supplies a sensible default matrix and
 # credential-skip policy, then forwards every holm_eval flag verbatim.
 #
-# Quick single local Magpie model:
-#   MAGPIE_API_KEY=... ./scripts/run-live-eval.sh \
+# Quick single local gateway model:
+#   HOLM_LOCAL_GATEWAY_API_KEY=... ./scripts/run-live-eval.sh \
 #     --base-url http://127.0.0.1:3425/v1 --model claude-sonnet-4 \
 #     --protocol open_ai_compatible
 #
@@ -73,9 +73,9 @@ Credentials / network
   --cli-help               Show the full holm_eval Rust CLI help
 
 Environment variables
-  MAGPIE_BASE_URL          Override the local Magpie gateway URL
-  MAGPIE_API_KEY           Bearer key for Magpie (the local gateway also accepts
-                           the placeholder token "magpie" when this is unset)
+  HOLM_LOCAL_GATEWAY_BASE_URL  Override the local gateway URL
+  HOLM_LOCAL_GATEWAY_API_KEY   Bearer key for the local gateway (defaults to
+                               placeholder token "local" on loopback :3425)
   OPENAI_API_KEY           Key for api.openai.com
   ANTHROPIC_API_KEY        Key for api.anthropic.com
   GEMINI_API_KEY           Key for generativelanguage.googleapis.com
@@ -139,10 +139,10 @@ if [ "${HAS_SKIP}" -eq 0 ] && [ "${HAS_STRICT_ENV}" -eq 0 ]; then
   DEFAULTS+=(--skip-unconfigured)
 fi
 
-# The 20-case golden set is owned by WS-A and may not be present on every
-# parallel worktree. Warn early; the Rust binary emits the authoritative error.
+# Warn early if the default golden cases file is absent; the Rust binary emits
+# the authoritative error.
 if [ "${HAS_CASES}" -eq 0 ] && [ ! -f "${ROOT_DIR}/evals/golden_cases_v2.json" ]; then
-  echo "note: evals/golden_cases_v2.json is absent (WS-A deliverable)." >&2
+  echo "note: evals/golden_cases_v2.json is absent." >&2
   echo "      Pass --cases <file>; offline fixtures live under crates/holm-eval/tests/fixtures/." >&2
 fi
 

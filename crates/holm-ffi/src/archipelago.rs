@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use holm_ir::IslandIr;
+use holm_ir::{ActionStep, IslandIr};
 use holm_runtime::action::{
     CrossIslandActionCapability, CrossIslandNavigation, CrossIslandStepOutcome,
     CrossIslandStepStatus,
@@ -85,6 +85,48 @@ impl From<CrossIslandGrant> for FfiCrossIslandGrant {
     }
 }
 
+/// Kind of cross-island reference identified in an island's current head IR.
+///
+/// Read-only queries and `NavigateIsland` need no grant; the write variants map
+/// to the local `write_record` / `dispatch_action` grant capabilities.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum FfiCrossIslandLinkKind {
+    ReadQuery,
+    Navigate,
+    WriteRecord,
+    DispatchAction,
+}
+
+impl FfiCrossIslandLinkKind {
+    /// Fixed display/sort order required by the Item106 contract.
+    fn order_rank(self) -> u8 {
+        match self {
+            Self::ReadQuery => 0,
+            Self::Navigate => 1,
+            Self::WriteRecord => 2,
+            Self::DispatchAction => 3,
+        }
+    }
+}
+
+/// Privacy-safe structural cross-island link detected in one island's current head IR.
+///
+/// Only structural IDs are emitted: entity names, action IDs, and target island IDs.
+/// No user record contents are ever read.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiCrossIslandLink {
+    /// Island that declares the reference (the island whose head IR was summarized).
+    pub source_island_id: String,
+    /// Referenced target island.
+    pub target_island_id: String,
+    pub kind: FfiCrossIslandLinkKind,
+    /// Deduped, sorted subjects: entities for read/write links, action IDs for
+    /// dispatch links, empty for navigate links.
+    pub target_subjects: Vec<String>,
+    /// Total number of occurrences across queries and recursive action steps.
+    pub reference_count: u32,
+}
+
 /// Compact field schema summary used by cross-island authorization and binding UIs.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiCrossIslandFieldSummary {
@@ -110,6 +152,8 @@ pub struct FfiIslandSchemaBrief {
     pub entities: Vec<FfiEntitySchemaBrief>,
     pub action_ids: Vec<String>,
     pub view_ids: Vec<String>,
+    /// Cross-island links recognized from this island's current head IR.
+    pub cross_island_links: Vec<FfiCrossIslandLink>,
 }
 
 /// Structured degradation status for cross-island read-only queries.
@@ -249,6 +293,125 @@ impl From<CrossIslandStepOutcome> for FfiCrossIslandStepOutcome {
     }
 }
 
+/// Aggregation accumulator for a single `(target_island_id, kind)` bucket.
+#[derive(Debug, Default)]
+struct LinkAggregate {
+    subjects: std::collections::BTreeSet<String>,
+    count: u32,
+}
+
+/// Detects every cross-island structural reference declared by `ir`.
+///
+/// The source island is `ir.meta.island_id`. Empty or self-targets are skipped,
+/// and the result is aggregated by `(target_island_id, kind)` with deduped,
+/// sorted subjects and summed occurrence counts.
+fn collect_cross_island_links(ir: &IslandIr) -> Vec<FfiCrossIslandLink> {
+    let source_island_id = ir.meta.island_id.clone();
+    let mut buckets: HashMap<(String, FfiCrossIslandLinkKind), LinkAggregate> = HashMap::new();
+
+    let mut record = |target: &str, kind: FfiCrossIslandLinkKind, subject: Option<&str>| {
+        if target.is_empty() || target == source_island_id {
+            return;
+        }
+        let entry = buckets.entry((target.to_string(), kind)).or_default();
+        entry.count = entry.count.saturating_add(1);
+        if let Some(subject) = subject {
+            if !subject.is_empty() {
+                entry.subjects.insert(subject.to_string());
+            }
+        }
+    };
+
+    // Read-only cross-island queries: one reference per query spec.
+    for query in ir.queries.values() {
+        if let Some(target) = query
+            .source_island_id
+            .as_deref()
+            .filter(|id| !id.is_empty())
+        {
+            record(
+                target,
+                FfiCrossIslandLinkKind::ReadQuery,
+                Some(&query.entity),
+            );
+        }
+    }
+
+    // All action steps, recursively descending into Branch then/else_steps.
+    fn walk_steps(
+        steps: &[ActionStep],
+        source_island_id: &str,
+        record: &mut impl FnMut(&str, FfiCrossIslandLinkKind, Option<&str>),
+    ) {
+        for step in steps {
+            match step {
+                ActionStep::NavigateIsland {
+                    target_island_id, ..
+                } => {
+                    if !target_island_id.is_empty() && target_island_id != source_island_id {
+                        record(target_island_id, FfiCrossIslandLinkKind::Navigate, None);
+                    }
+                }
+                ActionStep::InsertCrossIslandRecord {
+                    target_island_id,
+                    entity,
+                    ..
+                } => {
+                    if !target_island_id.is_empty() && target_island_id != source_island_id {
+                        record(
+                            target_island_id,
+                            FfiCrossIslandLinkKind::WriteRecord,
+                            Some(entity),
+                        );
+                    }
+                }
+                ActionStep::DispatchIslandAction {
+                    target_island_id,
+                    action_id,
+                    ..
+                } => {
+                    if !target_island_id.is_empty() && target_island_id != source_island_id {
+                        record(
+                            target_island_id,
+                            FfiCrossIslandLinkKind::DispatchAction,
+                            Some(action_id),
+                        );
+                    }
+                }
+                ActionStep::Branch {
+                    then, else_steps, ..
+                } => {
+                    walk_steps(then, source_island_id, record);
+                    walk_steps(else_steps, source_island_id, record);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    for action in ir.actions.values() {
+        walk_steps(&action.steps, &source_island_id, &mut record);
+    }
+
+    let mut links: Vec<FfiCrossIslandLink> = buckets
+        .into_iter()
+        .map(|((target_island_id, kind), agg)| FfiCrossIslandLink {
+            source_island_id: source_island_id.clone(),
+            target_island_id,
+            kind,
+            target_subjects: agg.subjects.into_iter().collect(),
+            reference_count: agg.count,
+        })
+        .collect();
+
+    links.sort_by(|a, b| {
+        a.target_island_id
+            .cmp(&b.target_island_id)
+            .then_with(|| a.kind.order_rank().cmp(&b.kind.order_rank()))
+    });
+    links
+}
+
 #[uniffi::export]
 impl HolmEngine {
     /// Lists local cross-island capability grants, optionally filtered by `source_island_id`.
@@ -318,12 +481,15 @@ impl HolmEngine {
             })
             .collect();
 
+        let cross_island_links = collect_cross_island_links(&ir);
+
         Ok(FfiIslandSchemaBrief {
             island_id: ir.meta.island_id,
             name: ir.meta.name,
             entities,
             action_ids: ir.actions.keys().cloned().collect(),
             view_ids: ir.views.keys().cloned().collect(),
+            cross_island_links,
         })
     }
 }
@@ -410,5 +576,175 @@ mod tests {
             engine.list_island_schema_summary("missing_island".to_string()),
             Err(HolmFfiError::NotFound { .. })
         ));
+    }
+
+    const CROSS_ISLAND_LINKS_IR: &str = r#"{
+      "ir_version": "1.0",
+      "meta": {"island_id": "src_island", "name": "Source Island", "icon": "sparkles", "accent": "blue"},
+      "schema": {"entities": {}},
+      "queries": {
+        "q_read_coffee_1": {"entity": "coffee", "source_island_id": "dst_a"},
+        "q_read_coffee_2": {"entity": "coffee", "source_island_id": "dst_a"},
+        "q_read_ledger": {"entity": "ledger", "source_island_id": "dst_a"},
+        "q_read_b": {"entity": "entries", "source_island_id": "dst_b"},
+        "q_self": {"entity": "local", "source_island_id": "src_island"},
+        "q_empty_target": {"entity": "ghost", "source_island_id": ""},
+        "q_no_source": {"entity": "standalone"}
+      },
+      "views": {},
+      "actions": {
+        "act_nav_twice": {"steps": [
+          {"op": "navigate_island", "target_island_id": "dst_a"},
+          {"op": "navigate_island", "target_island_id": "dst_a"}
+        ]},
+        "act_write": {"steps": [
+          {"op": "insert_cross_island_record", "target_island_id": "dst_a", "entity": "coffee", "data": {}},
+          {"op": "insert_cross_island_record", "target_island_id": "dst_a", "entity": "milk", "data": {}}
+        ]},
+        "act_dispatch_twice": {"steps": [
+          {"op": "dispatch_island_action", "target_island_id": "dst_b", "action_id": "sync"},
+          {"op": "dispatch_island_action", "target_island_id": "dst_b", "action_id": "sync"}
+        ]},
+        "act_branch_nested": {"steps": [
+          {"op": "branch", "when": "true",
+           "then": [{"op": "navigate_island", "target_island_id": "dst_b"}],
+           "else_steps": [
+             {"op": "insert_cross_island_record", "target_island_id": "dst_b", "entity": "note", "data": {}},
+             {"op": "dispatch_island_action", "target_island_id": "dst_a", "action_id": "ping"}
+           ]}
+        ]},
+        "act_self_and_empty": {"steps": [
+          {"op": "navigate_island", "target_island_id": "src_island"},
+          {"op": "navigate_island", "target_island_id": ""},
+          {"op": "insert_cross_island_record", "target_island_id": "src_island", "entity": "x", "data": {}},
+          {"op": "dispatch_island_action", "target_island_id": "", "action_id": "ghost"}
+        ]}
+      }
+    }"#;
+
+    #[test]
+    fn cross_island_links_aggregate_dedupe_sort_and_skip_self_empty() {
+        let ir: IslandIr = serde_json::from_str(CROSS_ISLAND_LINKS_IR).expect("fixture IR parses");
+        let links = collect_cross_island_links(&ir);
+
+        let kinds: Vec<(String, FfiCrossIslandLinkKind, Vec<String>, u32)> = links
+            .iter()
+            .map(|l| {
+                (
+                    l.target_island_id.clone(),
+                    l.kind,
+                    l.target_subjects.clone(),
+                    l.reference_count,
+                )
+            })
+            .collect();
+
+        assert_eq!(
+            kinds,
+            vec![
+                (
+                    "dst_a".to_string(),
+                    FfiCrossIslandLinkKind::ReadQuery,
+                    vec!["coffee".to_string(), "ledger".to_string()],
+                    3
+                ),
+                (
+                    "dst_a".to_string(),
+                    FfiCrossIslandLinkKind::Navigate,
+                    vec![],
+                    2
+                ),
+                (
+                    "dst_a".to_string(),
+                    FfiCrossIslandLinkKind::WriteRecord,
+                    vec!["coffee".to_string(), "milk".to_string()],
+                    2
+                ),
+                (
+                    "dst_a".to_string(),
+                    FfiCrossIslandLinkKind::DispatchAction,
+                    vec!["ping".to_string()],
+                    1
+                ),
+                (
+                    "dst_b".to_string(),
+                    FfiCrossIslandLinkKind::ReadQuery,
+                    vec!["entries".to_string()],
+                    1
+                ),
+                (
+                    "dst_b".to_string(),
+                    FfiCrossIslandLinkKind::Navigate,
+                    vec![],
+                    1
+                ),
+                (
+                    "dst_b".to_string(),
+                    FfiCrossIslandLinkKind::WriteRecord,
+                    vec!["note".to_string()],
+                    1
+                ),
+                (
+                    "dst_b".to_string(),
+                    FfiCrossIslandLinkKind::DispatchAction,
+                    vec!["sync".to_string()],
+                    2
+                ),
+            ]
+        );
+
+        // Every record carries the declaring (source) island id.
+        assert!(links.iter().all(|l| l.source_island_id == "src_island"));
+    }
+
+    #[test]
+    fn schema_summary_reports_links_and_does_not_touch_grants() {
+        let engine = HolmEngine::open_in_memory().expect("open engine");
+        // Write the fixture straight into storage: Gate 2 rejects self/empty
+        // references at authoring time, but the detector still must skip them
+        // defensively for any head IR (e.g. older or externally produced rows).
+        {
+            let storage = engine.lock_storage().expect("lock storage");
+            storage
+                .install_deterministic_seed(
+                    "src_island",
+                    "Source Island",
+                    CROSS_ISLAND_LINKS_IR,
+                    "item106 fixture",
+                    now_unix_ms(),
+                )
+                .expect("install fixture revision");
+        }
+
+        // No grants exist before or after summarizing.
+        assert!(engine
+            .list_cross_island_grants(None)
+            .expect("list grants")
+            .is_empty());
+
+        let brief = engine
+            .list_island_schema_summary("src_island".to_string())
+            .expect("schema brief");
+        assert_eq!(brief.cross_island_links.len(), 8);
+        assert_eq!(
+            brief.cross_island_links[0].kind,
+            FfiCrossIslandLinkKind::ReadQuery
+        );
+        assert_eq!(brief.cross_island_links[0].target_island_id, "dst_a");
+        assert_eq!(brief.cross_island_links[0].reference_count, 3);
+        assert_eq!(
+            brief
+                .cross_island_links
+                .iter()
+                .filter(|l| l.target_island_id == "dst_b")
+                .count(),
+            4
+        );
+
+        // Summarization must not auto-create any grant row.
+        assert!(engine
+            .list_cross_island_grants(None)
+            .expect("grants still empty")
+            .is_empty());
     }
 }

@@ -2,8 +2,8 @@
 //!
 //! Examples:
 //! ```text
-//! # Single local Magpie gateway model (quick mode)
-//! MAGPIE_API_KEY=... holm_eval --base-url http://127.0.0.1:3425/v1 \
+//! # Single local gateway model (quick mode)
+//! HOLM_LOCAL_GATEWAY_API_KEY=... holm_eval --base-url http://127.0.0.1:3425/v1 \
 //!     --model claude-sonnet-4 --protocol open_ai_compatible
 //!
 //! # Full matrix
@@ -99,10 +99,10 @@ CREDENTIALS / NETWORK
   -h, --help               Show this help
   -V, --version            Print version
 
-MAGPIE GATEWAY
-  Resolution order for gateway \"magpie\" entries:
-    MAGPIE_BASE_URL  ->  ~/.config/magpie/gateway.json (\"addr\")
-    -> http://127.0.0.1:3425/v1  (Bearer \"magpie\" unless MAGPIE_API_KEY is set)
+LOCAL GATEWAY
+  Resolution order for gateway \"local_gateway\" entries:
+    HOLM_LOCAL_GATEWAY_BASE_URL
+    -> http://127.0.0.1:3425/v1  (Bearer \"local\" unless HOLM_LOCAL_GATEWAY_API_KEY is set)
 
 REPORT
   Writes report.json (full per-case/per-attempt detail) and report.md (summary).
@@ -210,7 +210,7 @@ fn quick_entry(cli: &Cli) -> Result<ModelEntry, CliError> {
     // Credential ergonomics for quick mode:
     // * explicit --api-key-env wins;
     // * --no-auth sends nothing (local Ollama);
-    // * loopback defaults to the local Magpie convention (MAGPIE_API_KEY else "magpie");
+    // * loopback defaults to the local gateway convention (HOLM_LOCAL_GATEWAY_API_KEY else "local");
     // * remote hosts default to the provider's conventional env var.
     let (api_key_env, gateway) = if cli.no_auth {
         (None, None)
@@ -218,8 +218,8 @@ fn quick_entry(cli: &Cli) -> Result<ModelEntry, CliError> {
         (Some(name.clone()), None)
     } else if holm_eval::is_loopback_url(&base_url) {
         (
-            Some("MAGPIE_API_KEY".to_string()),
-            Some(holm_eval::matrix::GatewayKind::Magpie),
+            Some("HOLM_LOCAL_GATEWAY_API_KEY".to_string()),
+            Some(holm_eval::matrix::GatewayKind::LocalGateway),
         )
     } else {
         let env_name = match protocol {
@@ -501,7 +501,7 @@ mod tests {
     }
 
     #[test]
-    fn quick_entry_loopback_defaults_to_magpie_env_and_gateway() {
+    fn quick_entry_loopback_defaults_to_local_gateway_env_and_gateway() {
         let cli = parse_args(&args(&[
             "--base-url",
             "http://127.0.0.1:3425/v1",
@@ -512,8 +512,14 @@ mod tests {
         ]))
         .unwrap();
         let entry = quick_entry(&cli).unwrap();
-        assert_eq!(entry.api_key_env.as_deref(), Some("MAGPIE_API_KEY"));
-        assert_eq!(entry.gateway, Some(holm_eval::matrix::GatewayKind::Magpie));
+        assert_eq!(
+            entry.api_key_env.as_deref(),
+            Some("HOLM_LOCAL_GATEWAY_API_KEY")
+        );
+        assert_eq!(
+            entry.gateway,
+            Some(holm_eval::matrix::GatewayKind::LocalGateway)
+        );
         assert_eq!(entry.protocol, EvalProtocol::OpenAiCompatible);
     }
 

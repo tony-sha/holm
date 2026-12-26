@@ -1,5 +1,5 @@
 {
-  "ir_version": "0.5",
+  "ir_version": "1.0",
   "meta": {
     "island_id": "daily_ledger",
     "name": "极简日常记账",
@@ -7,6 +7,18 @@
     "icon": "yensign.circle.fill",
     "accent": "emerald",
     "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "native",
+    "accent": "emerald",
+    "surface": "flat",
+    "typography": "mono",
+    "density": "compact",
+    "banner": "none",
+    "progress_style": "bar_sharp",
+    "divider_style": "hairline",
+    "chart_geometry": "crisp",
+    "elevation_model": "flat"
   },
   "schema": {
     "entities": {
@@ -28,13 +40,26 @@
             "field_type": "enum",
             "required": true,
             "default": "expense",
-            "enum_values": ["expense", "income"]
+            "enum_values": ["expense", "income"],
+            "enum_labels": {
+              "expense": "支出",
+              "income": "收入"
+            }
           },
           "category": {
             "field_type": "enum",
             "required": true,
             "default": "餐饮",
             "enum_values": ["餐饮", "交通", "居住", "购物", "娱乐", "薪资", "其他"],
+            "enum_labels": {
+              "餐饮": "餐饮",
+              "交通": "交通",
+              "居住": "居住",
+              "购物": "购物",
+              "娱乐": "娱乐",
+              "薪资": "薪资",
+              "其他": "其他"
+            },
             "index_slot": "text_1"
           },
           "spent_at": {
@@ -63,6 +88,10 @@
     "kind_filter": {
       "field_type": "text",
       "default": "all"
+    },
+    "monthly_budget": {
+      "field_type": "number",
+      "default": 3000
     }
   },
   "queries": {
@@ -116,6 +145,7 @@
       "title": "极简日常记账",
       "subtitle": "{{format_month(state.month_offset)}}",
       "desktop_layout": "two_column",
+      "archetype": "workbench_split",
       "toolbar": [
         {
           "id": "toolbar_prev_month",
@@ -148,6 +178,46 @@
       ],
       "children": [
         {
+          "id": "ledger_natural_draft",
+          "type": "form",
+          "entity": "transaction",
+          "mode": "create",
+          "presentation": "natural_draft",
+          "submit_action": "quick_natural_tx",
+          "submit_label": "确认记一笔",
+          "sample_prompts": ["午饭 38 餐饮", "咖啡 28", "地铁 6 交通"],
+          "children": [
+            {
+              "id": "ledger_nd_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "项目名称",
+              "placeholder": "如 午饭"
+            },
+            {
+              "id": "ledger_nd_amount",
+              "type": "field_input",
+              "field": "amount",
+              "label": "金额 (元)",
+              "placeholder": "0.00"
+            },
+            {
+              "id": "ledger_nd_kind",
+              "type": "field_input",
+              "field": "kind",
+              "label": "类型",
+              "input_style": "segmented"
+            },
+            {
+              "id": "ledger_nd_category",
+              "type": "field_input",
+              "field": "category",
+              "label": "分类",
+              "input_style": "pills"
+            }
+          ]
+        },
+        {
           "id": "ledger_metrics",
           "type": "metric_grid",
           "columns": 2,
@@ -169,6 +239,17 @@
               "tone": "positive"
             }
           ]
+        },
+        {
+          "id": "scene_budget_orb",
+          "type": "living_scene",
+          "scene_kind": "live_vector",
+          "vector_preset": "budget_orb",
+          "value_expr": "queries.month_total.expense_total",
+          "max_expr": "state.monthly_budget",
+          "title": "本月预算水位",
+          "caption": "参考月度预算 ¥{{state.monthly_budget}}",
+          "tone": "positive"
         },
         {
           "id": "ledger_search_bar",
@@ -215,6 +296,24 @@
                   "kind": "'income'"
                 }
               }
+            }
+          ]
+        },
+        {
+          "id": "sec_spend_plot",
+          "type": "section",
+          "title": "本月分类支出分布",
+          "children": [
+            {
+              "id": "plot_category_spend",
+              "type": "visual_plot",
+              "mark": "bar",
+              "data": "queries.category_breakdown",
+              "x": "category",
+              "y": "total",
+              "title": "各分类支出金额 (¥)",
+              "y_label": "¥",
+              "tone": "accent"
             }
           ]
         },
@@ -484,7 +583,7 @@
           "op": "validate",
           "condition": "form.amount > 0",
           "field_id": "create_tx_amount",
-          "message": "金额必须大于 0"
+          "message": "请输入大于 0 的有效数字金额，例如 28.5"
         },
         {
           "op": "insert_record",
@@ -512,6 +611,43 @@
         }
       ]
     },
+    "quick_natural_tx": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(coalesce(form.title, '')) > 0",
+          "field_id": "ledger_nd_title",
+          "message": "请输入项目名称"
+        },
+        {
+          "op": "validate",
+          "condition": "coalesce(form.amount, 0) > 0",
+          "field_id": "ledger_nd_amount",
+          "message": "请输入大于 0 的有效金额"
+        },
+        {
+          "op": "insert_record",
+          "entity": "transaction",
+          "data": {
+            "title": "form.title",
+            "amount": "form.amount",
+            "kind": "coalesce(form.kind, 'expense')",
+            "category": "coalesce(form.category, '餐饮')",
+            "spent_at": "coalesce(form.spent_at, now())",
+            "note": "coalesce(form.note, '')"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "已记入账本",
+          "tone": "positive"
+        }
+      ]
+    },
     "update_tx": {
       "steps": [
         {
@@ -524,7 +660,7 @@
           "op": "validate",
           "condition": "form.amount > 0",
           "field_id": "edit_tx_amount",
-          "message": "金额必须大于 0"
+          "message": "请输入大于 0 的有效数字金额，例如 28.5"
         },
         {
           "op": "update_record",

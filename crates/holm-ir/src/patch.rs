@@ -374,6 +374,8 @@ fn apply_theme_op(ir: &mut IslandIr, op_index: usize, op: &PatchOp) -> Result<()
         "divider_style",
         "chart_geometry",
         "elevation_model",
+        "custom_design",
+        "custom",
     ];
     for key in patch.keys() {
         if !allowed.contains(&key.as_str()) {
@@ -386,6 +388,23 @@ fn apply_theme_op(ir: &mut IslandIr, op_index: usize, op: &PatchOp) -> Result<()
         }
     }
 
+    // Normalize `"custom"` alias to `"custom_design"` (and nested `"name"` to
+    // `"custom_theme_name"`) before RFC 7396 merge patch so serde never drops or
+    // duplicates keys against an existing `base_theme.custom_design`.
+    let mut normalized_patch = patch.clone();
+    if let Some(custom_val) = normalized_patch.remove("custom") {
+        normalized_patch
+            .entry("custom_design".to_string())
+            .or_insert(custom_val);
+    }
+    if let Some(Value::Object(custom_obj)) = normalized_patch.get_mut("custom_design") {
+        if let Some(name_val) = custom_obj.remove("name") {
+            custom_obj
+                .entry("custom_theme_name".to_string())
+                .or_insert(name_val);
+        }
+    }
+
     let base_theme = ir.theme.clone().unwrap_or_default();
     let current = serde_json::to_value(&base_theme).map_err(|e| {
         PatchDiagnostic::new(
@@ -395,7 +414,7 @@ fn apply_theme_op(ir: &mut IslandIr, op_index: usize, op: &PatchOp) -> Result<()
             e.to_string(),
         )
     })?;
-    let patched = rfc7396_merge_patch(current, Value::Object(patch.clone()));
+    let patched = rfc7396_merge_patch(current, Value::Object(normalized_patch.clone()));
     let mut next_theme: ThemeSpec = serde_json::from_value(patched).map_err(|e| {
         PatchDiagnostic::new(
             Some(op_index),
@@ -405,9 +424,14 @@ fn apply_theme_op(ir: &mut IslandIr, op_index: usize, op: &PatchOp) -> Result<()
         )
     })?;
 
-    // Clear stale pack_palette when switching preset style without explicitly supplying a new palette.
-    if patch.contains_key("style") && !patch.contains_key("pack_palette") {
-        next_theme.pack_palette = None;
+    // Clear stale pack_palette / custom_design when switching preset style without explicitly supplying replacements.
+    if normalized_patch.contains_key("style") {
+        if !normalized_patch.contains_key("pack_palette") {
+            next_theme.pack_palette = None;
+        }
+        if !normalized_patch.contains_key("custom_design") {
+            next_theme.custom_design = None;
+        }
     }
 
     ir.theme = Some(next_theme);
@@ -1186,7 +1210,6 @@ fn remove_child_from_tree(
             | ViewNodeKind::VStack { children, .. }
             | ViewNodeKind::HStack { children, .. }
             | ViewNodeKind::MetricGrid { children, .. }
-            | ViewNodeKind::ActionChips { children }
             | ViewNodeKind::Form { children, .. }
             | ViewNodeKind::LayoutFrame { children, .. } => {
                 if let Some(pos) = children.iter().position(|n| n.id == target_id) {
@@ -1197,6 +1220,28 @@ fn remove_child_from_tree(
                         Outcome::NotFound => {}
                         res => return res,
                     }
+                }
+                Outcome::NotFound
+            }
+            ViewNodeKind::ActionChips {
+                children,
+                custom_form,
+                ..
+            } => {
+                if let Some(pos) = children.iter().position(|n| n.id == target_id) {
+                    return Outcome::Removed(Box::new(children.remove(pos)));
+                }
+                for child in children {
+                    match recurse(child, target_id) {
+                        Outcome::NotFound => {}
+                        res => return res,
+                    }
+                }
+                if let Some(form) = custom_form.as_deref_mut() {
+                    if form.id == target_id {
+                        return Outcome::ProtectedSlot;
+                    }
+                    return recurse(form, target_id);
                 }
                 Outcome::NotFound
             }

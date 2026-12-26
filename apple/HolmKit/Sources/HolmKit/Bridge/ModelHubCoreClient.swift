@@ -40,6 +40,375 @@ public protocol ModelHubCoreClient: Sendable {
         rawBody: String,
         transportError: TransportErrorKind
     ) -> LlmMappedError
+    func parseOllamaShowCapability(rawBody: String) -> ModelReasoningCapability?
+    func shouldStripReasoningOnError(httpStatus: UInt16?, rawBody: String) -> Bool
+}
+
+public extension ModelHubCoreClient {
+    func parseOllamaShowCapability(rawBody: String) -> ModelReasoningCapability? {
+        ModelReasoningMetadataParser.parseOllamaShowCapability(rawBody: rawBody)
+    }
+
+    func shouldStripReasoningOnError(httpStatus: UInt16?, rawBody: String) -> Bool {
+        ModelReasoningMetadataParser.shouldStripReasoningOnError(httpStatus: httpStatus, rawBody: rawBody)
+    }
+}
+
+/// Deterministic, 100% vendor-metadata-driven reasoning capability parser (Design v2 Pillar B §3.2.2).
+///
+/// Strictly inspects provider JSON metadata fields only — NEVER uses model-ID substring guessing
+/// or hardcoded model-name allowlists.
+public enum ModelReasoningMetadataParser {
+    public static func extractReasoningMap(
+        protocolFamily: ProtocolFamily,
+        rawBody: String
+    ) -> [String: ModelReasoningCapability] {
+        guard let data = rawBody.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return [:]
+        }
+
+        var result: [String: ModelReasoningCapability] = [:]
+        switch protocolFamily {
+        case .openAICompatible, .anthropicMessages:
+            guard let items = json["data"] as? [[String: Any]] else { return [:] }
+            for item in items {
+                guard let rawId = (item["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !rawId.isEmpty else { continue }
+                if let cap = extractReasoningCapability(protocolFamily: protocolFamily, item: item) {
+                    result[rawId] = cap
+                }
+            }
+        case .geminiRest:
+            guard let items = json["models"] as? [[String: Any]] else { return [:] }
+            for item in items {
+                guard let rawName = item["name"] as? String, !rawName.isEmpty else { continue }
+                let cleanId = rawName.hasPrefix("models/")
+                    ? String(rawName.dropFirst("models/".count))
+                    : rawName
+                if let cap = extractReasoningCapability(protocolFamily: .geminiRest, item: item) {
+                    result[cleanId] = cap
+                }
+            }
+        }
+        return result
+    }
+
+    public static func extractReasoningCapability(
+        protocolFamily: ProtocolFamily,
+        item: [String: Any]
+    ) -> ModelReasoningCapability? {
+        switch protocolFamily {
+        case .openAICompatible:
+            return extractOpenAICompatibleCapability(item)
+        case .anthropicMessages:
+            return extractAnthropicCapability(item)
+        case .geminiRest:
+            return extractGeminiCapability(item)
+        }
+    }
+
+    public static func parseOllamaShowCapability(rawBody: String) -> ModelReasoningCapability? {
+        guard let data = rawBody.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+
+        if let levels = extractUniqueStringArray(json["thinking_levels"])
+            ?? extractUniqueStringArray(json["supported_thinking_levels"]),
+           !levels.isEmpty {
+            return ModelReasoningCapability(
+                support: .explicitLevels,
+                availableLevels: levels,
+                defaultLevel: nonEmptyString(json["default_thinking_level"]),
+                parameterStyle: .ollamaThink
+            )
+        }
+
+        if let caps = extractUniqueStringArray(json["capabilities"]),
+           caps.contains(where: { $0.lowercased() == "thinking" }) {
+            return ModelReasoningCapability(
+                support: .booleanToggle,
+                availableLevels: [],
+                defaultLevel: nil,
+                parameterStyle: .ollamaThink
+            )
+        }
+
+        return nil
+    }
+
+    public static func shouldStripReasoningOnError(
+        httpStatus: UInt16?,
+        rawBody: String
+    ) -> Bool {
+        guard httpStatus == 400 || httpStatus == 422 else { return false }
+        let lower = rawBody.lowercased()
+        let directSignals = [
+            "reasoning_effort",
+            "reasoning",
+            "thinkingconfig",
+            "thinking_level",
+            "thinking_budget",
+            "output_config",
+            "budget_tokens",
+            "unsupported_parameter",
+            "unknown field",
+            "extra_forbidden",
+        ]
+        if directSignals.contains(where: { lower.contains($0) }) {
+            return true
+        }
+        if lower.contains("invalid_request_error")
+            && (lower.contains("effort") || lower.contains("think")) {
+            return true
+        }
+        return false
+    }
+
+    // MARK: - Protocol-Specific Pure Metadata Extractors (Zero Model-ID Inspection)
+
+    private static func extractOpenAICompatibleCapability(_ item: [String: Any]) -> ModelReasoningCapability? {
+        let supportedParams = (extractUniqueStringArray(item["supported_parameters"]) ?? [])
+            .map { $0.lowercased() }
+        let defaultParams = item["default_parameters"] as? [String: Any]
+        let defaultLevel = nonEmptyString(item["default_reasoning_effort"])
+            ?? nonEmptyString(defaultParams?["reasoning_effort"])
+            ?? nonEmptyString((item["reasoning"] as? [String: Any])?["default"])
+            ?? nonEmptyString(((item["capabilities"] as? [String: Any])?["effort"] as? [String: Any])?["default"])
+
+        let topLevelArrayKeys = [
+            "supported_reasoning_efforts",
+            "reasoning_efforts",
+            "reasoning_effort_levels",
+            "reasoning_levels",
+            "supported_reasoning_levels",
+            "thinking_levels",
+            "effort_levels",
+            "supported_effort_levels",
+        ]
+        for key in topLevelArrayKeys {
+            if let levels = extractUniqueStringArray(item[key]), !levels.isEmpty {
+                let usesNested = supportedParams.contains("reasoning") && !supportedParams.contains("reasoning_effort")
+                return ModelReasoningCapability(
+                    support: .explicitLevels,
+                    availableLevels: levels,
+                    defaultLevel: defaultLevel,
+                    parameterStyle: usesNested ? .openAiNestedReasoning : .openAiReasoningEffort
+                )
+            }
+        }
+
+        let capabilities = item["capabilities"] as? [String: Any]
+        let capReasoning = capabilities?["reasoning"] as? [String: Any]
+        let capEffort = capabilities?["effort"] as? [String: Any]
+        let capThinking = capabilities?["thinking"] as? [String: Any]
+        let topThinking = item["thinking"] as? [String: Any]
+        let topReasoning = item["reasoning"] as? [String: Any]
+
+        let nestedCandidates: [(Any?, Bool)] = [
+            (capReasoning?["levels"], false),
+            (capEffort?["levels"], false),
+            (capabilities?["reasoning_efforts"], false),
+            (topThinking?["levels"], false),
+            (topReasoning?["levels"], true),
+        ]
+        for (rawLevels, prefersNested) in nestedCandidates {
+            if let levels = extractUniqueStringArray(rawLevels), !levels.isEmpty {
+                let usesNested = prefersNested
+                    || (supportedParams.contains("reasoning") && !supportedParams.contains("reasoning_effort"))
+                return ModelReasoningCapability(
+                    support: .explicitLevels,
+                    availableLevels: levels,
+                    defaultLevel: defaultLevel,
+                    parameterStyle: usesNested ? .openAiNestedReasoning : .openAiReasoningEffort
+                )
+            }
+        }
+
+        if supportedParams.contains("reasoning_effort") {
+            return ModelReasoningCapability(
+                support: .booleanToggle,
+                availableLevels: [],
+                defaultLevel: defaultLevel,
+                parameterStyle: .openAiReasoningEffort
+            )
+        }
+        if supportedParams.contains("reasoning") || supportedParams.contains("include_reasoning") {
+            return ModelReasoningCapability(
+                support: .booleanToggle,
+                availableLevels: [],
+                defaultLevel: defaultLevel,
+                parameterStyle: .openAiNestedReasoning
+            )
+        }
+
+        let boolFlags: [Bool?] = [
+            item["supports_reasoning"] as? Bool,
+            capReasoning?["supported"] as? Bool,
+            capThinking?["supported"] as? Bool,
+            capEffort?["supported"] as? Bool,
+        ]
+        if boolFlags.contains(true) {
+            return ModelReasoningCapability(
+                support: .booleanToggle,
+                availableLevels: [],
+                defaultLevel: defaultLevel,
+                parameterStyle: .openAiReasoningEffort
+            )
+        }
+
+        return nil
+    }
+
+    private static func extractAnthropicCapability(_ item: [String: Any]) -> ModelReasoningCapability? {
+        let capabilities = item["capabilities"] as? [String: Any]
+        let capEffort = capabilities?["effort"] as? [String: Any]
+        let capThinking = capabilities?["thinking"] as? [String: Any]
+
+        let defaultEffort = nonEmptyString(capEffort?["default"])
+            ?? nonEmptyString(capThinking?["default"])
+        let budgetMin = extractUInt32(capThinking?["budget_min"])
+            ?? extractUInt32(capThinking?["min_budget_tokens"])
+            ?? extractUInt32(item["min_budget_tokens"])
+        let budgetMax = extractUInt32(capThinking?["budget_max"])
+            ?? extractUInt32(capThinking?["max_budget_tokens"])
+            ?? extractUInt32(item["max_budget_tokens"])
+
+        if let levels = extractUniqueStringArray(capEffort?["levels"])
+            ?? extractUniqueStringArray(capThinking?["levels"])
+            ?? extractUniqueStringArray(item["supported_effort_levels"])
+            ?? extractUniqueStringArray(item["effort_levels"]),
+           !levels.isEmpty {
+            return ModelReasoningCapability(
+                support: .explicitLevels,
+                availableLevels: levels,
+                defaultLevel: defaultEffort,
+                parameterStyle: .anthropicOutputConfigEffort,
+                budgetMin: budgetMin,
+                budgetMax: budgetMax
+            )
+        }
+
+        if (capThinking?["supported"] as? Bool) == true || (item["thinking"] as? Bool) == true {
+            return ModelReasoningCapability(
+                support: .booleanToggle,
+                availableLevels: [],
+                defaultLevel: defaultEffort,
+                parameterStyle: .anthropicThinking,
+                budgetMin: budgetMin,
+                budgetMax: budgetMax
+            )
+        }
+
+        if (capEffort?["supported"] as? Bool) == true {
+            return ModelReasoningCapability(
+                support: .booleanToggle,
+                availableLevels: [],
+                defaultLevel: defaultEffort,
+                parameterStyle: .anthropicOutputConfigEffort,
+                budgetMin: budgetMin,
+                budgetMax: budgetMax
+            )
+        }
+
+        return nil
+    }
+
+    private static func extractGeminiCapability(_ item: [String: Any]) -> ModelReasoningCapability? {
+        let thinkingObj = item["thinking"] as? [String: Any]
+        let budgetObj = item["thinkingBudget"] as? [String: Any]
+            ?? thinkingObj?["budget"] as? [String: Any]
+
+        let budgetMin = extractUInt32(budgetObj?["min"])
+            ?? extractUInt32(thinkingObj?["budget_min"])
+            ?? extractUInt32(thinkingObj?["minBudget"])
+            ?? extractUInt32(thinkingObj?["budgetMin"])
+        let budgetMax = extractUInt32(budgetObj?["max"])
+            ?? extractUInt32(thinkingObj?["budget_max"])
+            ?? extractUInt32(thinkingObj?["maxBudget"])
+            ?? extractUInt32(thinkingObj?["budgetMax"])
+
+        let defaultLevel = nonEmptyString(item["defaultThinkingLevel"])
+            ?? nonEmptyString(thinkingObj?["default"])
+            ?? nonEmptyString(thinkingObj?["defaultLevel"])
+
+        if let levels = extractUniqueStringArray(item["supportedThinkingLevels"])
+            ?? extractUniqueStringArray(item["thinkingLevels"])
+            ?? extractUniqueStringArray(thinkingObj?["levels"]),
+           !levels.isEmpty {
+            return ModelReasoningCapability(
+                support: .explicitLevels,
+                availableLevels: levels,
+                defaultLevel: defaultLevel,
+                parameterStyle: .geminiThinkingLevel,
+                budgetMin: budgetMin,
+                budgetMax: budgetMax
+            )
+        }
+
+        let thinkingBool = (item["thinking"] as? Bool) == true
+            || (thinkingObj != nil && ((thinkingObj?["supported"] as? Bool) ?? true))
+        let hasBudget = budgetObj != nil
+            || (item["thinkingBudget"] as? Bool) == true
+            || extractUInt32(item["thinkingBudget"]) != nil
+            || budgetMin != nil
+            || budgetMax != nil
+
+        if thinkingBool || hasBudget {
+            return ModelReasoningCapability(
+                support: .booleanToggle,
+                availableLevels: [],
+                defaultLevel: defaultLevel,
+                parameterStyle: .geminiThinkingBudget,
+                budgetMin: budgetMin,
+                budgetMax: budgetMax
+            )
+        }
+
+        return nil
+    }
+
+    private static func extractUniqueStringArray(_ raw: Any?) -> [String]? {
+        guard let arr = raw as? [Any] else { return nil }
+        var seen = Set<String>()
+        var out: [String] = []
+        for entry in arr {
+            let rawString: String?
+            if let str = entry as? String {
+                rawString = str
+            } else if let obj = entry as? [String: Any] {
+                // Some OpenAI-compatible gateways expose levels as `[{"effort": "low"}, ...]`.
+                rawString = (obj["effort"] as? String) ?? (obj["level"] as? String)
+            } else {
+                rawString = nil
+            }
+            guard let str = rawString else { continue }
+            let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
+            out.append(trimmed)
+        }
+        return out
+    }
+
+    private static func nonEmptyString(_ raw: Any?) -> String? {
+        guard let str = raw as? String else { return nil }
+        let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private static func extractUInt32(_ raw: Any?) -> UInt32? {
+        if let n = raw as? NSNumber {
+            // Avoid treating JSON booleans as numbers.
+            if CFGetTypeID(n) == CFBooleanGetTypeID() {
+                return nil
+            }
+            let intVal = n.int64Value
+            guard intVal >= 0, intVal <= Int64(UInt32.max) else { return nil }
+            return UInt32(intVal)
+        }
+        return nil
+    }
 }
 
 /// Live entry point backed 100% by the synchronous Rust UniFFI `HolmCoreFFI.hub*` functions,
@@ -193,6 +562,14 @@ public struct LiveModelHubCoreClient: ModelHubCoreClient, Sendable {
         return Self.fromFfiMappedError(ffiErr)
     }
 
+    public func parseOllamaShowCapability(rawBody: String) -> ModelReasoningCapability? {
+        HolmCoreFFI.hubParseOllamaShowCapability(rawBody: rawBody).map(ModelHubReasoningFfiMapper.fromFfi)
+    }
+
+    public func shouldStripReasoningOnError(httpStatus: UInt16?, rawBody: String) -> Bool {
+        HolmCoreFFI.hubShouldStripReasoningOnError(httpStatus: httpStatus, rawBody: rawBody)
+    }
+
     // MARK: - Bidirectional FFI Mapping Helpers
 
     private static func toFfiProtocol(_ family: ProtocolFamily) -> FfiProtocolFamily {
@@ -310,7 +687,8 @@ public struct LiveModelHubCoreClient: ModelHubCoreClient, Sendable {
             rawId: model.rawId,
             displayHint: model.displayHint,
             ownedBy: model.ownedBy,
-            parameterSize: model.parameterSize
+            parameterSize: model.parameterSize,
+            reasoningCapability: model.reasoningCapability.map(ModelHubReasoningFfiMapper.toFfi)
         )
     }
 
@@ -319,7 +697,8 @@ public struct LiveModelHubCoreClient: ModelHubCoreClient, Sendable {
             rawId: model.rawId,
             displayHint: model.displayHint,
             ownedBy: model.ownedBy,
-            parameterSize: model.parameterSize
+            parameterSize: model.parameterSize,
+            reasoningCapability: model.reasoningCapability.map(ModelHubReasoningFfiMapper.fromFfi)
         )
     }
 
@@ -344,7 +723,8 @@ public struct LiveModelHubCoreClient: ModelHubCoreClient, Sendable {
             tier: fromFfiTier(item.tier),
             sourceGroup: fromFfiSourceGroup(item.sourceGroup),
             isRecommended: item.isRecommended,
-            subtitle: item.subtitle
+            subtitle: item.subtitle,
+            reasoningCapability: item.reasoningCapability.map(ModelHubReasoningFfiMapper.fromFfi)
         )
     }
 
@@ -502,7 +882,7 @@ public struct FallbackModelHubCoreClient: ModelHubCoreClient, Sendable {
                     rawId: "gpt-4.1",
                     displayName: "GPT-4.1",
                     tier: .balanced,
-                    summary: "均衡旗舰模型，指令遵循能力强",
+                    summary: "均衡主力模型，指令遵循能力强",
                     isDefault: false,
                     isReasoningModel: false
                 ),
@@ -650,7 +1030,7 @@ public struct FallbackModelHubCoreClient: ModelHubCoreClient, Sendable {
                     rawId: "qwen-max",
                     displayName: "Qwen Max",
                     tier: .reasoning,
-                    summary: "复杂任务高能力旗舰",
+                    summary: "复杂任务深度推理主力",
                     isDefault: false,
                     isReasoningModel: false
                 ),
@@ -702,8 +1082,8 @@ public struct FallbackModelHubCoreClient: ModelHubCoreClient, Sendable {
             ]
         ),
         ProviderPresetInfo(
-            providerId: "magpie",
-            displayName: "Magpie 本机网关",
+            providerId: "local_gateway",
+            displayName: "Local Gateway",
             layer: .localDiscovered,
             protocolFamily: .openAICompatible,
             defaultBaseURL: "http://127.0.0.1:3425/v1",
@@ -1150,7 +1530,11 @@ public struct FallbackModelHubCoreClient: ModelHubCoreClient, Sendable {
                     rawId: id,
                     displayHint: displayHint,
                     ownedBy: ownedBy,
-                    parameterSize: nil
+                    parameterSize: nil,
+                    reasoningCapability: ModelReasoningMetadataParser.extractReasoningCapability(
+                        protocolFamily: protocolFamily,
+                        item: item
+                    )
                 )
             }
             return .success(models)
@@ -1172,7 +1556,11 @@ public struct FallbackModelHubCoreClient: ModelHubCoreClient, Sendable {
                     rawId: cleanId,
                     displayHint: item["displayName"] as? String,
                     ownedBy: "google",
-                    parameterSize: nil
+                    parameterSize: nil,
+                    reasoningCapability: ModelReasoningMetadataParser.extractReasoningCapability(
+                        protocolFamily: .geminiRest,
+                        item: item
+                    )
                 )
             }
             return .success(models)
@@ -1265,7 +1653,7 @@ public struct FallbackModelHubCoreClient: ModelHubCoreClient, Sendable {
         var seen = Set<String>()
 
         if let remoteModels {
-            let isLocal = providerId == "magpie" || providerId == "ollama" || providerId == "lm_studio" || providerId == "mlx"
+            let isLocal = providerId == "local_gateway" || providerId == "ollama" || providerId == "lm_studio" || providerId == "mlx"
             for remote in remoteModels {
                 guard seen.insert(remote.rawId).inserted else { continue }
                 if let curated = curatedById[remote.rawId] {
@@ -1277,7 +1665,8 @@ public struct FallbackModelHubCoreClient: ModelHubCoreClient, Sendable {
                             tier: curated.tier,
                             sourceGroup: isLocal ? .localRunning : .curatedRecommended,
                             isRecommended: true,
-                            subtitle: curated.summary
+                            subtitle: curated.summary,
+                            reasoningCapability: remote.reasoningCapability
                         )
                     )
                 } else {
@@ -1291,7 +1680,8 @@ public struct FallbackModelHubCoreClient: ModelHubCoreClient, Sendable {
                             tier: inferCapabilityTier(rawId: remote.rawId),
                             sourceGroup: isLocal ? .localRunning : .remoteAvailable,
                             isRecommended: false,
-                            subtitle: subtitle
+                            subtitle: subtitle,
+                            reasoningCapability: remote.reasoningCapability
                         )
                     )
                 }
@@ -1549,6 +1939,14 @@ public struct FallbackModelHubCoreClient: ModelHubCoreClient, Sendable {
         }
     }
 
+    public func parseOllamaShowCapability(rawBody: String) -> ModelReasoningCapability? {
+        HolmCoreFFI.hubParseOllamaShowCapability(rawBody: rawBody).map(ModelHubReasoningFfiMapper.fromFfi)
+    }
+
+    public func shouldStripReasoningOnError(httpStatus: UInt16?, rawBody: String) -> Bool {
+        HolmCoreFFI.hubShouldStripReasoningOnError(httpStatus: httpStatus, rawBody: rawBody)
+    }
+
     // MARK: Private Helpers
 
     private func isOpenAIReasoningModel(modelId: String, explicitFlag: Bool?) -> Bool {
@@ -1695,6 +2093,75 @@ public struct FallbackModelHubCoreClient: ModelHubCoreClient, Sendable {
         case .curatedRecommended: return 1
         case .remoteAvailable: return 2
         case .customManual: return 3
+        }
+    }
+}
+
+
+// MARK: - Reasoning FFI Mapper (Apple <-> Rust Pillar B)
+
+enum ModelHubReasoningFfiMapper {
+    static func toFfi(_ cap: ModelReasoningCapability) -> FfiModelReasoningCapability {
+        FfiModelReasoningCapability(
+            support: toFfiSupport(cap.support),
+            availableLevels: cap.availableLevels,
+            defaultLevel: cap.defaultLevel,
+            parameterStyle: toFfiStyle(cap.parameterStyle),
+            budgetMin: cap.budgetMin,
+            budgetMax: cap.budgetMax
+        )
+    }
+
+    static func fromFfi(_ cap: FfiModelReasoningCapability) -> ModelReasoningCapability {
+        ModelReasoningCapability(
+            support: fromFfiSupport(cap.support),
+            availableLevels: cap.availableLevels,
+            defaultLevel: cap.defaultLevel,
+            parameterStyle: fromFfiStyle(cap.parameterStyle),
+            budgetMin: cap.budgetMin,
+            budgetMax: cap.budgetMax
+        )
+    }
+
+    static func toFfiSupport(_ support: ReasoningCapabilitySupport) -> FfiReasoningCapabilitySupport {
+        switch support {
+        case .explicitLevels: return .explicitLevels
+        case .booleanToggle: return .booleanToggle
+        case .unsupportedOrOmitted: return .unsupportedOrOmitted
+        }
+    }
+
+    static func fromFfiSupport(_ support: FfiReasoningCapabilitySupport) -> ReasoningCapabilitySupport {
+        switch support {
+        case .explicitLevels: return .explicitLevels
+        case .booleanToggle: return .booleanToggle
+        case .unsupportedOrOmitted: return .unsupportedOrOmitted
+        }
+    }
+
+    static func toFfiStyle(_ style: ReasoningParameterStyle) -> FfiReasoningParameterStyle {
+        switch style {
+        case .none: return .none
+        case .openAiReasoningEffort: return .openAiReasoningEffort
+        case .openAiNestedReasoning: return .openAiNestedReasoning
+        case .anthropicOutputConfigEffort: return .anthropicOutputConfigEffort
+        case .anthropicThinking: return .anthropicThinking
+        case .geminiThinkingLevel: return .geminiThinkingLevel
+        case .geminiThinkingBudget: return .geminiThinkingBudget
+        case .ollamaThink: return .ollamaThink
+        }
+    }
+
+    static func fromFfiStyle(_ style: FfiReasoningParameterStyle) -> ReasoningParameterStyle {
+        switch style {
+        case .none: return .none
+        case .openAiReasoningEffort: return .openAiReasoningEffort
+        case .openAiNestedReasoning: return .openAiNestedReasoning
+        case .anthropicOutputConfigEffort: return .anthropicOutputConfigEffort
+        case .anthropicThinking: return .anthropicThinking
+        case .geminiThinkingLevel: return .geminiThinkingLevel
+        case .geminiThinkingBudget: return .geminiThinkingBudget
+        case .ollamaThink: return .ollamaThink
         }
     }
 }

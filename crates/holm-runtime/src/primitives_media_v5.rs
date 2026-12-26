@@ -331,6 +331,8 @@ pub struct CompareSliderEvalInput<'a> {
     pub media_field: Option<&'a str>,
     pub before_media_field: Option<&'a str>,
     pub after_media_field: Option<&'a str>,
+    pub before_text_field: Option<&'a str>,
+    pub after_text_field: Option<&'a str>,
     pub before_label: Option<&'a str>,
     pub after_label: Option<&'a str>,
     pub date_field: Option<&'a str>,
@@ -405,6 +407,19 @@ pub fn evaluate_compare_slider(input: &CompareSliderEvalInput<'_>) -> ResolvedCo
             (before_id, after_id)
         };
 
+        let before_text = input
+            .before_text_field
+            .and_then(|f| row.get(f))
+            .map(value_to_display)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let after_text = input
+            .after_text_field
+            .and_then(|f| row.get(f))
+            .map(value_to_display)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
         keyed.push((
             sort_key,
             record_id.clone(),
@@ -412,6 +427,8 @@ pub fn evaluate_compare_slider(input: &CompareSliderEvalInput<'_>) -> ResolvedCo
                 record_id,
                 before_attachment_id,
                 after_attachment_id,
+                before_text,
+                after_text,
                 date_label,
                 title: item_title,
             },
@@ -586,6 +603,8 @@ mod tests {
             media_field: None,
             before_media_field: Some("before_img"),
             after_media_field: Some("after_img"),
+            before_text_field: None,
+            after_text_field: None,
             before_label: Some("改造前"),
             after_label: Some("改造后"),
             date_field: Some("date"),
@@ -621,6 +640,8 @@ mod tests {
             media_field: Some("photo"),
             before_media_field: None,
             after_media_field: None,
+            before_text_field: None,
+            after_text_field: None,
             before_label: None,
             after_label: None,
             date_field: Some("date"),
@@ -640,5 +661,42 @@ mod tests {
             dual.pairs[1].after_attachment_id.as_deref(),
             Some(after_hex.as_str())
         );
+
+        let text_rows = vec![row(&[
+            ("_id", HolmValue::Text("dj1".into())),
+            ("title", HolmValue::Text("跨团队重构".into())),
+            ("thesis", HolmValue::Text("预计两周理顺核心链路".into())),
+            (
+                "actual_outcome",
+                HolmValue::Text("三周上线，接口稳定".into()),
+            ),
+            ("decided_at", HolmValue::Text("2026-06-15".into())),
+        ])];
+        let text_cmp = evaluate_compare_slider(&CompareSliderEvalInput {
+            rows: &text_rows,
+            media_field: None,
+            before_media_field: None,
+            after_media_field: None,
+            before_text_field: Some("thesis"),
+            after_text_field: Some("actual_outcome"),
+            before_label: Some("当时判断"),
+            after_label: Some("实际结果"),
+            date_field: Some("decided_at"),
+            title: Some("当时 vs 现在"),
+            allow_export_card: None,
+            clock: EvalClock::new(1_781_092_800_000, 0),
+        });
+        assert!(!text_cmp.dual_record_mode);
+        assert_eq!(text_cmp.pairs.len(), 1);
+        assert_eq!(
+            text_cmp.pairs[0].before_text.as_deref(),
+            Some("预计两周理顺核心链路")
+        );
+        assert_eq!(
+            text_cmp.pairs[0].after_text.as_deref(),
+            Some("三周上线，接口稳定")
+        );
+        assert!(text_cmp.pairs[0].before_attachment_id.is_none());
+        assert!(text_cmp.pairs[0].after_attachment_id.is_none());
     }
 }

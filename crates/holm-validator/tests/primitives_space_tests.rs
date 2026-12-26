@@ -169,3 +169,53 @@ fn gate2_requires_enum_group_field_and_numeric_quadrant_axes() {
     );
     assert!(errors.iter().any(|e| e.code == "cover_field_must_be_text"));
 }
+
+#[test]
+fn all_nine_starter_seeds_pass_gates_1_to_4() {
+    let seeds = [
+        (
+            "decision_journal",
+            include_str!("../../../seeds/decision_journal.json"),
+        ),
+        ("life_lab", include_str!("../../../seeds/life_lab.json")),
+        (
+            "temp_rule_lab",
+            include_str!("../../../seeds/temp_rule_lab.json"),
+        ),
+        (
+            "weekend_handoff",
+            include_str!("../../../seeds/weekend_handoff.json"),
+        ),
+        (
+            "object_afterlife",
+            include_str!("../../../seeds/object_afterlife.json"),
+        ),
+        (
+            "user_manual",
+            include_str!("../../../seeds/user_manual.json"),
+        ),
+        (
+            "caffeine_tracker",
+            include_str!("../../../seeds/caffeine_tracker.json"),
+        ),
+        (
+            "daily_ledger",
+            include_str!("../../../seeds/daily_ledger.json"),
+        ),
+        (
+            "habit_pulse",
+            include_str!("../../../seeds/habit_pulse.json"),
+        ),
+    ];
+    for (slug, raw) in seeds {
+        let ir: IslandIr =
+            serde_json::from_str(raw).unwrap_or_else(|e| panic!("{slug} invalid JSON: {e}"));
+        assert_eq!(ir.ir_version, "1.0", "{slug} must be IR v1.0");
+        let report = validate_candidate(None, &ir, None, 1_767_225_600_000, 0);
+        assert!(
+            report.is_valid(),
+            "{slug} failed Gate 1-4 validation: {:?}",
+            report.errors
+        );
+    }
+}

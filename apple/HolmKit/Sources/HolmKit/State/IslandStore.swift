@@ -20,6 +20,7 @@ public struct PendingConfirmation: Identifiable, Sendable, Equatable {
     public let sourceViewId: String
     public let overrideParams: [String: HolmValue]?
     public let extraDraftDefaults: [String: HolmValue]
+    public let excludedSystemFields: Set<String>
 
     public init(
         id: UUID = UUID(),
@@ -28,7 +29,8 @@ public struct PendingConfirmation: Identifiable, Sendable, Equatable {
         formKey: FormDraftKey? = nil,
         sourceViewId: String = "home",
         overrideParams: [String: HolmValue]? = nil,
-        extraDraftDefaults: [String: HolmValue] = [:]
+        extraDraftDefaults: [String: HolmValue] = [:],
+        excludedSystemFields: Set<String> = []
     ) {
         self.id = id
         self.spec = spec
@@ -37,6 +39,7 @@ public struct PendingConfirmation: Identifiable, Sendable, Equatable {
         self.sourceViewId = sourceViewId
         self.overrideParams = overrideParams
         self.extraDraftDefaults = extraDraftDefaults
+        self.excludedSystemFields = excludedSystemFields
     }
 }
 
@@ -126,9 +129,16 @@ public final class IslandStore {
     private var interactionDepth: Int = 0
     private var focusedRenderIds: Set<String> = []
     private var stateUpdateGeneration: UInt64 = 0
+    /// IDs of confirmation requests already dispatched. Each `PendingConfirmation` gets a fresh
+    /// `UUID` per staging, so remembering consumed ids makes one dialog's confirm idempotent
+    /// against double-tap / re-entrant Tasks (Item113 E-DELETE-01).
+    private var consumedConfirmationIDs: Set<UUID> = []
 
     /// Optional coordinator hook invoked after mutations, viewState changes, island switches, or rollbacks.
     public var onDidChangeIslandState: (@MainActor (_ islandId: String) -> Void)?
+    public var onActionSucceeded: (@MainActor (_ islandId: String, _ actionId: String, _ args: [String: HolmValue]) -> Void)?
+    /// Invoked after a form/action inserts a single record so coordinators can schedule follow-ups (e.g. Decision Journal check-ins).
+    public var onFormRecordInserted: (@MainActor (_ islandId: String, _ entity: String, _ recordId: String, _ formDraft: [String: HolmValue]) -> Void)?
     /// Optional coordinator hook invoked after islands are reordered.
     public var onDidChangeIslandOrder: (@MainActor () -> Void)?
 
@@ -336,6 +346,81 @@ public final class IslandStore {
         return result
     }
 
+    /// Atomically persists a full-set record reorder for a `sortable` list (Item 99 A9).
+    /// Returns `true` on success and reloads the current island; shows an error toast and returns `false` on failure.
+    @discardableResult
+    public func reorderRecords(
+        entity: String,
+        sortField: String,
+        orderedRecordIds: [String],
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) async -> Bool {
+        guard let islandId = currentIslandId else { return false }
+        do {
+            let outcome = try await engine.reorderRecords(
+                islandId: islandId,
+                entity: entity,
+                sortField: sortField,
+                orderedRecordIds: orderedRecordIds,
+                nowMs: nowMs
+            )
+            if outcome.mutated {
+                notifyLocalMutated()
+            }
+            guard self.currentIslandId == islandId else { return true }
+            await reloadCurrentIsland()
+            if outcome.mutated {
+                onDidChangeIslandState?(islandId)
+            }
+            if let toast = outcome.toast {
+                showToast(toast, duration: .seconds(2.5))
+            }
+            if let haptic = outcome.haptic {
+                emitHaptic(haptic)
+            }
+            return true
+        } catch {
+            if self.currentIslandId == islandId {
+                showToast(ToastMessage(message: error.localizedDescription, tone: .critical))
+            }
+            return false
+        }
+    }
+
+    /// Invokes Rust `extractSmartFormOffline` directly through the active engine client when no
+    /// host `SmartFormFillHandler` is injected (e.g., standalone canvas or offline tests).
+    public func extractSmartFormOffline(
+        entity: String,
+        currentValues: [String: HolmValue],
+        rawText: String,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT())
+    ) async -> SmartFormFillOutput? {
+        guard let islandId = currentIslandId else { return nil }
+        let currentJson = SmartFormFillOutput.encodeValuesJson(currentValues)
+        guard let result = try? await engine.client.extractSmartFormOffline(
+            islandId: islandId,
+            entity: entity,
+            currentValuesJson: currentJson,
+            rawText: rawText,
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs
+        ) else {
+            return nil
+        }
+        return SmartFormFillOutput.decode(from: result)
+    }
+
+    /// Strips engine-managed system fields (e.g., `order_idx`, `created_at`, `updated_at`) from a form draft
+    /// prior to submission so edit forms can never clobber freshly reordered or server-managed values.
+    public static func sanitizedFormDraft(
+        _ draft: [String: HolmValue],
+        systemFields: Set<String>
+    ) -> [String: HolmValue] {
+        guard !systemFields.isEmpty else { return draft }
+        return draft.filter { !systemFields.contains($0.key) }
+    }
+
     public func arena(for destination: RouteDestination) -> ResolvedArena? {
         pushedArenas[destination.id]
     }
@@ -380,6 +465,12 @@ public final class IslandStore {
             islands = updatedIslands
         } catch {
             if self.currentIslandId == islandId {
+                // Item118 N1: a failed island-switch/reload must not leave the
+                // previous island arena/canvas mounted while the sidebar already
+                // highlights `islandId` (sidebar A / center B split-brain). Drop
+                // the stale arena and its seq gate; the error banner remains.
+                arena = nil
+                latestSnapshotSeq = nil
                 errorMessage = error.localizedDescription
             }
         }
@@ -547,7 +638,8 @@ public final class IslandStore {
         formKey: FormDraftKey? = nil,
         overrideViewId: String? = nil,
         overrideParams: [String: HolmValue]? = nil,
-        extraDraftDefaults: [String: HolmValue] = [:]
+        extraDraftDefaults: [String: HolmValue] = [:],
+        excludedSystemFields: Set<String> = []
     ) async {
         let sourceViewId = overrideViewId ?? currentViewId
         let effectiveOverrideParams = overrideParams ?? (
@@ -560,7 +652,8 @@ public final class IslandStore {
                 formKey: formKey,
                 sourceViewId: sourceViewId,
                 overrideParams: effectiveOverrideParams,
-                extraDraftDefaults: extraDraftDefaults
+                extraDraftDefaults: extraDraftDefaults,
+                excludedSystemFields: excludedSystemFields
             )
             return
         }
@@ -569,20 +662,41 @@ public final class IslandStore {
             formKey: formKey,
             overrideViewId: overrideViewId,
             overrideParams: effectiveOverrideParams,
-            extraDraftDefaults: extraDraftDefaults
+            extraDraftDefaults: extraDraftDefaults,
+            excludedSystemFields: excludedSystemFields
         )
     }
 
     public func confirmPendingAction() async {
         guard let pending = pendingConfirmation else { return }
-        pendingConfirmation = nil
+        await confirmPendingAction(pending)
+    }
+
+    /// Confirms a specific staged request captured from the dialog's `presenting` value.
+    ///
+    /// The SwiftUI `confirmationDialog` dismiss binding writes `isPresented = false` and the
+    /// custom binding forwards that to `cancelPendingAction()` (nilling `pendingConfirmation`)
+    /// before the confirm button's `Task` runs. Re-reading `pendingConfirmation` inside that
+    /// Task therefore races to nil and silently no-ops (Item113 E-DELETE-01: delete dialog
+    /// appeared but the record was never deleted). Callers MUST pass the value they captured
+    /// in the dialog action closure; execution does not depend on the live store property.
+    public func confirmPendingAction(_ pending: PendingConfirmation) async {
+        if consumedConfirmationIDs.contains(pending.id) { return }
+        consumedConfirmationIDs.insert(pending.id)
+
+        // Only clear the live staging slot when it still points at this same request; a newer
+        // confirmation must not be dropped by a stale confirm Task.
+        if pendingConfirmation?.id == pending.id {
+            pendingConfirmation = nil
+        }
         let overrideView: String? = pending.sourceViewId == currentViewId ? nil : pending.sourceViewId
         await performAction(
             pending.invocation,
             formKey: pending.formKey,
             overrideViewId: overrideView,
             overrideParams: pending.overrideParams,
-            extraDraftDefaults: pending.extraDraftDefaults
+            extraDraftDefaults: pending.extraDraftDefaults,
+            excludedSystemFields: pending.excludedSystemFields
         )
     }
 
@@ -647,7 +761,8 @@ public final class IslandStore {
             formKey: key,
             overrideViewId: viewId,
             overrideParams: params,
-            extraDraftDefaults: extraDraftDefaults
+            extraDraftDefaults: extraDraftDefaults,
+            excludedSystemFields: Set(form.systemFields)
         )
     }
 
@@ -660,11 +775,15 @@ public final class IslandStore {
         formKey: FormDraftKey?,
         overrideViewId: String?,
         overrideParams: [String: HolmValue]?,
-        extraDraftDefaults: [String: HolmValue] = [:]
+        extraDraftDefaults: [String: HolmValue] = [:],
+        excludedSystemFields: Set<String> = []
     ) async {
         guard let islandId = currentIslandId else { return }
-        var draft = formKey.map { formDraftStore.draft(for: $0) } ?? [:]
-        for (field, value) in extraDraftDefaults where draft[field] == nil {
+        var draft = Self.sanitizedFormDraft(
+            formKey.map { formDraftStore.draft(for: $0) } ?? [:],
+            systemFields: excludedSystemFields
+        )
+        for (field, value) in extraDraftDefaults where draft[field] == nil && !excludedSystemFields.contains(field) {
             draft[field] = value
         }
         let effectiveViewId = overrideViewId ?? currentViewId
@@ -682,6 +801,12 @@ public final class IslandStore {
             )
             if outcome.mutated {
                 notifyLocalMutated()
+            }
+            if outcome.succeeded {
+                onActionSucceeded?(islandId, invocation.actionId, invocation.args)
+                if outcome.insertedRecords.count == 1, let inserted = outcome.insertedRecords.first {
+                    onFormRecordInserted?(islandId, inserted.entityId, inserted.recordId, draft)
+                }
             }
             guard self.currentIslandId == islandId else { return }
 

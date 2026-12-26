@@ -484,8 +484,8 @@ fn tc_v050_ag_01_prompt_and_tool_schema_budget_ratchets() {
 
     let full_schemas = agent_tool_schemas(AgentToolProfile::Full);
     let core_schemas = agent_tool_schemas(AgentToolProfile::Core);
-    assert_eq!(AGENT_TOOL_CATALOG.len(), 26);
-    assert_eq!(full_schemas.len(), 26);
+    assert_eq!(AGENT_TOOL_CATALOG.len(), 27);
+    assert_eq!(full_schemas.len(), 27);
 
     let full_names: HashSet<&str> = full_schemas
         .iter()
@@ -499,7 +499,7 @@ fn tc_v050_ag_01_prompt_and_tool_schema_budget_ratchets() {
             name
         })
         .collect();
-    assert_eq!(full_names.len(), 26);
+    assert_eq!(full_names.len(), 27);
     for meta in AGENT_TOOL_CATALOG {
         assert!(
             full_names.contains(meta.name),
@@ -1175,13 +1175,26 @@ fn tc_v050_ag_15_16_dry_run_preview_detects_enum_mismatch_unresolved_binding_and
         })
         .to_string(),
     );
-    assert!(unr_out.ok);
-    let unr_report: Value = serde_json::from_str(&unr_out.payload_json).unwrap();
-    assert_eq!(unr_report["passed"].as_bool(), Some(false));
-    assert!(!unr_report["unresolved_bindings"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    // Item109 P1-3: a statically undefined query reference is a Gate 2
+    // `unknown_query_ref` violation. dry_run_preview candidate/ops/head now run the
+    // same L1 repair + Gates as create/patch, so this is a hard, recoverable
+    // VALIDATION_FAILED tool error carrying the gate code/hint rather than an
+    // ok/passed=false report. The model can still heal it (Round 3 below).
+    assert!(
+        !unr_out.ok,
+        "gate-invalid candidate must hard-fail: {}",
+        unr_out.payload_json
+    );
+    assert_eq!(unr_out.error_code.as_deref(), Some("VALIDATION_FAILED"));
+    let unr_envelope: Value = serde_json::from_str(&unr_out.payload_json).unwrap();
+    let unr_errors: Value = serde_json::from_str(unr_envelope["error"].as_str().unwrap()).unwrap();
+    let unr_errs = unr_errors.as_array().unwrap();
+    assert!(
+        unr_errs
+            .iter()
+            .any(|e| e["code"].as_str() == Some("unknown_query_ref")),
+        "expected unknown_query_ref gate error, got: {unr_errors}"
+    );
 
     // Round 3: healed IR matching real enum value "餐饮"
     let good_ir = minimal_ledger_ir(Some("category == \"餐饮\""));
@@ -1641,8 +1654,10 @@ fn tc_v050_ag_18_schema_on_write_two_choice_and_field_addition_preview() {
                 enum_values: None,
                 min: None,
                 max: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         }],
     };

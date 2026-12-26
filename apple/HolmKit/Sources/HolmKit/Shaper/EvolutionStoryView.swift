@@ -191,7 +191,7 @@ public struct EvolutionStoryView: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
-                        Text(frame.summary)
+                        Text(RevisionHistoryCopy.summary(frame.summary, isEnglish: isEnglish))
                             .font(.title3.weight(.semibold))
                         if frame.isHead {
                             Text(isEnglish ? "Current" : "当前")
@@ -202,7 +202,7 @@ public struct EvolutionStoryView: View {
                                 .foregroundStyle(.green)
                         }
                     }
-                    Text(formatTimestamp(frame.createdAt))
+                    Text(RevisionHistoryCopy.timestampText(createdAtMs: frame.createdAt, isEnglish: isEnglish))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -306,11 +306,6 @@ public struct EvolutionStoryView: View {
             return isEnglish ? "Start" : "起点"
         }
         return "#\(index + 1)"
-    }
-
-    private func formatTimestamp(_ ms: Int64) -> String {
-        let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
-        return date.formatted(date: .abbreviated, time: .shortened)
     }
 
     private func reload() async {

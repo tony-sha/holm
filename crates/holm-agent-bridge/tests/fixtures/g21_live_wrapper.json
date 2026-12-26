@@ -1,0 +1,193 @@
+{
+ "meta": {
+  "name": "读书笔记",
+  "description": "记录书名、页数与评分，翻页回看读过多少书",
+  "icon": "📚"
+ },
+ "theme": {
+  "style": "editorial_paper",
+  "typography": "serif",
+  "density": "comfortable",
+  "banner": "wash"
+ },
+ "schema": {
+  "entities": {
+   "book_note": {
+    "label": "读书笔记",
+    "fields": {
+     "title": {
+      "field_type": "text",
+      "required": true,
+      "label": "书名"
+     },
+     "pages": {
+      "field_type": "number",
+      "required": true,
+      "min": 1,
+      "max": 5000,
+      "index_slot": "num_1",
+      "label": "页数"
+     },
+     "rating": {
+      "field_type": "number",
+      "required": true,
+      "min": 1,
+      "max": 5,
+      "index_slot": "num_2",
+      "label": "评分"
+     },
+     "status": {
+      "field_type": "enum",
+      "required": true,
+      "default": "reading",
+      "enum_values": [
+       "reading",
+       "finished",
+       "paused"
+      ],
+      "index_slot": "text_1",
+      "label": "状态"
+     },
+     "finished_at": {
+      "field_type": "timestamp",
+      "required": false,
+      "index_slot": "ts_1",
+      "label": "读完日期"
+     },
+     "note": {
+      "field_type": "text",
+      "required": false,
+      "default": "",
+      "label": "备注"
+     }
+    }
+   }
+  }
+ },
+ "views": {
+  "pages": [
+   {
+    "id": "reading_home",
+    "type": "page",
+    "label": "读书笔记",
+    "children": [
+     {
+      "id": "reading_metrics",
+      "type": "metric_grid",
+      "children": [
+       {
+        "id": "card_finished",
+        "type": "metric_card",
+        "label": "已读完",
+        "metric": {
+         "entity": "book_note",
+         "agg": "count",
+         "filter": {
+          "status": "finished"
+         }
+        }
+       },
+       {
+        "id": "card_pages_sum",
+        "type": "metric_card",
+        "label": "累计页数",
+        "metric": {
+         "entity": "book_note",
+         "agg": "sum",
+         "field": "pages"
+        }
+       },
+       {
+        "id": "card_avg_rating",
+        "type": "metric_card",
+        "label": "平均评分",
+        "metric": {
+         "entity": "book_note",
+         "agg": "avg",
+         "field": "rating"
+        }
+       }
+      ]
+     },
+     {
+      "id": "sec_books",
+      "type": "section",
+      "label": "全部读书笔记",
+      "children": [
+       {
+        "id": "list_books",
+        "type": "list",
+        "label": "",
+        "entity": "book_note",
+        "empty_state": {
+         "title": "还没有读书笔记",
+         "body": "从最近读完的那本开始记一笔。"
+        },
+        "sort": [
+         {
+          "field": "finished_at",
+          "dir": "desc"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "forms": [
+   {
+    "id": "form_create_book",
+    "type": "form",
+    "label": "新读书笔记",
+    "entity": "book_note",
+    "mode": "create",
+    "submit_label": "保存",
+    "children": [
+     {
+      "id": "create_book_title",
+      "type": "field_input",
+      "label": "书名",
+      "field": "title",
+      "required": true
+     },
+     {
+      "id": "create_book_pages",
+      "type": "field_input",
+      "label": "页数",
+      "field": "pages",
+      "required": true
+     },
+     {
+      "id": "create_book_rating",
+      "type": "field_input",
+      "label": "评分 (1-5)",
+      "field": "rating",
+      "required": true
+     },
+     {
+      "id": "create_book_status",
+      "type": "field_input",
+      "label": "状态",
+      "field": "status",
+      "required": true
+     },
+     {
+      "id": "create_book_finished_at",
+      "type": "field_input",
+      "label": "读完日期",
+      "field": "finished_at"
+     },
+     {
+      "id": "create_book_note",
+      "type": "field_input",
+      "label": "备注",
+      "field": "note"
+     }
+    ]
+   }
+  ]
+ },
+ "queries": [],
+ "actions": []
+}

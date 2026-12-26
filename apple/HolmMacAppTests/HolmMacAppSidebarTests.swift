@@ -83,6 +83,78 @@ struct HolmMacAppSidebarTests {
         #expect(appModel.sidebarSelection == .island(createdIslandId))
     }
 
+    @Test("Blank new-island draft canvas gate masks the stale previous island arena")
+    func testBlankDraftCanvasGateDoesNotLeakPreviousIsland() async throws {
+        let appModel = HolmAppModel(
+            engineClient: PreviewMockEngineClient(),
+            shaperLlmClient: SidebarTestLlmClient(responses: ["{}"])
+        )
+        await appModel.store.loadIslands()
+        let previousIslandId = try #require(appModel.store.currentIslandId)
+        // The previous island's full Arena is loaded and would fill the canvas on its own.
+        #expect(appModel.store.arena != nil)
+
+        // Reproduces the reported state: draft row selected + scope badge "新建小岛",
+        // while the store binding still points at the previous island.
+        await appModel.openShaperForNewIsland()
+        let draftId = try #require(appModel.activeNewIslandDraftId)
+        #expect(appModel.store.currentIslandId == previousIslandId)
+        #expect(appModel.store.arena != nil)
+        #expect(appModel.activeBlankNewIslandDraftId == draftId)
+
+        // Tapping the draft row again (the exact sidebar action from the report) keeps
+        // the explicit blank draft canvas active.
+        await appModel.selectIsland(previousIslandId)
+        #expect(appModel.activeBlankNewIslandDraftId == nil)
+        await appModel.selectNewIslandDraft(draftId)
+        #expect(appModel.activeBlankNewIslandDraftId == draftId)
+
+        // Dismissing the Shaper returns the previous island's canvas instead of the draft.
+        appModel.isShaperPresented = false
+        #expect(appModel.activeBlankNewIslandDraftId == nil)
+
+        // Reopening the draft restores the blank page.
+        await appModel.selectNewIslandDraft(draftId)
+        #expect(appModel.activeBlankNewIslandDraftId == draftId)
+
+        // A generated preview owns the canvas; the blank gate clears so the preview Arena shows.
+        await appModel.shaper.startShaping(
+            islandId: nil,
+            targetIrNodeId: nil,
+            instruction: "生成一个新岛预览"
+        ).value
+        #expect(appModel.shaper.isPreviewReady)
+        #expect(appModel.isShaperPreviewVisible)
+        #expect(appModel.activeBlankNewIslandDraftId == nil)
+
+        // Switching to another island while the draft preview is retained keeps both behaviors.
+        await appModel.selectIsland(previousIslandId)
+        #expect(appModel.store.currentIslandId == previousIslandId)
+        #expect(appModel.activeBlankNewIslandDraftId == nil)
+        await appModel.selectNewIslandDraft(draftId)
+        #expect(appModel.isShaperPreviewVisible)
+        #expect(appModel.activeBlankNewIslandDraftId == nil)
+    }
+
+    @Test("Selecting another island after opening a blank draft restores its arena")
+    func testSwitchingAwayFromBlankDraftRestoresIslandCanvas() async throws {
+        let appModel = HolmAppModel(
+            engineClient: PreviewMockEngineClient(),
+            shaperLlmClient: SidebarTestLlmClient(responses: ["{}"])
+        )
+        await appModel.store.loadIslands()
+        let previousIslandId = try #require(appModel.store.currentIslandId)
+        let previousArena = appModel.store.arena
+
+        await appModel.openShaperForNewIsland()
+        #expect(appModel.activeBlankNewIslandDraftId != nil)
+
+        await appModel.selectIsland(previousIslandId)
+        #expect(appModel.activeBlankNewIslandDraftId == nil)
+        #expect(appModel.store.currentIslandId == previousIslandId)
+        #expect(appModel.store.arena == previousArena)
+    }
+
     @Test("Closing new flow returns to previous island and editing keeps it selected")
     func testCloseAndEditSelection() async throws {
         let appModel = HolmAppModel(
@@ -334,9 +406,9 @@ struct HolmMacAppSidebarTests {
         await appModel.newIslandShaper.discardOrCancel()
         await createTask.value
 
-        // 4. Restore 3 built-in starter islands cleanly.
+        // 4. Restore all 9 built-in starter islands cleanly.
         await appModel.restoreBuiltInSeeds()
-        #expect(appModel.store.islands.count == 3)
+        #expect(appModel.store.islands.count == 9)
         #expect(appModel.store.currentIslandId != nil)
         #expect(appModel.store.arena != nil)
     }

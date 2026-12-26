@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +26,13 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,11 +89,21 @@ fun HolmCrossFilterActiveBar(
             val pill = RoundedCornerShape(999.dp)
             Row(
                 modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(pill)
                     .background(theme.accent.copy(alpha = 0.14f))
                     .border(1.dp, theme.accent.copy(alpha = 0.45f), pill)
                     .clickable { state.clear(channel) }
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = if (isEnglish) {
+                            "Clear filter $value"
+                        } else {
+                            "清除筛选 $value"
+                        }
+                        stateDescription = if (isEnglish) "Active filter" else "当前筛选"
+                    }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -193,6 +211,7 @@ fun HolmViewLens(
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
             )
         }
         Row(
@@ -206,11 +225,27 @@ fun HolmViewLens(
                 val pill = RoundedCornerShape(999.dp)
                 Box(
                     modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(pill)
                         .background(if (selected) theme.accent else theme.bgSurface)
                         .border(0.8.dp, if (selected) theme.accent else theme.border, pill)
                         .clickable { activeLensId = lens.id }
+                        .semantics {
+                            role = Role.Tab
+                            this.selected = selected
+                            contentDescription = if (isEnglish) {
+                                "${lens.label} view"
+                            } else {
+                                "${lens.label}视图"
+                            }
+                            stateDescription = if (selected) {
+                                if (isEnglish) "Active view" else "当前视图"
+                            } else {
+                                if (isEnglish) "Inactive view" else "未选中"
+                            }
+                        }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = lens.label,
@@ -318,10 +353,18 @@ fun HolmViewLens(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .sizeIn(minHeight = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(theme.bgSurface)
                                     .border(0.6.dp, theme.border, RoundedCornerShape(10.dp))
                                     .clickable { onSelectRecord(rec) }
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = listOfNotNull(rec.title, rec.subtitle, rec.badge)
+                                            .filter { it.isNotBlank() }
+                                            .joinToString(", ")
+                                        stateDescription = if (isEnglish) "Record" else "记录"
+                                    }
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,

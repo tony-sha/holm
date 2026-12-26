@@ -2417,8 +2417,10 @@ mod tests {
                     min: None,
                     max: None,
                     enum_values: None,
+                    enum_labels: None,
                     index_slot: None,
                     deprecated_at: None,
+                    system: false,
                 },
             );
         }

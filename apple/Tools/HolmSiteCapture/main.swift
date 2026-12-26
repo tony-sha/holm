@@ -72,7 +72,7 @@ struct HolmSiteCapture {
         let svg = """
         <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="520" viewBox="0 0 1120 520">
           <title>HolmKit native renderer · synthetic data · \(name)</title>
-          <image width="1120" height="740" href="data:image/png;base64,\(png.base64EncodedString())"/>
+          <image width="1120" height="520" href="data:image/png;base64,\(png.base64EncodedString())"/>
         </svg>
         """
         try svg.write(to: output.appendingPathComponent(name + ".svg"), atomically: true, encoding: .utf8)

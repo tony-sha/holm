@@ -1,7 +1,7 @@
 import HolmKit
 import SwiftUI
 
-/// Shared island hub listing installed seed islands and custom Shaper-generated islands.
+/// Shared island hub listing installed starter islands and custom AI-created islands.
 public struct HolmHubListView: View {
     @Bindable public var appModel: HolmAppModel
     public let isTodaySpaceActive: Bool
@@ -9,6 +9,9 @@ public struct HolmHubListView: View {
     public let onOpenTodaySpace: (() -> Void)?
     public let onOpenRoutineInbox: (() -> Void)?
     public let onSelectIsland: ((String) -> Void)?
+    /// Invoked when a sidebar navigation (island / draft / new island) must leave
+    /// Today Space so the newly selected target owns the detail canvas.
+    public let onLeaveTodaySpace: (() -> Void)?
 
     public init(
         appModel: HolmAppModel,
@@ -16,7 +19,8 @@ public struct HolmHubListView: View {
         unreadBriefingCount: Int = 0,
         onOpenTodaySpace: (() -> Void)? = nil,
         onOpenRoutineInbox: (() -> Void)? = nil,
-        onSelectIsland: ((String) -> Void)? = nil
+        onSelectIsland: ((String) -> Void)? = nil,
+        onLeaveTodaySpace: (() -> Void)? = nil
     ) {
         self.appModel = appModel
         self.isTodaySpaceActive = isTodaySpaceActive
@@ -24,6 +28,7 @@ public struct HolmHubListView: View {
         self.onOpenTodaySpace = onOpenTodaySpace
         self.onOpenRoutineInbox = onOpenRoutineInbox
         self.onSelectIsland = onSelectIsland
+        self.onLeaveTodaySpace = onLeaveTodaySpace
     }
 
     private var isEnglish: Bool {
@@ -35,18 +40,24 @@ public struct HolmHubListView: View {
         List {
             if onOpenTodaySpace != nil || onOpenRoutineInbox != nil {
                 overviewSection
+                    .accessibilitySortPriority(40)
             }
             islandsSection(interactiveLinks: true)
+                .accessibilitySortPriority(30)
             actionsSection
+                .accessibilitySortPriority(20)
         }
         .navigationTitle(isEnglish ? "Holm Islands" : "Holm 群岛")
         #else
         List(selection: macOSSidebarSelection) {
             if onOpenTodaySpace != nil || onOpenRoutineInbox != nil {
                 overviewSection
+                    .accessibilitySortPriority(40)
             }
             islandsSection(interactiveLinks: false)
+                .accessibilitySortPriority(30)
             macOSSidebarActionsSection
+                .accessibilitySortPriority(20)
         }
         .navigationTitle(isEnglish ? "Holm Islands" : "Holm 群岛")
         #endif
@@ -64,7 +75,7 @@ public struct HolmHubListView: View {
                             .font(.body)
                             .foregroundStyle(isTodaySpaceActive ? Color.accentColor : Color.secondary)
                             .frame(width: 24, height: 24)
-                        Text(isEnglish ? "Today Space" : "今日空间")
+                        Text(isEnglish ? "Today" : "今天")
                             .font(.body.weight(isTodaySpaceActive ? .semibold : .regular))
                             .foregroundStyle(isTodaySpaceActive ? Color.accentColor : Color.primary)
                         Spacer(minLength: 4)
@@ -76,6 +87,11 @@ public struct HolmHubListView: View {
                 #if os(macOS)
                 .selectionDisabled(true)
                 #endif
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(isEnglish ? "Today Space" : "今天，今日空间")
+                .accessibilityValue(isTodaySpaceActive ? (isEnglish ? "Active" : "当前视图") : "")
+                .accessibilityHint(isEnglish ? "Shows live overview across your islands" : "打开今日空间总览")
+                .accessibilityAddTraits(isTodaySpaceActive ? [.isSelected] : [])
             }
 
             if let onOpenRoutineInbox {
@@ -83,11 +99,11 @@ public struct HolmHubListView: View {
                     onOpenRoutineInbox()
                 } label: {
                     HStack(spacing: DesignTokens.Spacing.sm) {
-                        Image(systemName: "tray.full")
+                        Image(systemName: "repeat.circle")
                             .font(.body)
-                            .foregroundStyle(Color.secondary)
+                            .foregroundStyle(unreadBriefingCount > 0 ? Color.accentColor : Color.secondary)
                             .frame(width: 24, height: 24)
-                        Text(isEnglish ? "Routine Briefings" : "例行简报")
+                        Text(isEnglish ? "Routines" : "自动任务")
                             .font(.body)
                             .foregroundStyle(.primary)
                         Spacer(minLength: 4)
@@ -107,16 +123,31 @@ public struct HolmHubListView: View {
                 #if os(macOS)
                 .selectionDisabled(true)
                 #endif
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(isEnglish ? "Routines" : "自动任务")
+                .accessibilityValue(
+                    unreadBriefingCount > 0
+                        ? (isEnglish ? "\(unreadBriefingCount) unread" : "\(unreadBriefingCount) 条待看")
+                        : (isEnglish ? "All caught up" : "暂无新动态")
+                )
+                .accessibilityHint(isEnglish ? "Opens local routines and follow-ups" : "打开本地自动任务与约定回访")
             }
         }
     }
 
     #if os(macOS)
-    private var macOSSidebarSelection: Binding<HolmSidebarSelection?> {
+    // Internal (not private) so the Today-space "click the current island to
+    // return" regression test can drive the exact List selection binding.
+    var macOSSidebarSelection: Binding<HolmSidebarSelection?> {
         Binding(
-            get: { appModel.sidebarSelection },
+            get: { isTodaySpaceActive ? nil : appModel.sidebarSelection },
             set: { selection in
-                guard let selection, selection != appModel.sidebarSelection else { return }
+                guard let selection else { return }
+                // While Today Space is active the getter reports `nil` even though
+                // the model still keeps the island captured on entry as current.
+                // Clicking that same island is an explicit "return to this island"
+                // action, so the equal-selection short-circuit must not swallow it.
+                if !isTodaySpaceActive && selection == appModel.sidebarSelection { return }
                 switch selection {
                 case let .island(islandId):
                     Task {
@@ -124,14 +155,33 @@ public struct HolmHubListView: View {
                         onSelectIsland?(islandId)
                     }
                 case let .newIslandDraft(draftId):
-                    Task { await appModel.selectNewIslandDraft(draftId) }
+                    Task {
+                        await appModel.selectNewIslandDraft(draftId)
+                        leaveTodaySpaceIfNeeded()
+                    }
                 case .newIsland:
-                    Task { await appModel.openShaperForNewIsland() }
+                    Task {
+                        await appModel.openShaperForNewIsland()
+                        leaveTodaySpaceIfNeeded()
+                    }
                 }
             }
         )
     }
     #endif
+
+    /// Sidebar navigation that swaps the detail target must dismiss Today Space;
+    /// otherwise the Today overview keeps occupying the main canvas.
+    private func leaveTodaySpaceIfNeeded() {
+        if isTodaySpaceActive { onLeaveTodaySpace?() }
+    }
+
+    /// Shared action for the "New Island" sidebar button on every platform.
+    /// Internal so the Today-space exit regression test can drive it directly.
+    func startNewIslandFromSidebar() async {
+        await appModel.openShaperForNewIsland()
+        leaveTodaySpaceIfNeeded()
+    }
 
     @ViewBuilder
     private func islandsSection(interactiveLinks: Bool) -> some View {
@@ -139,23 +189,34 @@ public struct HolmHubListView: View {
             #if os(iOS)
             if appModel.store.islands.isEmpty && !appModel.store.isLoading {
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-                    Text(isEnglish ? "No islands yet" : "还没有小岛")
+                    Text(isEnglish ? "No Islands Yet" : "还没有小岛")
                         .font(.subheadline.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
                     Text(
                         isEnglish
-                            ? "Create a new island with AI, or restore the 3 built-in starter islands."
-                            : "让 Shaper 新建一座专属小岛，或一键恢复 3 座内置小岛。"
+                            ? "Create your own space with a sentence, or restore the starter islands."
+                            : "说一句话新建一座专属小岛，或恢复初始小岛。"
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    Button(isEnglish ? "Restore 3 Built-in Islands" : "恢复 3 座内置小岛") {
-                        Task { await appModel.restoreBuiltInSeeds() }
+                    HStack(spacing: DesignTokens.Spacing.sm) {
+                        Button {
+                            Task { await appModel.openShaperForNewIsland() }
+                        } label: {
+                            Label(isEnglish ? "New Island" : "新建小岛", systemImage: "sparkles")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+
+                        Button(isEnglish ? "Restore Starter Islands" : "恢复初始小岛") {
+                            Task { await appModel.restoreBuiltInSeeds() }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(appModel.isRestoringSeeds)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(appModel.isRestoringSeeds)
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 6)
             }
             #endif
             ForEach(appModel.store.islands) { island in
@@ -231,7 +292,7 @@ public struct HolmHubListView: View {
             }
 
             Button {
-                Task { await appModel.openShaperForNewIsland() }
+                Task { await startNewIslandFromSidebar() }
             } label: {
                 HStack(spacing: DesignTokens.Spacing.sm) {
                     Label(isEnglish ? "New Island (AI)" : "新建小岛 (AI)", systemImage: "plus.circle")
@@ -249,7 +310,7 @@ public struct HolmHubListView: View {
             Button {
                 appModel.isSettingsPresented = true
             } label: {
-                Label(isEnglish ? "Models & Providers" : "模型与渠道", systemImage: "cpu")
+                Label(isEnglish ? "AI Settings" : "AI 设置", systemImage: "cpu")
             }
         }
     }
@@ -263,12 +324,12 @@ public struct HolmHubListView: View {
             }
 
             Button {
-                Task { await appModel.openShaperForNewIsland() }
+                Task { await startNewIslandFromSidebar() }
             } label: {
                 macOSSidebarActionRow(
                     title: isEnglish ? "New Island" : "新建小岛",
                     systemImage: "sparkles",
-                    accessibilityLabel: isEnglish ? "New Island (AI)" : "新建小岛 (AI)",
+                    accessibilityLabel: isEnglish ? "New Island" : "新建小岛",
                     status: .idle,
                     isNewIsland: true
                 )
@@ -281,16 +342,16 @@ public struct HolmHubListView: View {
                 appModel.isSettingsPresented = true
             } label: {
                 macOSSidebarActionRow(
-                    title: isEnglish ? "Models & Providers" : "模型与渠道",
+                    title: isEnglish ? "AI Settings" : "AI 设置",
                     systemImage: "cpu",
-                    accessibilityLabel: isEnglish ? "Models & Providers" : "模型与渠道",
+                    accessibilityLabel: isEnglish ? "AI Settings" : "AI 设置",
                     status: .idle,
                     isNewIsland: false
                 )
             }
             .buttonStyle(.plain)
             .selectionDisabled(true)
-            .accessibilityHint(isEnglish ? "Open Models & Providers settings" : "打开模型与渠道设置")
+            .accessibilityHint(isEnglish ? "Open AI settings" : "打开 AI 设置")
         }
     }
 
@@ -523,5 +584,8 @@ public struct HolmHubListView: View {
             sidebarStatusIndicator(status: status, isNewIsland: false)
         }
         .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(island.name)
+        .accessibilityValue(isEnglish ? "\(island.recordCount) records" : "\(island.recordCount) 条记录")
     }
 }

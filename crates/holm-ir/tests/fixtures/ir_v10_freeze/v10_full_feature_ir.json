@@ -1,0 +1,442 @@
+{
+  "ir_version": "1.0",
+  "meta": {
+    "island_id": "ir_v10_freeze_fixture",
+    "name": "IR v1.0 Freeze Fixture",
+    "description": "Canonical golden fixture covering all v1.0 sealed features.",
+    "icon": "sparkles",
+    "accent": "teal",
+    "capabilities": [
+      "offline_html"
+    ]
+  },
+  "schema": {
+    "entities": {
+      "entry": {
+        "label": "Entry",
+        "fields": {
+          "title": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "score": {
+            "field_type": "number",
+            "required": false,
+            "min": 0.0,
+            "max": 100.0,
+            "index_slot": "num_1"
+          },
+          "logged_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          },
+          "tag": {
+            "field_type": "enum",
+            "required": false,
+            "enum_values": [
+              "calm",
+              "focus",
+              "rest"
+            ]
+          },
+          "active": {
+            "field_type": "bool",
+            "required": false,
+            "default": true
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "active_tab": {
+      "field_type": "text",
+      "default": "overview"
+    },
+    "active_lens": {
+      "field_type": "text",
+      "default": "list"
+    }
+  },
+  "queries": {
+    "entries": {
+      "entity": "entry",
+      "aggregate": {},
+      "compute": {},
+      "order_by": {
+        "expr": "logged_at",
+        "direction": "desc"
+      },
+      "limit": 100
+    }
+  },
+  "views": {
+    "home": {
+      "id": "home_page",
+      "type": "page",
+      "title": "Hero Cockpit",
+      "archetype": "hero_cockpit",
+      "toolbar": [],
+      "children": [
+        {
+          "id": "frame_bento",
+          "node_style": {
+            "surface": "card",
+            "emphasis": "default",
+            "shape": "rounded",
+            "span": "full",
+            "row_span": 2,
+            "pattern": "grid",
+            "motion": "none"
+          },
+          "type": "layout_frame",
+          "frame_kind": "bento_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "plot_band",
+              "node_style": {
+                "surface": "tinted",
+                "emphasis": "hero",
+                "shape": "chamfer",
+                "span": "2",
+                "row_span": 2,
+                "pattern": "paper_grain",
+                "motion": "spring"
+              },
+              "tone_expr": "warning",
+              "cross_filter": {
+                "role": "source",
+                "channel": "category",
+                "value_field": "tag"
+              },
+              "type": "visual_plot",
+              "mark": "band",
+              "data": "queries.entries",
+              "x": "logged_at",
+              "y": "score",
+              "band_low": "low",
+              "band_high": "high",
+              "reference_lines": [
+                {
+                  "value": 60.0,
+                  "label": "Target",
+                  "tone": "positive",
+                  "dashed": true
+                }
+              ],
+              "annotations": [
+                {
+                  "rule": "peak",
+                  "label": "High",
+                  "tone": "accent"
+                },
+                {
+                  "rule": "trough",
+                  "label": "Low",
+                  "tone": "neutral"
+                },
+                {
+                  "rule": "anomaly",
+                  "z_threshold": 2.0,
+                  "label": "Spike",
+                  "tone": "danger"
+                },
+                {
+                  "rule": "point_index",
+                  "index": 0,
+                  "label": "Start",
+                  "tone": "accent"
+                }
+              ],
+              "title": "Range Band Plot",
+              "y_label": "Score",
+              "tone": "accent",
+              "cross_filter_key": "tag"
+            },
+            {
+              "id": "jar_mason",
+              "node_style": {
+                "surface": "translucent",
+                "emphasis": "elevated",
+                "shape": "pill",
+                "span": "1",
+                "pattern": "dots",
+                "motion": "float"
+              },
+              "tone_expr": "positive",
+              "cross_filter": {
+                "role": "target",
+                "channel": "category",
+                "match_field": "tag"
+              },
+              "type": "pebble_jar",
+              "data": "queries.entries",
+              "label_field": "title",
+              "value_field": "score",
+              "date_field": "logged_at",
+              "tone_field": "tag",
+              "capacity": 60,
+              "jar_shape": "mason",
+              "title": "Mason Jar",
+              "shake_enabled": true
+            },
+            {
+              "id": "jar_flask",
+              "node_style": {
+                "surface": "outlined",
+                "emphasis": "subtle",
+                "shape": "sharp",
+                "span": "1",
+                "pattern": "diagonal",
+                "motion": "pulse"
+              },
+              "type": "pebble_jar",
+              "data": "queries.entries",
+              "label_field": "title",
+              "capacity": 30,
+              "jar_shape": "flask",
+              "title": "Flask Jar",
+              "shake_enabled": false
+            },
+            {
+              "id": "jar_pill",
+              "node_style": {
+                "surface": "inverted",
+                "emphasis": "default",
+                "shape": "theme_default",
+                "span": "1",
+                "pattern": "halftone_soft",
+                "motion": "none"
+              },
+              "type": "pebble_jar",
+              "data": "queries.entries",
+              "label_field": "title",
+              "capacity": 20,
+              "jar_shape": "pill",
+              "title": "Pill Jar",
+              "shake_enabled": true
+            }
+          ]
+        },
+        {
+          "id": "frame_lens",
+          "type": "layout_frame",
+          "frame_kind": "view_lens",
+          "state_key": "active_lens",
+          "data": "queries.entries",
+          "lenses": [
+            {
+              "id": "lens_kanban",
+              "label": "Board",
+              "mode": "kanban",
+              "group_field": "tag",
+              "title": "{{title}}"
+            },
+            {
+              "id": "lens_list",
+              "label": "List",
+              "mode": "list",
+              "title": "{{title}}"
+            }
+          ],
+          "card_layout": {
+            "atom": "col",
+            "spacing": 6,
+            "children": [
+              {
+                "atom": "row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "atom": "micro_text",
+                    "value": "{{title}}",
+                    "style": "subheadline",
+                    "max_lines": 2,
+                    "tone_expr": "neutral"
+                  },
+                  {
+                    "atom": "micro_spacer",
+                    "weight": 1
+                  },
+                  {
+                    "atom": "micro_badge",
+                    "label": "{{tag}}",
+                    "icon": "tag",
+                    "tone_expr": "accent"
+                  }
+                ]
+              },
+              {
+                "atom": "row",
+                "spacing": 6,
+                "children": [
+                  {
+                    "atom": "micro_meter",
+                    "current": "{{score}}",
+                    "target": "100",
+                    "kind": "ring",
+                    "tone_expr": "positive"
+                  },
+                  {
+                    "atom": "micro_thumb",
+                    "field": "cover",
+                    "aspect": "square"
+                  },
+                  {
+                    "atom": "micro_spark",
+                    "data": "queries.entries",
+                    "mark": "area",
+                    "tone_expr": "warning"
+                  }
+                ]
+              }
+            ]
+          },
+          "children": []
+        },
+        {
+          "id": "scene_vector",
+          "type": "living_scene",
+          "scene_kind": "live_vector",
+          "vector_preset": "liquid_cup",
+          "value_expr": "65",
+          "max_expr": "100",
+          "title": "Vector Vessel",
+          "caption": "Steady pace",
+          "tone": "accent"
+        },
+        {
+          "id": "scene_diorama",
+          "type": "living_scene",
+          "scene_kind": "living_diorama",
+          "diorama_rules": [
+            {
+              "aspect": "flourish",
+              "expr": "score >= 50",
+              "target_state": "bloom"
+            },
+            {
+              "aspect": "weather",
+              "expr": "active",
+              "target_state": "clear"
+            },
+            {
+              "aspect": "warmth",
+              "expr": "score > 70",
+              "target_state": "sunny"
+            },
+            {
+              "aspect": "activity",
+              "expr": "score > 20",
+              "target_state": "lively"
+            }
+          ],
+          "title": "Living Diorama",
+          "tone": "positive"
+        },
+        {
+          "id": "canvas_moodboard",
+          "type": "creative_canvas",
+          "canvas_kind": "moodboard",
+          "data": "queries.entries",
+          "media_field": "media",
+          "caption_field": "title",
+          "x_field": "x",
+          "y_field": "y",
+          "angle_field": "angle",
+          "sticker_field": "sticker_washi_mint",
+          "title": "Moodboard"
+        },
+        {
+          "id": "canvas_sketch",
+          "type": "creative_canvas",
+          "canvas_kind": "native_sketch",
+          "title": "Native Sketch"
+        }
+      ]
+    },
+    "editorial": {
+      "id": "editorial_page",
+      "type": "page",
+      "title": "Editorial Magazine",
+      "archetype": "editorial_magazine",
+      "toolbar": [],
+      "children": [
+        {
+          "id": "editorial_tabs",
+          "type": "layout_frame",
+          "frame_kind": "tabs",
+          "state_key": "active_tab",
+          "tabs": [
+            {
+              "id": "overview",
+              "label": "Overview",
+              "icon": "doc"
+            }
+          ],
+          "children": []
+        }
+      ]
+    },
+    "artifact": {
+      "id": "artifact_page",
+      "type": "page",
+      "title": "Artifact Card",
+      "archetype": "artifact_card",
+      "toolbar": [],
+      "children": [
+        {
+          "id": "artifact_carousel",
+          "type": "layout_frame",
+          "frame_kind": "carousel",
+          "snap": true,
+          "children": []
+        }
+      ]
+    },
+    "journey": {
+      "id": "journey_page",
+      "type": "page",
+      "title": "Journey Path",
+      "archetype": "journey_path",
+      "toolbar": [],
+      "children": [
+        {
+          "id": "journey_note",
+          "type": "text",
+          "content": "Stage 1"
+        }
+      ]
+    },
+    "workbench": {
+      "id": "workbench_page",
+      "type": "page",
+      "title": "Workbench Split",
+      "archetype": "workbench_split",
+      "toolbar": [],
+      "children": [
+        {
+          "id": "workbench_note",
+          "type": "text",
+          "content": "Workspace pane"
+        }
+      ]
+    }
+  },
+  "actions": {},
+  "theme": {
+    "style": "blueprint_arch",
+    "accent": "teal",
+    "surface": "textured",
+    "typography": "mono",
+    "density": "compact",
+    "banner": "grid",
+    "progress_style": "ticks",
+    "divider_style": "dotted",
+    "chart_geometry": "crisp",
+    "elevation_model": "flat"
+  }
+}

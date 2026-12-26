@@ -2,17 +2,18 @@ use std::collections::BTreeMap;
 
 use holm_html::charts::render_chart_html_with_theme;
 use holm_html::security::{
-    build_csp_meta, build_root_theme_classes, csp_script_sha256, is_curated_accent,
-    theme_style_class,
+    build_csp_meta, build_custom_theme_style, build_root_theme_classes, csp_script_sha256,
+    is_curated_accent, theme_style_class,
 };
 use holm_html::{
-    export_island_html_from_ir, parse_import_payload, HtmlExportOptions, HtmlLocale, STATIC_CSS,
-    STATIC_INLINE_JS, STATIC_INLINE_JS_SHA256,
+    export_island_html_from_ir, parse_import_payload, HtmlError, HtmlExportOptions, HtmlLocale,
+    STATIC_CSS, STATIC_INLINE_JS, STATIC_INLINE_JS_SHA256,
 };
 use holm_ir::{
-    ActionDef, ActionStep, ChartType, EntitySpec, FieldSpec, FieldType, HolmValue, IslandIr,
-    IslandMeta, QuerySpec, SchemaSpec, ThemeBanner, ThemeDensity, ThemeSpec, ThemeStyle,
-    ThemeSurface, ThemeTypography, ThresholdLine, Tone, ViewNode, ViewNodeKind, IR_VERSION_V0_5,
+    ActionDef, ActionStep, ChartType, CustomThemeDesign, EntitySpec, FieldSpec, FieldType,
+    HolmValue, IslandIr, IslandMeta, QuerySpec, SchemaSpec, ThemeAppearance, ThemeBanner,
+    ThemeDensity, ThemeSpec, ThemeStyle, ThemeSurface, ThemeTypography, ThresholdLine, Tone,
+    ViewNode, ViewNodeKind, IR_VERSION_V0_5,
 };
 use holm_runtime::ChartPoint;
 
@@ -45,8 +46,10 @@ fn sample_themed_ir(theme: Option<ThemeSpec>) -> IslandIr {
             min: None,
             max: None,
             enum_values: None,
+            enum_labels: None,
             index_slot: None,
             deprecated_at: None,
+            system: false,
         },
     );
     fields.insert(
@@ -58,8 +61,10 @@ fn sample_themed_ir(theme: Option<ThemeSpec>) -> IslandIr {
             min: Some(0.0),
             max: Some(100.0),
             enum_values: None,
+            enum_labels: None,
             index_slot: None,
             deprecated_at: None,
+            system: false,
         },
     );
     let mut entities = BTreeMap::new();
@@ -140,6 +145,7 @@ fn sample_themed_ir(theme: Option<ThemeSpec>) -> IslandIr {
                 },
             ],
             archetype: None,
+            layout_explicit: false,
         },
         cross_filter: None,
         node_style: None,
@@ -238,6 +244,7 @@ fn all_6_themes_export_isomorphic_html_with_strict_csp_and_no_external_urls() {
             divider_style: Default::default(),
             elevation_model: Default::default(),
             progress_style: Default::default(),
+            custom_design: None,
         };
         let ir = sample_themed_ir(Some(theme.clone()));
         let res = export_island_html_from_ir(
@@ -380,8 +387,10 @@ fn time_rhythm_primitives_export_cleanly_with_all_new_themes() {
             min: None,
             max: None,
             enum_values: None,
+            enum_labels: None,
             index_slot: Some(holm_ir::IndexSlot::Ts1),
             deprecated_at: None,
+            system: false,
         },
     );
     ir.queries.insert(
@@ -516,7 +525,6 @@ fn all_12_theme_modes_meet_wcag_aa_contrast_matrix() {
         accent_fg: &'a str,
     }
 
-    let card_glass_light = blend_hex("#FFFFFF", 0.72, "#EEF2F9");
     let card_glass_dark = blend_hex("#1E222E", 0.68, "#181421");
 
     let matrix = [
@@ -542,12 +550,12 @@ fn all_12_theme_modes_meet_wcag_aa_contrast_matrix() {
         },
         ThemeContrastRow {
             name: "editorial-light",
-            surface: "#F6F1E7",
-            card: "#FBF8F1",
-            pri: "#231F1A",
-            sec: "#5E564B",
-            tert: "#635B4F",
-            accent: "#8C3B2B",
+            surface: "#F7F2E7",
+            card: "#FCF9F2",
+            pri: "#221D18",
+            sec: "#5C4E41",
+            tert: "#6E5A48",
+            accent: "#B43B2E",
             accent_fg: "#FFFFFF",
         },
         ThemeContrastRow {
@@ -562,12 +570,12 @@ fn all_12_theme_modes_meet_wcag_aa_contrast_matrix() {
         },
         ThemeContrastRow {
             name: "swiss-light",
-            surface: "#FFF8E7",
-            card: "#FFFFFF",
-            pri: "#0F0F0F",
-            sec: "#333333",
-            tert: "#4A4A4A",
-            accent: "#C83200",
+            surface: "#FBF5E6",
+            card: "#FFFDF7",
+            pri: "#161616",
+            sec: "#383530",
+            tert: "#4E4A44",
+            accent: "#CE3724",
             accent_fg: "#FFFFFF",
         },
         ThemeContrastRow {
@@ -602,12 +610,12 @@ fn all_12_theme_modes_meet_wcag_aa_contrast_matrix() {
         },
         ThemeContrastRow {
             name: "bento-light",
-            surface: "#EEF2F9",
-            card: &card_glass_light,
-            pri: "#181C26",
-            sec: "#4A5268",
-            tert: "#515A70",
-            accent: "#4338CA",
+            surface: "#F7F7F5",
+            card: "#FFFFFF",
+            pri: "#181A1D",
+            sec: "#4A515B",
+            tert: "#57606B",
+            accent: "#2F3A47",
             accent_fg: "#FFFFFF",
         },
         ThemeContrastRow {
@@ -642,12 +650,12 @@ fn all_12_theme_modes_meet_wcag_aa_contrast_matrix() {
         },
         ThemeContrastRow {
             name: "washi-light",
-            surface: "#F8F4EC",
-            card: "#FFFCF6",
-            pri: "#26211B",
-            sec: "#5A5044",
-            tert: "#63584B",
-            accent: "#A84432",
+            surface: "#F7F3EA",
+            card: "#FCF9F2",
+            pri: "#231E18",
+            sec: "#564C40",
+            tert: "#625648",
+            accent: "#2B4666",
             accent_fg: "#FFFFFF",
         },
         ThemeContrastRow {
@@ -682,12 +690,12 @@ fn all_12_theme_modes_meet_wcag_aa_contrast_matrix() {
         },
         ThemeContrastRow {
             name: "film-light",
-            surface: "#EFECE8",
-            card: "#FAF8F5",
-            pri: "#1E1A18",
-            sec: "#544944",
-            tert: "#5D524C",
-            accent: "#9E2A2B",
+            surface: "#F5EFE4",
+            card: "#FBF8F1",
+            pri: "#231E1A",
+            sec: "#5A4C3E",
+            tert: "#7A4F2B",
+            accent: "#7A4F2B",
             accent_fg: "#FFFFFF",
         },
         ThemeContrastRow {
@@ -702,12 +710,12 @@ fn all_12_theme_modes_meet_wcag_aa_contrast_matrix() {
         },
         ThemeContrastRow {
             name: "botanical-light",
-            surface: "#EFF3EE",
-            card: "#F8FAF7",
-            pri: "#1E2A22",
-            sec: "#47584B",
-            tert: "#4F6154",
-            accent: "#2E6044",
+            surface: "#F1F4EC",
+            card: "#FAFBF7",
+            pri: "#1D2921",
+            sec: "#46574B",
+            tert: "#4E6053",
+            accent: "#2B6244",
             accent_fg: "#FFFFFF",
         },
         ThemeContrastRow {
@@ -722,12 +730,12 @@ fn all_12_theme_modes_meet_wcag_aa_contrast_matrix() {
         },
         ThemeContrastRow {
             name: "blueprint-light",
-            surface: "#E9F0F8",
-            card: "#F6F9FD",
-            pri: "#0E2744",
+            surface: "#EDF3F9",
+            card: "#F8FBFE",
+            pri: "#0F2742",
             sec: "#314D6D",
             tert: "#3B5878",
-            accent: "#0F52BA",
+            accent: "#164E87",
             accent_fg: "#FFFFFF",
         },
         ThemeContrastRow {
@@ -742,12 +750,12 @@ fn all_12_theme_modes_meet_wcag_aa_contrast_matrix() {
         },
         ThemeContrastRow {
             name: "clay-light",
-            surface: "#F5ECE6",
-            card: "#FCF7F3",
-            pri: "#2B1F19",
-            sec: "#604B40",
+            surface: "#F6EFE6",
+            card: "#FCF8F2",
+            pri: "#291F18",
+            sec: "#5E4A3D",
             tert: "#695347",
-            accent: "#9E4B2F",
+            accent: "#9C4E26",
             accent_fg: "#FFFFFF",
         },
         ThemeContrastRow {
@@ -806,4 +814,117 @@ fn all_12_theme_modes_meet_wcag_aa_contrast_matrix() {
             );
         }
     }
+}
+
+fn sample_custom_design() -> CustomThemeDesign {
+    CustomThemeDesign {
+        custom_theme_name: Some("京都抹茶手账风".to_string()),
+        appearance: Some(ThemeAppearance::Light),
+        canvas_bg: Some("#F6F1E3".to_string()),
+        card_bg: Some("#FFFBF0".to_string()),
+        ink_primary: Some("#2B2A1F".to_string()),
+        ink_secondary: Some("#5A5740".to_string()),
+        accent: Some("#B23A2B".to_string()),
+        accent_fg: Some("#FFFFFF".to_string()),
+        accent_secondary: Some("#4F6F3A".to_string()),
+        border_color: Some("#D8CDB0".to_string()),
+        card_radius: Some(99),
+        border_width: Some(8),
+        shadow_style: Some("soft".to_string()),
+        surface_pattern: Some("paper_grain".to_string()),
+    }
+}
+
+#[test]
+fn custom_theme_style_emits_scoped_vars_clamps_bounds_and_rejects_unsafe_values() {
+    let design = sample_custom_design();
+    let style = build_custom_theme_style(&design).expect("valid custom design");
+    assert!(style.starts_with("<style id=\"holm-custom-theme\">"));
+    assert!(style.ends_with("</style>"));
+    for fragment in [
+        "--bg-surface:#F6F1E3;",
+        "--bg-card:#FFFBF0;",
+        "--text-primary:#2B2A1F;",
+        "--text-secondary:#5A5740;",
+        "--accent:#B23A2B;",
+        "--accent-fg:#FFFFFF;",
+        "--accent-secondary:#4F6F3A;",
+        "--border-color:#D8CDB0;",
+        "--card-radius:24px;",
+        "--border-width:3px;",
+        "@media (prefers-color-scheme: dark)",
+    ] {
+        assert!(style.contains(fragment), "missing {fragment} in {style}");
+    }
+    // Zero external links, @import, url(), or arbitrary CSS.
+    assert!(!style.contains("http://"));
+    assert!(!style.contains("https://"));
+    assert!(!style.contains("url("));
+    assert!(!style.contains("@import"));
+    assert!(!style.contains("<script"));
+
+    // Malicious CSS / non-hex colors are rejected strictly.
+    for bad in [
+        "#fff",
+        "#GGGGGG",
+        "red",
+        "red;background:url(https://evil.example/x)",
+        "#FFFFFF;}</style><script>alert(1)</script>",
+    ] {
+        let mut broken = sample_custom_design();
+        broken.accent = Some(bad.to_string());
+        let err = build_custom_theme_style(&broken).expect_err("must reject unsafe color");
+        assert!(matches!(err, HtmlError::InvalidThemeColor { .. }));
+    }
+}
+
+#[test]
+fn custom_theme_design_exports_inline_vars_with_zero_external_csp() {
+    let design = sample_custom_design();
+    let mut ir = sample_themed_ir(Some(ThemeSpec {
+        style: ThemeStyle::WashiJournal,
+        typography: ThemeTypography::Serif,
+        custom_design: Some(design.clone()),
+        ..ThemeSpec::default()
+    }));
+    // Keep sample IR valid when EinkMono is not used.
+    ir.meta.name = "Custom Theme Demo".to_string();
+
+    let res = export_island_html_from_ir(
+        &ir,
+        None,
+        HtmlExportOptions::template(HtmlLocale::ZhHans, TEST_NOW_MS, TEST_TZ_SECS),
+    )
+    .expect("export custom themed html");
+    let html = &res.html_content;
+
+    let custom_start = html
+        .find("<style id=\"holm-custom-theme\">")
+        .expect("custom style block present");
+    let custom_end = html[custom_start..]
+        .find("</style>")
+        .expect("custom style close")
+        + custom_start
+        + "</style>".len();
+    let block = &html[custom_start..custom_end];
+    assert!(block.contains("--bg-surface:#F6F1E3;"));
+    assert!(block.contains("--text-primary:#2B2A1F;"));
+    assert!(block.contains("--accent:#B23A2B;"));
+    assert!(block.contains("--card-radius:24px;"));
+    assert!(block.contains("--border-width:3px;"));
+    assert!(!block.contains("http://"));
+    assert!(!block.contains("https://"));
+    assert!(!block.contains("url("));
+    assert!(!block.contains("@import"));
+
+    let expected_csp = build_csp_meta(&csp_script_sha256(STATIC_INLINE_JS));
+    assert!(html.contains(&expected_csp));
+    assert!(html.contains("default-src 'none'"));
+    assert!(!html.contains("http://"));
+    assert!(!html.contains("https://"));
+    assert!(!html.contains("style=\""));
+    assert!(html.contains("custom-shadow-soft"));
+    assert!(html.contains("custom-pattern-paper-grain"));
+    assert!(html.contains(theme_style_class(ThemeStyle::WashiJournal)));
+    assert!(html.contains("typo-serif"));
 }

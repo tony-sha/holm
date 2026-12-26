@@ -16,7 +16,7 @@ struct DesktopLayoutPlannerTests {
         )
         _ = try await client.installBundledSeedsIfEmpty()
 
-        // 1. caffeine_tracker: left = [today_metrics, sec_trend_chart], right = [sec_quick_add, sec_today_list]
+        // 1. caffeine_tracker: left = [today_metrics, scene_liquid_cup, sec_trend_chart], right = [sec_quick_add, sec_decay_plot, sec_today_list]
         let cafArena = try await client.loadIslandSnapshot(
             islandId: "caffeine_tracker",
             viewId: "home",
@@ -39,13 +39,13 @@ struct DesktopLayoutPlannerTests {
         )
         #expect(cafSegments.count == 1)
         if case let .twoColumn(left, right) = cafSegments.first {
-            #expect(left.map(\.irNodeId) == ["today_metrics", "sec_trend_chart"])
-            #expect(right.map(\.irNodeId) == ["sec_quick_add", "sec_today_list"])
+            #expect(left.map(\.irNodeId) == ["today_metrics", "scene_liquid_cup", "sec_trend_chart"])
+            #expect(right.map(\.irNodeId) == ["sec_quick_add", "sec_decay_plot", "sec_today_list"])
         } else {
             Issue.record("Expected single twoColumn segment for caffeine_tracker")
         }
 
-        // 2. daily_ledger: Balance pass promotes sec_category_breakdown to left alongside ledger_metrics
+        // 2. daily_ledger: left holds ledger_metrics + scene_budget_orb + sec_spend_plot; right holds natural_draft/search/chips/breakdown/transactions
         let ledArena = try await client.loadIslandSnapshot(
             islandId: "daily_ledger",
             viewId: "home",
@@ -68,13 +68,13 @@ struct DesktopLayoutPlannerTests {
         )
         #expect(ledSegments.count == 1)
         if case let .twoColumn(left, right) = ledSegments.first {
-            #expect(left.map(\.irNodeId) == ["ledger_metrics", "sec_category_breakdown"])
-            #expect(right.map(\.irNodeId) == ["ledger_search_bar", "kind_filter_chips", "sec_transactions"])
+            #expect(left.map(\.irNodeId) == ["ledger_metrics", "scene_budget_orb", "sec_spend_plot"])
+            #expect(right.map(\.irNodeId) == ["ledger_natural_draft", "ledger_search_bar", "kind_filter_chips", "sec_category_breakdown", "sec_transactions"])
         } else {
             Issue.record("Expected balanced twoColumn segment for daily_ledger")
         }
 
-        // 3. habit_pulse: left = [habit_metrics, sec_habit_trend], right = [habit_selector_chips, btn_toggle_today, sec_checkin_history]
+        // 3. habit_pulse: left = [habit_metrics, sec_habit_jar, sec_habit_timer, sec_habit_trend], right = [habit_selector_chips, btn_toggle_today, sec_checkin_history]
         let habArena = try await client.loadIslandSnapshot(
             islandId: "habit_pulse",
             viewId: "home",
@@ -97,7 +97,7 @@ struct DesktopLayoutPlannerTests {
         )
         #expect(habSegments.count == 1)
         if case let .twoColumn(left, right) = habSegments.first {
-            #expect(left.map(\.irNodeId) == ["habit_metrics", "sec_habit_trend"])
+            #expect(left.map(\.irNodeId) == ["habit_metrics", "sec_habit_jar", "sec_habit_timer", "sec_habit_trend"])
             #expect(right.map(\.irNodeId) == ["habit_selector_chips", "btn_toggle_today", "sec_checkin_history"])
         } else {
             Issue.record("Expected balanced twoColumn segment for habit_pulse")

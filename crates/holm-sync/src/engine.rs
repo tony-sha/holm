@@ -11,7 +11,7 @@ use holm_storage::{
     IslandRow, MemoryCategory, MemorySyncTx, OplogEntry, PendingOp, RevisionBranch, RevisionMeta,
     RevisionRow, ShaperMemory, SyncRecord, SyncTx, GLOBAL_PREFS_ISLAND_ID, SEED_HLC,
 };
-use holm_validator::{validate_candidate, validate_rollback};
+use holm_validator::{validate_rollback, validate_synced_revision};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -1054,7 +1054,7 @@ fn apply_revision_commit(
     let validation = if payload.rollback_target_rev_id.is_some() {
         validate_rollback(&candidate_ir, &shadow, ctx.now_ms, ctx.tz_offset_secs)
     } else {
-        validate_candidate(
+        validate_synced_revision(
             base_ir.as_ref(),
             &candidate_ir,
             Some(&shadow),

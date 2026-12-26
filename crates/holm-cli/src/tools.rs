@@ -876,6 +876,17 @@ pub fn tool_add_record(config: &ToolConfig, args: AddRecordArgs) -> Result<Value
 
     let binding = ir_entity_binding(&ir, &args.entity);
     let now_ms = args.now_ms.unwrap_or_else(current_unix_ms);
+    let mut validated_payload = validated_payload;
+    holm_runtime::fill_system_fields_json_for_insert(
+        &storage,
+        &args.island_id,
+        &args.entity,
+        entity_spec,
+        &mut validated_payload,
+        now_ms,
+        &mut BTreeMap::new(),
+    )
+    .map_err(|err| CliError::validation_failed(err.to_string()))?;
 
     let stored = storage
         .insert_record(
@@ -1886,6 +1897,19 @@ pub fn tool_batch_add_records(
 
     let binding = ir_entity_binding(&ir, &args.entity);
     let now_ms = args.now_ms.unwrap_or_else(current_unix_ms);
+    let mut sys_counters = BTreeMap::new();
+    for row_payload in &mut validated_batch {
+        holm_runtime::fill_system_fields_json_for_insert(
+            &storage,
+            &args.island_id,
+            &args.entity,
+            entity_spec,
+            row_payload,
+            now_ms,
+            &mut sys_counters,
+        )
+        .map_err(|err| CliError::validation_failed(err.to_string()))?;
+    }
     let stored = storage
         .insert_records_batch(
             &args.island_id,
@@ -2448,6 +2472,16 @@ pub fn tool_quick_capture(config: &ToolConfig, args: QuickCaptureArgs) -> Result
     }
 
     let binding = ir_entity_binding(&ir, &args.entity);
+    holm_runtime::fill_system_fields_json_for_insert(
+        &storage,
+        &args.island_id,
+        &args.entity,
+        entity_spec,
+        &mut payload,
+        now_ms,
+        &mut BTreeMap::new(),
+    )
+    .map_err(|err| CliError::validation_failed(err.to_string()))?;
     let stored = storage
         .insert_record(
             &args.island_id,
@@ -2536,7 +2570,10 @@ fn validate_full_record_payload(
     let mut validated_payload: BTreeMap<String, Value> = BTreeMap::new();
     for (field_name, field_spec) in &entity_spec.fields {
         let raw_opt = fields.get(field_name);
-        if raw_opt.is_none() && field_spec.deprecated_at.is_some() {
+        if raw_opt.is_none() && (field_spec.deprecated_at.is_some() || field_spec.system) {
+            continue;
+        }
+        if raw_opt.is_some_and(Value::is_null) && field_spec.system {
             continue;
         }
         let holm_input = match raw_opt {

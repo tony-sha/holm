@@ -92,7 +92,7 @@ flowchart LR
 
 | 能力域 | 归属层 | 理由与约束 |
 | --- | --- | --- |
-| 6 大厂商 Preset 元数据、URL、精选推荐模型列表 | **Rust** (`holm-model-hub`) | 确定性静态真源，未来 Android Compose 壳层可直接复用 |
+| 6 大厂商 Preset 元数据、URL、推荐模型列表 | **Rust** (`holm-model-hub`) | 确定性静态真源，未来 Android Compose 壳层可直接复用 |
 | API Key 前缀嗅探（`sk-ant-`/`AIza`/`sk-or-`/`sk-`）与掩码（`sk-...9a2f`） | **Rust** (`holm-model-hub`) | 纯字符串规则，零状态、易做确定性单测 |
 | 多协议请求 JSON 构造（对话、拉取模型、最小探活，含推理/思考适配） | **Rust** (`holm-model-hub`) | 消除 Swift 散乱 JSON 拼接；返回 `LlmHttpRequestSpec`（不含明文 Key） |
 | 多协议响应解析（Chat、`GET /models`、Ollama `/api/tags`） | **Rust** (`holm-model-hub`) | 统一处理 OpenAI / Anthropic / Gemini / Ollama 异构结构与 `finishReason` |
@@ -151,7 +151,7 @@ flowchart LR
 
 #### 3.2.1 官方 Preset 注册表（Rust 静态定义）
 
-| `provider_id` | 显示名称 | `protocol_family` | 默认 `base_url` | 获取 Key 外链 | 初始模型 (`default_model_id`) | 精选推荐模型（含档位徽章） |
+| `provider_id` | 显示名称 | `protocol_family` | 默认 `base_url` | 获取 Key 外链 | 初始模型 (`default_model_id`) | 推荐模型（含档位徽章） |
 | --- | --- | --- | --- | --- | --- | --- |
 | `openai` | OpenAI | `OpenAiCompatible` | `https://api.openai.com/v1` | `https://platform.openai.com/api-keys` | `""` | `gpt-4.1-mini` (`Fast`), `gpt-4.1` (`Balanced`), `o4-mini` (`Reasoning`, `is_reasoning_model=true`) |
 | `anthropic` | Anthropic (Claude) | `AnthropicMessages` | `https://api.anthropic.com/v1` | `https://console.anthropic.com/settings/keys` | `""` | `claude-3-5-haiku-latest` (`Fast`), `claude-sonnet-4-20250514` (`Balanced`), `claude-opus-4-20250514` (`Reasoning`) |
@@ -286,13 +286,13 @@ flowchart TD
 3. **双层合并算法（Rust `merge_and_filter_models`）**：
    - 输入：`provider_id`、`remote_models: Option<&[DiscoveredModelRaw]>`、`selected_model_id: Option<&str>`、`search_query: &str`；
    - 当 `remote_models` 成功返回时：
-     - 保留所有远端可用模型作为基础列表，若某 `raw_id` 命中精选清单，继承其精选推荐标记（`is_recommended = true`）、精选说明与人工校准的 `CapabilityTier`；
+     - 保留所有远端可用模型作为基础列表，若某 `raw_id` 命中精选清单，继承其推荐标记（`is_recommended = true`）、精选说明与人工校准的 `CapabilityTier`；
      - 精选清单中的模型若不在远端列表中，不强制混入“可用”列表（避免推荐了账号无权限的模型），但若用户原选中的 `model_id` 不在列表内则单独标记保留为自定义条目；
      - 若为本机服务（`ollama` / `lm_studio`）且远端列表为空 `[]`，返回空列表并由 UI 展示“本机未加载模型，请运行 `ollama pull` 或在 LM Studio 加载模型”。
    - 当 `remote_models == None`（拉取失败 / 未填 Key / 网络受限）时：
-     - **自动降级**为 Preset 的精选推荐模型列表（标注分组 `推荐模型（离线精选）`），并在 UI 展示温和提示“未拉取到在线列表，已显示精选模型” + 允许底部随时手动输入任意 `Custom Model ID`。
+     - **自动降级**为 Preset 的推荐模型列表（标注分组 `推荐模型（离线精选）`），并在 UI 展示温和提示“未拉取到在线列表，已显示精选模型” + 允许底部随时手动输入任意 `Custom Model ID`。
 4. **分组与搜索过滤**：
-   - 分组顺序：`本机已加载`（Ollama/LM Studio 在线时）→ `精选推荐` → `全部可用模型`；
+   - 分组顺序：`本机已加载`（Ollama/LM Studio 在线时）→ `推荐` → `全部可用模型`；
    - 搜索过滤：不区分大小写，按空格分词 `AND` 匹配 `raw_id`、`display_name`、`provider_id`。
 
 ---
@@ -1022,7 +1022,7 @@ public final class ModelHubStore {
 │                                                                │
 │   模型选择：[ Claude Sonnet 4 (Balanced) ▾ ]  [刷新列表]       │
 │     ├─ 搜索模型...                                              │
-│     ├─ 精选推荐：Claude Haiku (Fast) / Sonnet 4 / Opus 4       │
+│     ├─ 推荐：Claude Haiku (Fast) / Sonnet 4 / Opus 4       │
 │     ├─ 全部可用模型（自动清洗名 + 原始 ID 副标）                 │
 │     └─ 底部：手动输入自定义 Model ID...                         │
 │                                                                │

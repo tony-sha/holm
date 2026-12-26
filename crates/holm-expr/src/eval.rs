@@ -122,7 +122,11 @@ pub fn eval_group_str(input: &str, ctx: &GroupEvalContext) -> Result<ExprValue, 
     eval_group(&expr, ctx)
 }
 
-/// Evaluates a string template (`"text {{expr}}"` or `"expr(...)"`) against a row context.
+/// Evaluates a string template (`"text {{expr}}"` or `"expr(...)"`) against a row context
+/// using strict canonical value formatting (`TimestampMs` renders as raw epoch ms).
+///
+/// Use [`eval_display_template`] for human-facing UI text slots that should format timestamps
+/// in the user's local timezone.
 pub fn eval_template(template: &str, ctx: &RowEvalContext) -> Result<String, ExprError> {
     let parts = parse_template(template)?;
     let mut budget = EvalBudget::new(MAX_EVAL_STEPS);
@@ -140,7 +144,28 @@ pub fn eval_template(template: &str, ctx: &RowEvalContext) -> Result<String, Exp
     Ok(out)
 }
 
-/// Evaluates a string template (`"text {{expr}}"` or `"expr(...)"`) against a group context.
+/// Evaluates a human-facing UI display template (`"text {{expr}}"` or `"expr(...)"`) against a
+/// row context, formatting `TimestampMs` in `ctx.clock.tz_offset_secs`.
+#[allow(dead_code)]
+pub fn eval_display_template(template: &str, ctx: &RowEvalContext) -> Result<String, ExprError> {
+    let parts = parse_template(template)?;
+    let mut budget = EvalBudget::new(MAX_EVAL_STEPS);
+    let mut out = String::new();
+    for part in parts {
+        match part {
+            TemplatePart::Literal(s) => out.push_str(&s),
+            TemplatePart::Expr(expr) => {
+                let _ = analyze_expr(&expr, EvalLevel::Row)?;
+                let val = eval_inner(&expr, &EvalTarget::Row(ctx), &mut budget)?;
+                out.push_str(&val.to_display_string_in_tz(ctx.clock.tz_offset_secs));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Evaluates a string template (`"text {{expr}}"` or `"expr(...)"`) against a group context
+/// using strict canonical value formatting.
 pub fn eval_template_group(template: &str, ctx: &GroupEvalContext) -> Result<String, ExprError> {
     let parts = parse_template(template)?;
     let mut budget = EvalBudget::new(MAX_EVAL_STEPS);
@@ -159,6 +184,36 @@ pub fn eval_template_group(template: &str, ctx: &GroupEvalContext) -> Result<Str
                     &mut budget,
                 )?;
                 out.push_str(&val.to_display_string());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Evaluates a human-facing UI display template against a group context, formatting
+/// `TimestampMs` in `ctx.clock.tz_offset_secs`.
+#[allow(dead_code)]
+pub fn eval_display_template_group(
+    template: &str,
+    ctx: &GroupEvalContext,
+) -> Result<String, ExprError> {
+    let parts = parse_template(template)?;
+    let mut budget = EvalBudget::new(MAX_EVAL_STEPS);
+    let mut out = String::new();
+    for part in parts {
+        match part {
+            TemplatePart::Literal(s) => out.push_str(&s),
+            TemplatePart::Expr(expr) => {
+                let _ = analyze_expr(&expr, EvalLevel::Group)?;
+                let val = eval_inner(
+                    &expr,
+                    &EvalTarget::Group {
+                        ctx,
+                        inside_aggregate: None,
+                    },
+                    &mut budget,
+                )?;
+                out.push_str(&val.to_display_string_in_tz(ctx.clock.tz_offset_secs));
             }
         }
     }
@@ -606,5 +661,44 @@ fn eval_aggregate(
         _ => Err(ExprError::UnknownFunction {
             name: name.to_string(),
         }),
+    }
+}
+
+#[cfg(test)]
+mod display_template_tests {
+    use super::*;
+
+    const TS_2026_12_25_CN_1830: i64 = 1_798_194_600_000;
+    const TS_2026_12_25_CN_MIDNIGHT: i64 = 1_798_128_000_000;
+    const TZ_PLUS_8: i32 = 8 * 3600;
+
+    #[test]
+    fn eval_template_stays_canonical_while_eval_display_template_formats_local_tz() {
+        let mut ctx = RowEvalContext::new(EvalClock::new(TS_2026_12_25_CN_1830, TZ_PLUS_8));
+        ctx.fields.insert(
+            "due_at".to_string(),
+            ExprValue::TimestampMs(TS_2026_12_25_CN_1830),
+        );
+        ctx.fields.insert(
+            "day_at".to_string(),
+            ExprValue::TimestampMs(TS_2026_12_25_CN_MIDNIGHT),
+        );
+
+        assert_eq!(eval_template("{{due_at}}", &ctx).unwrap(), "1798194600000");
+        assert_eq!(
+            eval_display_template("{{due_at}} / {{day_at}}", &ctx).unwrap(),
+            "2026-12-25 18:30 / 2026-12-25"
+        );
+
+        let mut gctx = GroupEvalContext::new(EvalClock::new(TS_2026_12_25_CN_1830, TZ_PLUS_8));
+        gctx.rows.push(ctx.fields.clone());
+        assert_eq!(
+            eval_template_group("{{max(due_at)}}", &gctx).unwrap(),
+            "1798194600000"
+        );
+        assert_eq!(
+            eval_display_template_group("最近 {{max(due_at)}}", &gctx).unwrap(),
+            "最近 2026-12-25 18:30"
+        );
     }
 }

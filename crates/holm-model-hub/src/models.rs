@@ -4,12 +4,64 @@ use serde::{Deserialize, Serialize};
 
 use crate::presets::{get_provider_preset, CapabilityTier};
 
+/// Vendor-declared reasoning/thinking metadata support state (100% metadata-driven, zero model-name guessing).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReasoningCapabilitySupport {
+    /// Provider metadata explicitly returned an array of allowed reasoning effort/thinking levels (State 1).
+    ExplicitLevels,
+    /// Provider metadata explicitly declared support for reasoning/thinking parameters without an enum list (State 2).
+    BooleanToggle,
+    /// Provider `/models` omitted any reasoning capability fields (State 3).
+    UnsupportedOrOmitted,
+}
+
+/// Wire parameter format declared by the provider metadata for sending reasoning effort/thinking settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReasoningParameterStyle {
+    None,
+    /// OpenAI `/chat/completions` top-level `reasoning_effort: "<level>"`.
+    OpenAiReasoningEffort,
+    /// OpenAI-compatible aggregator nested `reasoning: { "effort": "<level>" }`.
+    OpenAiNestedReasoning,
+    /// Anthropic `/v1/messages` `output_config: { "effort": "<level>" }`.
+    AnthropicOutputConfigEffort,
+    /// Anthropic `/v1/messages` `thinking: { "type": "enabled" | "disabled", ... }`.
+    AnthropicThinking,
+    /// Gemini `generationConfig.thinkingConfig.thinkingLevel`.
+    GeminiThinkingLevel,
+    /// Gemini `generationConfig.thinkingConfig.thinkingBudget`.
+    GeminiThinkingBudget,
+    /// Ollama OpenAI-compatible `think: true | false` or explicit `reasoning_effort`.
+    OllamaThink,
+}
+
+/// Vendor-discovered reasoning capability metadata attached to a model item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelReasoningCapability {
+    pub support: ReasoningCapabilitySupport,
+    /// Deduplicated vendor-original wire tokens preserving vendor order.
+    #[serde(default)]
+    pub available_levels: Vec<String>,
+    /// Vendor-declared default level, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_level: Option<String>,
+    pub parameter_style: ReasoningParameterStyle,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_min: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_max: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiscoveredModelRaw {
     pub raw_id: String,
     pub display_hint: Option<String>,
     pub owned_by: Option<String>,
     pub parameter_size: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_capability: Option<ModelReasoningCapability>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +92,8 @@ pub struct NormalizedModelItem {
     pub source_group: ModelSourceGroup,
     pub is_recommended: bool,
     pub subtitle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_capability: Option<ModelReasoningCapability>,
 }
 
 fn strip_known_path_prefixes(input: &str) -> (&str, Option<String>) {
@@ -294,6 +348,7 @@ pub fn merge_and_filter_models(
                         },
                         is_recommended: true,
                         subtitle: Some(curated.summary.clone()),
+                        reasoning_capability: raw.reasoning_capability.clone(),
                     });
                 } else {
                     items.push(NormalizedModelItem {
@@ -308,6 +363,7 @@ pub fn merge_and_filter_models(
                         },
                         is_recommended: false,
                         subtitle: raw.parameter_size.clone().or_else(|| raw.owned_by.clone()),
+                        reasoning_capability: raw.reasoning_capability.clone(),
                     });
                 }
             }
@@ -325,6 +381,7 @@ pub fn merge_and_filter_models(
                             source_group: ModelSourceGroup::CuratedRecommended,
                             is_recommended: true,
                             subtitle: Some(curated.summary.clone()),
+                            reasoning_capability: None,
                         });
                     }
                 }
@@ -347,6 +404,7 @@ pub fn merge_and_filter_models(
                 source_group: ModelSourceGroup::CustomManual,
                 is_recommended: false,
                 subtitle: Some("当前已选自定义模型".to_string()),
+                reasoning_capability: None,
             });
         }
     }

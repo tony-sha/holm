@@ -11,6 +11,7 @@ public struct ThemeStudioView: View {
     private let onCancel: @MainActor () -> Void
     private let onOpenThemePacks: (() -> Void)?
     private let onSaveCover: (@MainActor (GeneratedIslandCover) async throws -> Void)?
+    private let onRefineWithAI: (() -> Void)?
 
     @State private var generatedCover: GeneratedIslandCover?
     @State private var coverStatusMessage: String?
@@ -23,6 +24,7 @@ public struct ThemeStudioView: View {
         initialTheme: HolmThemeSpec = .default,
         onOpenThemePacks: (() -> Void)? = nil,
         onSaveCover: (@MainActor (GeneratedIslandCover) async throws -> Void)? = nil,
+        onRefineWithAI: (() -> Void)? = nil,
         onSave: @escaping @MainActor (HolmThemeSpec) async throws -> Void,
         onCancel: @escaping @MainActor () -> Void = {}
     ) {
@@ -30,6 +32,7 @@ public struct ThemeStudioView: View {
         self._store = State(initialValue: ThemeStudioStore(initial: initialTheme))
         self.onOpenThemePacks = onOpenThemePacks
         self.onSaveCover = onSaveCover
+        self.onRefineWithAI = onRefineWithAI
         self.onSave = onSave
         self.onCancel = onCancel
     }
@@ -54,6 +57,9 @@ public struct ThemeStudioView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    if let customDesign = store.draft.customDesign, !customDesign.isEmpty {
+                        customThemeBadgeCard(customDesign)
+                    }
                     livePreviewSection
                     styleGallerySection
                     tuningKnobsSection
@@ -109,6 +115,99 @@ public struct ThemeStudioView: View {
         #if os(macOS)
         .frame(minWidth: 560, idealWidth: 640, minHeight: 580, idealHeight: 680)
         #endif
+    }
+
+    // MARK: - A8 Agent Custom Theme Badge
+
+    private func customThemeBadgeCard(_ design: HolmCustomThemeDesign) -> some View {
+        let theme = resolvedPreview
+        let swatches: [String] = [
+            design.canvasBg,
+            design.cardBg,
+            design.inkPrimary,
+            design.accent,
+            design.accentSecondary,
+        ].compactMap { $0 }
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Label(
+                    isEnglish ? "AI Custom Theme" : "AI 定制主题",
+                    systemImage: "sparkles"
+                )
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(theme.accentForegroundColor)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(theme.accentColor, in: Capsule())
+
+                Text(design.customThemeName ?? (isEnglish ? "Custom Look" : "专属定制外观"))
+                    .font(.headline)
+                    .lineLimit(1)
+
+                Spacer(minLength: 8)
+
+                if !swatches.isEmpty {
+                    HStack(spacing: 4) {
+                        ForEach(Array(swatches.enumerated()), id: \.offset) { _, hex in
+                            Circle()
+                                .fill(HolmRGB(hex: hex).color)
+                                .frame(width: 14, height: 14)
+                                .overlay(
+                                    Circle()
+                                        .strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.7)
+                                )
+                        }
+                    }
+                }
+            }
+
+            HStack(spacing: 10) {
+                if let appearance = design.appearance {
+                    Text(appearance.localizedName)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                if store.draft.typography != .auto {
+                    Text(store.draft.typography.localizedName)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                if let radius = design.cardRadius {
+                    Text(isEnglish ? "Radius \(radius)pt" : "圆角 \(radius)pt")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                Button(isEnglish ? "Switch to Preset" : "切回预设") {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        store.clearCustomDesign()
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                if let onRefineWithAI {
+                    Button {
+                        dismiss()
+                        onRefineWithAI()
+                    } label: {
+                        Label(
+                            isEnglish ? "Refine with AI" : "让 AI 继续微调",
+                            systemImage: "wand.and.stars"
+                        )
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+            }
+        }
+        .padding(14)
+        .background(DesignTokens.cardBackground, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(Color.accentColor.opacity(0.35), lineWidth: 1)
+        )
     }
 
     // MARK: - Live Preview
@@ -271,7 +370,7 @@ public struct ThemeStudioView: View {
     }
 
     private func styleCard(_ style: HolmThemeStyle) -> some View {
-        let isSelected = store.draft.style == style
+        let isSelected = store.draft.style == style && !store.draft.hasCustomDesign
         let previewSpec = HolmThemeSpec(style: style)
         let theme = DesignTokens.resolveTheme(previewSpec, isDark: effectivePreviewIsDark)
 

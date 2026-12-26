@@ -20,8 +20,8 @@ use crate::package::{
     HolmIslandPackage, HtmlExportMode, HtmlExportOptions, HtmlExportResult, HtmlLocale,
 };
 use crate::security::{
-    build_csp_meta, build_pack_palette_style, build_root_theme_classes, escape_html,
-    escape_json_for_script, tone_class,
+    build_csp_meta, build_custom_theme_style, build_pack_palette_style, build_root_theme_classes,
+    escape_html, escape_json_for_script, tone_class,
 };
 use crate::seed_l10n::localize_seed_text;
 
@@ -338,6 +338,10 @@ pub fn export_island_html_from_ir_with_media(
         Some(palette) => build_pack_palette_style(palette)?,
         None => String::new(),
     };
+    let custom_theme_style = match ir.theme.as_ref().and_then(|t| t.custom_design.as_ref()) {
+        Some(design) => build_custom_theme_style(design)?,
+        None => String::new(),
+    };
 
     let mut html = String::with_capacity(
         primary_html.len()
@@ -347,6 +351,7 @@ pub fn export_island_html_from_ir_with_media(
             + crate::primitives_media_v5::MEDIA_V5_CSS.len()
             + crate::primitives_tactile::TACTILE_DIAL_CSS.len()
             + pack_palette_style.len()
+            + custom_theme_style.len()
             + raw_spec_json.len()
             + 2048,
     );
@@ -359,13 +364,34 @@ pub fn export_island_html_from_ir_with_media(
     html.push_str("\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"generator\" content=\"Holm Offline HTML Exporter\">\n<title>");
     html.push_str(&escape_html(&title));
     html.push_str(" · Holm</title>\n<style>");
-    html.push_str(STATIC_CSS);
-    html.push_str(crate::primitives_space::SPACE_PRIMITIVES_CSS);
-    html.push_str(crate::primitives_gamify::GAMIFY_MEDIA_CSS);
-    html.push_str(crate::primitives_media_v5::MEDIA_V5_CSS);
-    html.push_str(crate::primitives_tactile::TACTILE_DIAL_CSS);
+    let css_blocks = [
+        STATIC_CSS,
+        crate::primitives_space::SPACE_PRIMITIVES_CSS,
+        crate::primitives_gamify::GAMIFY_MEDIA_CSS,
+        crate::primitives_media_v5::MEDIA_V5_CSS,
+        crate::primitives_tactile::TACTILE_DIAL_CSS,
+    ];
+    if opts.mode == HtmlExportMode::FullArchive {
+        for css in css_blocks {
+            for line in css.lines() {
+                let t = line.trim();
+                if !t.is_empty() && !(t.starts_with("/*") && t.ends_with("*/")) {
+                    html.push_str(t);
+                    html.push('\n');
+                }
+            }
+        }
+    } else {
+        for css in css_blocks {
+            html.push_str(css);
+        }
+    }
+    if primary_html.contains("holm-starter-grid") || primary_html.contains("holm-chip-custom") {
+        html.push_str(".holm-starter-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px;text-align:left}.holm-starter-card{border:1px dashed currentColor;border-radius:var(--r-md);padding:10px;background:var(--bg-card)}.holm-starter-title{font-weight:600;margin-top:4px}.holm-starter-hint{font-size:12px;color:var(--text-secondary);margin-top:4px}.holm-chip-custom{border-style:dashed}\n");
+    }
     html.push_str("</style>");
     html.push_str(&pack_palette_style);
+    html.push_str(&custom_theme_style);
     html.push_str("\n</head>\n<body>\n");
 
     // Sticky top bar
@@ -976,6 +1002,7 @@ impl<'a> NodeCtx<'a> {
                 desktop_layout,
                 toolbar_indices,
                 archetype,
+                ..
             } => {
                 let arch_cls = archetype
                     .or_else(|| {
@@ -1284,6 +1311,7 @@ impl<'a> NodeCtx<'a> {
                 title,
                 subtitle,
                 action_label,
+                starter_prompts,
                 ..
             } => {
                 let mut out = String::from("<div class=\"holm-empty\">");
@@ -1298,6 +1326,30 @@ impl<'a> NodeCtx<'a> {
                 if let Some(sub) = subtitle.as_deref().filter(|s| !s.is_empty()) {
                     out.push_str("<div class=\"holm-empty-subtitle\">");
                     out.push_str(&escape_html(&self.loc(sub)));
+                    out.push_str("</div>");
+                }
+                if !starter_prompts.is_empty() {
+                    out.push_str("<div class=\"holm-starter-grid\">");
+                    for item in starter_prompts.iter().take(3) {
+                        out.push_str("<div class=\"holm-starter-card\">");
+                        if let Some(badge) = item.badge.as_deref().filter(|s| !s.is_empty()) {
+                            out.push_str(&format!(
+                                "<div class=\"holm-badge\">{}</div>",
+                                escape_html(&self.loc(badge))
+                            ));
+                        }
+                        out.push_str(&format!(
+                            "<div class=\"holm-starter-title\">{}</div>",
+                            escape_html(&self.loc(&item.title))
+                        ));
+                        if let Some(hint) = item.hint.as_deref().filter(|s| !s.is_empty()) {
+                            out.push_str(&format!(
+                                "<div class=\"holm-starter-hint\">{}</div>",
+                                escape_html(&self.loc(hint))
+                            ));
+                        }
+                        out.push_str("</div>");
+                    }
                     out.push_str("</div>");
                 }
                 if let Some(lbl) = action_label.as_deref().filter(|s| !s.is_empty()) {
@@ -1328,10 +1380,20 @@ impl<'a> NodeCtx<'a> {
                     escape_html(&self.loc(content))
                 )
             }
-            FlatNodeKind::ActionChips => {
+            FlatNodeKind::ActionChips {
+                custom_label,
+                custom_form_node_index,
+            } => {
                 let mut out = String::from("<div class=\"holm-chips\">");
                 for &ci in &node.children_indices {
                     out.push_str(&self.render_node(ci, false));
+                }
+                if custom_form_node_index.is_some() {
+                    let lbl = custom_label.as_deref().unwrap_or("+ 自定义");
+                    out.push_str(&format!(
+                        "<span class=\"holm-chip holm-chip-custom\">{}</span>",
+                        escape_html(&self.loc(lbl))
+                    ));
                 }
                 out.push_str("</div>");
                 out
@@ -1514,6 +1576,9 @@ impl<'a> NodeCtx<'a> {
                 entity,
                 mode,
                 submit_label,
+                presentation,
+                trigger_label,
+                sample_prompts,
                 ..
             } => {
                 let mode_str = match mode {
@@ -1527,13 +1592,41 @@ impl<'a> NodeCtx<'a> {
                     escape_html(mode_str),
                     escape_html(entity)
                 ));
+                if let Some(trig) = trigger_label.as_deref().filter(|s| !s.is_empty()) {
+                    out.push_str(&format!(
+                        "<span class=\"holm-badge\">{}</span>",
+                        escape_html(&self.loc(trig))
+                    ));
+                }
+                if *presentation != holm_ir::FormPresentation::Compact {
+                    let pres_str = match presentation {
+                        holm_ir::FormPresentation::Compact => "compact",
+                        holm_ir::FormPresentation::InlineComposer => "inline_composer",
+                        holm_ir::FormPresentation::NaturalDraft => "natural_draft",
+                    };
+                    out.push_str(&format!(
+                        "<span class=\"holm-badge mono\">{}</span>",
+                        escape_html(pres_str)
+                    ));
+                }
                 if let Some(lbl) = submit_label.as_deref().filter(|s| !s.is_empty()) {
                     out.push_str(&format!(
                         "<span class=\"holm-badge\">{}</span>",
                         escape_html(&self.loc(lbl))
                     ));
                 }
-                out.push_str("</div><div class=\"holm-field-list\">");
+                out.push_str("</div>");
+                if !sample_prompts.is_empty() {
+                    out.push_str("<div class=\"holm-chips\">");
+                    for prompt in sample_prompts {
+                        out.push_str(&format!(
+                            "<span class=\"holm-chip\">{}</span>",
+                            escape_html(&self.loc(prompt))
+                        ));
+                    }
+                    out.push_str("</div>");
+                }
+                out.push_str("<div class=\"holm-field-list\">");
                 for &ci in &node.children_indices {
                     out.push_str(&self.render_node(ci, false));
                 }
@@ -1548,6 +1641,7 @@ impl<'a> NodeCtx<'a> {
                 min,
                 max,
                 enum_values,
+                enum_labels,
                 ..
             } => {
                 let type_str = field_type.map(field_type_str).unwrap_or("unknown");
@@ -1560,7 +1654,14 @@ impl<'a> NodeCtx<'a> {
                     meta_parts.push(format!("max={hi}"));
                 }
                 if let Some(vals) = enum_values {
-                    let preview: Vec<String> = vals.iter().map(|v| self.loc(v)).collect();
+                    let preview: Vec<String> = vals
+                        .iter()
+                        .map(|v| {
+                            let display =
+                                enum_labels.get(v).map(String::as_str).unwrap_or(v.as_str());
+                            self.loc(display)
+                        })
+                        .collect();
                     meta_parts.push(format!("enum({})", preview.join("|")));
                 }
                 let req_badge = if *required {

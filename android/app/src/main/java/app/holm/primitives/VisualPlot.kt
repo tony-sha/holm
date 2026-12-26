@@ -3,7 +3,10 @@ package app.holm.primitives
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,12 +16,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,11 +42,22 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.holm.theme.LocalHolmTheme
 import app.holm.theme.ThemeChartGeometry
+import app.holm.ui.HolmSensoryCue
+import app.holm.ui.rememberHolmSensoryEngine
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -129,6 +148,7 @@ fun HolmVisualPlot(
     annotations: List<PlotAnnotationModel> = emptyList(),
     crossFilterKey: String? = null,
     onSelectPoint: ((VisualPlotPoint, Int) -> Unit)? = null,
+    onFocusHeader: (() -> Unit)? = null,
 ) {
     val theme = LocalHolmTheme.current
     val baseColor = theme.toneColor(tone ?: "accent")
@@ -136,6 +156,10 @@ fun HolmVisualPlot(
     val crossFilter = LocalHolmCrossFilter.current
     val activeVal = crossFilterKey?.let { crossFilter?.valueFor(it) }
     val density = LocalDensity.current
+    val view = LocalView.current
+    val sensory = rememberHolmSensoryEngine()
+    val isChinese = remember { Locale.getDefault().language.startsWith("zh") }
+    var scrubbedIndex by remember(points) { mutableStateOf<Int?>(null) }
 
     val resolvedAnnotations = remember(points, annotations) {
         if (annotations.isNotEmpty()) {
@@ -166,6 +190,44 @@ fun HolmVisualPlot(
 
     val padHPx = with(density) { 10.dp.toPx() }
     val padVPx = with(density) { 16.dp.toPx() }
+    val plotSummary = remember(title, mark, points, referenceLines, resolvedAnnotations, activeVal) {
+        buildString {
+            append(title?.takeIf { it.isNotBlank() } ?: "Chart")
+            append(", ")
+            append(mark.wireName)
+            append(", ")
+            append("${points.size} points")
+            if (mark == VisualPlotMark.BAND) {
+                val lo = points.mapNotNull { it.bandLow }.minOrNull()
+                val hi = points.mapNotNull { it.bandHigh }.maxOrNull()
+                if (lo != null && hi != null) {
+                    append(", band ${formatPlotVal(lo)} to ${formatPlotVal(hi)}")
+                }
+            }
+            if (referenceLines.isNotEmpty()) {
+                append(", ")
+                append(referenceLines.joinToString("; ") { ref ->
+                    ref.label?.takeIf { it.isNotBlank() } ?: "target ${formatPlotVal(ref.value)}"
+                })
+            }
+            if (resolvedAnnotations.isNotEmpty()) {
+                val anns = resolvedAnnotations.take(3).mapNotNull { ann ->
+                    points.getOrNull(ann.index)?.let { "${ann.label} ${it.label} ${formatPlotVal(it.value)}" }
+                }
+                if (anns.isNotEmpty()) {
+                    append(", ")
+                    append(anns.joinToString("; "))
+                }
+            }
+        }
+    }
+    val plotStateText = remember(activeVal, points) {
+        when {
+            points.isEmpty() -> "No data"
+            !activeVal.isNullOrBlank() -> "Filtered: $activeVal"
+            else -> "Showing all points"
+        }
+    }
 
     Column(
         modifier = modifier
@@ -173,30 +235,41 @@ fun HolmVisualPlot(
             .clip(shape)
             .background(theme.bgCard)
             .border(theme.borderWidth, theme.border, shape)
+            .semantics {
+                contentDescription = plotSummary
+                stateDescription = plotStateText
+            }
             .padding(theme.cardPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (!title.isNullOrBlank() || !yLabel.isNullOrBlank()) {
-            Row(
+            HolmHeaderAiFocusWrapper(
+                onFocusHeader = onFocusHeader,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = title.orEmpty(),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = theme.textPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (!yLabel.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = yLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = theme.textSecondary,
+                        text = title.orEmpty(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = theme.textPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { heading() },
                     )
+                    if (!yLabel.isNullOrBlank()) {
+                        Text(
+                            text = yLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textSecondary,
+                        )
+                    }
                 }
             }
         }
@@ -215,20 +288,83 @@ fun HolmVisualPlot(
                 )
             }
         } else {
-            val tapModifier = if (onSelectPoint != null || !crossFilterKey.isNullOrBlank()) {
-                Modifier.pointerInput(points, mark, crossFilterKey) {
-                    detectTapGestures { offset ->
-                        if (mark == VisualPlotMark.ARC) return@detectTapGestures
-                        val plotW = (size.width - padHPx * 2f).coerceAtLeast(1f)
-                        val rel = ((offset.x - padHPx) / plotW).coerceIn(0f, 0.999f)
-                        val idx = (rel * points.size).toInt().coerceIn(0, points.lastIndex)
-                        val pt = points[idx]
-                        if (!crossFilterKey.isNullOrBlank()) {
-                            crossFilter?.toggle(crossFilterKey, pt.label)
+            fun nearestPointIndex(xPx: Float, totalWidthPx: Float): Int {
+                val plotW = (totalWidthPx - padHPx * 2f).coerceAtLeast(1f)
+                val rel = ((xPx - padHPx) / plotW).coerceIn(0f, 1f)
+                return if (points.size <= 1) {
+                    0
+                } else {
+                    kotlin.math.round(rel * (points.size - 1)).toInt().coerceIn(0, points.lastIndex)
+                }
+            }
+
+            // Interactive time-cursor readout pill when scrubbing or inspecting a data point
+            scrubbedIndex?.let { idx ->
+                points.getOrNull(idx)?.let { pt ->
+                    val safeRef = referenceLines.firstOrNull { it.tone == "positive" || it.label?.contains("50") == true }
+                    val refHint = safeRef?.let { ref ->
+                        if (pt.value <= ref.value) {
+                            if (isChinese) " · ✓ 低于 ${ref.label ?: formatPlotVal(ref.value)}" else " · ✓ below ${ref.label ?: formatPlotVal(ref.value)}"
+                        } else {
+                            if (isChinese) " · 高于 ${ref.label ?: formatPlotVal(ref.value)}" else " · above ${ref.label ?: formatPlotVal(ref.value)}"
                         }
-                        onSelectPoint?.invoke(pt, idx)
+                    }.orEmpty()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(theme.bgSurface)
+                            .border(0.8.dp, baseColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${pt.label}  ${formatPlotVal(pt.value)}${yLabel?.let { " $it" }.orEmpty()}$refHint",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = theme.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
+            }
+
+            val gestureModifier = if (mark != VisualPlotMark.ARC) {
+                Modifier
+                    .pointerInput(points, mark, crossFilterKey) {
+                        detectTapGestures { offset ->
+                            val idx = nearestPointIndex(offset.x, size.width.toFloat())
+                            scrubbedIndex = if (scrubbedIndex == idx) null else idx
+                            sensory.play(HolmSensoryCue.TICK, view)
+                            val pt = points[idx]
+                            if (!crossFilterKey.isNullOrBlank()) {
+                                crossFilter?.toggle(crossFilterKey, pt.label)
+                            }
+                            onSelectPoint?.invoke(pt, idx)
+                        }
+                    }
+                    .pointerInput(points, mark) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                val idx = nearestPointIndex(offset.x, size.width.toFloat())
+                                if (scrubbedIndex != idx) {
+                                    scrubbedIndex = idx
+                                    sensory.play(HolmSensoryCue.TICK, view)
+                                }
+                            },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                val idx = nearestPointIndex(change.position.x, size.width.toFloat())
+                                if (scrubbedIndex != idx) {
+                                    scrubbedIndex = idx
+                                    sensory.play(HolmSensoryCue.TICK, view)
+                                }
+                            },
+                        )
+                    }
             } else {
                 Modifier
             }
@@ -237,7 +373,14 @@ fun HolmVisualPlot(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(180.dp)
-                    .then(tapModifier),
+                    .semantics {
+                        contentDescription = plotSummary
+                        stateDescription = plotStateText
+                        if (onSelectPoint != null || !crossFilterKey.isNullOrBlank()) {
+                            role = Role.Button
+                        }
+                    }
+                    .then(gestureModifier),
             ) {
                 val plotW = (size.width - padHPx * 2f).coerceAtLeast(1f)
                 val plotH = (size.height - padVPx * 2f).coerceAtLeast(1f)
@@ -431,6 +574,87 @@ fun HolmVisualPlot(
                     val annColor = theme.toneColor(ann.tone ?: "accent")
                     drawCircle(annColor, radius = 5.dp.toPx(), center = Offset(ax, ay))
                     drawCircle(theme.bgCard, radius = 2.2.dp.toPx(), center = Offset(ax, ay))
+                }
+
+                // Active time-cursor crosshair & beacon
+                scrubbedIndex?.let { idx ->
+                    val pt = points.getOrNull(idx) ?: return@let
+                    val cx = if (mark == VisualPlotMark.BAR || mark == VisualPlotMark.LOLLIPOP) {
+                        val slotW = plotW / points.size.coerceAtLeast(1)
+                        padHPx + idx * slotW + slotW * 0.5f
+                    } else {
+                        xAt(idx)
+                    }
+                    val cy = yAt(pt.value)
+                    val crossDash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+                    drawLine(
+                        color = baseColor.copy(alpha = 0.65f),
+                        start = Offset(cx, padVPx),
+                        end = Offset(cx, padVPx + plotH),
+                        strokeWidth = 1.2.dp.toPx(),
+                        pathEffect = crossDash,
+                    )
+                    drawLine(
+                        color = baseColor.copy(alpha = 0.35f),
+                        start = Offset(padHPx, cy),
+                        end = Offset(padHPx + plotW, cy),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = crossDash,
+                    )
+                    drawCircle(baseColor, radius = 6.dp.toPx(), center = Offset(cx, cy))
+                    drawCircle(theme.bgCard, radius = 2.6.dp.toPx(), center = Offset(cx, cy))
+                }
+            }
+
+            // Accessible >= 48dp axis point selector row (Design v2 §4.2 (7) & P1/P2 touch-target gate)
+            if (mark != VisualPlotMark.ARC && points.size in 2..16) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (points.size > 7) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+                    horizontalArrangement = if (points.size <= 7) Arrangement.SpaceBetween else Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    points.forEachIndexed { idx, pt ->
+                        val isPicked = scrubbedIndex == idx || activeVal == pt.label
+                        val pillShape = RoundedCornerShape(999.dp)
+                        Box(
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(pillShape)
+                                .clickable {
+                                    scrubbedIndex = if (scrubbedIndex == idx) null else idx
+                                    sensory.play(HolmSensoryCue.TICK, view)
+                                    if (!crossFilterKey.isNullOrBlank()) {
+                                        crossFilter?.toggle(crossFilterKey, pt.label)
+                                    }
+                                    onSelectPoint?.invoke(pt, idx)
+                                }
+                                .semantics {
+                                    role = Role.Button
+                                    selected = isPicked
+                                    contentDescription = "${pt.label} ${formatPlotVal(pt.value)}"
+                                    stateDescription = if (isPicked) {
+                                        if (isChinese) "已选中" else "Selected"
+                                    } else {
+                                        if (isChinese) "点按查看数值" else "Tap to inspect"
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = pt.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isPicked) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isPicked) baseColor else theme.textSecondary,
+                                modifier = Modifier
+                                    .clip(pillShape)
+                                    .background(if (isPicked) baseColor.copy(alpha = 0.14f) else theme.bgSurface)
+                                    .border(0.8.dp, if (isPicked) baseColor.copy(alpha = 0.5f) else theme.border, pillShape)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
                 }
             }
 

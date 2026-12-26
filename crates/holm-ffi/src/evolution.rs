@@ -109,6 +109,9 @@ pub enum FfiLayoutTweakKind {
         node_id: String,
         chart_type: FfiChartTypeChoice,
     },
+    /// Clear the explicit layout marker and return an archetype page to its
+    /// authored/default composition. Unit variant: the request carries the view.
+    ResetPageLayout,
 }
 
 /// Request payload for `HolmEngine::apply_layout_tweak`.
@@ -256,6 +259,9 @@ impl HolmEngine {
                 view_id: req.view_id,
                 node_id,
                 chart_type: chart_type.into(),
+            },
+            FfiLayoutTweakKind::ResetPageLayout => LayoutTweakOp::ResetPageLayout {
+                view_id: req.view_id,
             },
         };
 

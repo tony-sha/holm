@@ -463,6 +463,18 @@ impl HolmEngine {
 
         let binding = ir_entity_binding(&ir, &entity);
         let storage = self.lock_storage()?;
+        let mut sys_counters = BTreeMap::new();
+        for payload in &mut payloads {
+            holm_runtime::fill_system_fields_json_for_insert(
+                &storage,
+                &island_id,
+                &entity,
+                &spec,
+                payload,
+                now_ms,
+                &mut sys_counters,
+            )?;
+        }
         let inserted = storage
             .insert_records_batch(&island_id, &entity, schema_rev, payloads, &binding, now_ms)?;
         Ok(u64::try_from(inserted.len()).unwrap_or(u64::MAX))

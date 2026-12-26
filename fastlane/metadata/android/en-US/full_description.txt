@@ -1,6 +1,6 @@
 Holm turns everyday routines into small, calm native mini-apps ("islands") that live on your device.
 
-Start tracking right away without an account or API key using the built-in islands (Caffeine Tracker, Daily Ledger, and Habit Pulse). Your records stay in local storage on your device.
+Start tracking right away without an account or API key using the 9 built-in islands (Life Lab, Weekend Handoff, Decision Journal, Object Afterlife, Temporary Rule Lab, User Manual of Me, Caffeine Tracker, Daily Ledger, and Habit Pulse). Your records stay in local storage on your device.
 
 Highlights:
 - Local-first and offline: everyday tracking, expressions, charts, forms, reminders, and revision history work with zero network access.

@@ -347,6 +347,62 @@ pub fn compute_reminder_schedule(
         if !effective.enabled {
             continue;
         }
+        if routine.cooldown_bucket == "once" {
+            let Some(due_at_ms) = trigger_val
+                .get("due_at_ms")
+                .and_then(serde_json::Value::as_i64)
+                .filter(|&ms| ms > 0)
+            else {
+                // Never degrade a malformed one-shot routine into daily recurring notifications.
+                continue;
+            };
+            let snooze_count = trigger_val
+                .get("snooze_count")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0);
+            let expected_key = if snooze_count == 0 {
+                "once".to_string()
+            } else {
+                format!("once:s{snooze_count}")
+            };
+            if routine.last_fired_key.as_deref() == Some(expected_key.as_str()) {
+                continue;
+            }
+            if due_at_ms < now_ms || due_at_ms > horizon_end_ms {
+                continue;
+            }
+            let (fire_at_ms, deferred) =
+                defer_for_quiet_hours(due_at_ms, offset, effective.quiet_window);
+            let identifier = format!(
+                "{ROUTINE_REMINDER_IDENTIFIER_PREFIX}{}.{}",
+                routine.routine_id, expected_key
+            );
+            let dedup_key = format!("routine_{}_{}", routine.routine_id, expected_key);
+            if !seen_keys.insert(dedup_key.clone()) {
+                continue;
+            }
+            let record_id = trigger_val
+                .get("record_id")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            scheduled.push(ScheduledReminder {
+                identifier,
+                dedup_key,
+                island_id: scope_id,
+                reminder_id: routine.routine_id,
+                title: routine.title,
+                body: routine.prompt_text,
+                target_view_id: "routines".to_string(),
+                deep_link_url: "holm://routines".to_string(),
+                fire_at_ms,
+                window_bucket: expected_key,
+                deferred_by_quiet_hours: deferred,
+                record_id,
+            });
+            continue;
+        }
         let synthetic_spec = ReminderSpec {
             id: routine.routine_id.clone(),
             title: routine.title.clone(),
@@ -1328,8 +1384,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -1341,8 +1399,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -1354,8 +1414,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -1367,8 +1429,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
 
@@ -1415,6 +1479,7 @@ mod tests {
                     toolbar: Vec::new(),
                     children: Vec::new(),
                     archetype: None,
+                    layout_explicit: false,
                 },
                 cross_filter: None,
                 node_style: None,
@@ -1433,6 +1498,7 @@ mod tests {
                     toolbar: Vec::new(),
                     children: Vec::new(),
                     archetype: None,
+                    layout_explicit: false,
                 },
                 cross_filter: None,
                 node_style: None,
@@ -2034,5 +2100,100 @@ mod tests {
                 "expected validation code `{expected}` in {codes:?}"
             );
         }
+    }
+
+    #[test]
+    fn once_schedule_routine_fires_only_once_at_due_at_ms_and_supports_snooze() {
+        let storage = HolmStorage::open_in_memory().unwrap();
+        let now_ms = 1_767_225_600_000i64; // 2026-01-01T00:00:00Z
+        let due_at_ms = now_ms + 2 * 86_400_000; // +2 days
+
+        // Valid one-shot decision check-in routine
+        storage
+            .upsert_agent_routine(&holm_storage::UpsertAgentRoutine {
+                routine_id: "followup_dj_abc123",
+                island_id: Some("decision_journal"),
+                title: "回访选择：跨团队重构",
+                prompt_text: "现在回头看，你还会这样选吗？",
+                trigger_kind: "schedule",
+                trigger_json: &serde_json::json!({
+                    "hour": 20,
+                    "minute": 0,
+                    "kind": "decision_checkin",
+                    "due_at_ms": due_at_ms,
+                    "snooze_count": 0,
+                    "record_id": "rec_01"
+                })
+                .to_string(),
+                cooldown_bucket: "once",
+                enabled: true,
+                now_ms,
+            })
+            .unwrap();
+
+        // Malformed once routine missing due_at_ms must NOT degrade into daily recurring notifications
+        storage
+            .upsert_agent_routine(&holm_storage::UpsertAgentRoutine {
+                routine_id: "bad_once_no_due",
+                island_id: Some("decision_journal"),
+                title: "无时间一次性任务",
+                prompt_text: "",
+                trigger_kind: "schedule",
+                trigger_json: r#"{"hour": 20, "minute": 0}"#,
+                cooldown_bucket: "once",
+                enabled: true,
+                now_ms,
+            })
+            .unwrap();
+
+        let items = compute_reminder_schedule(&storage, now_ms, 8 * 3600, 7).unwrap();
+        assert_eq!(
+            items.len(),
+            1,
+            "expected exactly one one-shot notification: {items:?}"
+        );
+        assert_eq!(
+            items[0].identifier,
+            "holm.rem.routine.followup_dj_abc123.once"
+        );
+        assert_eq!(items[0].deep_link_url, "holm://routines");
+        assert_eq!(items[0].record_id.as_deref(), Some("rec_01"));
+
+        // Marking `once` as fired suppresses it until snoozed to `once:s1`
+        storage
+            .mark_agent_routine_fired("followup_dj_abc123", "once", due_at_ms)
+            .unwrap();
+        let after_fire = compute_reminder_schedule(&storage, now_ms, 8 * 3600, 7).unwrap();
+        assert!(after_fire.is_empty());
+
+        // Snoozing increments snooze_count to 1 and schedules `once:s1`
+        let snoozed_due = now_ms + 5 * 86_400_000;
+        storage
+            .upsert_agent_routine(&holm_storage::UpsertAgentRoutine {
+                routine_id: "followup_dj_abc123",
+                island_id: Some("decision_journal"),
+                title: "回访选择：跨团队重构",
+                prompt_text: "现在回头看，你还会这样选吗？",
+                trigger_kind: "schedule",
+                trigger_json: &serde_json::json!({
+                    "hour": 20,
+                    "minute": 0,
+                    "kind": "decision_checkin",
+                    "due_at_ms": snoozed_due,
+                    "snooze_count": 1,
+                    "record_id": "rec_01"
+                })
+                .to_string(),
+                cooldown_bucket: "once",
+                enabled: true,
+                now_ms: now_ms + 1000,
+            })
+            .unwrap();
+        let after_snooze = compute_reminder_schedule(&storage, now_ms, 8 * 3600, 7).unwrap();
+        assert_eq!(after_snooze.len(), 1);
+        assert_eq!(
+            after_snooze[0].identifier,
+            "holm.rem.routine.followup_dj_abc123.once:s1"
+        );
     }
 }

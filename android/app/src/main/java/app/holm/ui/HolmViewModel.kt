@@ -14,17 +14,29 @@ import app.holm.agent.AgentRoutineItem
 import app.holm.agent.AgentRoutineRunItem
 import app.holm.agent.AgentSandboxPreview
 import app.holm.agent.AgentSseTransport
+import app.holm.agent.AgentWebSearchClient
+import app.holm.agent.DecisionCheckinCard
+import app.holm.agent.DecisionFollowupLogic
 import app.holm.agent.HolmAgentSession
 import app.holm.agent.MiniWidgetPayload
+import app.holm.agent.SessionEntryMode
 import app.holm.agent.SmartFormFillProvider
 import app.holm.core.DeepLinkParser
 import app.holm.core.HolmAndroidEngine
 import app.holm.core.HolmDeepLink
 import app.holm.core.LlmConfig
 import app.holm.core.SeedAssets
+import app.holm.core.SeedLocalizationOverlay
+import app.holm.core.StarterIslandMigrator
+import app.holm.core.WebSearchConfig
 import app.holm.media.LocalVisualGenerator
 import app.holm.media.Tier2ImageGenRequest
+import app.holm.agent.AgentHumanCopy
+import app.holm.network.DiscoveredModelOption
 import app.holm.network.LlmHttpClient
+import app.holm.network.ModelReasoningCapability
+import app.holm.primitives.FormDraftKey
+import app.holm.primitives.FormDraftStore
 import app.holm.primitives.HolmFormHelpers
 import app.holm.primitives.SmartFormFillOutcome
 import app.holm.reminders.ReminderScheduler
@@ -45,6 +57,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.holm_ffi.FfiAgentToolContext
 import uniffi.holm_ffi.FfiAgentToolProfile
 import uniffi.holm_ffi.FfiSmartFormMode
 import uniffi.holm_ffi.FfiActionBinding
@@ -56,6 +69,7 @@ import uniffi.holm_ffi.FfiDesktopColumnChoice
 import uniffi.holm_ffi.FfiDesktopLayoutMode
 import uniffi.holm_ffi.FfiEvolutionFrame
 import uniffi.holm_ffi.FfiForkIslandRequest
+import uniffi.holm_ffi.FfiFormMode
 import uniffi.holm_ffi.FfiHolmValue
 import uniffi.holm_ffi.FfiHtmlExportMode
 import uniffi.holm_ffi.FfiImportPreview
@@ -65,17 +79,26 @@ import uniffi.holm_ffi.FfiIslandSummary
 import uniffi.holm_ffi.FfiLayoutTweakKind
 import uniffi.holm_ffi.FfiLayoutTweakRequest
 import uniffi.holm_ffi.FfiNavigationInstruction
+import uniffi.holm_ffi.FfiPresentationMode
 import uniffi.holm_ffi.FfiRevisionInfo
 import uniffi.holm_ffi.FfiStoredThemePack
+import uniffi.holm_ffi.FfiCustomThemeDesign
+import uniffi.holm_ffi.FfiThemeAppearance
 import uniffi.holm_ffi.FfiThemeBanner
 import uniffi.holm_ffi.FfiThemeDensity
+import uniffi.holm_ffi.FfiThemePackModePalette
+import uniffi.holm_ffi.FfiThemePackPalette
 import uniffi.holm_ffi.FfiThemeSpec
 import uniffi.holm_ffi.FfiThemeStyle
 import uniffi.holm_ffi.FfiThemeSurface
 import uniffi.holm_ffi.FfiThemeTypography
 import app.holm.theme.BannerStyle
 import app.holm.theme.DensityKnob
+import app.holm.theme.HolmCustomThemeDesign
+import app.holm.theme.HolmThemePackModePalette
+import app.holm.theme.HolmThemePackPalette
 import app.holm.theme.SurfaceKnob
+import app.holm.theme.ThemeAppearance
 import app.holm.theme.ThemeStyle
 import app.holm.theme.TypographyKnob
 
@@ -88,6 +111,19 @@ data class UndoTicket(
 data class RouteEntry(
     val viewId: String,
     val params: Map<String, FfiHolmValue> = emptyMap(),
+    val presentation: FfiPresentationMode = FfiPresentationMode.PUSH,
+)
+
+data class FormSubmitMeta(
+    val formKey: FormDraftKey,
+    val entity: String,
+    val mode: FfiFormMode,
+    val recordId: String? = null,
+    val systemFields: List<String> = emptyList(),
+    val mediaField: String? = null,
+    val bindFieldName: String = "attachment",
+    val pendingAttachment: AgentPendingImage? = null,
+    val onCompleted: ((Boolean) -> Unit)? = null,
 )
 
 data class PendingImportFile(
@@ -106,6 +142,83 @@ data class PendingCrossIslandGrant(
     val capability: FfiCrossIslandCapability,
     val message: String,
     val note: String?,
+)
+
+data class PendingUserManualMemory(
+    val recordId: String,
+    val summary: String,
+)
+
+internal fun FfiThemePackModePalette.toKotlin(): HolmThemePackModePalette = HolmThemePackModePalette(
+    bgSurface = bgSurface,
+    bgCard = bgCard,
+    textPrimary = textPrimary,
+    textSecondary = textSecondary,
+    accent = accent,
+    accentFg = accentFg,
+)
+
+internal fun HolmThemePackModePalette.toFfi(): FfiThemePackModePalette = FfiThemePackModePalette(
+    bgSurface = bgSurface,
+    bgCard = bgCard,
+    textPrimary = textPrimary,
+    textSecondary = textSecondary,
+    accent = accent,
+    accentFg = accentFg,
+)
+
+internal fun FfiThemePackPalette.toKotlin(): HolmThemePackPalette = HolmThemePackPalette(
+    light = light.toKotlin(),
+    dark = dark.toKotlin(),
+)
+
+internal fun HolmThemePackPalette.toFfi(): FfiThemePackPalette = FfiThemePackPalette(
+    light = light.toFfi(),
+    dark = dark.toFfi(),
+)
+
+internal fun FfiCustomThemeDesign.toKotlin(): HolmCustomThemeDesign = HolmCustomThemeDesign(
+    customThemeName = customThemeName,
+    appearance = when (appearance) {
+        FfiThemeAppearance.SYSTEM -> ThemeAppearance.SYSTEM
+        FfiThemeAppearance.LIGHT -> ThemeAppearance.LIGHT
+        FfiThemeAppearance.DARK -> ThemeAppearance.DARK
+        null -> null
+    },
+    canvasBg = canvasBg,
+    cardBg = cardBg,
+    inkPrimary = inkPrimary,
+    inkSecondary = inkSecondary,
+    accent = accent,
+    accentFg = accentFg,
+    accentSecondary = accentSecondary,
+    borderColor = borderColor,
+    cardRadius = cardRadius?.toInt(),
+    borderWidth = borderWidth?.toInt(),
+    shadowStyle = shadowStyle,
+    surfacePattern = surfacePattern,
+)
+
+internal fun HolmCustomThemeDesign.toFfi(): FfiCustomThemeDesign = FfiCustomThemeDesign(
+    customThemeName = customThemeName,
+    appearance = when (appearance) {
+        ThemeAppearance.SYSTEM -> FfiThemeAppearance.SYSTEM
+        ThemeAppearance.LIGHT -> FfiThemeAppearance.LIGHT
+        ThemeAppearance.DARK -> FfiThemeAppearance.DARK
+        null -> null
+    },
+    canvasBg = canvasBg,
+    cardBg = cardBg,
+    inkPrimary = inkPrimary,
+    inkSecondary = inkSecondary,
+    accent = accent,
+    accentFg = accentFg,
+    accentSecondary = accentSecondary,
+    borderColor = borderColor,
+    cardRadius = cardRadius?.coerceIn(0, 24)?.toUByte(),
+    borderWidth = borderWidth?.coerceIn(0, 3)?.toUByte(),
+    shadowStyle = shadowStyle,
+    surfacePattern = surfacePattern,
 )
 
 internal fun FfiThemeSpec.toKotlin(): HolmThemeSpec = HolmThemeSpec(
@@ -181,6 +294,8 @@ internal fun FfiThemeSpec.toKotlin(): HolmThemeSpec = HolmThemeSpec(
         uniffi.holm_ffi.FfiThemeElevationModel.FROSTED -> app.holm.theme.ThemeElevationModel.FROSTED
         uniffi.holm_ffi.FfiThemeElevationModel.RECESSED -> app.holm.theme.ThemeElevationModel.RECESSED
     },
+    packPalette = packPalette?.toKotlin(),
+    customDesign = customDesign?.toKotlin(),
 )
 
 private fun HolmThemeSpec.toFfi(): FfiThemeSpec = FfiThemeSpec(
@@ -256,6 +371,8 @@ private fun HolmThemeSpec.toFfi(): FfiThemeSpec = FfiThemeSpec(
         app.holm.theme.ThemeElevationModel.FROSTED -> uniffi.holm_ffi.FfiThemeElevationModel.FROSTED
         app.holm.theme.ThemeElevationModel.RECESSED -> uniffi.holm_ffi.FfiThemeElevationModel.RECESSED
     },
+    packPalette = packPalette?.toFfi(),
+    customDesign = customDesign?.toFfi(),
 )
 
 /** Deterministic helper resolving the active theme during Shaper sandbox preview. */
@@ -280,21 +397,26 @@ data class HolmUiState(
     val islands: List<FfiIslandSummary> = emptyList(),
     val activeIslandId: String? = null,
     val snapshot: FfiIslandSnapshot? = null,
+    val backgroundSnapshot: FfiIslandSnapshot? = null,
     val viewStack: List<RouteEntry> = listOf(RouteEntry("home")),
     val viewState: Map<String, FfiHolmValue> = emptyMap(),
     val fieldErrors: Map<String, String> = emptyMap(),
+    val lastSubmittedFormNodeId: String? = null,
     val themeSpec: HolmThemeSpec = HolmThemeSpec(),
     val previewThemeSpec: HolmThemeSpec? = null,
     val revisions: List<FfiRevisionInfo> = emptyList(),
     val pendingImport: PendingImportFile? = null,
     val pendingBlueprintClone: PendingBlueprintClone? = null,
     val pendingCrossIslandGrant: PendingCrossIslandGrant? = null,
+    val pendingUserManualMemory: PendingUserManualMemory? = null,
     val undoTicket: UndoTicket? = null,
     val bannerMessage: String? = null,
     val errorMessage: String? = null,
     val pendingDeepLinkNotice: String? = null,
     val showShaperSheet: Boolean = false,
     val shaperInitialPrompt: String = "",
+    // Item 80: one-shot request to open Shaper directly on the full memory manager.
+    val shaperOpenMemoryManager: Boolean = false,
     val showThemeSheet: Boolean = false,
     val showModelSheet: Boolean = false,
     val showSyncSheet: Boolean = false,
@@ -303,6 +425,13 @@ data class HolmUiState(
     val showQrScanner: Boolean = false,
     // v0.5.0 Stage-2 integrations
     val showDataToIslandSheet: Boolean = false,
+    /// Pending data/folder source picked via SAF for the data->island sheet.
+    /// Cleared whenever the sheet closes so a reopened sheet starts empty.
+    val dataToIslandSource: DropDataSourcePayload? = null,
+    /// Monotonic delivery counter for [dataToIslandSource]. Bumped on every
+    /// SAF selection so equal payloads (same folder path re-picked after its
+    /// contents changed) still force the sheet to reset derived state.
+    val dataToIslandSourceRevision: Long = 0L,
     val showMarkdownSyncSheet: Boolean = false,
     val showEvolutionSheet: Boolean = false,
     val showThemePackSheet: Boolean = false,
@@ -315,20 +444,54 @@ data class HolmUiState(
     val evolutionErrorMessage: String? = null,
     val themePacks: List<FfiStoredThemePack> = emptyList(),
     val deleteTargetIsland: FfiIslandSummary? = null,
-    // v0.6.0 Today Space, Read-Only Routine Briefings & Local Cover Generator
+    // v0.6.0 / v1.0.0 Today Space, Routines & Decision Check-ins
     val showTodaySpace: Boolean = false,
     val todaySpaceState: TodaySpaceUiState = TodaySpaceUiState(),
     val showRoutineInboxSheet: Boolean = false,
     val routines: List<AgentRoutineItem> = emptyList(),
     val routineRuns: List<AgentRoutineRunItem> = emptyList(),
+    val decisionCheckinCards: List<DecisionCheckinCard> = emptyList(),
     val pendingTier2CoverRequest: Tier2ImageGenRequest? = null,
     val loading: Boolean = false,
+    // v1.0.0 Pillar B: vendor-discovered reasoning capability for the active model (0 hardcoded model tables).
+    val activeReasoningCapability: ModelReasoningCapability? = null,
+    val activeReasoningEffort: String? = null,
+    val reasoningFallbackNotice: String? = null,
 ) {
     val activeRoute: RouteEntry get() = viewStack.lastOrNull() ?: RouteEntry("home")
+    val isActiveRouteSheet: Boolean
+        get() = viewStack.size > 1 && activeRoute.presentation == FfiPresentationMode.SHEET
     val activeIsland: FfiIslandSummary? get() = islands.firstOrNull { it.islandId == activeIslandId }
     val effectiveTheme: HolmThemeSpec get() = previewThemeSpec ?: themeSpec
-    val unreadRoutineCount: Int get() = routineRuns.count { it.isUnread }
+    val unreadRoutineCount: Int
+        get() = routineRuns.count { it.isUnread } +
+            decisionCheckinCards.count { it.isUnread && it.runId == null }
 }
+
+/**
+ * Item 79 — cross-island Today Space isolation routing target.
+ *
+ * Entering Today Space (`showTodaySpace = true`) is a cross-island surface, so the
+ * next Agent request must run against the global session (`null` active island).
+ * Leaving it restores the island the user was on. Pure so the routing decision is
+ * table-testable without constructing the heavy [HolmViewModel].
+ */
+internal fun todaySpaceAttachTarget(showTodaySpace: Boolean, currentIslandId: String?): String? =
+    if (showTodaySpace) null else currentIslandId
+
+/**
+ * Item118 N1 — a failed `loadSnapshot` must not leave the previous island's
+ * snapshot/canvas mounted while the sidebar already highlights the target
+ * island (sidebar A / center B split-brain). Clearing [HolmUiState.snapshot]
+ * drops the stale canvas while [HolmUiState.errorMessage] keeps the bounded
+ * error banner; the active island id is retained so the user can retry.
+ * Pure reducer so the rule is table-tested without constructing the heavy
+ * [HolmViewModel].
+ */
+internal fun snapshotLoadFailureState(
+    current: HolmUiState,
+    errorMessage: String?,
+): HolmUiState = current.copy(snapshot = null, backgroundSnapshot = null, errorMessage = errorMessage)
 
 class HolmViewModel(
     val engine: HolmAndroidEngine,
@@ -343,18 +506,100 @@ class HolmViewModel(
     )
     val state: StateFlow<HolmUiState> = _state.asStateFlow()
 
+    // Item113 E-DELETE-01: declarative confirm gate for arena actions (delete this choice).
+    // Owns the staged binding/draft and exposes it for the generic confirmation dialog.
+    private val arenaConfirmGate = ArenaActionConfirmGate()
+    val pendingArenaAction: StateFlow<PendingArenaAction?> = arenaConfirmGate.pending
+
     private var snapshotSeq: ULong = 1uL
     private var appContext: Context? = null
     private var allowTodayRecommendations = true
+    private val webSearchClient = AgentWebSearchClient()
+    private var starterSeedChecked = false
+    private var pendingDecisionFollowupDays: Int = 0
+    private val dismissedCheckinKeys = mutableSetOf<String>()
+    private val formDraftStores = LinkedHashMap<String, FormDraftStore>()
+    private val fallbackFormDraftStore = FormDraftStore()
+
+    fun draftStoreFor(islandId: String?): FormDraftStore {
+        val key = islandId?.takeIf { it.isNotBlank() } ?: return fallbackFormDraftStore
+        return synchronized(formDraftStores) {
+            formDraftStores.getOrPut(key) { FormDraftStore() }
+        }
+    }
 
     fun attachAppContext(context: Context) {
-        appContext = context.applicationContext
+        val appCtx = context.applicationContext
+        appContext = appCtx
+        if (!starterSeedChecked) {
+            starterSeedChecked = true
+            seedMissingStarterIslandsOnce(appCtx)
+        }
+    }
+
+    fun installFlagshipSeedsIfEmpty(context: Context) {
+        seedMissingStarterIslandsOnce(context)
+    }
+
+    /**
+     * Once-only lossless 9-island starter migration (Design v2 §1.3):
+     * - Runs at most once per local install (`v1_starter_islands_seeded`).
+     * - Preserves existing user islands & records, skips previously deleted islands,
+     *   and never resurrects a starter island once removed.
+     */
+    fun seedMissingStarterIslandsOnce(context: Context) {
+        viewModelScope.launch {
+            val installedAny = withContext(Dispatchers.IO) {
+                runCatching {
+                    val seeds = SeedAssets.loadStarterSeeds(context)
+                    val installed = engine.seedMissingStarterIslandsOnce(seeds.map { it.second })
+                    engine.keyStore.markStarterIslandsSeeded()
+                    installed.isNotEmpty()
+                }.getOrDefault(false)
+            }
+            if (installedAny) {
+                refreshIslands()
+            }
+        }
     }
 
     private val agentTransport = AgentSseTransport(
         llmClient = llmClient,
-        compactMenuProvider = {
-            runCatching { engine.agentCompactToolsMenu(FfiAgentToolProfile.FULL) }.getOrDefault("")
+        compactMenuProvider = { entryMode ->
+            val base = runCatching {
+                engine.agentCompactToolsMenuForMode(FfiAgentToolProfile.FULL, entryMode)
+            }.getOrDefault("")
+            val cfg = engine.keyStore.getWebSearchConfig()
+            AgentWebSearchClient.appendCompactMenuIfEnabled(
+                baseMenu = base,
+                enabled = cfg.enabled && !cfg.preferNativeModelSearch,
+            )
+        },
+        preferNativeWebSearch = {
+            val cfg = engine.keyStore.getWebSearchConfig()
+            cfg.enabled && cfg.preferNativeModelSearch
+        },
+        onReasoningFallbackReset = { cfg ->
+            // HTTP 400/422 lossless retry already stripped reasoning for this turn; persist provider default.
+            runCatching { engine.keyStore.resetActiveReasoningEffortToDefault() }
+            val isZh = java.util.Locale.getDefault().language.startsWith("zh")
+            val notice = AgentHumanCopy.reasoningFallbackNotice(isZh)
+            val refreshedCfg = engine.keyStore.getLlmConfig()
+            val refreshedCap = ModelReasoningCapability.fromJson(
+                engine.keyStore.getCachedReasoningCapabilityJson(
+                    refreshedCfg.providerId,
+                    refreshedCfg.baseUrl,
+                    refreshedCfg.modelId,
+                ),
+            )
+            _state.update {
+                it.copy(
+                    activeReasoningCapability = refreshedCap,
+                    activeReasoningEffort = refreshedCfg.effectiveReasoningEffort,
+                    reasoningFallbackNotice = notice,
+                    bannerMessage = notice,
+                )
+            }
         },
     )
 
@@ -382,10 +627,86 @@ class HolmViewModel(
         onReminderReconcileNeeded = {
             appContext?.let { ctx -> reconcileReminders(ctx) }
         },
+        webSearchClient = webSearchClient,
+        webSearchConfigProvider = { engine.keyStore.getWebSearchConfig() },
     )
 
     init {
         refreshIslands()
+        refreshReasoningState(clearNotice = true)
+    }
+
+    private fun readActiveReasoningCapability(config: LlmConfig = engine.keyStore.getLlmConfig()): ModelReasoningCapability? {
+        val cached = engine.keyStore.getCachedReasoningCapabilityJson(
+            config.providerId,
+            config.baseUrl,
+            config.modelId,
+        )
+        return ModelReasoningCapability.fromJson(cached)
+    }
+
+    private fun refreshReasoningState(clearNotice: Boolean = false) {
+        val cfg = engine.keyStore.getLlmConfig()
+        val capability = readActiveReasoningCapability(cfg)
+        _state.update { st ->
+            st.copy(
+                activeReasoningCapability = capability,
+                activeReasoningEffort = cfg.effectiveReasoningEffort,
+                reasoningFallbackNotice = if (clearNotice) null else st.reasoningFallbackNotice,
+            )
+        }
+    }
+
+    /**
+     * Persists vendor-discovered per-model reasoning capabilities keyed by provider|baseUrl|modelId.
+     * Zero hardcoded model-name tables (Pillar B).
+     */
+    fun saveDiscoveredModelCapabilities(
+        providerId: String,
+        baseUrl: String,
+        models: List<DiscoveredModelOption>,
+    ) {
+        models.forEach { option ->
+            val cap = option.reasoningCapability
+            engine.keyStore.saveCachedReasoningCapabilityJson(
+                providerId = providerId,
+                baseUrl = baseUrl,
+                modelId = option.modelId,
+                capabilityJson = cap?.toJson(),
+            )
+            // Force stale-selection reconciliation after catalog refresh (Design v2 §3.4.1):
+            // any stored effort that no longer matches the vendor metadata resets to nil.
+            val stored = engine.keyStore.getReasoningEffortForModel(providerId, baseUrl, option.modelId)
+            if (stored != null && (cap == null || !cap.isSelectionValid(stored))) {
+                engine.keyStore.setReasoningEffortForModel(
+                    providerId = providerId,
+                    baseUrl = baseUrl,
+                    modelId = option.modelId,
+                    effort = null,
+                    style = null,
+                )
+            }
+        }
+        refreshReasoningState(clearNotice = false)
+    }
+
+    /**
+     * Stores the user's explicit reasoning selection for the active model only.
+     * Switching models resolves a separate per-model key and never leaks the old level.
+     */
+    fun selectActiveReasoningEffort(effort: String?) {
+        val cfg = engine.keyStore.getLlmConfig()
+        val capability = readActiveReasoningCapability(cfg)
+        val clean = effort?.trim()?.takeIf { it.isNotEmpty() }
+        if (clean != null && (capability == null || !capability.isSelectionValid(clean))) return
+        engine.keyStore.setReasoningEffortForModel(
+            providerId = cfg.providerId,
+            baseUrl = cfg.baseUrl,
+            modelId = cfg.modelId,
+            effort = clean,
+            style = if (clean == null) null else (capability?.parameterStyle?.wireName ?: cfg.reasoningStyle),
+        )
+        refreshReasoningState(clearNotice = true)
     }
 
     /**
@@ -415,11 +736,38 @@ class HolmViewModel(
                         )
                     }
                 }
-                val promptContext = withContext(Dispatchers.IO) {
+                val basePromptContext = withContext(Dispatchers.IO) {
                     runCatching {
                         bridge.buildPromptContext(islandId, entity, mode, userText, currentJson, nowMs, tz)
                     }.getOrDefault("")
                 }
+                val wsCfg = engine.keyStore.getWebSearchConfig()
+                val isZh = java.util.Locale.getDefault().language.startsWith("zh")
+                val webRefBlock = if (wsCfg.enabled && AgentWebSearchClient.shouldEnrichSmartForm(userText)) {
+                    withContext(Dispatchers.IO) {
+                        val query = AgentWebSearchClient.buildSmartFormEnrichmentQuery(islandId, userText, isZh)
+                        val searchRes = webSearchClient.search(
+                            rawQuery = query,
+                            maxResults = 3,
+                            config = wsCfg,
+                            isChinese = isZh,
+                        )
+                        if (searchRes.ok && searchRes.snippets.isNotEmpty()) {
+                            buildString {
+                                append("\n\nPublic web reference (cite domain in notes if used):\n")
+                                searchRes.snippets.take(3).forEach { r ->
+                                    append("- ").append(r.title).append(" (").append(r.domain).append("): ")
+                                        .append(r.snippet).append('\n')
+                                }
+                            }
+                        } else {
+                            ""
+                        }
+                    }
+                } else {
+                    ""
+                }
+                val promptContext = basePromptContext + webRefBlock
                 val sys = "You fill a structured form. Return ONLY a JSON object with keys {\"fields\":{...},\"estimated\":[...],\"notes\":{...},\"quick_adjustments\":[{\"field\":\"...\",\"label\":\"...\",\"value\":...}]}. Never overwrite non-empty current_values."
                 val messages = listOf(
                     AgentConversationMessage(
@@ -489,7 +837,10 @@ class HolmViewModel(
     }
 
     fun focusBlockForAgent(nodeId: String, recordId: String?, label: String) {
-        agentSession.setCanvasFocus(AgentCanvasFocus(nodeId = nodeId, recordId = recordId, label = label))
+        val mode = if (!recordId.isNullOrBlank()) SessionEntryMode.RECORD_FOCUS else SessionEntryMode.SHAPE_NODE
+        agentSession.setCanvasFocus(
+            AgentCanvasFocus(nodeId = nodeId, recordId = recordId, label = label, entryMode = mode),
+        )
     }
 
     fun startNewAgentConversation() {
@@ -502,10 +853,14 @@ class HolmViewModel(
                 val islands = runCatching { engine.listIslands() }.getOrElse { emptyList() }
                 val resolvedId = selectIslandId
                     ?: _state.value.activeIslandId?.takeIf { id -> islands.any { it.islandId == id } }
+                    ?: engine.keyStore.getLastActiveIslandId()?.takeIf { id -> islands.any { it.islandId == id } }
                     ?: islands.firstOrNull()?.islandId
+                if (resolvedId != null) {
+                    engine.keyStore.setLastActiveIslandId(resolvedId)
+                }
                 val resolvedTheme = resolvedId?.let { id ->
                     runCatching { engine.getIslandTheme(id).toKotlin() }.getOrNull()
-                        ?.also { engine.keyStore.saveIslandThemeJson(id, it.toJson()) }
+                        ?.also { coreSpec -> engine.keyStore.saveIslandThemeJson(id, coreSpec.toJson()) }
                         ?: HolmThemeSpec.fromJson(engine.keyStore.getIslandThemeJson(id))
                 } ?: HolmThemeSpec.fromJson(engine.keyStore.getGlobalThemeJson())
                 Triple(islands, resolvedId, resolvedTheme)
@@ -536,8 +891,14 @@ class HolmViewModel(
             _state.update { it.copy(loading = true) }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val seeds = SeedAssets.loadAllSeeds(context)
-                    engine.restoreSeeds(seeds)
+                    val existingIds = engine.listIslands().map { it.islandId }.toSet()
+                    val seeds = SeedAssets.loadStarterSeeds(context)
+                    StarterIslandMigrator.restoreStarterIslands(
+                        existingIslandIds = existingIds,
+                        starterSeeds = seeds,
+                        installSeed = { json -> engine.installSeedIfEmpty(json) },
+                        markSeeded = { engine.keyStore.markStarterIslandsSeeded() },
+                    )
                 }
             }
             result.onSuccess {
@@ -579,6 +940,66 @@ class HolmViewModel(
         }
     }
 
+    /**
+     * Atomically persists a full-set record order for a `sortable` entity list, displays
+     * the engine toast / banner, and reloads the active view snapshot (Item 99 A10.1 / A12).
+     */
+    fun reorderRecords(
+        islandId: String,
+        entity: String,
+        sortField: String,
+        orderedRecordIds: List<String>,
+        nowMs: Long = System.currentTimeMillis(),
+        onFailureRollback: (() -> Unit)? = null,
+    ) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    engine.reorderRecords(
+                        islandId = islandId,
+                        entity = entity,
+                        sortField = sortField,
+                        orderedRecordIds = orderedRecordIds,
+                        nowMs = nowMs,
+                    )
+                }
+            }
+            res.onFailure { err ->
+                onFailureRollback?.invoke()
+                _state.update { it.copy(errorMessage = err.message) }
+            }.onSuccess { outcome ->
+                if (!outcome.succeeded) {
+                    onFailureRollback?.invoke()
+                    val firstErr = outcome.fieldErrors.values.firstOrNull()
+                        ?: outcome.toasts.firstOrNull()?.message
+                    _state.update { it.copy(errorMessage = firstErr) }
+                    return@onSuccess
+                }
+                val isZh = java.util.Locale.getDefault().language.startsWith("zh")
+                val toastMsg = outcome.toasts.firstOrNull()?.message
+                    ?: if (outcome.mutated) {
+                        if (isZh) "已更新排序" else "Order updated"
+                    } else {
+                        null
+                    }
+                if (toastMsg != null) {
+                    _state.update { it.copy(bannerMessage = toastMsg) }
+                }
+                if (outcome.mutated) {
+                    val refreshed = withContext(Dispatchers.IO) {
+                        runCatching { engine.listIslands() }.getOrNull()
+                    }
+                    if (refreshed != null) {
+                        _state.update { it.copy(islands = refreshed) }
+                    }
+                    if (_state.value.activeIslandId == islandId) {
+                        loadSnapshot(islandId, _state.value.activeRoute, resetStack = false)
+                    }
+                }
+            }
+        }
+    }
+
     fun buildWidgetSnapshot(): WidgetSnapshot {
         val ordered = _state.value.islands
         val pinned = ordered.firstOrNull { it.islandId == _state.value.activeIslandId } ?: ordered.firstOrNull()
@@ -607,6 +1028,7 @@ class HolmViewModel(
     }
 
     fun selectIsland(islandId: String, viewId: String = "home") {
+        engine.keyStore.setLastActiveIslandId(islandId)
         val localTheme = HolmThemeSpec.fromJson(
             engine.keyStore.getIslandThemeJson(islandId) ?: engine.keyStore.getGlobalThemeJson(),
         )
@@ -614,8 +1036,10 @@ class HolmViewModel(
             it.copy(
                 showTodaySpace = false,
                 activeIslandId = islandId,
+                backgroundSnapshot = null,
                 viewState = emptyMap(),
                 fieldErrors = emptyMap(),
+                lastSubmittedFormNodeId = null,
                 themeSpec = localTheme,
                 previewThemeSpec = null,
             )
@@ -638,7 +1062,16 @@ class HolmViewModel(
         val islandId = _state.value.activeIslandId ?: return false
         if (stack.size <= 1) return false
         val newStack = stack.dropLast(1)
-        _state.update { it.copy(viewStack = newStack, fieldErrors = emptyMap()) }
+        val nextIsSheet = newStack.size > 1 && newStack.last().presentation == FfiPresentationMode.SHEET
+        _state.update { st ->
+            st.copy(
+                viewStack = newStack,
+                fieldErrors = emptyMap(),
+                lastSubmittedFormNodeId = null,
+                snapshot = if (!nextIsSheet && st.backgroundSnapshot != null) st.backgroundSnapshot else st.snapshot,
+                backgroundSnapshot = if (nextIsSheet) st.backgroundSnapshot else null,
+            )
+        }
         loadSnapshot(islandId, newStack.last(), resetStack = false)
         return true
     }
@@ -659,14 +1092,26 @@ class HolmViewModel(
             }
             res.onSuccess { snap ->
                 _state.update { st ->
+                    val effectiveStack = if (resetStack) listOf(route) else st.viewStack
+                    val isSheet = effectiveStack.size > 1 && effectiveStack.last().presentation == FfiPresentationMode.SHEET
                     st.copy(
                         snapshot = snap,
-                        viewStack = if (resetStack) listOf(route) else st.viewStack,
+                        backgroundSnapshot = if (isSheet) st.backgroundSnapshot else null,
+                        viewStack = effectiveStack,
                         viewState = snap.resolvedState,
                     )
                 }
             }.onFailure { err ->
-                _state.update { it.copy(errorMessage = err.message) }
+                _state.update { st ->
+                    // Item118 N1: only clear the canvas when this load is still
+                    // the active island; a superseded stale failure must not
+                    // wipe the snapshot of the island the user switched to.
+                    if (st.activeIslandId == islandId) {
+                        snapshotLoadFailureState(st, err.message)
+                    } else {
+                        st
+                    }
+                }
             }
         }
     }
@@ -678,15 +1123,70 @@ class HolmViewModel(
         loadSnapshot(islandId, _state.value.activeRoute, resetStack = false)
     }
 
+    fun stageDecisionFollowupDays(days: Int) {
+        pendingDecisionFollowupDays = days.coerceAtLeast(0)
+    }
+
+    /**
+     * Entry point for every declarative arena action emitted by [app.holm.primitives.ArenaRenderer].
+     *
+     * Item113 E-DELETE-01: an action carrying a `confirm` spec (e.g. `delete_decision`)
+     * must stage a confirmation dialog instead of executing immediately. The exact
+     * binding — including resolved `record_id` params — is retained and replayed on confirm,
+     * so the delete chain runs with the correct target. Actions without a spec run at once,
+     * preserving all existing behavior.
+     */
+    fun requestArenaAction(
+        binding: FfiActionBinding,
+        formDraft: Map<String, FfiHolmValue>,
+        savedToastFallback: String,
+        formSubmitMeta: FormSubmitMeta? = null,
+    ) {
+        if (arenaConfirmGate.request(binding, formDraft, savedToastFallback)) return
+        executeAction(binding, formDraft, savedToastFallback, formSubmitMeta)
+    }
+
+    /** User tapped the dialog's confirm button: execute the staged action exactly once. */
+    fun confirmPendingArenaAction() {
+        val pending = arenaConfirmGate.confirm() ?: return
+        executeAction(pending.binding, pending.formDraft, pending.savedToastFallback)
+    }
+
+    /** User canceled or dismissed the dialog: drop the staged action, record stays intact. */
+    fun cancelPendingArenaAction() {
+        arenaConfirmGate.cancel()
+    }
+
     fun executeAction(
         binding: FfiActionBinding,
         formDraft: Map<String, FfiHolmValue>,
         savedToastFallback: String,
+        formSubmitMeta: FormSubmitMeta? = null,
     ) {
         val islandId = _state.value.activeIslandId ?: return
         val route = _state.value.activeRoute
         val seq = ++snapshotSeq
         viewModelScope.launch {
+            val nowMs = System.currentTimeMillis()
+            var savedAttachmentId: String? = null
+            val preparedDraft = LinkedHashMap(
+                if (formSubmitMeta != null) {
+                    HolmFormHelpers.stripSystemFields(formDraft, formSubmitMeta.systemFields)
+                } else {
+                    formDraft
+                },
+            )
+            val pendingImg = formSubmitMeta?.pendingAttachment
+            if (pendingImg != null) {
+                savedAttachmentId = withContext(Dispatchers.IO) {
+                    engine.savePendingAttachment(pendingImg, nowMs)
+                }
+                val mField = formSubmitMeta.mediaField
+                if (savedAttachmentId != null && mField != null && !HolmFormHelpers.isNonEmptyValue(preparedDraft[mField])) {
+                    preparedDraft[mField] = FfiHolmValue.Text(savedAttachmentId)
+                }
+            }
+
             val res = withContext(Dispatchers.IO) {
                 runCatching {
                     engine.executeAction(
@@ -694,22 +1194,53 @@ class HolmViewModel(
                         actionId = binding.action,
                         activeViewId = route.viewId,
                         args = binding.params,
-                        formDraft = formDraft,
+                        formDraft = preparedDraft,
                         viewState = _state.value.viewState,
                         routeParams = route.params,
                         snapshotSeq = seq,
+                        nowMs = nowMs,
                     )
                 }
             }
             res.onFailure { err ->
+                formSubmitMeta?.onCompleted?.invoke(false)
                 _state.update { it.copy(errorMessage = err.message) }
             }.onSuccess { outcome ->
-                var newStack = _state.value.viewStack
+                val actionSucceeded = outcome.succeeded && outcome.fieldErrors.isEmpty()
+                if (actionSucceeded && formSubmitMeta != null) {
+                    if (savedAttachmentId != null) {
+                        val targetRecordId = outcome.insertedRecords
+                            .firstOrNull { it.entityId == formSubmitMeta.entity }?.recordId
+                            ?: outcome.insertedRecords.firstOrNull()?.recordId
+                            ?: formSubmitMeta.recordId
+                            ?: (binding.params["record_id"] as? FfiHolmValue.Text)?.value
+                            ?: (route.params["record_id"] as? FfiHolmValue.Text)?.value
+                        if (!targetRecordId.isNullOrBlank()) {
+                            withContext(Dispatchers.IO) {
+                                runCatching {
+                                    engine.bindMediaAttachment(
+                                        islandId = islandId,
+                                        entity = formSubmitMeta.entity,
+                                        recordId = targetRecordId,
+                                        fieldName = formSubmitMeta.bindFieldName,
+                                        attachmentId = savedAttachmentId,
+                                        nowMs = nowMs,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    draftStoreFor(islandId).clearDraft(formSubmitMeta.formKey)
+                }
+                formSubmitMeta?.onCompleted?.invoke(actionSucceeded)
+
+                val prevStack = _state.value.viewStack
+                var newStack = prevStack
                 var reloadNeeded = false
                 for (nav in outcome.navigation) {
                     when (nav) {
                         is FfiNavigationInstruction.Navigate -> {
-                            newStack = newStack + RouteEntry(nav.viewId, nav.params)
+                            newStack = newStack + RouteEntry(nav.viewId, nav.params, nav.presentation)
                             reloadNeeded = true
                         }
                         FfiNavigationInstruction.Dismiss -> {
@@ -718,9 +1249,15 @@ class HolmViewModel(
                         }
                     }
                 }
+                val wasSheet = prevStack.size > 1 && prevStack.last().presentation == FfiPresentationMode.SHEET
+                val nowSheet = newStack.size > 1 && newStack.last().presentation == FfiPresentationMode.SHEET
 
-                val toastMsg = outcome.toasts.firstOrNull()?.message
-                    ?: if (outcome.mutated && outcome.insertedRecords.isNotEmpty()) savedToastFallback else null
+                val toastMsg = ArenaActionToastPolicy.resolve(
+                    runtimeToast = outcome.toasts.firstOrNull()?.message,
+                    mutated = outcome.mutated,
+                    insertedRecordCount = outcome.insertedRecords.size,
+                    savedToastFallback = savedToastFallback,
+                )
                 val undo = if (outcome.insertedRecords.isNotEmpty()) {
                     UndoTicket(
                         islandId = islandId,
@@ -730,15 +1267,31 @@ class HolmViewModel(
                 } else null
 
                 _state.update { st ->
+                    val nextBg = when {
+                        nowSheet && !wasSheet -> st.backgroundSnapshot ?: st.snapshot
+                        !nowSheet -> null
+                        else -> st.backgroundSnapshot
+                    }
+                    val nextSnap = when {
+                        !reloadNeeded && outcome.resolvedArena != null && st.snapshot != null ->
+                            st.snapshot.copy(arena = outcome.resolvedArena!!)
+                        wasSheet && !nowSheet && st.backgroundSnapshot != null ->
+                            st.backgroundSnapshot
+                        else -> st.snapshot
+                    }
                     st.copy(
                         viewState = outcome.newState,
                         fieldErrors = outcome.fieldErrors,
+                        lastSubmittedFormNodeId = if (outcome.fieldErrors.isNotEmpty()) {
+                            formSubmitMeta?.formKey?.formNodeId
+                        } else {
+                            null
+                        },
                         viewStack = newStack,
+                        backgroundSnapshot = nextBg,
                         undoTicket = undo ?: st.undoTicket,
                         bannerMessage = if (undo == null && toastMsg != null) toastMsg else st.bannerMessage,
-                        snapshot = if (!reloadNeeded && outcome.resolvedArena != null && st.snapshot != null) {
-                            st.snapshot.copy(arena = outcome.resolvedArena!!)
-                        } else st.snapshot,
+                        snapshot = nextSnap,
                     )
                 }
 
@@ -752,6 +1305,49 @@ class HolmViewModel(
                     if (reloadNeeded) {
                         loadSnapshot(islandId, newStack.last(), resetStack = false)
                     }
+                }
+                if (islandId == "user_manual" && binding.action == "confirm_candidate") {
+                    val recordId = (binding.params["record_id"] as? FfiHolmValue.Text)?.value
+                    if (!recordId.isNullOrBlank()) {
+                        stageUserManualMemoryConfirmation(recordId)
+                    }
+                }
+
+                // Decision Journal × Routines "Ask me in 2 weeks" follow-up scheduling (Design v2 §2.2).
+                val stagedHorizon = pendingDecisionFollowupDays
+                if (islandId == DecisionFollowupLogic.ISLAND_ID && outcome.mutated && stagedHorizon > 0) {
+                    pendingDecisionFollowupDays = 0
+                    val recId = outcome.insertedRecords.firstOrNull()?.recordId
+                        ?: (binding.params["record_id"] as? FfiHolmValue.Text)?.value
+                        ?: (route.params["record_id"] as? FfiHolmValue.Text)?.value
+                        ?: "dec_${System.currentTimeMillis()}"
+                    val titleVal = listOf("title", "decision", "name", "topic")
+                        .firstNotNullOfOrNull { k -> (formDraft[k] as? FfiHolmValue.Text)?.value?.takeIf { it.isNotBlank() } }
+                        ?: if (java.util.Locale.getDefault().language.startsWith("zh")) "这条选择" else "This decision"
+                    val thesisVal = listOf("initial_thesis", "reasoning", "thesis", "rationale", "expected_outcome", "expectation", "notes")
+                        .firstNotNullOfOrNull { k -> (formDraft[k] as? FfiHolmValue.Text)?.value?.takeIf { it.isNotBlank() } }
+                        ?: titleVal
+                    val isZh = java.util.Locale.getDefault().language.startsWith("zh")
+                    val routineInput = DecisionFollowupLogic.buildRoutineInput(
+                        recordId = recId,
+                        decisionTitle = titleVal,
+                        originalThesis = thesisVal,
+                        decidedAtMs = System.currentTimeMillis(),
+                        horizonDays = stagedHorizon,
+                        isChinese = isZh,
+                    )
+                    withContext(Dispatchers.IO) {
+                        runCatching { engine.upsertAgentRoutine(routineInput) }
+                        appContext?.let { ctx -> runCatching { ReminderScheduler.reconcileFromEngine(ctx, engine) } }
+                    }
+                    refreshRoutinesAndInbox()
+                    _state.update {
+                        it.copy(
+                            bannerMessage = DecisionFollowupLogic.scheduledToastMessage(stagedHorizon, isZh),
+                        )
+                    }
+                } else if (islandId == DecisionFollowupLogic.ISLAND_ID && outcome.mutated) {
+                    pendingDecisionFollowupDays = 0
                 }
 
                 // Archipelago cross-island grant prompt & read-only deep-link navigation.
@@ -822,6 +1418,7 @@ class HolmViewModel(
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) {
                 runCatching {
+                    engine.keyStore.recordDeletedStarterIsland(target.islandId)
                     engine.deleteIsland(target.islandId)
                     // Immediately cancel island-scoped notifications and reconcile against Rust
                     // so deleted-island `holm.rem.routine.*` entries disappear while global ones stay.
@@ -861,12 +1458,20 @@ class HolmViewModel(
         viewModelScope.launch {
             if (activeId != null) {
                 val res = withContext(Dispatchers.IO) {
-                    runCatching { engine.setIslandTheme(activeId, spec.toFfi()) }
+                    runCatching {
+                        engine.setIslandTheme(activeId, spec.toFfi())
+                        runCatching { engine.getIslandTheme(activeId).toKotlin() }.getOrDefault(spec)
+                    }
                 }
-                res.onFailure { err ->
+                res.onSuccess { normalized ->
+                    engine.keyStore.saveIslandThemeJson(activeId, normalized.toJson())
+                    _state.update { st ->
+                        if (st.activeIslandId == activeId) st.copy(themeSpec = normalized) else st
+                    }
+                }.onFailure { err ->
                     _state.update { it.copy(errorMessage = err.message) }
+                    engine.keyStore.saveIslandThemeJson(activeId, json)
                 }
-                engine.keyStore.saveIslandThemeJson(activeId, json)
             } else {
                 engine.keyStore.saveGlobalThemeJson(json)
             }
@@ -901,14 +1506,87 @@ class HolmViewModel(
         _state.update { it.copy(pendingCrossIslandGrant = null) }
     }
 
+    private fun stageUserManualMemoryConfirmation(recordId: String) {
+        viewModelScope.launch {
+            val summary = withContext(Dispatchers.IO) {
+                runCatching {
+                    val snap = engine.loadIslandSnapshot(
+                        islandId = "user_manual",
+                        viewId = "home",
+                        viewState = mapOf("inbox_filter" to FfiHolmValue.Text("all")),
+                        routeParams = emptyMap(),
+                        snapshotSeq = ++snapshotSeq,
+                    )
+                    snap.arena.nodes.firstNotNullOfOrNull { node ->
+                        val kind = node.kind
+                        if (kind is uniffi.holm_ffi.FfiFlatNodeKind.RecordRow) {
+                            val rowRecordId = (kind.onTap?.params?.get("record_id") as? FfiHolmValue.Text)?.value
+                            if (rowRecordId == recordId && kind.title.isNotBlank()) kind.title.trim() else null
+                        } else null
+                    }
+                }.getOrNull()
+            } ?: return@launch
+            _state.update {
+                it.copy(
+                    pendingUserManualMemory = PendingUserManualMemory(
+                        recordId = recordId,
+                        summary = summary,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun confirmPendingUserManualMemory(savedMessage: String) {
+        val pending = _state.value.pendingUserManualMemory ?: return
+        _state.update { it.copy(pendingUserManualMemory = null) }
+        val sanitized = pending.recordId
+            .lowercase()
+            .filter { (it in 'a'..'z') || (it in '0'..'9') || it == '_' || it == '-' }
+        val keySlug = (if (sanitized.isBlank()) "user_manual_pref" else "user_manual_$sanitized").take(64)
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    engine.upsertShaperMemory(
+                        memoryId = null,
+                        category = uniffi.holm_ffi.FfiMemoryCategory.FAVORITE_INSTRUCTION,
+                        keySlug = keySlug,
+                        content = pending.summary,
+                        enabled = true,
+                    )
+                }
+            }
+            res.onSuccess {
+                _state.update { it.copy(bannerMessage = savedMessage) }
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun dismissPendingUserManualMemory() {
+        _state.update { it.copy(pendingUserManualMemory = null) }
+    }
+
     // --- Shaper ---
     fun openShaper(initialPrompt: String = "") {
-        _state.update { it.copy(showShaperSheet = true, shaperInitialPrompt = initialPrompt) }
+        _state.update {
+            it.copy(showShaperSheet = true, shaperInitialPrompt = initialPrompt, shaperOpenMemoryManager = false)
+        }
+    }
+
+    /** Item 80: open the Shaper sheet and land on the full habits/memory manager. */
+    fun openShaperMemoryManager() {
+        _state.update {
+            it.copy(showShaperSheet = true, shaperInitialPrompt = "", shaperOpenMemoryManager = true)
+        }
     }
 
     fun closeShaper() {
         agentSession.consumeShaperHandoff()
-        _state.update { it.copy(showShaperSheet = false, shaperInitialPrompt = "") }
+        _state.update {
+            it.copy(showShaperSheet = false, shaperInitialPrompt = "", shaperOpenMemoryManager = false)
+        }
     }
 
     fun commitShaperPreview() {
@@ -948,15 +1626,55 @@ class HolmViewModel(
                 runCatching { engine.discardAgentSandboxPreview(previewId) }
             }
             agentSession.clearSandboxPreview()
+            // Item115 (B-ABANDON-RESIDUE-01): abandoning a preview must also
+            // clear the stale conversation surface (bubbles, failure steps,
+            // banners/cards) and drop the composer draft + pending attachment.
+            // Sent history stays in SQLite and reloads on island attach.
+            agentSession.resetConversationSurface()
+            agentSession.resetComposerDraft()
             _state.update { it.copy(showShaperSheet = false, shaperInitialPrompt = "") }
         }
     }
 
-    // --- Model Hub ---
+    // --- Model Hub & Web Search ---
     fun setShowModelSheet(show: Boolean) = _state.update { it.copy(showModelSheet = show) }
 
     fun saveLlmConfig(config: LlmConfig) {
         engine.keyStore.saveLlmConfig(config)
+        refreshReasoningState(clearNotice = true)
+    }
+
+    /** Opens the target island and focuses a written record when available ("查看" write-action card). */
+    fun navigateToRecord(islandId: String, recordId: String?) {
+        if (_state.value.islands.none { it.islandId == islandId }) {
+            _state.update { it.copy(bannerMessage = "Target island '$islandId' not found") }
+            return
+        }
+        selectIsland(islandId)
+        if (!recordId.isNullOrBlank()) {
+            agentSession.setCanvasFocus(
+                AgentCanvasFocus(
+                    nodeId = "",
+                    recordId = recordId,
+                    label = "",
+                    entryMode = SessionEntryMode.RECORD_FOCUS,
+                ),
+            )
+        }
+    }
+
+    /** One-tap pin-back from a Today Space cross-island Q&A card. */
+    fun pinIslandToTodaySpace(islandId: String) {
+        val alreadyPinned = _state.value.todaySpaceState.explicitPins.any { it.islandId == islandId }
+        if (!alreadyPinned) {
+            toggleTodaySpacePin(islandId, currentlyPinned = false)
+        }
+    }
+
+    fun getWebSearchConfig(): WebSearchConfig = engine.keyStore.getWebSearchConfig()
+
+    fun saveWebSearchConfig(config: WebSearchConfig) {
+        engine.keyStore.saveWebSearchConfig(config)
     }
 
     // --- Sync ---
@@ -1128,10 +1846,54 @@ class HolmViewModel(
 
     // --- v0.5.0 Stage-2 Sheet & Action Helpers ---
 
-    fun setShowDataToIslandSheet(show: Boolean) = _state.update { it.copy(showDataToIslandSheet = show) }
+    fun setShowDataToIslandSheet(show: Boolean) = _state.update {
+        it.copy(
+            showDataToIslandSheet = show,
+            dataToIslandSource = if (show) it.dataToIslandSource else null,
+            dataToIslandSourceRevision = if (show) it.dataToIslandSourceRevision else 0L,
+        )
+    }
+
+    /// Deliver a SAF-picked data file or staged notes folder to the open sheet.
+    fun setDataToIslandSource(source: DropDataSourcePayload) =
+        _state.update {
+            it.copy(
+                dataToIslandSource = source,
+                dataToIslandSourceRevision = it.dataToIslandSourceRevision + 1L,
+            )
+        }
     fun setShowMarkdownSyncSheet(show: Boolean) = _state.update { it.copy(showMarkdownSyncSheet = show) }
-    fun toggleLayoutEditing() = _state.update { it.copy(isEditingLayout = !it.isEditingLayout, layoutErrorMessage = null) }
+    fun toggleLayoutEditing() = _state.update { state ->
+        applyLayoutEditTransition(state, layoutEditStateOf(state).toggled())
+    }
+
+    /**
+     * Item 98 — explicit Cancel exit. Leaves layout edit mode and clears the
+     * layout error banner only; the undo ticket fields are preserved so the
+     * 5-second Snackbar undo keeps working. No FFI call.
+     */
+    fun exitLayoutEditing() = _state.update { state ->
+        applyLayoutEditTransition(state, layoutEditStateOf(state).exited())
+    }
+
+    private fun layoutEditStateOf(state: HolmUiState): DirectLayoutEditState = DirectLayoutEditState(
+        isEditing = state.isEditingLayout,
+        errorMessage = state.layoutErrorMessage,
+        undoPrevRevId = state.layoutUndoPrevRevId,
+        undoIslandId = state.layoutUndoIslandId,
+        undoMessage = state.layoutUndoMessage,
+    )
+
+    private fun applyLayoutEditTransition(
+        state: HolmUiState,
+        next: DirectLayoutEditState,
+    ): HolmUiState = state.copy(
+        isEditingLayout = next.isEditing,
+        layoutErrorMessage = next.errorMessage,
+    )
     fun clearLayoutError() = _state.update { it.copy(layoutErrorMessage = null) }
+    /** Surfaces a synchronous client-side guard (e.g. last-block delete) in the layout error banner. */
+    fun showLayoutError(message: String) = _state.update { it.copy(layoutErrorMessage = message) }
     fun dismissLayoutUndo() = _state.update { it.copy(layoutUndoPrevRevId = null, layoutUndoIslandId = null, layoutUndoMessage = null) }
 
     fun applyLayoutTweakAction(action: DirectLayoutTweakAction, isChinese: Boolean) {
@@ -1147,6 +1909,8 @@ class HolmViewModel(
                     LayoutPageMode.SPLIT -> FfiDesktopLayoutMode.SPLIT
                 },
             )
+            // Item111 F-LAYOUT-01: return to Default (clears marker + mode).
+            is DirectLayoutTweakAction.ResetPageLayout -> FfiLayoutTweakKind.ResetPageLayout
             is DirectLayoutTweakAction.SetNodeColumn -> FfiLayoutTweakKind.SetNodeColumn(
                 action.nodeId,
                 when (action.column) {
@@ -1320,7 +2084,12 @@ class HolmViewModel(
     }
 
     fun setShowTodaySpace(show: Boolean) {
+        val previousIslandId = _state.value.activeIslandId
         _state.update { it.copy(showTodaySpace = show) }
+        // Item 79: isolate Today Space questions in the global session on entry and
+        // restore the current island session on exit. Selecting an island from Today
+        // Space additionally goes through selectIsland(), which attaches that island.
+        agentSession.attachIsland(todaySpaceAttachTarget(show, previousIslandId))
         if (show) {
             refreshTodaySpace(_state.value.islands)
             refreshRoutinesAndInbox()
@@ -1338,23 +2107,31 @@ class HolmViewModel(
                         storedPins = storedPins,
                         allowRecommendations = allowTodayRecommendations,
                     )
+                    val isEnglish = !java.util.Locale.getDefault().language.startsWith("zh")
                     val byId = islandList.associateBy { it.islandId }
                     val tiles = visiblePins.mapNotNull { pin ->
-                        val summary = byId[pin.islandId] ?: return@mapNotNull null
+                        val rawSummary = byId[pin.islandId] ?: return@mapNotNull null
+                        val summary = SeedLocalizationOverlay.localizedSummary(rawSummary, isEnglish = isEnglish)
                         val themeSpec = runCatching { engine.getIslandTheme(summary.islandId).toKotlin() }
                             .getOrNull() ?: HolmThemeSpec()
-                        val metricCard = runCatching {
-                            engine.loadIslandSnapshot(islandId = summary.islandId, viewId = "home")
-                                .arena.nodes
-                                .firstNotNullOfOrNull { node -> node.kind as? uniffi.holm_ffi.FfiFlatNodeKind.MetricCard }
+                        val localizedArena = runCatching {
+                            val snap = engine.loadIslandSnapshot(islandId = summary.islandId, viewId = "home")
+                            SeedLocalizationOverlay.localizedArena(snap.arena, summary.islandId, isEnglish = isEnglish)
                         }.getOrNull()
+                        val metricCard = localizedArena?.nodes
+                            ?.firstNotNullOfOrNull { node -> node.kind as? uniffi.holm_ffi.FfiFlatNodeKind.MetricCard }
+                        val latestExcerpt = TodaySpaceLayoutHelper.extractLatestExcerpt(localizedArena)
                         TodayIslandTileData(
                             summary = summary,
                             pin = pin,
                             themeStyle = themeSpec.style,
+                            themeSpec = themeSpec,
                             accentHex = themeSpec.accent ?: summary.accent,
                             metricLabel = metricCard?.label,
                             metricValue = metricCard?.value,
+                            latestExcerptTitle = latestExcerpt?.first,
+                            latestExcerptSubtitle = latestExcerpt?.second,
+                            lastUpdatedShortDate = TodaySpaceLayoutHelper.formatShortDate(summary.updatedAt),
                             progressRatio = null,
                             isRecommended = usingRecs,
                         )
@@ -1446,6 +2223,12 @@ class HolmViewModel(
     fun refreshRoutinesAndInbox() {
         viewModelScope.launch {
             val (routines, runs) = withContext(Dispatchers.IO) {
+                val nowMs = System.currentTimeMillis()
+                val tzOffsetSecs = java.util.TimeZone.getDefault().getOffset(nowMs) / 1000
+                val locale = if (java.util.Locale.getDefault().language.startsWith("zh")) "zh-Hans" else "en"
+                runCatching {
+                    engine.evaluateDueRoutines(nowMs, tzOffsetSecs, locale)
+                }
                 val r = runCatching {
                     engine.listAgentRoutines(islandId = null, enabledOnly = false)
                         .map { AgentRoutineItem.fromFfi(it) }
@@ -1456,12 +2239,141 @@ class HolmViewModel(
                 }.getOrDefault(emptyList())
                 r to inbox
             }
+            val checkins = DecisionFollowupLogic.collectActiveCheckinCards(
+                routines = routines,
+                runs = runs,
+                nowMs = System.currentTimeMillis(),
+                dismissedKeys = dismissedCheckinKeys,
+            )
             _state.update { st ->
                 st.copy(
                     routines = routines,
                     routineRuns = runs,
+                    decisionCheckinCards = checkins,
                     todaySpaceState = st.todaySpaceState.copy(unreadRuns = runs.filter { it.isUnread }),
                 )
+            }
+        }
+    }
+
+    /**
+     * Writes an inline Decision Journal check-in reply back to the original decision record,
+     * disables the one-shot follow-up routine, and refreshes both Routines and the island.
+     */
+    fun submitDecisionCheckin(
+        card: DecisionCheckinCard,
+        actualOutcome: String,
+        reflection: String,
+        isChinese: Boolean,
+    ) {
+        val trimmedOutcome = actualOutcome.trim()
+        val trimmedReflection = reflection.trim()
+        if (trimmedOutcome.isEmpty()) return
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val actionRes = runCatching {
+                        engine.executeAction(
+                            islandId = DecisionFollowupLogic.ISLAND_ID,
+                            actionId = DecisionFollowupLogic.ACTION_RECORD_OUTCOME,
+                            activeViewId = "home",
+                            args = mapOf(
+                                "record_id" to FfiHolmValue.Text(card.spec.recordId),
+                                "actual_outcome" to FfiHolmValue.Text(trimmedOutcome),
+                                "reflection" to FfiHolmValue.Text(trimmedReflection),
+                                "status" to FfiHolmValue.Text("reviewed"),
+                            ),
+                            formDraft = emptyMap(),
+                        )
+                    }.getOrNull()
+
+                    if (actionRes == null || !actionRes.mutated) {
+                        val nowMs = System.currentTimeMillis()
+                        val tz = java.util.TimeZone.getDefault().getOffset(nowMs) / 1000
+                        val ctx = FfiAgentToolContext(
+                            activeIslandId = DecisionFollowupLogic.ISLAND_ID,
+                            focusedNodeId = null,
+                            focusedRecordId = card.spec.recordId,
+                            attachedImageRef = null,
+                            allowedExportRoots = emptyList(),
+                            sessionId = null,
+                            nowMs = nowMs,
+                            tzOffsetSecs = tz,
+                            locale = java.util.Locale.getDefault().toLanguageTag(),
+                            runMutationCount = 0u,
+                            platformUsesFilePicker = true,
+                            userTurnText = null,
+                            userTurnHasImage = false,
+                        )
+                        val legacyArgs = DecisionFollowupLogic.buildLegacyUpdateRecordArgsJson(
+                            recordId = card.spec.recordId,
+                            actualOutcome = trimmedOutcome,
+                            reflection = trimmedReflection,
+                        )
+                        val fallback = engine.dispatchAgentTool(ctx, "update_record", legacyArgs)
+                        check(fallback.ok) {
+                            fallback.errorCode ?: "Could not update decision record"
+                        }
+                    }
+
+                    card.runId?.let { runId ->
+                        runCatching { engine.updateAgentRoutineRunStatus(runId, "read") }
+                    }
+                    runCatching { engine.setAgentRoutineEnabled(card.routineId, false) }
+                    appContext?.let { ctx ->
+                        runCatching { ReminderScheduler.reconcileFromEngine(ctx, engine) }
+                    }
+                }
+            }
+            res.onSuccess {
+                dismissedCheckinKeys.add(card.dedupKey)
+                _state.update {
+                    it.copy(
+                        bannerMessage = if (isChinese) "已写回选择日志" else "Saved to Decision Journal",
+                    )
+                }
+                refreshRoutinesAndInbox()
+                if (_state.value.activeIslandId == DecisionFollowupLogic.ISLAND_ID) {
+                    loadSnapshot(DecisionFollowupLogic.ISLAND_ID, _state.value.activeRoute, resetStack = false)
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    /**
+     * Snoozes a Decision Journal follow-up card by +7 days (`snooze_count += 1` + rotating
+     * `once:s<n>` fire key so it re-fires cleanly without touching SQLite schema).
+     */
+    fun snoozeDecisionCheckin(card: DecisionCheckinCard, isChinese: Boolean) {
+        val existing = _state.value.routines.firstOrNull { it.routineId == card.routineId } ?: return
+        val snoozedInput = DecisionFollowupLogic.buildSnoozedRoutineInput(
+            existing = existing,
+            nowMs = System.currentTimeMillis(),
+        ) ?: return
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    engine.upsertAgentRoutine(snoozedInput)
+                    card.runId?.let { runId ->
+                        runCatching { engine.updateAgentRoutineRunStatus(runId, "dismissed") }
+                    }
+                    appContext?.let { ctx ->
+                        runCatching { ReminderScheduler.reconcileFromEngine(ctx, engine) }
+                    }
+                }
+            }
+            res.onSuccess {
+                dismissedCheckinKeys.add(card.dedupKey)
+                _state.update {
+                    it.copy(
+                        bannerMessage = if (isChinese) "好的，7 天后再轻声问你" else "Okay, I'll ask again in 7 days",
+                    )
+                }
+                refreshRoutinesAndInbox()
+            }.onFailure { err ->
+                _state.update { it.copy(errorMessage = err.message) }
             }
         }
     }

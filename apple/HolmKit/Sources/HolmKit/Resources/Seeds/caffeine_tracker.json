@@ -1,12 +1,24 @@
 {
-  "ir_version": "0.5",
+  "ir_version": "1.0",
   "meta": {
     "island_id": "caffeine_tracker",
     "name": "咖啡因雷达",
     "description": "实时估算体内咖啡因半衰期残留，追踪每日摄入与近 7 日趋势",
     "icon": "cup.and.saucer.fill",
-    "accent": "amber",
+    "accent": "brown",
     "capabilities": ["local_storage", "temporal_refresh"]
+  },
+  "theme": {
+    "style": "warm_clay",
+    "accent": "brown",
+    "surface": "textured",
+    "typography": "sans",
+    "density": "comfortable",
+    "banner": "wash",
+    "progress_style": "bar_rounded",
+    "divider_style": "hairline",
+    "chart_geometry": "smooth",
+    "elevation_model": "flat"
   },
   "schema": {
     "entities": {
@@ -88,6 +100,18 @@
         "direction": "desc"
       },
       "limit": 50
+    },
+    "today_decay": {
+      "entity": "entry",
+      "filter": "is_today(taken_at)",
+      "compute": {
+        "active_now_mg": "round(mg * pow(0.5, hours_since(taken_at) / 5.0), 0)"
+      },
+      "order_by": {
+        "expr": "taken_at",
+        "direction": "asc"
+      },
+      "limit": 30
     }
   },
   "views": {
@@ -97,6 +121,7 @@
       "title": "咖啡因雷达",
       "subtitle": "5 小时半衰期代谢追踪",
       "desktop_layout": "two_column",
+      "archetype": "hero_cockpit",
       "toolbar": [
         {
           "id": "toolbar_add_entry",
@@ -141,6 +166,31 @@
             {
               "id": "quick_chips",
               "type": "action_chips",
+              "custom_label": "+ 自定义",
+              "custom_form": {
+                "id": "quick_custom_form",
+                "type": "form",
+                "entity": "entry",
+                "mode": "create",
+                "submit_action": "quick_custom_entry",
+                "submit_label": "记一杯",
+                "children": [
+                  {
+                    "id": "quick_custom_drink",
+                    "type": "field_input",
+                    "field": "drink",
+                    "label": "饮品",
+                    "placeholder": "如 乌龙茶"
+                  },
+                  {
+                    "id": "quick_custom_mg",
+                    "type": "field_input",
+                    "field": "mg",
+                    "label": "咖啡因 (mg)",
+                    "placeholder": "如 60"
+                  }
+                ]
+              },
               "children": [
                 {
                   "id": "chip_espresso",
@@ -183,6 +233,44 @@
                       "size_ml": "300"
                     }
                   }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "scene_liquid_cup",
+          "type": "living_scene",
+          "scene_kind": "live_vector",
+          "vector_preset": "liquid_cup",
+          "value_expr": "queries.today_summary.active_mg",
+          "max_expr": "state.daily_limit_mg",
+          "title": "当前体内代谢液面",
+          "caption": "低于 50mg 更容易安心入睡",
+          "tone": "accent"
+        },
+        {
+          "id": "sec_decay_plot",
+          "type": "section",
+          "title": "今日体内代谢曲线",
+          "subtitle": "按 5 小时半衰期估算当前各杯残留，对照 50mg 安心入睡线",
+          "children": [
+            {
+              "id": "plot_caffeine_decay",
+              "type": "visual_plot",
+              "mark": "area",
+              "data": "queries.today_decay",
+              "x": "drink",
+              "y": "active_now_mg",
+              "title": "当前剩余咖啡因 (mg)",
+              "y_label": "mg",
+              "tone": "accent",
+              "reference_lines": [
+                {
+                  "value": 50.0,
+                  "label": "50mg 安心入睡线",
+                  "tone": "positive",
+                  "dashed": true
                 }
               ]
             }
@@ -411,6 +499,36 @@
         {
           "op": "toast",
           "message": "已记录咖啡因摄入",
+          "tone": "positive"
+        }
+      ]
+    },
+    "quick_custom_entry": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "coalesce(form.mg, 0) > 0",
+          "field_id": "quick_custom_mg",
+          "message": "请输入大于 0 的咖啡因含量"
+        },
+        {
+          "op": "insert_record",
+          "entity": "entry",
+          "data": {
+            "drink": "if(len(coalesce(form.drink, '')) > 0, form.drink, '自定义饮品')",
+            "mg": "form.mg",
+            "size_ml": "240",
+            "taken_at": "now()",
+            "note": "''"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "已记录自定义饮品",
           "tone": "positive"
         }
       ]

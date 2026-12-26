@@ -21,7 +21,7 @@ public struct LocalIcebreakerCandidate: Sendable, Equatable {
         case "ollama": return "Ollama"
         case "lm_studio": return "LM Studio"
         case "mlx": return "MLX"
-        case "magpie": return "Magpie"
+        case "local_gateway": return HolmKitL10n.isEnglish() ? "Local Gateway" : "本机网关"
         default: return service.displayName
         }
     }
@@ -32,7 +32,7 @@ public struct LocalIcebreakerCandidate: Sendable, Equatable {
 }
 
 /// Zero-API-key one-click enablement bar displayed at the top of Shaper when no cloud API key
-/// is configured and a local inference engine (Ollama / LM Studio / MLX / Magpie) is detected.
+/// is configured and a local inference engine (Ollama / LM Studio / MLX / Local Gateway) is detected.
 public struct LocalIcebreakerBanner: View {
     public let candidate: LocalIcebreakerCandidate
     public let isEnglish: Bool

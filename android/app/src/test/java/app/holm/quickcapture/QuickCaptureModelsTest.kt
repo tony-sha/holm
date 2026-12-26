@@ -1,10 +1,17 @@
 package app.holm.quickcapture
 
+import app.holm.agent.AgentSseTransport
+import app.holm.core.LlmConfig
+import app.holm.network.LlmHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.holm_ffi.FfiAuthInjection
 import uniffi.holm_ffi.FfiHolmValue
+import uniffi.holm_ffi.FfiHttpMethod
+import uniffi.holm_ffi.FfiLlmHttpRequestSpec
 
 class QuickCaptureModelsTest {
     @Test
@@ -195,5 +202,79 @@ class QuickCaptureModelsTest {
             requiresApiKey = false,
         )
         assertTrue(configuredLocal.isConfigured)
+    }
+
+    @Test
+    fun localGatewayPlaceholderBearerInjectsOnlyForKeylessLocalGatewayAndNeverLeaksElsewhere() {
+        val client = LlmHttpClient()
+
+        // 1. Keyless local gateway preset injects "Bearer local" across LlmHttpClient and AgentSseTransport
+        val gatewayDefault = LlmConfig(
+            providerId = "local_gateway",
+            baseUrl = "http://127.0.0.1:3425/v1",
+            modelId = "auto/deepseek-v4.1-flash-1214",
+            protocolFamily = "OpenAiCompatible",
+            apiKey = "",
+            requiresApiKey = false,
+        )
+        assertEquals("local", LlmHttpClient.resolveEffectiveApiKey(gatewayDefault))
+        assertEquals("local", AgentSseTransport.resolveEffectiveApiKey(gatewayDefault))
+
+        val gatewaySpec = FfiLlmHttpRequestSpec(
+            method = FfiHttpMethod.GET,
+            url = "http://127.0.0.1:3425/v1/models",
+            headers = emptyList(),
+            authInjection = FfiAuthInjection.BEARER_AUTHORIZATION,
+            bodyJson = null,
+            timeoutSecs = 15u,
+        )
+        val gatewayRequest = client.buildOkHttpRequest(
+            gatewaySpec,
+            LlmHttpClient.resolveEffectiveApiKey(gatewayDefault),
+        ).build()
+        assertEquals("Bearer local", gatewayRequest.header("Authorization"))
+
+        // 2. Emulator loopback alias (10.0.2.2) custom port with providerId="local_gateway", and custom_gateway on :3425
+        val emulatorGateway = gatewayDefault.copy(baseUrl = "http://10.0.2.2:4321/v1")
+        assertEquals("local", LlmHttpClient.resolveEffectiveApiKey(emulatorGateway))
+        val port3425Gateway = gatewayDefault.copy(providerId = "custom_gateway", baseUrl = "http://localhost:3425/v1")
+        assertEquals("local", LlmHttpClient.resolveEffectiveApiKey(port3425Gateway))
+
+        // 3. Explicit non-empty token is preserved verbatim
+        val explicitKeyGateway = gatewayDefault.copy(apiKey = "user-custom-token")
+        assertEquals("user-custom-token", LlmHttpClient.resolveEffectiveApiKey(explicitKeyGateway))
+
+        // 4. Other local engines (Ollama / LM Studio / MLX) never receive "local"
+        for (otherLocal in listOf(
+            LlmConfig(providerId = "ollama", baseUrl = "http://127.0.0.1:11434/v1", modelId = "qwen3:8b", apiKey = "", requiresApiKey = false),
+            LlmConfig(providerId = "lm_studio", baseUrl = "http://127.0.0.1:1234/v1", modelId = "qwen2.5-7b", apiKey = "", requiresApiKey = false),
+            LlmConfig(providerId = "mlx", baseUrl = "http://127.0.0.1:8080/v1", modelId = "gemma-3-4b", apiKey = "", requiresApiKey = false),
+        )) {
+            val resolved = LlmHttpClient.resolveEffectiveApiKey(otherLocal)
+            assertEquals("", resolved)
+            assertEquals("", AgentSseTransport.resolveEffectiveApiKey(otherLocal))
+            val req = client.buildOkHttpRequest(
+                gatewaySpec.copy(authInjection = FfiAuthInjection.NONE),
+                resolved,
+            ).build()
+            assertNull(req.header("Authorization"))
+        }
+
+        // 5. External/cloud endpoints NEVER receive "local", even if providerId="local_gateway" and requiresApiKey=false
+        for (externalCfg in listOf(
+            LlmConfig(providerId = "openai", baseUrl = "https://api.openai.com/v1", modelId = "gpt-4.1-mini", apiKey = "", requiresApiKey = true),
+            LlmConfig(providerId = "openai", baseUrl = "https://api.openai.com/v1", modelId = "gpt-4.1-mini", apiKey = "", requiresApiKey = false),
+            LlmConfig(providerId = "local_gateway", baseUrl = "https://remote.example.com/v1", modelId = "auto/model", apiKey = "", requiresApiKey = false),
+            LlmConfig(providerId = "local_gateway", baseUrl = "http://192.168.1.25:3425/v1", modelId = "auto/model", apiKey = "", requiresApiKey = false),
+        )) {
+            assertEquals("", LlmHttpClient.resolveEffectiveApiKey(externalCfg))
+            assertEquals("", AgentSseTransport.resolveEffectiveApiKey(externalCfg))
+            val req = client.buildOkHttpRequest(gatewaySpec, LlmHttpClient.resolveEffectiveApiKey(externalCfg)).build()
+            assertNull(req.header("Authorization"))
+        }
+
+        // 6. requiresApiKey=true or non-OpenAI protocol never injects "local"
+        assertEquals("", LlmHttpClient.resolveEffectiveApiKey(gatewayDefault.copy(requiresApiKey = true)))
+        assertEquals("", LlmHttpClient.resolveEffectiveApiKey(gatewayDefault.copy(protocolFamily = "AnthropicMessages")))
     }
 }

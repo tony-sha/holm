@@ -8,9 +8,7 @@ import SwiftUI
 public struct HolmMacRootView: View {
     @Bindable public var appModel: HolmAppModel
     @State private var isShowingTodaySpace: Bool = false
-    @State private var isRoutineInboxPresented: Bool = false
     @State private var todaySpaceStore: TodaySpaceStore?
-    @State private var routineInboxStore: RoutineInboxStore?
 
     public init(appModel: HolmAppModel) {
         self.appModel = appModel
@@ -20,12 +18,6 @@ public struct HolmMacRootView: View {
         if todaySpaceStore == nil {
             todaySpaceStore = TodaySpaceStore(engine: appModel.engineService.client)
         }
-        if routineInboxStore == nil {
-            routineInboxStore = RoutineInboxStore(
-                engine: appModel.engineService.client,
-                reminderScheduler: appModel.reminderScheduler
-            )
-        }
     }
 
     public var body: some View {
@@ -34,16 +26,19 @@ public struct HolmMacRootView: View {
                 HolmHubListView(
                     appModel: appModel,
                     isTodaySpaceActive: isShowingTodaySpace,
-                    unreadBriefingCount: routineInboxStore?.unreadCount ?? 0,
+                    unreadBriefingCount: appModel.routineInboxStore.unreadCount,
                     onOpenTodaySpace: {
                         ensureV060Stores()
                         isShowingTodaySpace = true
                     },
                     onOpenRoutineInbox: {
                         ensureV060Stores()
-                        isRoutineInboxPresented = true
+                        appModel.isRoutineInboxPresented = true
                     },
                     onSelectIsland: { _ in
+                        isShowingTodaySpace = false
+                    },
+                    onLeaveTodaySpace: {
                         isShowingTodaySpace = false
                     }
                 )
@@ -55,18 +50,21 @@ public struct HolmMacRootView: View {
                         islands: appModel.store.islands.map {
                             SeedLocalizationOverlay.localizedSummary($0, language: appModel.appLanguage)
                         },
+                        agentController: appModel.agentController,
+                        memoryCoordinator: appModel.shaper,
                         onSelectIsland: { islandId in
                             isShowingTodaySpace = false
                             Task { await appModel.selectIsland(islandId) }
                         },
                         onOpenRoutineInbox: {
                             ensureV060Stores()
-                            isRoutineInboxPresented = true
+                            appModel.isRoutineInboxPresented = true
                         },
                         onCreateIsland: {
                             isShowingTodaySpace = false
                             Task { await appModel.openShaperForNewIsland() }
-                        }
+                        },
+                        isShaperPresented: appModel.isShaperPresented
                     )
                 } else {
                 IslandDetailContainer(appModel: appModel)
@@ -75,10 +73,11 @@ public struct HolmMacRootView: View {
                             let isEnglish = appModel.appLanguage.isEnglish()
                             let hasIsland = appModel.store.currentIslandId != nil
 
+                            ReasoningEffortPill(store: appModel.modelHub, compact: true)
                             ModelQuickSwitcher(store: appModel.modelHub, compact: true) {
                                 appModel.isSettingsPresented = true
                             }
-                            .help(isEnglish ? "Switch AI model or open Model Settings" : "切换 AI 模型或打开模型设置")
+                            .help(isEnglish ? "Switch AI model or open AI Settings" : "切换 AI 模型或打开 AI 设置")
 
                             if let createFormViewId = appModel.currentIslandCreateFormViewId, hasIsland {
                                 Button {
@@ -211,11 +210,11 @@ public struct HolmMacRootView: View {
 
                                 Button {
                                     ensureV060Stores()
-                                    isRoutineInboxPresented = true
+                                    appModel.isRoutineInboxPresented = true
                                 } label: {
                                     Label(
-                                        isEnglish ? "Routine Briefings…" : "例行简报箱…",
-                                        systemImage: "tray.full"
+                                        isEnglish ? "Routines…" : "自动任务…",
+                                        systemImage: "repeat.circle"
                                     )
                                 }
 
@@ -372,10 +371,14 @@ public struct HolmMacRootView: View {
                     },
                     onApplyPreview: {
                         _ = try await appModel.applyShaperPreview()
-                    }
-                ) {
-                    appModel.isShaperPresented = false
-                }
+                    },
+                    onDismiss: {
+                        appModel.isShaperPresented = false
+                    },
+                    reasoningAccessory: AnyView(
+                        ReasoningEffortPill(store: appModel.modelHub, compact: true)
+                    )
+                )
                 .inspectorColumnWidth(min: 300, ideal: 340, max: 440)
             }
 
@@ -480,6 +483,8 @@ public struct HolmMacRootView: View {
                     appModel.pointToEdit.exitSelectionMode(clearSelection: true)
                     appModel.pointToEdit.releaseCommitted()
                     appModel.shaper.injectMemoriesForNextRequest = true
+                    // Keep the TalkBar capsule's request gate in sync with the reset coordinator flag (Item 80).
+                    appModel.agentController.injectMemories = true
                 }
                 if appModel.isMenuBarEnabled {
                     Task {
@@ -522,42 +527,54 @@ public struct HolmMacRootView: View {
                 .frame(minWidth: 580, minHeight: 540)
             }
         }
-        .sheet(isPresented: $isRoutineInboxPresented) {
-            if let routineStore = routineInboxStore {
-                RoutineInboxView(
-                    store: routineStore,
-                    islands: appModel.store.islands.map {
-                        SeedLocalizationOverlay.localizedSummary($0, language: appModel.appLanguage)
-                    },
-                    onPreviewAdjustment: { run in
-                        isRoutineInboxPresented = false
-                        isShowingTodaySpace = false
-                        Task {
-                            if let islandId = run.islandId {
-                                await appModel.selectIsland(islandId)
-                            }
-                            await appModel.openShaperForCurrentIsland(suggestedPrompt: run.summaryMarkdown)
+        .sheet(isPresented: $appModel.isRoutineInboxPresented) {
+            RoutineInboxView(
+                store: appModel.routineInboxStore,
+                islands: appModel.store.islands.map {
+                    SeedLocalizationOverlay.localizedSummary($0, language: appModel.appLanguage)
+                },
+                onPreviewAdjustment: { run in
+                    appModel.isRoutineInboxPresented = false
+                    isShowingTodaySpace = false
+                    Task {
+                        if let islandId = run.islandId {
+                            await appModel.selectIsland(islandId)
                         }
-                    },
-                    onOpenIsland: { islandId in
-                        isRoutineInboxPresented = false
-                        isShowingTodaySpace = false
-                        Task { await appModel.selectIsland(islandId) }
-                    },
-                    onClose: {
-                        isRoutineInboxPresented = false
+                        await appModel.openShaperForCurrentIsland(suggestedPrompt: run.summaryMarkdown)
                     }
-                )
-                .frame(minWidth: 520, minHeight: 500)
-            }
+                },
+                onOpenIsland: { islandId in
+                    appModel.isRoutineInboxPresented = false
+                    isShowingTodaySpace = false
+                    Task { await appModel.selectIsland(islandId) }
+                },
+                onClose: {
+                    appModel.isRoutineInboxPresented = false
+                }
+            )
+            .frame(minWidth: 520, minHeight: 500)
         }
         .task {
             ensureV060Stores()
-            await routineInboxStore?.refresh()
+            await appModel.routineInboxStore.refresh()
         }
         .onChange(of: appModel.store.islands.map(\.islandId)) { _, _ in
             todaySpaceStore?.reconcileWithAvailableIslands(appModel.store.islands)
             Task { await appModel.reminderScheduler.reconcile(reason: .rulesChanged("islands")) }
+        }
+        // Item 79: Today Space must not inherit the current island's request
+        // context. Entering isolates the controller to nil; leaving restores the
+        // captured island unless the user explicitly picked another island (which
+        // already moved activeIslandId off nil). This single toggle hook covers
+        // the sidebar selection, routine-inbox jumps, and close paths.
+        .onChange(of: isShowingTodaySpace) { _, isShowing in
+            Task { @MainActor in
+                if isShowing {
+                    await appModel.agentController.enterTodaySpaceContext()
+                } else {
+                    await appModel.agentController.leaveTodaySpaceContext()
+                }
+            }
         }
         .confirmationDialog(
             deleteIslandDialogTitle,

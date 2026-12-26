@@ -122,6 +122,7 @@ public struct PebblePhysicsEngine: Sendable, Equatable {
     public private(set) var jarShape: PebbleJarShape
     public private(set) var isSleeping: Bool = true
     public private(set) var calmDuration: Double = 0.0
+    public private(set) var grabbedRecordId: String?
     private var accumulator: Double = 0.0
 
     public init(
@@ -275,6 +276,79 @@ public struct PebblePhysicsEngine: Sendable, Equatable {
         for i in bodies.indices {
             bodies[i].resting = false
         }
+    }
+
+    /// Deterministic palette index keyed by habit/category label so identical habits share one color.
+    public static func habitColorIndex(for label: String, paletteCount: Int) -> Int {
+        guard paletteCount > 0 else { return 0 }
+        let key = label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return Int(fnv1aHash(key.isEmpty ? "default" : key) % UInt64(paletteCount))
+    }
+
+    /// Grabs the pebble under `point` for direct dragging/flinging. Returns the grabbed body if hit.
+    @discardableResult
+    public mutating func beginDrag(at point: CGPoint) -> PebbleBody? {
+        guard let hit = hitTest(point: point, touchMargin: 10.0) else { return nil }
+        grabbedRecordId = hit.recordId
+        wake()
+        if let idx = bodies.firstIndex(where: { $0.recordId == hit.recordId }) {
+            bodies[idx].vx = 0
+            bodies[idx].vy = 0
+            bodies[idx].omega = 0
+        }
+        return hit
+    }
+
+    /// Moves the currently grabbed pebble toward `point` within jar walls, nudging neighbors aside.
+    public mutating func updateDrag(to point: CGPoint, velocity: CGSize) {
+        guard let grabbedId = grabbedRecordId,
+              let idx = bodies.firstIndex(where: { $0.recordId == grabbedId }),
+              point.x.isFinite, point.y.isFinite else {
+            return
+        }
+        wake()
+        bodies[idx].x = Self.clampFinite(Double(point.x), min: bodies[idx].radius, max: max(bodies[idx].radius, boundsWidth - bodies[idx].radius), fallback: bodies[idx].x)
+        bodies[idx].y = Self.clampFinite(Double(point.y), min: ceilingY + bodies[idx].radius, max: max(ceilingY + bodies[idx].radius, floorY - bodies[idx].radius), fallback: bodies[idx].y)
+        bodies[idx].vx = Self.clampFinite(Double(velocity.width), min: -650, max: 650, fallback: 0) * 0.35
+        bodies[idx].vy = Self.clampFinite(Double(velocity.height), min: -650, max: 650, fallback: 0) * 0.35
+        clampBodyToJar(at: idx)
+
+        // Part neighboring pebbles naturally as the user drags through the stack.
+        let gx = bodies[idx].x
+        let gy = bodies[idx].y
+        let gr = bodies[idx].radius
+        for j in bodies.indices where j != idx {
+            let dx = bodies[j].x - gx
+            let dy = bodies[j].y - gy
+            let minDist = gr + bodies[j].radius
+            let distSq = dx * dx + dy * dy
+            if distSq < minDist * minDist {
+                let dist = sqrt(max(1e-6, distSq))
+                let nx = distSq > 1e-6 ? dx / dist : 1.0
+                let ny = distSq > 1e-6 ? dy / dist : 0.0
+                let push = (minDist - dist)
+                bodies[j].x += nx * push
+                bodies[j].y += ny * push
+                bodies[j].vx = Self.clampFinite(bodies[j].vx + nx * 160.0 + bodies[idx].vx * 0.4, min: -900, max: 900, fallback: 0)
+                bodies[j].vy = Self.clampFinite(bodies[j].vy + ny * 160.0 + bodies[idx].vy * 0.4, min: -900, max: 900, fallback: 0)
+                clampBodyToJar(at: j)
+            }
+        }
+        sanitizeAllBodies()
+    }
+
+    /// Releases the currently grabbed pebble with clamped fling velocity so it bounces and settles.
+    public mutating func endDrag(velocity: CGSize) {
+        guard let grabbedId = grabbedRecordId else { return }
+        grabbedRecordId = nil
+        guard let idx = bodies.firstIndex(where: { $0.recordId == grabbedId }) else { return }
+        wake()
+        let vx = Self.clampFinite(Double(velocity.width), min: -950.0, max: 950.0, fallback: 0.0)
+        let vy = Self.clampFinite(Double(velocity.height), min: -980.0, max: 950.0, fallback: 0.0)
+        bodies[idx].vx = vx
+        bodies[idx].vy = vy
+        bodies[idx].omega = Self.clampFinite(vx / max(12.0, bodies[idx].radius) * 0.35, min: -10.0, max: 10.0, fallback: 0.0)
+        sanitizeAllBodies()
     }
 
     /// Applies an accelerometer or button-triggered shake impulse and wakes the simulation.
@@ -434,6 +508,10 @@ public struct PebblePhysicsEngine: Sendable, Equatable {
         let prevY = bodies.map(\.y)
 
         for i in bodies.indices {
+            if bodies[i].recordId == grabbedRecordId {
+                clampBodyToJar(at: i)
+                continue
+            }
             bodies[i].vy += Self.gravity * dt
             bodies[i].x += bodies[i].vx * dt
             bodies[i].y += bodies[i].vy * dt
@@ -599,6 +677,11 @@ public struct PebblePhysicsEngine: Sendable, Equatable {
     }
 
     private mutating func evaluateSleep(elapsed: Double) {
+        if grabbedRecordId != nil {
+            calmDuration = 0.0
+            isSleeping = false
+            return
+        }
         let allCalm = bodies.allSatisfy { abs($0.vx) + abs($0.vy) < Self.sleepSpeedThreshold }
         if allCalm {
             calmDuration += elapsed

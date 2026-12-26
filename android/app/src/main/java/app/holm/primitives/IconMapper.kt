@@ -16,12 +16,14 @@ import androidx.compose.material.icons.outlined.Coffee
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Flight
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
@@ -29,6 +31,8 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.Tag
+import androidx.compose.material.icons.outlined.Terrain
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -36,6 +40,12 @@ object IconMapper {
     fun fromSymbolName(name: String?): ImageVector {
         val key = (name ?: "").lowercase()
         return when {
+            // Item109 canonical Gate-1 tokens (and the flight alias) emitted
+            // by the shared IR normalization pipeline.
+            key.contains("airplane") || key.contains("flight") -> Icons.Outlined.Flight
+            key.contains("map") -> Icons.Outlined.Map
+            key.contains("island") -> Icons.Outlined.Terrain
+            key.contains("tag") -> Icons.Outlined.Tag
             key.contains("cup") || key.contains("coffee") || key.contains("mug") -> Icons.Outlined.LocalCafe
             key.contains("flame") || key.contains("streak") -> Icons.Outlined.LocalFireDepartment
             key.contains("wallet") || key.contains("yen") || key.contains("dollar") || key.contains("creditcard") -> Icons.Outlined.AccountBalanceWallet

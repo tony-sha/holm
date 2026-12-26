@@ -1,0 +1,86 @@
+{
+  "meta": {
+    "description": "Compact redacted capture of the G21 model draft dialect.",
+    "icon": "book",
+    "id": "reading_notes",
+    "name": "读书笔记"
+  },
+  "queries": [
+    {
+      "entity": "book_note",
+      "id": "rn_books_all",
+      "sort": [
+        { "field": "finished_at", "direction": "desc" }
+      ],
+      "type": "list"
+    }
+  ],
+  "schema": {
+    "entities": {
+      "book_note": {
+        "label": "读书笔记",
+        "fields": {
+          "title": { "field_type": "text", "index_slot": "text_1", "required": true },
+          "pages": { "field_type": "number", "index_slot": "num_1", "required": true, "min": 1, "max": 5000 },
+          "rating": { "field_type": "number", "index_slot": "num_2", "required": true, "min": 1, "max": 5 },
+          "finished_at": { "field_type": "timestamp", "index_slot": "ts_1", "required": true }
+        }
+      }
+    }
+  },
+  "views": [
+    {
+      "id": "rn_home_page",
+      "type": "page",
+      "label": "读书笔记",
+      "children": [
+        {
+          "id": "rn_metrics",
+          "type": "metric_grid",
+          "children": [
+            { "id": "rn_card_count", "type": "metric_card", "label": "已记录书籍", "entity": "book_note", "aggregate": "count" },
+            { "id": "rn_card_pages", "type": "metric_card", "label": "累计页数", "entity": "book_note", "aggregate": "sum", "field": "pages" },
+            { "id": "rn_card_rating", "type": "metric_card", "label": "平均评分", "entity": "book_note", "aggregate": "avg", "field": "rating" }
+          ]
+        },
+        {
+          "id": "rn_sec_list",
+          "type": "section",
+          "label": "我的书架",
+          "children": [
+            {
+              "id": "rn_list_books",
+              "type": "timeline",
+              "label": "{{item.title}}",
+              "query": "rn_books_all",
+              "entity": "book_note"
+            }
+          ]
+        },
+        {
+          "id": "rn_btn_new",
+          "type": "button",
+          "label": "记录一本新书",
+          "target_page": "rn_create_page"
+        }
+      ]
+    },
+    {
+      "id": "rn_create_page",
+      "type": "page",
+      "label": "记录一本书",
+      "children": [
+        {
+          "id": "rn_form_create",
+          "type": "form",
+          "entity": "book_note",
+          "mode": "create",
+          "children": [
+            { "id": "rn_in_title", "type": "field_input", "field": "title", "label": "书名" },
+            { "id": "rn_in_rating", "type": "field_input", "field": "rating", "label": "评分 (1-5)" }
+          ]
+        }
+      ]
+    }
+  ]
+}

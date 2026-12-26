@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import HolmCoreFFI
 
@@ -6,10 +7,14 @@ import HolmCoreFFI
 /// All synchronous FFI / SQLite calls execute on this actor's background cooperative executor
 /// and never block `@MainActor`.
 public actor LiveHolmEngineClient: HolmEngineClient {
+    public nonisolated static let starterIslandsSeededMetaKey = "v1_starter_islands_seeded"
+
     let engine: HolmEngine
     private let nowMsProvider: @Sendable () -> Int64
     private let tzOffsetProvider: @Sendable () -> Int32
     private var nextSnapshotSeq: UInt64 = 1
+    private var starterSeedScopeKey: String?
+    private var starterIslandsSeededInMemory: Bool = false
 
     /// Opens or creates a file-backed SQLite WAL database at `dbPath`.
     public init(
@@ -24,6 +29,7 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         }
         self.nowMsProvider = nowMsProvider
         self.tzOffsetProvider = tzOffsetProvider
+        self.starterSeedScopeKey = Self.scopeHash(for: dbPath)
     }
 
     /// Wraps an already-open UniFFI engine (used by the sync-aware `deviceId` initialisers).
@@ -35,6 +41,12 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         self.engine = engine
         self.nowMsProvider = nowMsProvider
         self.tzOffsetProvider = tzOffsetProvider
+        self.starterSeedScopeKey = nil
+    }
+
+    /// Binds the local-only `v1_starter_islands_seeded` migration marker to the given file-backed DB path.
+    public func configureStarterSeedScope(dbPath: String) {
+        self.starterSeedScopeKey = Self.scopeHash(for: dbPath)
     }
 
     /// Opens an isolated in-memory SQLite database (ideal for tests and previews).
@@ -76,11 +88,60 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         }
     }
 
-    /// Installs all 3 bundled benchmark seeds (`caffeine_tracker`, `daily_ledger`, `habit_pulse`) idempotently.
+    /// Installs all 3 classic benchmark seeds (`caffeine_tracker`, `daily_ledger`, `habit_pulse`) idempotently.
+    /// Permanently preserved at 3 classic seeds for backward compatibility with existing integration tests.
     @discardableResult
     public func installBundledSeedsIfEmpty() throws -> [String] {
         let jsons = try HolmSeedLoader.loadAllSeedJsons()
         return try jsons.map { try installSeedIfEmpty(seedJson: $0) }
+    }
+
+    /// Runs at most once per local database: losslessly installs any missing built-in starter islands
+    /// (all 9 in canonical order) without overwriting existing islands or records, skips any island
+    /// previously deleted by the user, and persists the local-only `v1_starter_islands_seeded` marker
+    /// (strictly zero oplog writes for the marker).
+    @discardableResult
+    public func seedMissingStarterIslandsOnce() async throws -> [String] {
+        do {
+            let jsons = try HolmSeedLoader.loadStarterSeedJsons()
+            let installed = try engine.seedMissingStarterIslandsOnce(seedJsons: jsons)
+            markStarterSeedMarkerSet()
+            return installed
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
+    /// Returns whether the local-only `v1_starter_islands_seeded` marker is currently set.
+    public func hasSeededStarterIslandsOnce() -> Bool {
+        isStarterSeedMarkerSet()
+    }
+
+    private func isStarterSeedMarkerSet() -> Bool {
+        if starterIslandsSeededInMemory {
+            return true
+        }
+        if let scopeKey = starterSeedScopeKey {
+            return UserDefaults.standard.bool(forKey: Self.markerDefaultsKey(scopeKey: scopeKey))
+        }
+        return false
+    }
+
+    private func markStarterSeedMarkerSet() {
+        starterIslandsSeededInMemory = true
+        if let scopeKey = starterSeedScopeKey {
+            UserDefaults.standard.set(true, forKey: Self.markerDefaultsKey(scopeKey: scopeKey))
+        }
+    }
+
+    private static func scopeHash(for dbPath: String) -> String {
+        let canonical = URL(fileURLWithPath: dbPath).standardizedFileURL.path
+        let digest = SHA256.hash(data: Data(canonical.utf8))
+        return digest.prefix(12).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func markerDefaultsKey(scopeKey: String) -> String {
+        "holm.local.\(starterIslandsSeededMetaKey).\(scopeKey)"
     }
 
     public func getActionConfirm(islandId: String, actionId: String) async throws -> ConfirmSpec? {
@@ -651,6 +712,27 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         }
     }
 
+    public func reorderRecords(
+        islandId: String,
+        entity: String,
+        sortField: String,
+        orderedRecordIds: [String],
+        nowMs: Int64
+    ) async throws -> ActionOutcome {
+        do {
+            let outcome = try engine.reorderRecords(
+                islandId: islandId,
+                entity: entity,
+                sortField: sortField,
+                orderedRecordIds: orderedRecordIds,
+                nowMs: nowMs
+            )
+            return Self.mapActionOutcome(outcome)
+        } catch {
+            throw Self.mapError(error)
+        }
+    }
+
     public func deleteRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws {
         do {
             try engine.deleteRecord(islandId: islandId, entityId: entityId, recordId: recordId, nowMs: nowMs)
@@ -661,7 +743,10 @@ public actor LiveHolmEngineClient: HolmEngineClient {
 
     public func restoreBuiltInSeeds() async throws -> [String] {
         do {
-            return try installBundledSeedsIfEmpty()
+            let jsons = try HolmSeedLoader.loadStarterSeedJsons()
+            let restored = try jsons.map { try installSeedIfEmpty(seedJson: $0) }
+            markStarterSeedMarkerSet()
+            return restored
         } catch {
             throw Self.mapError(error)
         }
@@ -1179,6 +1264,8 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 case .split: .split
                 }
                 tweak = .setPageLayout(layout: mode)
+            case .resetPageLayout:
+                tweak = .resetPageLayout
             case let .setNodeColumn(nodeId, column):
                 let col: FfiDesktopColumnChoice = switch column {
                 case .left: .left
@@ -1346,10 +1433,30 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                     )
                 },
                 actionIds: brief.actionIds,
-                viewIds: brief.viewIds
+                viewIds: brief.viewIds,
+                crossIslandLinks: brief.crossIslandLinks.map(Self.mapCrossIslandLink)
             )
         } catch {
             throw Self.mapError(error)
+        }
+    }
+
+    static func mapCrossIslandLink(_ link: FfiCrossIslandLink) -> CrossIslandLinkRecord {
+        CrossIslandLinkRecord(
+            sourceIslandId: link.sourceIslandId,
+            targetIslandId: link.targetIslandId,
+            kind: mapCrossIslandLinkKind(link.kind),
+            targetSubjects: link.targetSubjects,
+            referenceCount: Int(link.referenceCount)
+        )
+    }
+
+    static func mapCrossIslandLinkKind(_ kind: FfiCrossIslandLinkKind) -> CrossIslandLinkKind {
+        switch kind {
+        case .readQuery: return .readQuery
+        case .navigate: return .navigate
+        case .writeRecord: return .writeRecord
+        case .dispatchAction: return .dispatchAction
         }
     }
 
@@ -1805,7 +1912,8 @@ public actor LiveHolmEngineClient: HolmEngineClient {
 
     static func mapFieldInputType(
         _ fieldType: FfiFieldType?,
-        enumValues: [String]?
+        enumValues: [String]?,
+        enumLabels: [String: String] = [:]
     ) -> FieldInputType {
         switch fieldType {
         case .text, nil:
@@ -1815,11 +1923,53 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         case .timestamp:
             return .datetime
         case .enum:
-            let options = (enumValues ?? []).map { EnumOption(value: $0, label: $0) }
+            let options = (enumValues ?? []).map { raw in
+                let display = enumLabels[raw]?.trimmingCharacters(in: .whitespacesAndNewlines)
+                return EnumOption(value: raw, label: (display?.isEmpty == false) ? display! : raw)
+            }
             return .enumOptions(options)
         case .bool:
             return .toggle
         }
+    }
+
+    static func mapFormPresentation(_ presentation: FfiFormPresentation) -> FormPresentation {
+        switch presentation {
+        case .compact: return .compact
+        case .inlineComposer: return .inlineComposer
+        case .naturalDraft: return .naturalDraft
+        }
+    }
+
+    static func mapFieldInputStyle(_ style: FfiFieldInputStyle) -> FieldInputStyle {
+        switch style {
+        case .auto: return .auto
+        case .text: return .text
+        case .multiline: return .multiline
+        case .segmented: return .segmented
+        case .pills: return .pills
+        case .dropdown: return .dropdown
+        }
+    }
+
+    static func mapFieldInputRole(_ role: FfiFieldInputRole) -> FieldInputRole {
+        switch role {
+        case .`default`: return .default
+        case .title: return .title
+        case .body: return .body
+        case .meta: return .meta
+        }
+    }
+
+    static func mapPromptStarterItem(_ item: FfiPromptStarterItem) -> PromptStarterItem {
+        PromptStarterItem(
+            id: item.id,
+            badge: item.badge,
+            title: item.title,
+            hint: item.hint,
+            prefillJson: item.prefillJson,
+            targetFormId: item.targetFormId
+        )
     }
 
     static func mapResolvedArena(_ arena: FfiResolvedArena) -> ResolvedArena {
@@ -1828,14 +1978,32 @@ public actor LiveHolmEngineClient: HolmEngineClient {
         // `EmptyState` inside `children_indices` when `isEmpty == true`. Reconcile both
         // so `HolmListView` and `HolmRecordRowView` work identically to `PreviewMockEngineClient`.
         for (listIndex, ffiNode) in arena.nodes.enumerated() {
-            guard case let .list(isEmpty, onDeleteActions) = ffiNode.kind else { continue }
+            guard case let .list(
+                isEmpty,
+                onDeleteActions,
+                sortable,
+                sortEntity,
+                sortField,
+                rowRecordIds,
+                reorderDisabledReason,
+                unfilteredTotalCount
+            ) = ffiNode.kind else { continue }
             if isEmpty {
                 let emptyIdx = ffiNode.childrenIndices.first
                 let current = mappedNodes[listIndex]
                 mappedNodes[listIndex] = FlatResolvedNode(
                     irNodeId: current.irNodeId,
                     renderId: current.renderId,
-                    kind: .list(ListProps(emptyStateIndex: emptyIdx, onDeleteActionId: nil)),
+                    kind: .list(ListProps(
+                        emptyStateIndex: emptyIdx,
+                        onDeleteActionId: nil,
+                        sortable: sortable,
+                        sortEntity: sortEntity,
+                        sortField: sortField,
+                        rowRecordIds: rowRecordIds,
+                        reorderDisabledReason: reorderDisabledReason,
+                        unfilteredTotalCount: unfilteredTotalCount
+                    )),
                     childrenIndices: [],
                     diffStatus: current.diffStatus,
                     desktopColumn: current.desktopColumn
@@ -1846,7 +2014,16 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 mappedNodes[listIndex] = FlatResolvedNode(
                     irNodeId: currentList.irNodeId,
                     renderId: currentList.renderId,
-                    kind: .list(ListProps(emptyStateIndex: nil, onDeleteActionId: firstDeleteActionId)),
+                    kind: .list(ListProps(
+                        emptyStateIndex: nil,
+                        onDeleteActionId: firstDeleteActionId,
+                        sortable: sortable,
+                        sortEntity: sortEntity,
+                        sortField: sortField,
+                        rowRecordIds: rowRecordIds,
+                        reorderDisabledReason: reorderDisabledReason,
+                        unfilteredTotalCount: unfilteredTotalCount
+                    )),
                     childrenIndices: currentList.childrenIndices,
                     diffStatus: currentList.diffStatus,
                     desktopColumn: currentList.desktopColumn
@@ -1896,7 +2073,7 @@ public actor LiveHolmEngineClient: HolmEngineClient {
     static func mapFlatNode(_ node: FfiFlatResolvedNode) -> FlatResolvedNode {
         let kind: FlatNodeKind
         switch node.kind {
-        case let .page(title, subtitle, desktopLayout, toolbarIndices, archetype):
+        case let .page(title, subtitle, desktopLayout, toolbarIndices, archetype, layoutExplicit):
             let layoutStr: String? = switch desktopLayout {
             case .singleColumn: "single_column"
             case .twoColumn: "two_column"
@@ -1916,7 +2093,8 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 subtitle: subtitle,
                 desktopLayout: layoutStr,
                 toolbarIndices: toolbarIndices,
-                archetype: mappedArchetype
+                archetype: mappedArchetype,
+                layoutExplicit: layoutExplicit
             ))
 
         case let .section(title, subtitle):
@@ -1971,10 +2149,25 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 tone: tone.map(mapTone) ?? .accent
             ))
 
-        case let .list(isEmpty, onDeleteActions):
+        case let .list(
+            isEmpty,
+            onDeleteActions,
+            sortable,
+            sortEntity,
+            sortField,
+            rowRecordIds,
+            reorderDisabledReason,
+            unfilteredTotalCount
+        ):
             kind = .list(ListProps(
                 emptyStateIndex: isEmpty ? node.childrenIndices.first : nil,
-                onDeleteActionId: onDeleteActions.compactMap { $0?.action }.first
+                onDeleteActionId: onDeleteActions.compactMap { $0?.action }.first,
+                sortable: sortable,
+                sortEntity: sortEntity,
+                sortField: sortField,
+                rowRecordIds: rowRecordIds,
+                reorderDisabledReason: reorderDisabledReason,
+                unfilteredTotalCount: unfilteredTotalCount
             ))
 
         case let .recordRow(title, subtitle, trailing, badge, tone, progress, onTap):
@@ -1992,13 +2185,14 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 onDeleteAction: nil
             ))
 
-        case let .emptyState(icon, title, subtitle, action, actionLabel):
+        case let .emptyState(icon, title, subtitle, action, actionLabel, starterPrompts):
             kind = .emptyState(EmptyStateProps(
                 icon: icon,
                 title: title,
                 message: subtitle ?? "",
                 actionLabel: actionLabel,
-                action: action.map(mapActionBinding)
+                action: action.map(mapActionBinding),
+                starterPrompts: starterPrompts.map(mapPromptStarterItem)
             ))
 
         case let .text(content, style, tone):
@@ -2008,8 +2202,12 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 tone: tone.map(mapTone) ?? .neutral
             ))
 
-        case .actionChips:
-            kind = .actionChips(ActionChipsProps(scrollable: true))
+        case let .actionChips(customLabel, customFormNodeIndex):
+            kind = .actionChips(ActionChipsProps(
+                scrollable: true,
+                customLabel: customLabel,
+                customFormNodeIndex: customFormNodeIndex
+            ))
 
         case let .chipItem(label, icon, active, tone, action):
             kind = .chipItem(ChipItemProps(
@@ -2066,7 +2264,21 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 options: options.map { SegmentedOption(value: $0.value, label: $0.label, icon: $0.icon) }
             ))
 
-        case let .form(entity, mode, recordId, submitAction, submitLabel, initialValues, fieldDefaults):
+        case let .form(
+            entity,
+            mode,
+            recordId,
+            submitAction,
+            submitLabel,
+            initialValues,
+            fieldDefaults,
+            presentation,
+            collapsible,
+            triggerLabel,
+            aiAssistLabel,
+            samplePrompts,
+            systemFields
+        ):
             kind = .form(FormProps(
                 entity: entity,
                 mode: mapFormMode(mode),
@@ -2074,19 +2286,40 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 submitActionId: submitAction,
                 submitLabel: submitLabel ?? "保存",
                 initialValues: fromFfiMap(initialValues),
-                fieldDefaults: fromFfiMap(fieldDefaults)
+                fieldDefaults: fromFfiMap(fieldDefaults),
+                presentation: mapFormPresentation(presentation),
+                collapsible: collapsible,
+                triggerLabel: triggerLabel,
+                aiAssistLabel: aiAssistLabel,
+                samplePrompts: samplePrompts,
+                systemFields: systemFields
             ))
 
-        case let .fieldInput(field, fieldType, label, placeholder, required, min, max, enumValues):
+        case let .fieldInput(
+            field,
+            fieldType,
+            label,
+            placeholder,
+            required,
+            min,
+            max,
+            enumValues,
+            enumLabels,
+            inputStyle,
+            role
+        ):
             kind = .fieldInput(FieldInputProps(
                 field: field,
                 label: label,
                 placeholder: placeholder,
-                fieldType: mapFieldInputType(fieldType, enumValues: enumValues),
+                fieldType: mapFieldInputType(fieldType, enumValues: enumValues, enumLabels: enumLabels),
                 required: required,
                 defaultValue: nil,
                 min: min,
-                max: max
+                max: max,
+                enumLabels: enumLabels,
+                inputStyle: mapFieldInputStyle(inputStyle),
+                role: mapFieldInputRole(role)
             ))
 
         case let .errorPlaceholder(code, message, suggestedFixPrompt):
@@ -2121,9 +2354,10 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 ),
                 onComplete: onComplete.map(Self.mapActionBinding)
             )
-        case let .timeline(dateField, tone, _, entries):
+        case let .timeline(dateField, tone, _, entries, title):
             kind = .timeline(
                 TimelineProps(
+                    title: title,
                     dateField: dateField,
                     tone: tone.map(Self.mapTone) ?? .neutral,
                     entries: entries.map {
@@ -2138,9 +2372,10 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                     }
                 )
             )
-        case let .coverShelf(columns, tone, isEmpty, items):
+        case let .coverShelf(columns, tone, isEmpty, items, title):
             kind = .coverShelf(
                 CoverShelfProps(
+                    title: title,
                     columns: Int(columns),
                     tone: tone.map(Self.mapTone) ?? .neutral,
                     isEmpty: isEmpty,
@@ -2287,7 +2522,7 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                     }
                 )
             )
-        case let .visualPlot(mark, title, yLabel, tone, crossFilterKey, points, annotations, onSelect):
+        case let .visualPlot(mark, title, yLabel, tone, crossFilterKey, points, bandRanges, referenceLines, annotations, onSelect):
             kind = .visualPlot(
                 VisualPlotProps(
                     mark: mark,
@@ -2302,6 +2537,17 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                             label: $0.xLabel
                         )
                     },
+                    bandRanges: bandRanges.map {
+                        PlotBandRange(low: $0.low, high: $0.high)
+                    },
+                    referenceLines: referenceLines.map { ref in
+                        PlotReferenceLine(
+                            value: ref.value,
+                            label: ref.label,
+                            tone: ref.tone.map(Self.mapTone),
+                            dashed: ref.dashed
+                        )
+                    },
                     annotations: annotations.map { ann in
                         .pointIndex(
                             index: Int(ann.index),
@@ -2312,23 +2558,59 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 ),
                 onSelect: onSelect.map(Self.mapActionBinding)
             )
-        case let .pebbleJar(title, jarShape, shakeEnabled, _, overflowCount, onPebbleTap):
+        case let .pebbleJar(title, jarShape, shakeEnabled, pebbles, overflowCount, onPebbleTap):
             kind = .pebbleJar(
                 PebbleJarProps(
                     title: title,
                     jarShape: jarShape,
                     shakeEnabled: shakeEnabled,
-                    overflowCount: overflowCount
+                    overflowCount: overflowCount,
+                    pebbles: pebbles.map { pebble in
+                        SettledPebbleModel(
+                            recordId: pebble.recordId,
+                            label: pebble.label,
+                            x: pebble.x,
+                            y: pebble.y,
+                            radius: pebble.radius,
+                            rotation: pebble.rotation,
+                            tone: Self.mapTone(pebble.tone)
+                        )
+                    }
                 ),
                 onPebbleTap: onPebbleTap.map(Self.mapActionBinding)
             )
-        case let .livingScene(sceneKind, _, _, title, caption, tone):
+        case let .livingScene(sceneKind, vectorFrame, dioramaState, title, caption, tone):
+            let mappedVectorFrame: ResolvedLiveVectorFrameModel? = vectorFrame.map { vf in
+                let presetWire = switch vf.preset {
+                case .liquidCup: "liquid_cup"
+                case .sproutPot: "sprout_pot"
+                case .budgetOrb: "budget_orb"
+                }
+                return ResolvedLiveVectorFrameModel(
+                    preset: presetWire,
+                    value: vf.value,
+                    maxValue: vf.maxValue,
+                    ratio: vf.ratio,
+                    stage: Int(vf.stage),
+                    tone: Self.mapTone(vf.tone)
+                )
+            }
+            let mappedDioramaState: ResolvedDioramaStateModel? = dioramaState.map { ds in
+                ResolvedDioramaStateModel(
+                    dayPhase: ds.dayPhase,
+                    weather: ds.weather,
+                    flourishLevel: Int(ds.flourishLevel),
+                    beaconLit: ds.beaconLit
+                )
+            }
             kind = .livingScene(
                 LivingSceneProps(
                     sceneKind: sceneKind,
                     title: title,
                     caption: caption,
-                    tone: tone.map(Self.mapTone)
+                    tone: tone.map(Self.mapTone),
+                    vectorFrame: mappedVectorFrame,
+                    dioramaState: mappedDioramaState
                 )
             )
         case let .creativeCanvas(canvasKind, title, baseAttachmentId, onSaveSketch, onMoveItem):
@@ -2615,10 +2897,102 @@ public actor LiveHolmEngineClient: HolmEngineClient {
             typography: typography,
             density: density,
             banner: banner,
+            packPalette: ffi.packPalette.map(Self.mapThemePackPalette),
             progressStyle: progressStyle,
             dividerStyle: dividerStyle,
             chartGeometry: chartGeometry,
-            elevationModel: elevationModel
+            elevationModel: elevationModel,
+            customDesign: ffi.customDesign.map(Self.mapCustomThemeDesign)
+        )
+    }
+
+    static func mapThemePackModePalette(_ p: FfiThemePackModePalette) -> HolmThemePackModePalette {
+        HolmThemePackModePalette(
+            bgSurface: p.bgSurface,
+            bgCard: p.bgCard,
+            textPrimary: p.textPrimary,
+            textSecondary: p.textSecondary,
+            accent: p.accent,
+            accentFg: p.accentFg
+        )
+    }
+
+    static func mapThemePackPalette(_ p: FfiThemePackPalette) -> HolmThemePackPalette {
+        HolmThemePackPalette(
+            light: mapThemePackModePalette(p.light),
+            dark: mapThemePackModePalette(p.dark)
+        )
+    }
+
+    static func toFfiThemePackModePalette(_ p: HolmThemePackModePalette) -> FfiThemePackModePalette {
+        FfiThemePackModePalette(
+            bgSurface: p.bgSurface,
+            bgCard: p.bgCard,
+            textPrimary: p.textPrimary,
+            textSecondary: p.textSecondary,
+            accent: p.accent,
+            accentFg: p.accentFg
+        )
+    }
+
+    static func toFfiThemePackPalette(_ p: HolmThemePackPalette) -> FfiThemePackPalette {
+        FfiThemePackPalette(
+            light: toFfiThemePackModePalette(p.light),
+            dark: toFfiThemePackModePalette(p.dark)
+        )
+    }
+
+    static func mapThemeAppearance(_ appearance: FfiThemeAppearance) -> HolmThemeAppearance {
+        switch appearance {
+        case .system: return .system
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
+    static func toFfiThemeAppearance(_ appearance: HolmThemeAppearance) -> FfiThemeAppearance {
+        switch appearance {
+        case .system: return .system
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
+    static func mapCustomThemeDesign(_ d: FfiCustomThemeDesign) -> HolmCustomThemeDesign {
+        HolmCustomThemeDesign(
+            customThemeName: d.customThemeName,
+            appearance: d.appearance.map(Self.mapThemeAppearance),
+            canvasBg: d.canvasBg,
+            cardBg: d.cardBg,
+            inkPrimary: d.inkPrimary,
+            inkSecondary: d.inkSecondary,
+            accent: d.accent,
+            accentFg: d.accentFg,
+            accentSecondary: d.accentSecondary,
+            borderColor: d.borderColor,
+            cardRadius: d.cardRadius,
+            borderWidth: d.borderWidth,
+            shadowStyle: d.shadowStyle,
+            surfacePattern: d.surfacePattern
+        )
+    }
+
+    static func toFfiCustomThemeDesign(_ d: HolmCustomThemeDesign) -> FfiCustomThemeDesign {
+        FfiCustomThemeDesign(
+            customThemeName: d.customThemeName,
+            appearance: d.appearance.map(Self.toFfiThemeAppearance),
+            canvasBg: d.canvasBg,
+            cardBg: d.cardBg,
+            inkPrimary: d.inkPrimary,
+            inkSecondary: d.inkSecondary,
+            accent: d.accent,
+            accentFg: d.accentFg,
+            accentSecondary: d.accentSecondary,
+            borderColor: d.borderColor,
+            cardRadius: d.cardRadius,
+            borderWidth: d.borderWidth,
+            shadowStyle: d.shadowStyle,
+            surfacePattern: d.surfacePattern
         )
     }
 
@@ -2705,7 +3079,9 @@ public actor LiveHolmEngineClient: HolmEngineClient {
             progressStyle: progressStyle,
             dividerStyle: dividerStyle,
             chartGeometry: chartGeometry,
-            elevationModel: elevationModel
+            elevationModel: elevationModel,
+            packPalette: spec.packPalette.map(Self.toFfiThemePackPalette),
+            customDesign: spec.customDesign.map(Self.toFfiCustomThemeDesign)
         )
     }
 

@@ -91,6 +91,73 @@ final class TactileSensoryTests: XCTestCase {
         let chargeDuration = HolmStampGridView.holdChargeDurationSeconds
         XCTAssertLessThanOrEqual(maxPieces, 28)
         XCTAssertEqual(confettiDuration, 1.2, accuracy: 1e-6)
-        XCTAssertEqual(chargeDuration, 0.35, accuracy: 1e-6)
+        XCTAssertEqual(chargeDuration, 0.45, accuracy: 1e-6)
+    }
+
+    func testNumericInputValidatorRejectsInvalidTextAndEmptyRequiredAmounts() {
+        let badZh = HolmNumericInputValidator.validate(
+            rawText: "abc",
+            isInteger: false,
+            required: true,
+            fieldName: "amount",
+            isEnglish: false
+        )
+        XCTAssertNotNil(badZh)
+        XCTAssertTrue(badZh?.contains("28.5") == true)
+
+        let badEn = HolmNumericInputValidator.validate(
+            rawText: "abc",
+            isInteger: false,
+            required: true,
+            fieldName: "amount",
+            isEnglish: true
+        )
+        XCTAssertNotNil(badEn)
+        XCTAssertTrue(badEn?.contains("28.5") == true)
+
+        let emptyRequired = HolmNumericInputValidator.validate(
+            rawText: "   ",
+            isInteger: false,
+            required: true,
+            fieldName: "amount",
+            isEnglish: false
+        )
+        XCTAssertNotNil(emptyRequired)
+
+        let zeroAmount = HolmNumericInputValidator.validate(
+            rawText: "0",
+            isInteger: false,
+            required: true,
+            fieldName: "amount",
+            isEnglish: false
+        )
+        XCTAssertNotNil(zeroAmount)
+
+        XCTAssertNil(
+            HolmNumericInputValidator.validate(
+                rawText: "28.50",
+                isInteger: false,
+                required: true,
+                fieldName: "amount",
+                isEnglish: false
+            )
+        )
+        XCTAssertNil(
+            HolmNumericInputValidator.validate(
+                rawText: "",
+                isInteger: true,
+                required: false,
+                fieldName: "duration",
+                isEnglish: false
+            )
+        )
+    }
+
+    func testPebbleHabitColorIndexIsDeterministicPerHabit() {
+        let a = PebblePhysicsEngine.habitColorIndex(for: "力量训练", paletteCount: 6)
+        let b = PebblePhysicsEngine.habitColorIndex(for: " 力量训练 ", paletteCount: 6)
+        XCTAssertEqual(a, b)
+        XCTAssertGreaterThanOrEqual(a, 0)
+        XCTAssertLessThan(a, 6)
     }
 }

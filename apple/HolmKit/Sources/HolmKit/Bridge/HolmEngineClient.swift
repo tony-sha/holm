@@ -233,9 +233,30 @@ public protocol HolmEngineClient: Sendable {
 
     func reorderIslands(orderedIslandIds: [String]) async throws
 
+    /// Atomically reorders every non-deleted record of `entity` by writing `1..=N` to `sortField`.
+    func reorderRecords(
+        islandId: String,
+        entity: String,
+        sortField: String,
+        orderedRecordIds: [String],
+        nowMs: Int64
+    ) async throws -> ActionOutcome
+
     func deleteRecord(islandId: String, entityId: String, recordId: String, nowMs: Int64) async throws
 
     func restoreBuiltInSeeds() async throws -> [String]
+
+    /// One-time lossless migration that installs missing built-in starter islands (9 total)
+    /// while skipping existing islands and previously deleted tombstones, then records local-only
+    /// `v1_starter_islands_seeded` (zero oplog writes for the marker).
+    func seedMissingStarterIslandsOnce() async throws -> [String]
+
+    /// Evaluates due one-shot / scheduled routines locally and returns newly generated runs.
+    func evaluateDueRoutines(
+        nowMs: Int64,
+        tzOffsetSecs: Int32,
+        locale: String
+    ) async throws -> [AgentRoutineRunModel]
 
     // MARK: - v0.3.0 Archipelago (WS-B) — declared in protocol body for dynamic dispatch
 
@@ -538,6 +559,16 @@ public protocol HolmEngineClient: Sendable {
         islandId: String,
         nowMs: Int64
     ) async throws -> RevisionInfo
+
+    // MARK: - v1.0.0 Agent Entry Context & Sandbox Preview (default implementations in extension; 7 test stubs untouched)
+
+    func buildSessionEntryContext(request: SessionEntryRequestModel) async throws -> SessionEntryContextPayload
+
+    func renderAgentSandboxPreview(
+        previewId: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> ResolvedArena
 
     // MARK: - v0.5.0 Agent Loop Phase-0 Contracts (default implementations in extension; 6 test stubs untouched)
 
@@ -1279,6 +1310,145 @@ public struct MediaUsageSummary: Sendable, Equatable, Hashable, Codable {
 }
 
 public extension HolmEngineClient {
+    /// Builds a structured Turn-1 `SessionEntryContextPayload` without breaking any of the 7
+    /// `HolmEngineClient` test stubs. Dynamically dispatches to `HolmSessionEntryContextProviding`
+    /// when conformed (Stage 2 FFI), otherwise synthesizes a deterministic local envelope from
+    /// existing `HolmEngineClient` read methods (`listIslands`, `listIslandSchemaSummary`,
+    /// `listShaperMemories`).
+    func buildSessionEntryContext(request: SessionEntryRequestModel) async throws -> SessionEntryContextPayload {
+        if let provider = self as? any HolmSessionEntryContextProviding {
+            return try await provider.buildSessionEntryContext(request: request)
+        }
+        return await Self.buildLocalFallbackEntryContext(engine: self, request: request)
+    }
+
+    /// Renders a staged agent sandbox preview into a live `ResolvedArena` canvas.
+    /// Dynamically dispatches to `HolmSessionEntryContextProviding` once Stage 2 FFI is wired.
+    func renderAgentSandboxPreview(
+        previewId: String,
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) async throws -> ResolvedArena {
+        if let provider = self as? any HolmSessionEntryContextProviding {
+            return try await provider.renderAgentSandboxPreview(
+                previewId: previewId,
+                nowMs: nowMs,
+                tzOffsetSecs: tzOffsetSecs
+            )
+        }
+        throw HolmEngineError.coreFailure("render_agent_sandbox_preview_requires_stage2_ffi")
+    }
+
+    private static func buildLocalFallbackEntryContext(
+        engine: any HolmEngineClient,
+        request: SessionEntryRequestModel
+    ) async -> SessionEntryContextPayload {
+        let islands = (try? await engine.listIslands()) ?? []
+        let activeIsland = request.activeIslandId.flatMap { id in
+            islands.first(where: { $0.islandId == id })
+        }
+
+        var lines: [String] = []
+        if request.mode == .talkBar && request.activeIslandId == nil {
+            lines.append("[entry_mode=talk_bar, scope=today_space]")
+            if !islands.isEmpty {
+                let catalog = islands.prefix(12).map { item in
+                    "\(item.islandId)(\(item.name), records=\(item.recordCount))"
+                }.joined(separator: "; ")
+                lines.append("islands: \(catalog)")
+            }
+        } else {
+            lines.append("[entry_mode=\(request.mode.rawValue)]")
+            if let islandId = request.activeIslandId, !islandId.isEmpty {
+                if let name = activeIsland?.name, !name.isEmpty {
+                    lines.append("active_island: \(islandId) (\(name))")
+                } else {
+                    lines.append("active_island: \(islandId)")
+                }
+                if let brief = try? await engine.listIslandSchemaSummary(islandId: islandId),
+                   !brief.entities.isEmpty
+                {
+                    let entitySummary = brief.entities.prefix(6).map { ent in
+                        let fields = ent.fields.prefix(10).map { f in
+                            f.required ? "\(f.name):\(f.fieldType)*" : "\(f.name):\(f.fieldType)"
+                        }.joined(separator: ",")
+                        return "\(ent.entityId){\(fields)}"
+                    }.joined(separator: "; ")
+                    lines.append("schema: \(entitySummary)")
+                }
+            }
+        }
+
+        if let nodeId = request.focusedNodeId, !nodeId.isEmpty {
+            let labelPart = request.focusedDisplayLabel.map { " (\($0))" } ?? ""
+            lines.append("focused_node_id: \(nodeId)\(labelPart)")
+        }
+        if let recordId = request.focusedRecordId, !recordId.isEmpty {
+            let entityPart = request.focusedEntity.map { " entity=\($0)" } ?? ""
+            let labelPart = request.focusedDisplayLabel.map { " label=\($0)" } ?? ""
+            lines.append("focused_record_id: \(recordId)\(entityPart)\(labelPart)")
+        }
+
+        switch request.mode {
+        case .createIsland:
+            lines.append("guidance: Design a focused new island with a complete create Form for required fields and clean empty states; avoid cluttering empty charts.")
+        case .shapeIsland:
+            lines.append("guidance: Reshape current island directly using patch_island / set_theme / apply_layout_tweak without redundant discovery calls.")
+        case .shapeNode:
+            lines.append("guidance: Modify only the focused block and preserve unrelated sections.")
+        case .recordFocus:
+            lines.append("guidance: Operate strictly on the focused record (update_record / delete_record / propose_batch_mutation).")
+        case .talkBar:
+            break
+        }
+
+        var injected: [InjectedMemoryRef] = []
+        if request.includeMemories {
+            let activeMemories = ((try? await engine.listShaperMemories(includeDisabled: false)) ?? [])
+                .filter(\.enabled)
+            var usedBudget = 0
+            for mem in activeMemories {
+                let cost = max(1, mem.content.count)
+                if usedBudget + cost > 260 && !injected.isEmpty { break }
+                usedBudget += cost
+                injected.append(
+                    InjectedMemoryRef(
+                        memoryId: mem.memoryId,
+                        category: mem.category.rawValue,
+                        content: mem.content
+                    )
+                )
+            }
+            if !injected.isEmpty {
+                let memBlock = injected.map { "- [\($0.category)] \($0.content)" }.joined(separator: "\n")
+                lines.append("user_preferences:\n\(memBlock)")
+            }
+        }
+
+        let envelope = lines.joined(separator: "\n")
+        let estTokens = UInt32(max(1, envelope.utf8.count / 3))
+        return SessionEntryContextPayload(
+            mode: request.mode,
+            contextEnvelope: envelope,
+            allowedToolNames: request.mode.allowedToolNames(for: .full),
+            injectedMemories: injected,
+            activeIslandName: activeIsland?.name,
+            estimatedTokens: estTokens
+        )
+    }
+
+    func seedMissingStarterIslandsOnce() async throws -> [String] {
+        []
+    }
+
+    func evaluateDueRoutines(
+        nowMs: Int64,
+        tzOffsetSecs: Int32,
+        locale: String
+    ) async throws -> [AgentRoutineRunModel] {
+        []
+    }
+
     func listAgentRoutines(islandId: String? = nil, enabledOnly: Bool = false) async throws -> [AgentRoutineModel] {
         []
     }
@@ -1939,6 +2109,16 @@ public extension HolmEngineClient {
     ) async throws -> SmartFormFillResultModel {
         throw HolmEngineError.coreFailure("当前引擎暂不支持离线智能填表")
     }
+
+    func reorderRecords(
+        islandId: String,
+        entity: String,
+        sortField: String,
+        orderedRecordIds: [String],
+        nowMs: Int64
+    ) async throws -> ActionOutcome {
+        throw HolmEngineError.coreFailure("当前引擎暂不支持列表排序")
+    }
 }
 
 /// Actor wrapper around `HolmEngineClient` guaranteeing serialized request sequence allocation
@@ -2296,6 +2476,22 @@ public actor HolmEngineService: ReminderEngineProtocol, CrossIslandGrantManaging
         try await client.reorderIslands(orderedIslandIds: orderedIslandIds)
     }
 
+    public func reorderRecords(
+        islandId: String,
+        entity: String,
+        sortField: String,
+        orderedRecordIds: [String],
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) async throws -> ActionOutcome {
+        try await client.reorderRecords(
+            islandId: islandId,
+            entity: entity,
+            sortField: sortField,
+            orderedRecordIds: orderedRecordIds,
+            nowMs: nowMs
+        )
+    }
+
     public func deleteRecord(
         islandId: String,
         entityId: String,
@@ -2308,6 +2504,24 @@ public actor HolmEngineService: ReminderEngineProtocol, CrossIslandGrantManaging
     @discardableResult
     public func restoreBuiltInSeeds() async throws -> [String] {
         try await client.restoreBuiltInSeeds()
+    }
+
+    @discardableResult
+    public func seedMissingStarterIslandsOnce() async throws -> [String] {
+        try await client.seedMissingStarterIslandsOnce()
+    }
+
+    @discardableResult
+    public func evaluateDueRoutines(
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        tzOffsetSecs: Int32 = Int32(TimeZone.current.secondsFromGMT()),
+        locale: String = HolmKitL10n.isEnglish() ? "en" : "zh-Hans"
+    ) async throws -> [AgentRoutineRunModel] {
+        try await client.evaluateDueRoutines(
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs,
+            locale: locale
+        )
     }
 
     // MARK: - v0.3.0 Archipelago (WS-B)
@@ -2703,6 +2917,38 @@ public actor HolmEngineService: ReminderEngineProtocol, CrossIslandGrantManaging
 
     public func clearIslandThemePack(islandId: String, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) async throws -> RevisionInfo {
         try await client.clearIslandThemePack(islandId: islandId, nowMs: nowMs)
+    }
+
+    // MARK: - v1.0.0 Agent Entry Context & Sandbox Preview Forwarding
+
+    public func buildSessionEntryContext(request: SessionEntryRequestModel) async throws -> SessionEntryContextPayload {
+        try await client.buildSessionEntryContext(request: request)
+    }
+
+    public func renderAgentSandboxPreview(previewId: String, nowMs: Int64, tzOffsetSecs: Int32) async throws -> ResolvedArena {
+        try await client.renderAgentSandboxPreview(previewId: previewId, nowMs: nowMs, tzOffsetSecs: tzOffsetSecs)
+    }
+
+    public func listTodaySpacePins() async throws -> [TodaySpacePinModel] {
+        try await client.listTodaySpacePins()
+    }
+
+    public func upsertTodaySpacePin(
+        islandId: String,
+        sortOrder: Int64,
+        tileSpan: String,
+        showLiveVector: Bool
+    ) async throws -> TodaySpacePinModel {
+        try await client.upsertTodaySpacePin(
+            islandId: islandId,
+            sortOrder: sortOrder,
+            tileSpan: tileSpan,
+            showLiveVector: showLiveVector
+        )
+    }
+
+    public func removeTodaySpacePin(islandId: String) async throws -> Bool {
+        try await client.removeTodaySpacePin(islandId: islandId)
     }
 
     // MARK: - v0.5.0 Agent Loop Phase-0 Forwarding

@@ -97,10 +97,30 @@ impl RoutineThresholdOp {
 /// Declarative spec for `trigger_kind == "schedule"`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoutineScheduleSpec {
+    #[serde(default)]
     pub hour: u8,
+    #[serde(default)]
     pub minute: u8,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub weekdays: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_at_ms: Option<i64>,
+    #[serde(default)]
+    pub snooze_count: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_thesis: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided_at_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub horizon_days: Option<u32>,
 }
 
 /// Declarative spec for `trigger_kind == "threshold"`.
@@ -241,6 +261,8 @@ fn default_readonly_ctx(
         locale: "zh".to_string(),
         run_mutation_count: 0,
         platform_uses_file_picker: false,
+        user_turn_text: None,
+        user_turn_has_image: false,
     }
 }
 
@@ -457,4 +479,346 @@ pub fn run_threshold_routines_for_island(
         }
     }
     Ok(fired)
+}
+
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    let trimmed = text.trim();
+    let count = trimmed.chars().count();
+    if count <= max_chars {
+        return trimmed.to_string();
+    }
+    let mut out: String = trimmed.chars().take(max_chars.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+/// Evaluates all enabled one-shot (`cooldown_bucket == "once"`) scheduled routines that are due
+/// at `now_ms`. For `decision_checkin` routines, checks the underlying `decision_entry` record
+/// read-only: if deleted or already `reviewed`, silently disables the routine; otherwise inserts
+/// an idempotent inbox card (`offline_template`) and marks `last_fired_key`.
+pub fn evaluate_due_routines(
+    storage: &HolmStorage,
+    now_ms: i64,
+    _tz_offset_secs: i32,
+    locale: &str,
+) -> Result<Vec<AgentRoutineRunRow>, String> {
+    let routines = storage
+        .list_agent_routines(None, true)
+        .map_err(|e| format!("failed to list routines: {e}"))?;
+    let is_en = locale.trim().to_ascii_lowercase().starts_with("en");
+    let mut fired = Vec::new();
+
+    for routine in routines {
+        if routine.trigger_kind != "schedule" || routine.cooldown_bucket != "once" {
+            continue;
+        }
+        let Ok(spec) = serde_json::from_str::<RoutineScheduleSpec>(&routine.trigger_json) else {
+            continue;
+        };
+        let Some(due_at_ms) = spec.due_at_ms.filter(|&ms| ms > 0) else {
+            continue;
+        };
+        if now_ms < due_at_ms {
+            continue;
+        }
+        let expected_key = if spec.snooze_count == 0 {
+            "once".to_string()
+        } else {
+            format!("once:s{}", spec.snooze_count)
+        };
+        if routine.last_fired_key.as_deref() == Some(expected_key.as_str()) {
+            continue;
+        }
+
+        let is_decision_checkin = spec.kind.as_deref() == Some("decision_checkin");
+        let (title, summary_markdown, widget_json) = if is_decision_checkin {
+            let island_id = routine.island_id.as_deref().unwrap_or("decision_journal");
+            let entity = spec.entity.as_deref().unwrap_or("decision_entry");
+            let mut decision_title = spec
+                .decision_title
+                .clone()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| routine.title.clone());
+            let mut original_thesis = spec.original_thesis.clone().unwrap_or_default();
+
+            if let Some(record_id) = spec.record_id.as_deref().filter(|s| !s.trim().is_empty()) {
+                match storage.get_record(island_id, entity, record_id) {
+                    Ok(Some(rec)) if rec.deleted_at.is_none() => {
+                        let status = rec
+                            .payload
+                            .get("status")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        if status == "reviewed" {
+                            let _ = storage.set_agent_routine_enabled(
+                                &routine.routine_id,
+                                false,
+                                now_ms,
+                            );
+                            continue;
+                        }
+                        if let Some(live_title) = rec
+                            .payload
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                        {
+                            decision_title = live_title.to_string();
+                        }
+                        if let Some(live_thesis) = rec
+                            .payload
+                            .get("initial_thesis")
+                            .or_else(|| rec.payload.get("thesis"))
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                        {
+                            original_thesis = live_thesis.to_string();
+                        }
+                    }
+                    Ok(_) => {
+                        // Record was deleted or does not exist: quietly archive the routine.
+                        let _ =
+                            storage.set_agent_routine_enabled(&routine.routine_id, false, now_ms);
+                        continue;
+                    }
+                    Err(e) => {
+                        return Err(format!("failed to read decision record: {e}"));
+                    }
+                }
+            }
+
+            let clipped_title = truncate_chars(&decision_title, 80);
+            let clipped_thesis = truncate_chars(&original_thesis, 320);
+            let card_title = if is_en {
+                format!("Check-in: {clipped_title}")
+            } else {
+                format!("回访选择：{clipped_title}")
+            };
+            let question = if is_en {
+                "Looking back now, would you still make the same call?"
+            } else {
+                "现在回头看，你还会这样选吗？"
+            };
+            let summary = if clipped_thesis.is_empty() {
+                question.to_string()
+            } else {
+                format!("{question}\n\n> {clipped_thesis}")
+            };
+            let widget = json!({
+                "kind": "decision_checkin",
+                "island_id": island_id,
+                "entity": entity,
+                "record_id": spec.record_id,
+                "decision_title": clipped_title,
+                "original_thesis": clipped_thesis,
+                "decided_at_ms": spec.decided_at_ms,
+                "horizon_days": spec.horizon_days.unwrap_or(14),
+                "snooze_count": spec.snooze_count,
+            })
+            .to_string();
+            validate_routine_widget_json_str(Some(&widget))?;
+            (card_title, summary, Some(widget))
+        } else {
+            let summary = if routine.prompt_text.trim().is_empty() {
+                if is_en {
+                    "Your scheduled reminder is ready.".to_string()
+                } else {
+                    "你约定的提醒时间到了。".to_string()
+                }
+            } else {
+                routine.prompt_text.clone()
+            };
+            (routine.title.clone(), summary, None)
+        };
+
+        let dedup_key = compute_routine_dedup_key(&routine.routine_id, &expected_key);
+        let run_id = format!("rr_{}", ulid::Ulid::new());
+        let inserted = storage
+            .insert_agent_routine_run(&NewAgentRoutineRun {
+                run_id: &run_id,
+                routine_id: &routine.routine_id,
+                island_id: routine.island_id.as_deref(),
+                dedup_key: &dedup_key,
+                status: "unread",
+                title: &title,
+                summary_markdown: &summary_markdown,
+                widget_json: widget_json.as_deref(),
+                engine_mode: "offline_template",
+                created_at: now_ms,
+            })
+            .map_err(|e| format!("failed to persist due routine run: {e}"))?;
+        if let Some(row) = inserted {
+            let _ = storage
+                .mark_agent_routine_fired(&routine.routine_id, &expected_key, now_ms)
+                .map_err(|e| format!("failed to mark routine fired: {e}"))?;
+            fired.push(row);
+        }
+    }
+
+    Ok(fired)
+}
+
+#[cfg(test)]
+mod due_routine_tests {
+    use super::*;
+    use holm_storage::{IndexSlotBinding, UpsertAgentRoutine};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn evaluate_due_routines_fires_once_supports_snooze_and_archives_reviewed() {
+        let storage = HolmStorage::open_in_memory().unwrap();
+        let now_ms = 1_767_225_600_000i64;
+        let due_ms = now_ms + 14 * 86_400_000;
+
+        storage
+            .create_island("decision_journal", "选择日志", "{}", "init", now_ms)
+            .unwrap();
+        let mut payload = BTreeMap::new();
+        payload.insert("title".to_string(), json!("是否接下跨团队重构"));
+        payload.insert("thesis".to_string(), json!("预计两周理顺核心链路"));
+        payload.insert("status".to_string(), json!("open"));
+        let rec = storage
+            .insert_record(
+                "decision_journal",
+                "decision_entry",
+                1,
+                payload,
+                &IndexSlotBinding::empty(),
+                now_ms,
+            )
+            .unwrap();
+
+        storage
+            .upsert_agent_routine(&UpsertAgentRoutine {
+                routine_id: "followup_dj_test",
+                island_id: Some("decision_journal"),
+                title: "回访选择：是否接下跨团队重构",
+                prompt_text: "",
+                trigger_kind: "schedule",
+                trigger_json: &json!({
+                    "hour": 20,
+                    "minute": 0,
+                    "kind": "decision_checkin",
+                    "due_at_ms": due_ms,
+                    "snooze_count": 0,
+                    "entity": "decision_entry",
+                    "record_id": rec.record_id,
+                    "decision_title": "是否接下跨团队重构",
+                    "original_thesis": "预计两周理顺核心链路",
+                    "decided_at_ms": now_ms,
+                    "horizon_days": 14
+                })
+                .to_string(),
+                cooldown_bucket: "once",
+                enabled: true,
+                now_ms,
+            })
+            .unwrap();
+
+        // Not due yet
+        assert!(evaluate_due_routines(&storage, due_ms - 1_000, 0, "zh")
+            .unwrap()
+            .is_empty());
+
+        // Fires once when due
+        let first = evaluate_due_routines(&storage, due_ms + 1_000, 0, "zh").unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].dedup_key, "routine:followup_dj_test:once");
+        assert!(first[0]
+            .summary_markdown
+            .contains("现在回头看，你还会这样选吗？"));
+        assert!(first[0].widget_json.as_deref().unwrap().len() < 1024);
+
+        // Idempotent on immediate re-evaluation
+        assert!(evaluate_due_routines(&storage, due_ms + 2_000, 0, "zh")
+            .unwrap()
+            .is_empty());
+
+        // Snooze +7 days -> fires again with `once:s1`
+        let snooze_due = due_ms + 7 * 86_400_000;
+        storage
+            .upsert_agent_routine(&UpsertAgentRoutine {
+                routine_id: "followup_dj_test",
+                island_id: Some("decision_journal"),
+                title: "回访选择：是否接下跨团队重构",
+                prompt_text: "",
+                trigger_kind: "schedule",
+                trigger_json: &json!({
+                    "hour": 20,
+                    "minute": 0,
+                    "kind": "decision_checkin",
+                    "due_at_ms": snooze_due,
+                    "snooze_count": 1,
+                    "entity": "decision_entry",
+                    "record_id": rec.record_id,
+                    "decision_title": "是否接下跨团队重构",
+                    "original_thesis": "预计两周理顺核心链路",
+                    "decided_at_ms": now_ms,
+                    "horizon_days": 14
+                })
+                .to_string(),
+                cooldown_bucket: "once",
+                enabled: true,
+                now_ms: due_ms + 3_000,
+            })
+            .unwrap();
+        let second = evaluate_due_routines(&storage, snooze_due + 1_000, 0, "en").unwrap();
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].dedup_key, "routine:followup_dj_test:once:s1");
+        assert!(second[0]
+            .summary_markdown
+            .contains("Looking back now, would you still make the same call?"));
+
+        // Once record is marked `reviewed`, future snooze auto-archives the routine
+        let mut patch = BTreeMap::new();
+        patch.insert("status".to_string(), json!("reviewed"));
+        storage
+            .update_record(
+                "decision_journal",
+                "decision_entry",
+                &rec.record_id,
+                1,
+                patch,
+                &IndexSlotBinding::empty(),
+                snooze_due + 2_000,
+            )
+            .unwrap();
+        let snooze_due_2 = snooze_due + 7 * 86_400_000;
+        storage
+            .upsert_agent_routine(&UpsertAgentRoutine {
+                routine_id: "followup_dj_test",
+                island_id: Some("decision_journal"),
+                title: "回访选择：是否接下跨团队重构",
+                prompt_text: "",
+                trigger_kind: "schedule",
+                trigger_json: &json!({
+                    "hour": 20,
+                    "minute": 0,
+                    "kind": "decision_checkin",
+                    "due_at_ms": snooze_due_2,
+                    "snooze_count": 2,
+                    "entity": "decision_entry",
+                    "record_id": rec.record_id
+                })
+                .to_string(),
+                cooldown_bucket: "once",
+                enabled: true,
+                now_ms: snooze_due + 3_000,
+            })
+            .unwrap();
+        assert!(
+            evaluate_due_routines(&storage, snooze_due_2 + 1_000, 0, "zh")
+                .unwrap()
+                .is_empty()
+        );
+        let active = storage
+            .list_agent_routines(Some("decision_journal"), true)
+            .unwrap();
+        assert!(
+            active.is_empty(),
+            "reviewed decision routine must be disabled"
+        );
+    }
 }

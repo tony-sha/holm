@@ -1,0 +1,595 @@
+{
+  "ir_version": "1.0",
+  "meta": {
+    "island_id": "object_afterlife",
+    "name": "物品余生",
+    "description": "记下陪你走过岁月的器物、磨损印记与保养日志。导出纯离线档案卡，可随实物转赠下任主人。",
+    "icon": "tag.fill",
+    "accent": "red",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "film_studio",
+    "accent": "red",
+    "surface": "textured",
+    "typography": "serif",
+    "density": "comfortable",
+    "banner": "wash",
+    "progress_style": "ticks",
+    "divider_style": "hairline",
+    "chart_geometry": "crisp",
+    "elevation_model": "flat"
+  },
+  "reminders": [
+    {
+      "id": "monthly_care_check",
+      "title": "月度器物保养检查",
+      "body": "挑一件常伴的旧物，清理灰尘、补油养护，留下一条保养印记。",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 10,
+        "minute": 30,
+        "weekdays": [7]
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "object_item": {
+        "label": "器物陈列",
+        "fields": {
+          "name": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "acquired_year": {
+            "field_type": "number",
+            "required": true,
+            "min": 1950.0,
+            "max": 2030.0,
+            "index_slot": "num_1"
+          },
+          "condition": {
+            "field_type": "enum",
+            "required": true,
+            "default": "patina",
+            "enum_values": ["mint", "patina", "mending", "retired"],
+            "enum_labels": {
+              "mint": "完好如新",
+              "patina": "岁月痕迹",
+              "mending": "待修整",
+              "retired": "已退役"
+            }
+          },
+          "care_cycle_days": {
+            "field_type": "number",
+            "required": false,
+            "default": 90.0,
+            "min": 7.0,
+            "max": 365.0
+          },
+          "story": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "cover_label": {
+            "field_type": "text",
+            "required": false,
+            "default": "档案卡"
+          }
+        }
+      },
+      "care_log": {
+        "label": "保养与磨损",
+        "fields": {
+          "item_name": {
+            "field_type": "text",
+            "required": true
+          },
+          "logged_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          },
+          "action": {
+            "field_type": "enum",
+            "required": true,
+            "default": "clean",
+            "enum_values": ["clean", "oil", "repair", "tune"],
+            "enum_labels": {
+              "clean": "清洁",
+              "oil": "上油",
+              "repair": "修护",
+              "tune": "校准"
+            }
+          },
+          "wear_note": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "condition_filter": {
+      "field_type": "text",
+      "default": "all"
+    }
+  },
+  "queries": {
+    "all_items": {
+      "entity": "object_item",
+      "filter": "state.condition_filter == 'all' || condition == state.condition_filter",
+      "order_by": {
+        "expr": "acquired_year",
+        "direction": "asc"
+      },
+      "limit": 40
+    },
+    "item_stats": {
+      "entity": "object_item",
+      "aggregate": {
+        "total_items": "count()"
+      }
+    },
+    "care_stats": {
+      "entity": "care_log",
+      "aggregate": {
+        "total_logs": "count()"
+      }
+    },
+    "recent_care": {
+      "entity": "care_log",
+      "order_by": {
+        "expr": "logged_at",
+        "direction": "desc"
+      },
+      "limit": 40
+    }
+  },
+  "views": {
+    "home": {
+      "id": "oa_home_page",
+      "type": "page",
+      "title": "物品余生",
+      "subtitle": "磨损是陪伴的年轮 · 可导出离线档案卡随实物转赠",
+      "desktop_layout": "two_column",
+      "archetype": "editorial_magazine",
+      "toolbar": [
+        {
+          "id": "oa_tb_add_item",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "登记器物",
+          "shortcut": "cmd+n",
+          "action": { "action": "open_create_item" }
+        },
+        {
+          "id": "oa_tb_add_care",
+          "type": "icon_button",
+          "icon": "sparkles",
+          "label": "记一次保养",
+          "action": { "action": "open_create_care" }
+        }
+      ],
+      "children": [
+        {
+          "id": "care_natural_draft",
+          "type": "form",
+          "entity": "care_log",
+          "mode": "create",
+          "presentation": "natural_draft",
+          "submit_action": "quick_create_care",
+          "submit_label": "写入时间轴",
+          "sample_prompts": ["相机清洁镜头", "背包涂蜡保养"],
+          "children": [
+            {
+              "id": "oa_nd_item_name",
+              "type": "field_input",
+              "field": "item_name",
+              "label": "器物名称",
+              "placeholder": "如 相机 / 帆布包"
+            },
+            {
+              "id": "oa_nd_action",
+              "type": "field_input",
+              "field": "action",
+              "label": "保养动作",
+              "input_style": "pills"
+            },
+            {
+              "id": "oa_nd_wear_note",
+              "type": "field_input",
+              "field": "wear_note",
+              "label": "磨损与修护细节",
+              "input_style": "multiline"
+            }
+          ]
+        },
+        {
+          "id": "oa_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "oa_card_items",
+              "type": "metric_card",
+              "label": "在档器物",
+              "value": "{{queries.item_stats.total_items}} 件",
+              "subtitle": "仅留纯文字与矢量封面，不含隐私定位",
+              "tone": "accent",
+              "variant": "tile"
+            },
+            {
+              "id": "oa_card_care",
+              "type": "metric_card",
+              "label": "保养印记",
+              "value": "{{queries.care_stats.total_logs}} 次",
+              "subtitle": "转赠下任主人时一并交接",
+              "tone": "positive",
+              "variant": "tile"
+            }
+          ]
+        },
+        {
+          "id": "oa_condition_chips",
+          "type": "action_chips",
+          "children": [
+            {
+              "id": "oa_chip_all",
+              "type": "chip_item",
+              "label": "全部器物",
+              "active": "state.condition_filter == 'all'",
+              "action": { "action": "set_condition_filter", "params": { "condition": "'all'" } }
+            },
+            {
+              "id": "oa_chip_patina",
+              "type": "chip_item",
+              "label": "岁月痕迹",
+              "icon": "star",
+              "active": "state.condition_filter == 'patina'",
+              "action": { "action": "set_condition_filter", "params": { "condition": "'patina'" } }
+            },
+            {
+              "id": "oa_chip_mending",
+              "type": "chip_item",
+              "label": "待修整",
+              "icon": "pencil",
+              "active": "state.condition_filter == 'mending'",
+              "action": { "action": "set_condition_filter", "params": { "condition": "'mending'" } }
+            },
+            {
+              "id": "oa_chip_mint",
+              "type": "chip_item",
+              "label": "完好如新",
+              "icon": "sparkles",
+              "active": "state.condition_filter == 'mint'",
+              "action": { "action": "set_condition_filter", "params": { "condition": "'mint'" } }
+            }
+          ]
+        },
+        {
+          "id": "oa_sec_shelf",
+          "type": "section",
+          "title": "器物陈列架",
+          "subtitle": "每件器物都有一份离线档案，转赠时不带走你的私人相册",
+          "node_style": {
+            "surface": "card",
+            "emphasis": "elevated",
+            "shape": "sharp"
+          },
+          "children": [
+            {
+              "id": "oa_cover_shelf",
+              "type": "cover_shelf",
+              "data": "queries.all_items",
+              "title": "{{item.name}}",
+              "subtitle": "{{item.acquired_year}} 年 · {{item.story}}",
+              "badge": "{{item.condition}}",
+              "columns": 2,
+              "tone": "accent",
+              "on_tap": {
+                "action": "open_edit_item",
+                "params": { "record_id": "{{item._id}}" }
+              },
+              "empty_state": {
+                "id": "oa_empty_shelf",
+                "type": "empty_state",
+                "icon": "tag",
+                "title": "还没有登记器物",
+                "subtitle": "把那口铸铁锅、手摇磨豆机或旧相机记下来吧",
+                "action_label": "登记器物",
+                "action": { "action": "open_create_item" }
+              }
+            }
+          ]
+        },
+        {
+          "id": "oa_sec_timeline",
+          "type": "section",
+          "title": "保养与磨损时间轴",
+          "subtitle": "上油、除垢、校准、缝补——每道修护都延长一件东西的余生",
+          "children": [
+            {
+              "id": "oa_care_timeline",
+              "type": "timeline",
+              "data": "queries.recent_care",
+              "date_field": "logged_at",
+              "title": "{{item.item_name}} · {{item.action}}",
+              "subtitle": "{{item.wear_note}}",
+              "badge": "{{item.action}}",
+              "tone": "accent",
+              "empty_state": {
+                "id": "oa_empty_timeline",
+                "type": "empty_state",
+                "icon": "sparkles",
+                "title": "还没有保养记录",
+                "subtitle": "清理或上油后顺手记一笔，下次知道隔了多久",
+                "action_label": "记一次保养",
+                "action": { "action": "open_create_care" }
+              }
+            },
+            {
+              "id": "oa_care_list",
+              "type": "list",
+              "data": "queries.recent_care",
+              "item_template": {
+                "id": "oa_row_care",
+                "type": "record_row",
+                "title": "{{item.item_name}}",
+                "subtitle": "{{item.wear_note}}",
+                "badge": "{{item.action}}",
+                "variant": "ticket",
+                "tone_expr": "action == 'repair' ? 'warning' : (action == 'oil' ? 'positive' : 'accent')"
+              },
+              "empty_state": {
+                "id": "oa_empty_care_list",
+                "type": "empty_state",
+                "icon": "clock",
+                "title": "暂无磨损备注",
+                "subtitle": "每一处轻微划痕和手感变化都值得留存",
+                "action_label": "记一次保养",
+                "action": { "action": "open_create_care" }
+              },
+              "on_delete": {
+                "action": "delete_care",
+                "params": { "record_id": "{{item._id}}" }
+              }
+            }
+          ]
+        },
+        {
+          "id": "oa_sec_handoff_note",
+          "type": "section",
+          "variant": "notebook",
+          "children": [
+            {
+              "id": "oa_handoff_tip",
+              "type": "text",
+              "content": "离线物品档案卡：导出为单文件静态卡片后，可直接随实物交给下任主人阅读保养周期与历史故事，零云端账号、零隐私泄露。",
+              "style": "caption",
+              "tone": "neutral"
+            }
+          ]
+        }
+      ]
+    },
+    "create_item": {
+      "id": "oa_create_item_page",
+      "type": "page",
+      "title": "登记器物",
+      "children": [
+        {
+          "id": "oa_form_create_item",
+          "type": "form",
+          "entity": "object_item",
+          "mode": "create",
+          "submit_action": "create_item",
+          "submit_label": "放入陈列架",
+          "children": [
+            { "id": "oa_in_name", "type": "field_input", "field": "name", "label": "器物名称", "placeholder": "如 24cm 铸铁煎锅" },
+            { "id": "oa_in_year", "type": "field_input", "field": "acquired_year", "label": "入手年份", "placeholder": "如 2021" },
+            { "id": "oa_in_cond", "type": "field_input", "field": "condition", "label": "当前状态" },
+            { "id": "oa_in_cycle", "type": "field_input", "field": "care_cycle_days", "label": "建议保养周期 (天)", "placeholder": "如 90" },
+            { "id": "oa_in_cover", "type": "field_input", "field": "cover_label", "label": "封面短签", "placeholder": "如 厨房主力" },
+            { "id": "oa_in_story", "type": "field_input", "field": "story", "label": "来历与手感故事", "placeholder": "写给下一任主人的一句话", "input_style": "multiline" }
+          ]
+        }
+      ]
+    },
+    "edit_item": {
+      "id": "oa_edit_item_page",
+      "type": "page",
+      "title": "编辑器物档案",
+      "children": [
+        {
+          "id": "oa_form_edit_item",
+          "type": "form",
+          "entity": "object_item",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_item",
+          "submit_label": "保存档案",
+          "children": [
+            { "id": "oa_ed_name", "type": "field_input", "field": "name", "label": "器物名称" },
+            { "id": "oa_ed_year", "type": "field_input", "field": "acquired_year", "label": "入手年份" },
+            { "id": "oa_ed_cond", "type": "field_input", "field": "condition", "label": "当前状态" },
+            { "id": "oa_ed_cycle", "type": "field_input", "field": "care_cycle_days", "label": "建议保养周期 (天)" },
+            { "id": "oa_ed_cover", "type": "field_input", "field": "cover_label", "label": "封面短签" },
+            { "id": "oa_ed_story", "type": "field_input", "field": "story", "label": "来历与手感故事", "input_style": "multiline" }
+          ]
+        },
+        {
+          "id": "oa_btn_del_item",
+          "type": "button",
+          "label": "移出陈列架",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_item",
+            "params": { "record_id": "{{params.record_id}}" }
+          }
+        }
+      ]
+    },
+    "create_care": {
+      "id": "oa_create_care_page",
+      "type": "page",
+      "title": "记一次保养",
+      "children": [
+        {
+          "id": "oa_form_create_care",
+          "type": "form",
+          "entity": "care_log",
+          "mode": "create",
+          "submit_action": "create_care",
+          "submit_label": "写入时间轴",
+          "children": [
+            { "id": "oa_care_name", "type": "field_input", "field": "item_name", "label": "器物名称", "placeholder": "如 帆布通勤包" },
+            { "id": "oa_care_time", "type": "field_input", "field": "logged_at", "label": "保养时间" },
+            { "id": "oa_care_action", "type": "field_input", "field": "action", "label": "保养动作" },
+            { "id": "oa_care_note", "type": "field_input", "field": "wear_note", "label": "磨损与修护细节", "placeholder": "如 边角重新打蜡，黄铜扣更顺滑", "input_style": "multiline" }
+          ]
+        }
+      ]
+    }
+  },
+  "actions": {
+    "set_condition_filter": {
+      "steps": [
+        { "op": "set_state", "key": "condition_filter", "value": "args.condition" }
+      ]
+    },
+    "open_create_item": {
+      "steps": [
+        { "op": "navigate", "view_id": "create_item", "presentation": "sheet" }
+      ]
+    },
+    "open_edit_item": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_item",
+          "presentation": "sheet",
+          "params": { "record_id": "args.record_id" }
+        }
+      ]
+    },
+    "open_create_care": {
+      "steps": [
+        { "op": "navigate", "view_id": "create_care", "presentation": "sheet" }
+      ]
+    },
+    "create_item": {
+      "steps": [
+        { "op": "validate", "condition": "len(form.name) > 0", "field_id": "oa_in_name", "message": "请填写器物名称" },
+        {
+          "op": "insert_record",
+          "entity": "object_item",
+          "data": {
+            "name": "form.name",
+            "acquired_year": "form.acquired_year",
+            "condition": "coalesce(form.condition, 'patina')",
+            "care_cycle_days": "coalesce(form.care_cycle_days, 90)",
+            "cover_label": "coalesce(form.cover_label, '档案卡')",
+            "story": "coalesce(form.story, '')"
+          }
+        },
+        { "op": "toast", "message": "已收入器物陈列架", "tone": "positive" },
+        { "op": "dismiss" }
+      ]
+    },
+    "update_item": {
+      "steps": [
+        { "op": "validate", "condition": "len(form.name) > 0", "field_id": "oa_ed_name", "message": "请填写器物名称" },
+        {
+          "op": "update_record",
+          "entity": "object_item",
+          "record_id": "params.record_id",
+          "data": {
+            "name": "form.name",
+            "acquired_year": "form.acquired_year",
+            "condition": "coalesce(form.condition, 'patina')",
+            "care_cycle_days": "coalesce(form.care_cycle_days, 90)",
+            "cover_label": "coalesce(form.cover_label, '档案卡')",
+            "story": "coalesce(form.story, '')"
+          }
+        },
+        { "op": "toast", "message": "器物档案已更新", "tone": "positive" },
+        { "op": "dismiss" }
+      ]
+    },
+    "delete_item": {
+      "confirm": {
+        "title": "移出这件器物？",
+        "message": "移出后可随时重新登记。",
+        "confirm_label": "移出",
+        "cancel_label": "保留",
+        "destructive": true
+      },
+      "steps": [
+        { "op": "delete_record", "entity": "object_item", "record_id": "args.record_id" },
+        { "op": "toast", "message": "已移出陈列架", "tone": "neutral" },
+        { "op": "dismiss" }
+      ]
+    },
+    "create_care": {
+      "steps": [
+        { "op": "validate", "condition": "len(form.item_name) > 0", "field_id": "oa_care_name", "message": "请填写器物名称" },
+        {
+          "op": "insert_record",
+          "entity": "care_log",
+          "data": {
+            "item_name": "form.item_name",
+            "logged_at": "coalesce(form.logged_at, now())",
+            "action": "coalesce(form.action, 'clean')",
+            "wear_note": "coalesce(form.wear_note, '')"
+          }
+        },
+        { "op": "toast", "message": "已写入保养时间轴", "tone": "positive" },
+        { "op": "dismiss" }
+      ]
+    },
+    "quick_create_care": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(coalesce(form.item_name, '')) > 0",
+          "field_id": "oa_nd_item_name",
+          "message": "请填写器物名称"
+        },
+        {
+          "op": "insert_record",
+          "entity": "care_log",
+          "data": {
+            "item_name": "form.item_name",
+            "logged_at": "coalesce(form.logged_at, now())",
+            "action": "coalesce(form.action, 'clean')",
+            "wear_note": "coalesce(form.wear_note, '')"
+          }
+        },
+        { "op": "haptic", "style": "success" },
+        { "op": "toast", "message": "已写入保养时间轴", "tone": "positive" }
+      ]
+    },
+    "delete_care": {
+      "confirm": {
+        "title": "删除这条保养记录？",
+        "message": "删除后时间轴将同步更新。",
+        "confirm_label": "删除",
+        "cancel_label": "保留",
+        "destructive": true
+      },
+      "steps": [
+        { "op": "delete_record", "entity": "care_log", "record_id": "args.record_id" },
+        { "op": "toast", "message": "已删除保养记录", "tone": "neutral" }
+      ]
+    }
+  }
+}

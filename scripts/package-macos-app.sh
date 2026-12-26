@@ -55,9 +55,9 @@ read_xcconfig_value() {
 }
 
 APP_VERSION="${HOLM_VERSION:-$(read_xcconfig_value MARKETING_VERSION)}"
-APP_VERSION="${APP_VERSION:-0.6.0}"
+APP_VERSION="${APP_VERSION:-1.0.0}"
 APP_BUILD="${HOLM_BUILD_NUMBER:-$(read_xcconfig_value CURRENT_PROJECT_VERSION)}"
-APP_BUILD="${APP_BUILD:-6}"
+APP_BUILD="${APP_BUILD:-7}"
 
 if ! [[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "ERROR: HOLM_VERSION must match X.Y.Z (got '$APP_VERSION')" >&2
@@ -169,11 +169,42 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
   </dict>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Holm uses the microphone only when you tap the voice-input button to capture notes and ask questions. Depending on your voice settings, recorded audio is sent only to your configured AI endpoint for transcription or processed on your device.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Holm uses Apple on-device speech recognition only when you tap the voice-input button with on-device dictation enabled.</string>
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
 </dict>
 </plist>
 EOF
+
+echo "==> Verifying microphone and speech-recognition usage descriptions..."
+python3 - "$CONTENTS_DIR/Info.plist" <<'PY'
+import plistlib
+import sys
+
+plist_path = sys.argv[1]
+with open(plist_path, "rb") as handle:
+    info = plistlib.load(handle)
+
+required_keys = (
+    "NSMicrophoneUsageDescription",
+    "NSSpeechRecognitionUsageDescription",
+)
+missing = [
+    key
+    for key in required_keys
+    if not isinstance(info.get(key), str) or not info[key].strip()
+]
+if missing:
+    sys.exit(
+        "ERROR: %s must contain non-empty string values for: %s"
+        % (plist_path, ", ".join(missing))
+    )
+for key in required_keys:
+    print("    [OK] %s (%d chars)" % (key, len(info[key])))
+PY
 
 printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
 

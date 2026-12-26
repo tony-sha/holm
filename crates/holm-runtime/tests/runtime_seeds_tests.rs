@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use holm_ir::{diff_ir, DesktopColumn, HolmValue, IslandIr, QuerySpec, ViewNode, ViewNodeKind};
+use holm_ir::{
+    diff_ir, DesktopColumn, DesktopLayout, HolmValue, IslandIr, QuerySpec, ViewNode, ViewNodeKind,
+};
 use holm_runtime::{
     build_resolved_arena, evaluate_queries, execute_action, extract_menubar_snapshot,
     hydrate_record, ActionRequest, EvalClock, FlatNodeKind, NavigationInstruction, RefreshPolicy,
@@ -793,6 +795,8 @@ fn query_cycle_is_rejected_and_default_limit_500_applies() {
         column: None,
         kind: ViewNodeKind::ActionChips {
             children: Vec::new(),
+            custom_label: None,
+            custom_form: None,
         },
         cross_filter: None,
         node_style: None,
@@ -1362,4 +1366,365 @@ fn end_to_end_crud_form_blank_optional_string_number_quick_add_undo_delete_islan
         .delete_island("crud_e2e_island", NOW_MS + 20)
         .unwrap();
     assert!(storage.list_islands().unwrap().is_empty());
+}
+
+#[test]
+fn flagship_six_seeds_empty_db_and_null_safe_math_builtins() {
+    let clock = EvalClock::new(NOW_MS, TZ_OFFSET_SECS);
+    let flagship_jsons: &[(&str, &str)] = &[
+        ("life_lab", include_str!("../../../seeds/life_lab.json")),
+        (
+            "weekend_handoff",
+            include_str!("../../../seeds/weekend_handoff.json"),
+        ),
+        (
+            "decision_journal",
+            include_str!("../../../seeds/decision_journal.json"),
+        ),
+        (
+            "object_afterlife",
+            include_str!("../../../seeds/object_afterlife.json"),
+        ),
+        (
+            "temp_rule_lab",
+            include_str!("../../../seeds/temp_rule_lab.json"),
+        ),
+        (
+            "user_manual",
+            include_str!("../../../seeds/user_manual.json"),
+        ),
+    ];
+
+    for (slug, raw_json) in flagship_jsons {
+        let ir = parse_seed(raw_json);
+        let storage = setup_storage_with_seed(&ir, raw_json);
+        let evaluated = evaluate_queries(
+            &ir,
+            &storage,
+            &ir.meta.island_id,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            clock,
+        )
+        .unwrap_or_else(|e| panic!("{slug} empty query evaluation failed: {e}"));
+        let arena = build_resolved_arena(
+            &ir,
+            &storage,
+            &ir.meta.island_id,
+            "home",
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            clock,
+            1,
+            None,
+        )
+        .unwrap_or_else(|e| panic!("{slug} empty arena resolution failed: {e}"));
+        assert!(
+            !arena.nodes.is_empty(),
+            "{slug} resolved empty arena on zero records"
+        );
+        if *slug == "life_lab" {
+            let summary = evaluated
+                .scalar_by_query
+                .get("experiment_summary")
+                .expect("summary query");
+            assert_eq!(
+                summary.get("avg_buffer"),
+                Some(&holm_expr::ExprValue::Float(0.0))
+            );
+        }
+        if *slug == "decision_journal" {
+            let stats = evaluated
+                .scalar_by_query
+                .get("decision_stats")
+                .expect("stats query");
+            assert_eq!(
+                stats.get("avg_certainty"),
+                Some(&holm_expr::ExprValue::Float(0.0))
+            );
+        }
+    }
+
+    // Legacy IR using bare `round(avg(...), 1)` on an empty table must safely yield Null (never crash).
+    let legacy_raw = include_str!("../../../seeds/life_lab.json").replace(
+        "round(coalesce(avg(metric_val), 0), 0)",
+        "round(avg(metric_val), 1)",
+    );
+    let legacy_ir = parse_seed(&legacy_raw);
+    let legacy_storage = setup_storage_with_seed(&legacy_ir, &legacy_raw);
+    let legacy_eval = evaluate_queries(
+        &legacy_ir,
+        &legacy_storage,
+        &legacy_ir.meta.island_id,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        clock,
+    )
+    .expect("legacy round(avg(...), 1) on empty table must not fail");
+    assert_eq!(
+        legacy_eval
+            .scalar_by_query
+            .get("experiment_summary")
+            .and_then(|q| q.get("avg_buffer")),
+        Some(&holm_expr::ExprValue::Null)
+    );
+    let _legacy_arena = build_resolved_arena(
+        &legacy_ir,
+        &legacy_storage,
+        &legacy_ir.meta.island_id,
+        "home",
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        clock,
+        2,
+        None,
+    )
+    .expect("legacy round(avg(...), 1) arena resolution must not fail");
+
+    // Verify floor/ceil/abs also safely propagate Null.
+    let row_ctx = holm_expr::RowEvalContext::new(clock);
+    for expr_src in ["round(null, 1)", "floor(null)", "ceil(null)", "abs(null)"] {
+        let val = holm_expr::eval_row_str(expr_src, &row_ctx)
+            .unwrap_or_else(|e| panic!("{expr_src} failed: {e}"));
+        assert_eq!(
+            val,
+            holm_expr::ExprValue::Null,
+            "{expr_src} must yield null"
+        );
+    }
+}
+
+#[test]
+fn life_lab_visual_plot_resolves_real_points_bands_ref_lines_and_annotations() {
+    let raw_json = include_str!("../../../seeds/life_lab.json");
+    let ir = parse_seed(raw_json);
+    let storage = setup_storage_with_seed(&ir, raw_json);
+    let clock = EvalClock::new(NOW_MS, TZ_OFFSET_SECS);
+
+    // Empty DB check: max_buffer & avg_buffer cleanly return 0.
+    let empty_eval = evaluate_queries(
+        &ir,
+        &storage,
+        &ir.meta.island_id,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        clock,
+    )
+    .expect("life_lab empty eval");
+    let empty_summary = empty_eval
+        .scalar_by_query
+        .get("experiment_summary")
+        .expect("experiment_summary");
+    assert_eq!(
+        empty_summary.get("max_buffer"),
+        Some(&holm_expr::ExprValue::Float(0.0))
+    );
+    assert_eq!(
+        empty_summary.get("avg_buffer"),
+        Some(&holm_expr::ExprValue::Float(0.0))
+    );
+
+    // Insert 7 realistic experiment_log records via `create_log`.
+    for (day, mins, adhered, feeling) in [
+        (1, 25, false, "tired"),
+        (2, 35, false, "steady"),
+        (3, 45, true, "steady"),
+        (4, 52, true, "energized"),
+        (5, 48, true, "steady"),
+        (6, 60, true, "energized"),
+        (7, 50, true, "steady"),
+    ] {
+        let mut form_draft = BTreeMap::new();
+        form_draft.insert("day_num".to_string(), HolmValue::Int(day));
+        form_draft.insert("metric_val".to_string(), HolmValue::Int(mins));
+        form_draft.insert("adhered".to_string(), HolmValue::Bool(adhered));
+        form_draft.insert("feeling".to_string(), HolmValue::Text(feeling.to_string()));
+        form_draft.insert(
+            "logged_at".to_string(),
+            HolmValue::TimestampMs(NOW_MS + day * 86_400_000),
+        );
+        form_draft.insert("note".to_string(), HolmValue::Text(format!("day {day}")));
+        let create_res = execute_action(
+            &ir,
+            &storage,
+            ActionRequest {
+                island_id: "life_lab",
+                action_id: "create_log",
+                active_view_id: "create_log",
+                args: BTreeMap::new(),
+                form_draft,
+                view_state: BTreeMap::new(),
+                route_params: BTreeMap::new(),
+                clock,
+                snapshot_seq: day as u64,
+                dry_run: false,
+                cross_island_depth: 0,
+            },
+        )
+        .expect("create life_lab log");
+        assert!(create_res.succeeded, "create_log failed: {create_res:?}");
+    }
+
+    let arena = build_resolved_arena(
+        &ir,
+        &storage,
+        &ir.meta.island_id,
+        "home",
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        clock,
+        10,
+        None,
+    )
+    .expect("resolve life_lab home arena");
+    let plots = find_nodes(&arena, "ll_visual_band");
+    assert_eq!(plots.len(), 1, "expected ll_visual_band node");
+    match &plots[0].kind {
+        FlatNodeKind::VisualPlot {
+            points,
+            band_ranges,
+            reference_lines,
+            annotations,
+            ..
+        } => {
+            assert_eq!(points.len(), 7, "expected 7 VisualPlot points");
+            assert_eq!(band_ranges.len(), 7, "expected 7 band ranges");
+            assert!(
+                band_ranges
+                    .iter()
+                    .all(|b| b.low <= b.high && b.high > b.low),
+                "expected non-degenerate bands: {band_ranges:?}"
+            );
+            assert!(
+                reference_lines
+                    .iter()
+                    .any(|r| (r.value - 45.0).abs() < 1e-6),
+                "expected 45-min target reference line: {reference_lines:?}"
+            );
+            assert!(
+                !annotations.is_empty(),
+                "expected non-empty resolved annotations"
+            );
+            assert!(
+                annotations.iter().any(|a| a.index == 5),
+                "expected peak annotation at day 6 (index 5): {annotations:?}"
+            );
+        }
+        other => panic!("expected VisualPlot node, got {other:?}"),
+    }
+}
+
+#[test]
+fn weekend_handoff_seed_keeps_archetype_default_without_explicit_marker() {
+    const WEEKEND_SEED: &str = include_str!("../../../seeds/weekend_handoff.json");
+
+    // The canonical seed must not carry the explicit-override marker: its
+    // single_column value is the authored default and artifact_card owns form.
+    assert!(
+        !WEEKEND_SEED.contains("layout_explicit"),
+        "weekend_handoff seed must omit layout_explicit"
+    );
+
+    let ir = parse_seed(WEEKEND_SEED);
+    let page = ir
+        .views
+        .get("home")
+        .and_then(|v| v.find_node("wh_home_page"))
+        .expect("wh_home_page exists");
+    match &page.kind {
+        ViewNodeKind::Page {
+            desktop_layout,
+            archetype,
+            layout_explicit,
+            ..
+        } => {
+            assert_eq!(*desktop_layout, Some(DesktopLayout::SingleColumn));
+            assert_eq!(*archetype, Some(holm_ir::PageArchetype::ArtifactCard));
+            assert!(!*layout_explicit);
+        }
+        other => panic!("expected Page, got {other:?}"),
+    }
+
+    // The false marker projects through the arena into the flat Page node.
+    let storage = setup_storage_with_seed(&ir, WEEKEND_SEED);
+    let clock = EvalClock::new(NOW_MS, TZ_OFFSET_SECS);
+    let arena = build_resolved_arena(
+        &ir,
+        &storage,
+        "weekend_handoff",
+        "home",
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        clock,
+        1,
+        None,
+    )
+    .expect("arena resolves");
+    let flat_page = arena
+        .nodes
+        .iter()
+        .find(|n| n.ir_node_id == "wh_home_page")
+        .expect("flat page node");
+    match &flat_page.kind {
+        FlatNodeKind::Page {
+            layout_explicit, ..
+        } => assert!(!layout_explicit),
+        other => panic!("expected flat Page, got {other:?}"),
+    }
+}
+
+#[test]
+fn timeline_and_cover_shelf_project_raw_title_into_flat_arena() {
+    // P2-1: the raw IR title (a row-title template for these kinds) must reach
+    // the flat arena so both clients can prefill the rename dialog exactly.
+    let dj_raw = include_str!("../../../seeds/decision_journal.json");
+    let dj_ir = parse_seed(dj_raw);
+    let dj_storage = setup_storage_with_seed(&dj_ir, dj_raw);
+    let clock = EvalClock::new(NOW_MS, TZ_OFFSET_SECS);
+    let dj_arena = build_resolved_arena(
+        &dj_ir,
+        &dj_storage,
+        "decision_journal",
+        "home",
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        clock,
+        1,
+        None,
+    )
+    .expect("decision_journal arena");
+    let timeline = dj_arena
+        .nodes
+        .iter()
+        .find(|n| n.ir_node_id == "dj_timeline")
+        .expect("dj_timeline");
+    match &timeline.kind {
+        FlatNodeKind::Timeline { title, .. } => assert_eq!(title, "{{item.title}}"),
+        other => panic!("expected flat Timeline, got {other:?}"),
+    }
+
+    let oa_raw = include_str!("../../../seeds/object_afterlife.json");
+    let oa_ir = parse_seed(oa_raw);
+    let oa_storage = setup_storage_with_seed(&oa_ir, oa_raw);
+    let oa_arena = build_resolved_arena(
+        &oa_ir,
+        &oa_storage,
+        "object_afterlife",
+        "home",
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        clock,
+        1,
+        None,
+    )
+    .expect("object_afterlife arena");
+    let shelf = oa_arena
+        .nodes
+        .iter()
+        .find(|n| n.ir_node_id == "oa_cover_shelf")
+        .expect("oa_cover_shelf");
+    match &shelf.kind {
+        FlatNodeKind::CoverShelf { title, .. } => assert_eq!(title, "{{item.name}}"),
+        other => panic!("expected flat CoverShelf, got {other:?}"),
+    }
 }

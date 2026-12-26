@@ -277,4 +277,72 @@ public enum HolmAppL10n {
         let locale = Locale(identifier: effectiveLanguage.resolvedCode(preferredLanguages: preferredLanguages))
         return String(format: template, locale: locale, arguments: arguments)
     }
+
+    /// Catalog-first bilingual lookup for HolmApp strings.
+    ///
+    /// Unlike `string(_:defaultValue:)` (whose fallback is English-only), this
+    /// returns inline Simplified Chinese copy when the compiled catalog is
+    /// absent or lacks the key. That guarantees Chinese UI labels in the
+    /// SwiftPM ad-hoc package and in packaged `.app` builds whose
+    /// `Localizable.xcstrings` was not compiled/copied (Item111 C-I18N-01).
+    public static func pick(
+        _ key: String,
+        en: String,
+        zhHans: String,
+        table: String = "Localizable",
+        language: AppLanguage? = nil,
+        bundle: Bundle? = nil,
+        defaults: UserDefaults = .standard,
+        preferredLanguages: [String] = Locale.preferredLanguages
+    ) -> String {
+        let effectiveLanguage = language ?? HolmKitL10n.currentLanguage(defaults: defaults)
+        let rootBundle = bundle ?? Bundle.main
+        let localizedBundle = HolmKitL10n.resolveLocalizedBundle(
+            root: rootBundle,
+            language: effectiveLanguage,
+            preferredLanguages: preferredLanguages
+        )
+        let resolved = localizedBundle.localizedString(
+            forKey: key,
+            value: missingSentinel,
+            table: table
+        )
+        if resolved != missingSentinel {
+            return resolved
+        }
+        return HolmKitL10n.pick(
+            en: en,
+            zhHans: zhHans,
+            language: effectiveLanguage,
+            defaults: defaults,
+            preferredLanguages: preferredLanguages
+        )
+    }
+
+    /// Catalog-first bilingual format lookup (see `pick(_:en:zhHans:)`).
+    public static func pickFormat(
+        _ key: String,
+        en: String,
+        zhHans: String,
+        table: String = "Localizable",
+        language: AppLanguage? = nil,
+        bundle: Bundle? = nil,
+        defaults: UserDefaults = .standard,
+        preferredLanguages: [String] = Locale.preferredLanguages,
+        _ arguments: CVarArg...
+    ) -> String {
+        let effectiveLanguage = language ?? HolmKitL10n.currentLanguage(defaults: defaults)
+        let template = pick(
+            key,
+            en: en,
+            zhHans: zhHans,
+            table: table,
+            language: effectiveLanguage,
+            bundle: bundle,
+            defaults: defaults,
+            preferredLanguages: preferredLanguages
+        )
+        let locale = Locale(identifier: effectiveLanguage.resolvedCode(preferredLanguages: preferredLanguages))
+        return String(format: template, locale: locale, arguments: arguments)
+    }
 }

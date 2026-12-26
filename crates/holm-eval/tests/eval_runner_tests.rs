@@ -221,7 +221,7 @@ fn invalid_patch() -> String {
 /// Builds a resolved loopback OpenAI-compatible model whose HTTP transport is the mock.
 fn mock_client(mock: MockHttpTransport) -> ModelClient {
     let entry = ModelEntry::adhoc(
-        "mock-magpie",
+        "mock-local-gateway",
         EvalProtocol::OpenAiCompatible,
         "http://127.0.0.1:3425/v1",
         "mock-model",
@@ -615,7 +615,7 @@ fn shipped_example_matrix_is_valid_secret_free_and_covers_all_channels() {
     }
 
     // With an empty environment the remote entries resolve to Skipped (missing env), while the
-    // Magpie entry falls back to its local placeholder bearer and is Ready — all offline.
+    // local gateway entry falls back to its local placeholder bearer and is Ready — all offline.
     let empty_env = |_: &str| None;
     let opts = ResolveOptions {
         skip_unconfigured: true,
@@ -631,7 +631,7 @@ fn shipped_example_matrix_is_valid_secret_free_and_covers_all_channels() {
     }
     assert!(
         ready >= 1,
-        "local Magpie/Ollama-style entries should resolve ready"
+        "local gateway/Ollama-style entries should resolve ready"
     );
     assert!(
         skipped >= 3,

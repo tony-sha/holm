@@ -120,7 +120,7 @@ struct WsBRecommendationMemoryRoutingTests {
                 injectedCount: 2,
                 injectEnabled: true,
                 language: .zhHans
-            ) == "记忆 · 3 条生效 · 已引用 2 条偏好"
+            ) == "本次参考了你的 2 条习惯"
         )
         #expect(
             MemoryStatusCapsule.formatSummary(
@@ -136,7 +136,7 @@ struct WsBRecommendationMemoryRoutingTests {
                 injectedCount: 1,
                 injectEnabled: true,
                 language: .en
-            ) == "Memory · 2 active · 1 used"
+            ) == "Using 1 of your habits"
         )
         #expect(
             MemoryStatusCapsule.formatSummary(

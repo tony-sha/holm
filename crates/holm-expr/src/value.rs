@@ -1,5 +1,6 @@
 use std::fmt;
 
+use chrono::{DateTime, Datelike, FixedOffset, Timelike};
 use serde::{Deserialize, Serialize};
 
 use crate::error::ExprError;
@@ -109,6 +110,45 @@ impl ExprValue {
             Self::Text(s) => s.clone(),
             Self::TimestampMs(ms) => ms.to_string(),
         }
+    }
+
+    /// Formats the value for human-readable display interpolation using the given local timezone
+    /// offset in seconds.
+    ///
+    /// `TimestampMs` renders as `"YYYY-MM-DD HH:MM"` in local time, or `"YYYY-MM-DD"` when the
+    /// local time-of-day is midnight (`00:00`). All other variants match [`Self::to_display_string`].
+    pub fn to_display_string_in_tz(&self, tz_offset_secs: i32) -> String {
+        match self {
+            Self::TimestampMs(ms) => format_timestamp_display(*ms, tz_offset_secs),
+            other => other.to_display_string(),
+        }
+    }
+}
+
+fn format_timestamp_display(ms: i64, tz_offset_secs: i32) -> String {
+    let offset = FixedOffset::east_opt(tz_offset_secs)
+        .or_else(|| FixedOffset::east_opt(0))
+        .expect("UTC offset 0 is always valid");
+    let Some(utc) = DateTime::from_timestamp_millis(ms) else {
+        return ms.to_string();
+    };
+    let local = utc.with_timezone(&offset);
+    if local.hour() == 0 && local.minute() == 0 {
+        format!(
+            "{:04}-{:02}-{:02}",
+            local.year(),
+            local.month(),
+            local.day()
+        )
+    } else {
+        format!(
+            "{:04}-{:02}-{:02} {:02}:{:02}",
+            local.year(),
+            local.month(),
+            local.day(),
+            local.hour(),
+            local.minute()
+        )
     }
 }
 

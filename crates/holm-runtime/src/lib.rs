@@ -4,6 +4,7 @@ pub mod action;
 pub mod agent_activity;
 pub mod arena;
 pub mod color_extract;
+pub mod compat_item114;
 pub mod dry_run_preview;
 pub mod error;
 pub mod evolution;
@@ -20,7 +21,9 @@ pub mod qa_engine;
 pub mod query;
 pub mod quick_capture;
 pub mod reminders;
+pub mod reorder;
 pub mod schema_infer;
+pub mod system_fields;
 pub mod talk_intent;
 pub mod value;
 
@@ -36,9 +39,9 @@ pub use agent_activity::{
 pub use arena::{
     build_resolved_arena, build_resolved_arena_with_queries, ChartPoint, ComparePairItem,
     CoverItem, DiffStatus, FilmstripItem, FlatNodeKind, FlatResolvedNode, HeatmapCell,
-    KanbanColumnMeta, KanbanItem, MediaGalleryItem, PickerCandidate, PinboardPin, QuadrantPoint,
-    ResolvedActionBinding, ResolvedArena, StampCell, TimelineEntry,
-    CROSS_ISLAND_ENTITY_MISSING_CODE, CROSS_ISLAND_FIELD_MISSING_CODE,
+    KanbanColumnMeta, KanbanItem, MediaGalleryItem, PickerCandidate, PinboardPin, PlotBandRange,
+    QuadrantPoint, ResolvedActionBinding, ResolvedArena, ResolvedPromptStarterItem, StampCell,
+    TimelineEntry, CROSS_ISLAND_ENTITY_MISSING_CODE, CROSS_ISLAND_FIELD_MISSING_CODE,
     CROSS_ISLAND_SCHEMA_INCOMPATIBLE_CODE, CROSS_ISLAND_TARGET_MISSING_CODE,
 };
 pub use dry_run_preview::{
@@ -68,6 +71,11 @@ pub use reminders::{
     AGENT_REMINDER_IDENTIFIER_PREFIX, DEFAULT_LEAD_TIME_HOUR, DEFAULT_LEAD_TIME_MINUTE,
     DEFAULT_SCHEDULE_HORIZON_DAYS, IOS_PENDING_NOTIFICATION_QUOTA, MAX_LEAD_DAYS,
     MAX_SCHEDULE_HORIZON_DAYS, REMINDER_IDENTIFIER_PREFIX, ROUTINE_REMINDER_IDENTIFIER_PREFIX,
+};
+pub use reorder::reorder_records;
+pub use system_fields::{
+    fill_system_fields_for_insert, fill_system_fields_for_insert_with_counters,
+    fill_system_fields_json_for_insert,
 };
 pub use value::{
     coerce_and_validate_field, entity_field_defaults, entity_index_binding, expr_map_to_holm,

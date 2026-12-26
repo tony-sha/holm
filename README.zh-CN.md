@@ -6,7 +6,7 @@
 
 **小小工具，随你而变 —— 面向 macOS 与 iOS 的本地优先、AI 可塑原生应用。**
 
-[![Release](https://img.shields.io/badge/Release-v0.6.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v1.0.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/tony-sha/holm/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/tony-sha/holm/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)](./LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-macOS%2015%2B%20%C2%B7%20iOS%2018%2B%20%C2%B7%20Android%208%2B-0EA5E9?style=flat-square)](#快速上手)
@@ -27,7 +27,7 @@
 
 ---
 
-**Holm**（古诺斯语：*水中小岛*）是一款基于 **SwiftUI + Rust**、**本地优先（Local-first）**且面向 AI Agent 时代的**可塑软件（Malleable Software）**原生应用引擎。它既不强迫用户迁就僵化的 SaaS 模板，也不依靠脆弱的 WebView 拼装，而是通过声明式 JSON IR（`ir_version: "0.5"`）+ 单一同步 Rust 内核（`holm-core`）渲染真原生个人小工具（「小岛」），原生支持 **SQLite E2EE** 增量同步、**离线单文件 HTML** 双向导入导出、零网络**本地 MCP Server**（`holm-cli`）与显式选模 **BYOK** AI 塑形。
+**Holm**（古诺斯语：*水中小岛*）是一款基于 **SwiftUI + Rust**、**本地优先（Local-first）**且面向 AI Agent 时代的**可塑软件（Malleable Software）**原生应用引擎。它既不强迫用户迁就僵化的 SaaS 模板，也不依靠脆弱的 WebView 拼装，而是通过冻结的声明式 **IslandSpec IR v1.0**（`ir_version: "1.0"`，永久向后兼容 `"0.5"`）+ 单一同步 Rust 内核（`holm-core`）渲染真原生个人小工具（「小岛」），原生支持 **SQLite E2EE** 增量同步、**离线单文件 HTML** 双向导入导出、零网络**本地 MCP Server**（`holm-cli`）与显式选模 **BYOK** AI 塑形。
 
 ---
 
@@ -44,18 +44,20 @@
 
 ## 快速上手
 
-**v0.6.0 预览版（MIT 协议）：** macOS 15+（Apple 芯片）已在 [GitHub 最新 Release](https://github.com/tony-sha/holm/releases/latest) 提供实验性 ad hoc 签名 DMG（`Holm-0.6.0-macos-arm64.dmg`）并附带 Android 预览包（`Holm-0.6.0-android-preview.apk`）（未经 Developer ID 签名或公证，首次启动前请阅读 Gatekeeper 说明）。仓库同时包含 macOS / iOS 18+ 多平台 Xcode 工程（`apple/Holm.xcodeproj`）与原生 Jetpack Compose Android 工程（`android/`），并已补齐 Homebrew Cask、F-Droid 元数据、iOS `PrivacyInfo.xcprivacy` 与 TestFlight 分发基建。请先阅读[安装说明](./docs/launch/INSTALL.md)或访问[双语官方网站](https://tony-sha.github.io/holm/zh/)。
+**v1.0.0（MIT 协议）：** macOS 15+（Apple 芯片）已在 [GitHub 最新 Release](https://github.com/tony-sha/holm/releases/latest) 提供 ad hoc 签名 DMG（`Holm-1.0.0-macos-arm64.dmg`）并附带 Android 预览包（`Holm-1.0.0-android-preview.apk`）（未经 Developer ID 签名或公证，建议先执行 `shasum -a 256 -c SHA256SUMS.txt` 校验并阅读 Gatekeeper 说明）。仓库同时包含 macOS / iOS 18+ 多平台 Xcode 工程（`apple/Holm.xcodeproj`）与原生 Jetpack Compose Android 工程（`android/`），并已补齐 Homebrew Cask、F-Droid 元数据、iOS `PrivacyInfo.xcprivacy` 与 TestFlight 分发基建。请先阅读[安装说明](./docs/launch/INSTALL.md)或访问[双语官方网站](https://tony-sha.github.io/holm/zh/)。
 
-### v0.6.0 新特性
+### v1.0.0 封版亮点
 
-- **IR v1.0 正交视觉系统（38 个原语）**：统一页面原型（`PageArchetype`）、节点级正交样式 `node_style`、12 套主题 4 项形态几何 Token、`LayoutFrame`（`bento_grid`/`tabs`/`carousel`/`view_lens`）、`VisualPlot`（7 种图形 + 标注 + 区间带）与零写入 Cross-Filter，覆盖 SwiftUI、Compose 与单文件离线 HTML。
-- **物理弹珠罐、动态矢量、微缩生态与手帐涂鸦**：2D 刚体物理 `PebbleJar`（支持轻晃与减弱动态静态结算）、数据驱动 `LiveVector`（`liquid_cup`/`sprout_pot`/`budget_orb`）、昼夜晴雨生态 `LivingDiorama`、可拖拽拍立得 `Moodboard` 与无元数据透明 PNG `NativeSketch`。
-- **问答迷你图钉首页与只读主动例行任务**：对话内汇总卡片经 Rust Gate 1–4 沙箱验证（`prepare_pin_mini_widget`）一键钉到首页，搭配 SQLite v8 纯本地硬隔离只读 `RoutineInbox` 简报箱与去重提醒。
-- **本地三级封面生成器与多岛今日空间**：隐私安全的无元数据专属封面生成（`ImagePlayground` → 确认后可选 API → 离线程序化合成），以及汇总多座置顶小岛的「今日空间」。
+- **`IslandSpec IR v1.0` 契约冻结（38 个原生原语）**：永久向后兼容 `"0.5"` 与 `"1.0"`，38 个顶层原语封顶，含 5 种 `PageArchetype`、正交 `node_style`、12 套主题 4 条形态学轴，正式规范见 `docs/ir-v1.0-spec.md`。
+- **9 座内置小岛（6 座生活小岛 + 3 座日常追踪，中英双语）**：`生活试验台`、`交接岛`、`选择日志`、`物品余生`、`小型规则试行`、`个人说明书`，搭配经典`咖啡因雷达`、`极简日常记账`与`习惯与健身打卡`。
+- **5 大岛内轻录入原语与可拖拽排序列表**：提供 `QuickActionBar`（含行内 `custom_form`）、`InlineComposer`、空态 `PromptStarter`、`NaturalDraftCard`、自动隐藏系统字段（`system: true`）的精简 `CompactForm`，以及原子持久化拖拽排序 `List`（`sortable` + `reorder_records`）。
+- **BYOK 云端语音转写与动态推理档位**：内存录制 WAV 并直接调用当前活跃 AI 端点转写（支持 OpenAI 兼容 `/audio/transcriptions` 与 Gemini `inlineData`，保留端侧听写切换）；同时支持厂商动态推理档位、透明化 AI 记忆胶囊、跨岛概览与关联、外部数据导入成岛及 13 工具零网络本地 MCP / CLI。
+- **18 套模板 / 36 份离线 HTML 画廊与全端无障碍**：零外链 CSP `sha256-` 离线预览，补齐 VoiceOver / macOS 全键盘可达性 / Android TalkBack 与 48dp 触控热区，全量遵守 `HolmReducedMotion` / `rememberHolmReducedMotion()`。
+- **性能与 E2EE 可靠性实测达标**：Release 下 1,000 条记录查询与 6 岛今日空间聚合均低于 `12 ms`，索引计划命中索引槽，3 设备 HLC 冲突收敛与 10 张本地私有表零泄漏通过压测。
 
 ### 从源码启动 macOS 客户端（日常记录免 API Key）
 
-> **开箱即用，无需先填 API Key：** 首次启动时，Holm 会自动将 **3 座内置种子岛屿**（`咖啡因雷达`、`极简日常记账`、`习惯与健身打卡`）装载到本地 SQLite WAL 中。**无需填写任何 API Key**，即可直接体验真原生 SwiftUI 交互、实时公式计算、搜索筛选与表单录入；仅在使用 AI Shaper 修改或创建新小岛时，才需要配置 BYOK 接口或本地 Ollama。
+> **开箱即用，无需先填 API Key：** 首次启动空库时，Holm 会自动将 **全部 9 座内置小岛**（`选择日志`、`生活试验台`、`小型规则试行`、`交接岛`、`物品余生`、`个人说明书`、`咖啡因雷达`、`极简日常记账`、`习惯与健身打卡`）装载到本地 SQLite WAL 中。**无需填写任何 API Key**，即可直接体验真原生 SwiftUI 交互、实时公式计算、搜索筛选与表单录入；仅在使用 AI Shaper 修改或创建新小岛时，才需要配置 BYOK 接口或本地 Ollama。
 
 ```bash
 git clone https://github.com/tony-sha/holm.git
@@ -79,7 +81,7 @@ cd holm
 ./scripts/package-macos-app.sh --release
 ```
 
-启动客户端后，可在 macOS 双栏外壳（含对齐的侧边栏操作与菜单栏微视图）中体验 3 个内置小岛，按 `⌘K` 打开命令面板、按 `⌘J` 开关右侧 Shaper 检查器、按 `⌘⇧N` 用 AI 创建新小岛、按 `⌘⇧T` 打开 Time Machine 版本历史，并在「模型与渠道中心」显式选择提供方与模型（无内置默认模型；支持 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter 或本机 Magpie / Ollama / LM Studio）。
+启动客户端后，可在 macOS 双栏外壳（含对齐的侧边栏操作与菜单栏微视图）中体验全部 9 座内置小岛，按 `⌘K` 打开命令面板、按 `⌘J` 开关右侧 Shaper 检查器、按 `⌘⇧N` 用 AI 创建新小岛、按 `⌘⇧T` 打开 Time Machine 版本历史，并在「AI 设置」中显式选择提供方与模型（无内置默认模型；支持 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter 或本机 Ollama / LM Studio / MLX / 本机网关）。
 
 ### 源码构建与全量校验
 
@@ -100,7 +102,7 @@ cd holm
 ```
 
 `./scripts/check.sh` 会验证全部可复现指标：
-- **种子一致性**：逐字节 `diff -u` 校验 `./seeds/` 与 `./apple/HolmKit/Sources/HolmKit/Resources/Seeds/`（**3 个内置种子岛**）
+- **种子一致性**：逐字节 `diff -u` 校验 `./seeds/`、`./apple/HolmKit/Sources/HolmKit/Resources/Seeds/` 与 `./android/app/src/main/assets/seeds/`（**9 座内置小岛**）
 - **Rust 格式、静态检查与测试**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 与 `cargo test --workspace` —— 覆盖 **12 个 crates**（含 `holm-sync`、`holm-html`、`holm-cli` 与 `holm-eval`），包含 **10 条核心确定性 Eval**（[`./evals/core_deterministic_cases.json`](./evals/core_deterministic_cases.json)）与 **20 条 Golden Eval v2**（[`./evals/golden_cases_v2.json`](./evals/golden_cases_v2.json)）；当前测试数量以命令输出为准
 - **Swift 6 严格并发测试**：`swift test --package-path apple -Xswiftc -warnings-as-errors`，包含 Swift ↔ Rust ↔ SQLite 真实端到端集成测试；当前数量以命令输出为准
 - **Apple 双端与 Xcode 工程校验**：`HolmMacApp`（macOS 15）、`HolmKit`（iOS 18 Simulator）、`HolmApp`（iOS 18 Simulator）Swift 6 编译/类型检查、`scripts/gen_xcodeproj.py --check` 及 `xcodebuild` 构建 `HolmMac` 与 `Holm`（iOS Simulator）
@@ -109,13 +111,19 @@ cd holm
 
 ## 内置小岛与实时塑形
 
-仓库在 [`./seeds/`](./seeds/) 内置了 3 个完整的标杆种子小岛，端到端演示两级公式沙箱、跨 Query 聚合、空桶补全与声明式动作：
+仓库在 [`./seeds/`](./seeds/) 内置了 **9 座完整的内置小岛**（6 座 `IR v1.0` 生活小岛 + 3 座经典日常追踪），端到端演示两级公式沙箱、5 大岛内录入原语、可拖拽排序列表、跨 Query 聚合与声明式动作：
 
-| 种子小岛 | 定义文件 | 核心能力展示 |
-| --- | --- | --- |
-| **咖啡因雷达 (Caffeine Tracker)** | [`seeds/caffeine_tracker.json`](./seeds/caffeine_tracker.json) | 实时半衰期体内残留计算（`hours_since`）、每日摄入统计、近 7 日柱状图（`fill_empty_buckets`）、快捷录入 Chips 与带 `confirm` 二次确认的编辑/删除表单。 |
-| **极简日常记账 (Daily Ledger)** | [`seeds/daily_ledger.json`](./seeds/daily_ledger.json) | 相对月份翻页（`state.month_offset`、`format_month`、`in_month`）、120ms 防抖 `SearchBar` 检索、跨 Query 分类占比条（`RecordRow.progress`）与行点击编辑。 |
-| **习惯与健身打卡 (Habit Pulse)** | [`seeds/habit_pulse.json`](./seeds/habit_pulse.json) | 本地日历感知的连续天数 `streak(checked_at)` 统计、声明式 `branch` 一键打卡/撤销切换，以及近 7 日打卡趋势图。 |
+| 内置小岛 | 分类 | 定义文件 | 核心能力展示 |
+| --- | --- | --- | --- |
+| **生活试验台 (Life Lab)** | 生活小岛 | [`seeds/life_lab.json`](./seeds/life_lab.json) | 14 天个人实验日志，`VisualPlot` 舒适带与目标虚线、触感刻度滑尺与快捷录入。 |
+| **交接岛 (Weekend Handoff)** | 生活小岛 | [`seeds/weekend_handoff.json`](./seeds/weekend_handoff.json) | 置顶照护禁忌卡、3 列任务看板、可拖拽清单与零依赖离线单文件交接卡。 |
+| **选择日志 (Decision Journal)** | 生活小岛 | [`seeds/decision_journal.json`](./seeds/decision_journal.json) | 把握度 × 影响力四象限联动、`CompareSlider` 预期/结果对比与两周后复盘提醒。 |
+| **物品余生 (Object Afterlife)** | 生活小岛 | [`seeds/object_afterlife.json`](./seeds/object_afterlife.json) | 珍藏物品的保养与流转档案，支持离线转赠说明卡（零私有附件 ID 泄漏）。 |
+| **小型规则试行 (Temporary Rule Lab)** | 生活小岛 | [`seeds/temp_rule_lab.json`](./seeds/temp_rule_lab.json) | 14 天慢仪式打卡印章与「保留 / 调整 / 废止」显式裁决流程。 |
+| **个人说明书 (User Manual of Me)** | 生活小岛 | [`seeds/user_manual.json`](./seeds/user_manual.json) | 多视角切换、可拖拽偏好卡片与经用户显式确认才写入的偏好收件箱。 |
+| **咖啡因雷达 (Caffeine Tracker)** | 日常追踪 | [`seeds/caffeine_tracker.json`](./seeds/caffeine_tracker.json) | 实时半衰期体内残留（`hours_since`）、50mg 安心入睡曲线、近 7 日柱图与快捷 Chips + 行内自定义表单。 |
+| **极简日常记账 (Daily Ledger)** | 日常追踪 | [`seeds/daily_ledger.json`](./seeds/daily_ledger.json) | 相对月份翻页（`state.month_offset`、`in_month`）、120ms 防抖搜索、预算球、分类占比条与严格金额校验。 |
+| **习惯与健身打卡 (Habit Pulse)** | 日常追踪 | [`seeds/habit_pulse.json`](./seeds/habit_pulse.json) | 本地日历连续天数 `streak(checked_at)`、矿物弹珠罐、停表计时、一键打卡/撤销 `branch` 动作与近 7 日趋势图。 |
 
 ### 实时塑形闭环
 
@@ -155,7 +163,7 @@ holm/
 ├── rust-toolchain.toml               # 跟随 stable 的 Rust 工具链与 Apple targets
 ├── Cargo.toml                        # Rust workspace 根配置（12 个 crates，MIT 许可）
 ├── crates/
-│   ├── holm-ir/                      # IR v0.5、20 个 ViewNodeKind 原语、HolmValue、Patch 与 Diff
+│   ├── holm-ir/                      # IR v1.0（38 个冻结 ViewNodeKind 原语）、HolmValue、Patch 与 Diff
 │   ├── holm-expr/                    # 两级公式沙箱、streak/月份函数、RefreshPolicy 分析
 │   ├── holm-storage/                 # SQLite WAL、Hybrid JSONB、field_hlcs_json、oplog、Backup 与 JSON 导出
 │   ├── holm-sync/                    # 纯同步零知识 E2EE 增量同步引擎（XChaCha20-Poly1305、BIP-39）
@@ -178,7 +186,10 @@ holm/
 │   ├── HolmApp/                      # Multiplatform SwiftUI 薄壳（Shared / iOS / macOS / Resources）
 │   ├── HolmMacAppTests/              # macOS 侧边栏与桌面壳层测试
 │   └── Frameworks/                   # gitignored：HolmCore.xcframework
-├── seeds/                            # 3 个内置标杆种子小岛
+├── android/                          # Jetpack Compose 原生 Android 应用、Glance 小组件与 UniFFI Kotlin 绑定
+├── packaging/                        # Homebrew Cask、iOS TestFlight 模板与本地化 UniFFI MPL-2.0 协议全文
+├── fastlane/                         # F-Droid / IzzyOnDroid 双语应用商店元数据与更新日志
+├── seeds/                            # 9 座内置小岛（6 座生活小岛 + 3 座经典日常追踪）
 ├── evals/                            # 10 条确定性用例 + 20 条 Golden Eval v2 + 脱敏报告
 ├── site/                             # 双语静态官网源码（英文 `/` + 中文 `/zh/`）
 ├── scripts/                          # bootstrap、build-xcframework、gen_xcodeproj、package-macos-app/dmg、check
@@ -226,11 +237,14 @@ Holm 将本地隐私视为不可妥协的架构不变量（详见 [`SECURITY.md`
   - **智能填表与端侧语音**：表单内一句话/去 EXIF 贴图识别、补全空项、快捷微调胶囊、撤销填充与 Apple / Android 端侧离线语音
   - **Obsidian 双向互通与 10 秒成岛**：安全 Markdown/Obsidian 同步与 CSV/TSV/JSON/MD 自动推导生成原生小岛
   - **13 工具零网络 MCP 与 0 秒布局微调**：独立 `holm-cli` MCP（逐岛权限锁）、演化故事与主题包、`ImagePinboard`/`Filmstrip`/`CompareSlider`、3× 灯箱、`TactileDial` 与可选轻音效引擎
-- **v0.6.0：IR v1.0 正交样式 38 原语、灵动原语、问答钉首页、只读例行任务与今日空间** *（当前版本）*
+- **v0.6.0：IR v1.0 正交样式 38 原语、灵动原语、问答钉首页、只读例行任务与今日空间** *（已发布）*
   - **IR v1.0 正交样式与 38 原语**：页面原型、`node_style` 修饰符、12 主题 4 项形态几何 Token、`LayoutFrame`（`bento_grid`/`tabs`/`carousel`/`view_lens`）、`VisualPlot`（7 种图形 + 标注 + 区间带）与零写入 Cross-Filter，三端及离线 HTML 同源渲染
   - **物理弹珠罐、动态矢量、微缩生态、手帐涂鸦**：确定性 2D 物理结算、实时数据矢量预设、昼夜晴雨生态、可拖拽拍立得墙与无元数据透明 PNG 涂鸦
   - **问答迷你图钉首页、只读例行任务与今日空间**：经 Rust Gate 1–4 验证的 `prepare_pin_mini_widget`、SQLite v8 纯本地只读 `RoutineInbox` 与去重提醒、三级本地封面生成器与多岛今日空间
-- **v1.0.0：稳定 IR v1 契约、公证发行版与社区模板中心** *（规划中）*
+- **v1.0.0：IR v1.0 契约冻结、9 座内置小岛、18 模板画廊与全端无障碍** *（当前版本）*
+  - **IR v1.0 契约冻结与稳定性**：`docs/ir-v1.0-spec.md` 规范锁定、v0.5 夹具与 v1.0 内置小岛全量黄金兼容回归、空表安全数学表达式、原生 `VisualPlot` 真数据/区间带/参考线 FFI 链路以及性能/索引/E2EE 压测
+  - **9 座内置小岛与 18 模板 / 36 预览画廊**：`decision_journal`、`life_lab`、`temp_rule_lab`、`weekend_handoff`、`object_afterlife`、`user_manual`、`caffeine_tracker`、`daily_ledger` 与 `habit_pulse`，双端浅色出版级纸面美学与中英文文案完全对齐
+  - **全端无障碍与诚实打包**：Apple VoiceOver/键盘与 Android TalkBack/48dp 全覆盖，提供 ad hoc 签名 macOS DMG 与 Android 预览 APK（公证发行版、Intel Mac 与社区模板中心留待后续版本）
 
 ---
 
@@ -238,6 +252,7 @@ Holm 将本地隐私视为不可妥协的架构不变量（详见 [`SECURITY.md`
 
 欢迎提交 PR、Issue 或分享你的自建 Island 模板！开始前请先阅读 [`CONTRIBUTING.md`](./CONTRIBUTING.md)：
 
+- [变更日志（CHANGELOG）](./CHANGELOG.md) 与 [IR v1.0 正式规范](./docs/ir-v1.0-spec.md)
 - [一期工程详细设计方案（v3）](./docs/phase-1-design.md)
 - [安全与隐私策略](./SECURITY.md)
 - [提交 Bug 报告](./.github/ISSUE_TEMPLATE/bug_report.yml) 与 [功能建议 / Island 模板分享](./.github/ISSUE_TEMPLATE/feature_request.yml)

@@ -95,6 +95,35 @@ class TactileSensoryTest {
     fun celebrationConstantsMatchDesignSpec() {
         assertTrue(HolmCelebrationConstants.MAX_CONFETTI_PIECES <= 28)
         assertEquals(1_200, HolmCelebrationConstants.CONFETTI_DURATION_MS)
-        assertEquals(350L, HolmCelebrationConstants.STAMP_HOLD_CHARGE_MS)
+        assertEquals(450L, HolmCelebrationConstants.STAMP_HOLD_CHARGE_MS)
+    }
+
+    @Test
+    fun allInteractivePrimitivesAreIsolatedFromAncestorLongPress() {
+        // A7: every tactile primitive must own its gestures; long-press AI focus is header-only.
+        for (kind in HolmInteractiveGestureIsolation.InteractivePrimitiveKind.entries) {
+            assertTrue(
+                "Primitive $kind must be isolated from ancestor long-press focus",
+                HolmInteractiveGestureIsolation.isolatesAncestorLongPress(kind),
+            )
+        }
+        assertEquals(
+            HolmInteractiveGestureIsolation.AiModifyTarget.HEADER_ONLY,
+            HolmInteractiveGestureIsolation.aiModifyTarget(hasInteractiveChild = true),
+        )
+        assertEquals(
+            HolmInteractiveGestureIsolation.AiModifyTarget.CONTAINER,
+            HolmInteractiveGestureIsolation.aiModifyTarget(hasInteractiveChild = false),
+        )
+    }
+
+    @Test
+    fun stampHoldCancelsOnlyBeyondTouchSlop() {
+        val slop = 24f
+        assertFalse(HolmInteractiveGestureIsolation.shouldCancelStampHold(dxPx = 0f, dyPx = 0f, touchSlopPx = slop))
+        assertFalse(HolmInteractiveGestureIsolation.shouldCancelStampHold(dxPx = 10f, dyPx = 10f, touchSlopPx = slop))
+        assertFalse(HolmInteractiveGestureIsolation.shouldCancelStampHold(dxPx = 24f, dyPx = 0f, touchSlopPx = slop))
+        assertTrue(HolmInteractiveGestureIsolation.shouldCancelStampHold(dxPx = 0f, dyPx = 25f, touchSlopPx = slop))
+        assertTrue(HolmInteractiveGestureIsolation.shouldCancelStampHold(dxPx = -20f, dyPx = 30f, touchSlopPx = slop))
     }
 }

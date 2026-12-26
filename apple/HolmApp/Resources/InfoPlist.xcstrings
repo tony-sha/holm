@@ -56,37 +56,37 @@
       }
     },
     "NSMicrophoneUsageDescription" : {
-      "comment" : "Microphone permission description for on-device voice input",
+      "comment" : "Microphone permission description for voice input",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Holm uses the microphone only for on-device voice input to capture notes and ask questions without uploading audio."
+            "value" : "Holm uses the microphone only when you tap the voice-input button to capture notes and ask questions. Depending on your voice settings, recorded audio is sent only to your configured AI endpoint for transcription or processed on your device."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Holm 仅在端侧语音输入时使用麦克风，用于快速记录和提问，不会上传音频。"
+            "value" : "Holm 仅在你点击语音输入按钮时使用麦克风，用于记录笔记和提问。按你的语音设置，录音仅会发送至你自行配置的 AI 模型端点进行转写，或在你的设备本地处理。"
           }
         }
       }
     },
     "NSSpeechRecognitionUsageDescription" : {
-      "comment" : "Speech recognition permission description for on-device voice input",
+      "comment" : "Speech recognition permission description for on-device dictation",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Holm transcribes your voice on-device so your speech never leaves your device."
+            "value" : "Holm uses Apple on-device speech recognition only when you tap the voice-input button with on-device dictation enabled."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Holm 仅在设备本地将语音转为文字，内容不会离开你的设备。"
+            "value" : "Holm 仅在你启用设备端听写并点击语音输入按钮时使用系统端侧语音识别。"
           }
         }
       }

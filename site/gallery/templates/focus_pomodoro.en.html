@@ -220,36 +220,37 @@
 
 /* === Holm v0.3.0 Curated Visual Genes (6 styles x light/dark, WCAG AA >= 4.5:1) === */
 
-/* 1. editorial_paper */
+/* 1. editorial_paper (PressPlot editorial newsprint + crimson rule) */
 :root.theme-editorial-paper {
-  --bg-surface: #f6f1e7;
-  --bg-pattern: radial-gradient(rgba(94, 86, 75, 0.14) 0.9px, transparent 0.9px);
+  --bg-surface: #f7f2e7;
+  --bg-pattern: radial-gradient(rgba(94, 86, 75, 0.12) 0.9px, transparent 0.9px);
   --bg-pattern-size: 16px 16px;
-  --bg-card: #fbf8f1;
-  --bg-subtle: #ede6d6;
-  --bg-elevated: rgba(251, 248, 241, 0.94);
-  --text-primary: #231f1a;
-  --text-secondary: #5e564b;
-  --text-tertiary: #635b4f;
-  --border: 1px solid #d8cfc0;
-  --border-strong: 1px solid #bfb39f;
+  --bg-card: #fcf9f2;
+  --bg-subtle: #efe8d8;
+  --bg-elevated: rgba(252, 249, 242, 0.95);
+  --text-primary: #221d18;
+  --text-secondary: #5c4e41;
+  --text-tertiary: #6e5a48;
+  --border: 1px solid #d9cfbe;
+  --border-strong: 1px solid #bfb29b;
   --shadow-card: none;
-  --grid-line: rgba(94, 86, 75, 0.18);
+  --grid-line: rgba(94, 86, 75, 0.16);
   --r-sm: 2px;
   --r-md: 4px;
   --r-lg: 4px;
-  --accent: #8c3b2b;
-  --accent-soft: rgba(140, 59, 43, 0.11);
+  --accent: #b43b2e;
+  --accent-soft: rgba(180, 59, 46, 0.11);
   --accent-fg: #ffffff;
   --font-heading: var(--font-serif);
   --font-body: var(--font-sans);
   --pie-2: #5b6d5b;
-  --pie-3: #7f5318;
+  --pie-3: #6e5a48;
   --pie-4: #4c5c78;
   --pie-5: #7d4e57;
   --pie-6: #6b5b4f;
   --pie-7: #8a8174;
 }
+:root.theme-editorial-paper .holm-page-header { border-top: 3px solid var(--accent); padding-top: 12px; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]).theme-editorial-paper {
     --bg-surface: #1b1814;
@@ -301,34 +302,34 @@
   --pie-7: #9a9183;
 }
 
-/* 2. swiss_brutal */
+/* 2. swiss_brutal (risograph warm print paper + vermilion & cobalt ink) */
 :root.theme-swiss-brutal {
-  --bg-surface: #fff8e7;
+  --bg-surface: #fbf5e6;
   --bg-pattern: none;
   --bg-pattern-size: auto;
-  --bg-card: #ffffff;
-  --bg-subtle: #f4ecd6;
-  --bg-elevated: #ffffff;
-  --text-primary: #0f0f0f;
-  --text-secondary: #333333;
-  --text-tertiary: #4a4a4a;
-  --border: 2px solid #0f0f0f;
-  --border-strong: 2px solid #0f0f0f;
-  --shadow-card: 3px 3px 0 #0f0f0f;
-  --grid-line: rgba(15, 15, 15, 0.22);
+  --bg-card: #fffdf7;
+  --bg-subtle: #f3ead4;
+  --bg-elevated: #fffdf7;
+  --text-primary: #161616;
+  --text-secondary: #383530;
+  --text-tertiary: #4e4a44;
+  --border: 2px solid #161616;
+  --border-strong: 2px solid #161616;
+  --shadow-card: 3px 3px 0 #161616;
+  --grid-line: rgba(22, 22, 22, 0.20);
   --r-sm: 2px;
   --r-md: 2px;
   --r-lg: 2px;
-  --accent: #c83200;
-  --accent-soft: rgba(200, 50, 0, 0.12);
+  --accent: #ce3724;
+  --accent-soft: rgba(206, 55, 36, 0.12);
   --accent-fg: #ffffff;
   --font-heading: var(--font-sans);
   --font-body: var(--font-sans);
-  --pie-2: #0057b8;
+  --pie-2: #1a53a6;
   --pie-3: #008248;
   --pie-4: #a85500;
   --pie-5: #6b21a8;
-  --pie-6: #0f0f0f;
+  --pie-6: #161616;
   --pie-7: #525252;
 }
 :root.theme-swiss-brutal .holm-page-title,
@@ -463,32 +464,32 @@
   --pie-7: #8ba7b3;
 }
 
-/* 4. bento_glass */
+/* 4. bento_glass (architectural drafting sheet + crisp ink & vermilion taboo accents) */
 :root.theme-bento-glass {
-  --bg-surface: #eef2f9;
-  --bg-pattern: radial-gradient(circle at 12% 14%, rgba(129, 140, 248, 0.16), transparent 45%), radial-gradient(circle at 86% 18%, rgba(236, 72, 153, 0.12), transparent 40%), linear-gradient(135deg, #eef2f9 0%, #f5eff7 100%);
-  --bg-pattern-size: cover;
-  --bg-card: rgba(255, 255, 255, 0.72);
-  --bg-subtle: rgba(255, 255, 255, 0.56);
-  --bg-elevated: rgba(255, 255, 255, 0.74);
-  --card-backdrop: blur(16px) saturate(160%);
-  --text-primary: #181c26;
-  --text-secondary: #4a5268;
-  --text-tertiary: #515a70;
-  --border: 1px solid rgba(255, 255, 255, 0.65);
-  --border-strong: 1px solid rgba(67, 56, 202, 0.22);
-  --shadow-card: 0 8px 32px rgba(24, 28, 38, 0.06);
-  --grid-line: rgba(24, 28, 38, 0.08);
-  --r-sm: 12px;
-  --r-md: 16px;
-  --r-lg: 20px;
-  --accent: #4338ca;
-  --accent-soft: rgba(67, 56, 202, 0.12);
+  --bg-surface: #f7f7f5;
+  --bg-pattern: repeating-linear-gradient(-45deg, transparent 0px, transparent 14px, rgba(47, 58, 71, 0.03) 14px, rgba(47, 58, 71, 0.03) 15px);
+  --bg-pattern-size: auto;
+  --bg-card: #ffffff;
+  --bg-subtle: #eff0ec;
+  --bg-elevated: rgba(255, 255, 255, 0.94);
+  --card-backdrop: blur(12px) saturate(130%);
+  --text-primary: #181a1d;
+  --text-secondary: #4a515b;
+  --text-tertiary: #57606b;
+  --border: 1px solid #dcdfd9;
+  --border-strong: 1px solid #b8bec7;
+  --shadow-card: 0 2px 10px rgba(24, 26, 29, 0.04);
+  --grid-line: rgba(24, 26, 29, 0.08);
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 14px;
+  --accent: #2f3a47;
+  --accent-soft: rgba(47, 58, 71, 0.10);
   --accent-fg: #ffffff;
-  --font-heading: var(--font-rounded);
-  --font-body: var(--font-rounded);
+  --font-heading: var(--font-sans);
+  --font-body: var(--font-sans);
   --pie-2: #0891b2;
-  --pie-3: #c026d3;
+  --pie-3: #c62e24;
   --pie-4: #059669;
   --pie-5: #e11d48;
   --pie-6: #d97706;
@@ -646,40 +647,40 @@
 
 /* === Holm v0.4.0 Six Additional Curated Visual Genes (12 total x light/dark, WCAG AA >= 4.5:1) === */
 
-/* 6. washi_journal (5mm cream grid paper + tape badges + warm serif/rounded) */
+/* 6. washi_journal (Kyoto woodblock paper + indigo double border + vermilion seal) */
 :root.theme-washi-journal {
-  --bg-surface: #f8f4ec;
-  --bg-pattern: linear-gradient(to right, rgba(90, 80, 68, 0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(90, 80, 68, 0.08) 1px, transparent 1px);
+  --bg-surface: #f7f3ea;
+  --bg-pattern: linear-gradient(to right, rgba(43, 70, 102, 0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(43, 70, 102, 0.06) 1px, transparent 1px);
   --bg-pattern-size: 20px 20px;
-  --bg-card: #fffcf6;
-  --bg-subtle: #efe8db;
-  --bg-elevated: rgba(255, 252, 246, 0.94);
-  --text-primary: #26211b;
-  --text-secondary: #5a5044;
-  --text-tertiary: #63584b;
-  --border: 1px solid #ddd2c1;
-  --border-strong: 1px solid #c4b59e;
-  --shadow-card: 0 2px 10px rgba(38, 33, 27, 0.05);
-  --grid-line: rgba(90, 80, 68, 0.14);
-  --r-sm: 6px;
-  --r-md: 10px;
-  --r-lg: 12px;
-  --accent: #a84432;
-  --accent-soft: rgba(168, 68, 50, 0.12);
+  --bg-card: #fcf9f2;
+  --bg-subtle: #eee7d9;
+  --bg-elevated: rgba(252, 249, 242, 0.95);
+  --text-primary: #231e18;
+  --text-secondary: #564c40;
+  --text-tertiary: #625648;
+  --border: 1px solid #d9cfbe;
+  --border-strong: 1px solid #2b4666;
+  --shadow-card: none;
+  --grid-line: rgba(43, 70, 102, 0.13);
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+  --accent: #2b4666;
+  --accent-soft: rgba(43, 70, 102, 0.11);
   --accent-fg: #ffffff;
   --font-heading: var(--font-serif);
-  --font-body: var(--font-rounded);
-  --pie-2: #4b6b7a;
+  --font-body: var(--font-sans);
+  --pie-2: #b83b2a;
   --pie-3: #6d7f5d;
   --pie-4: #b88442;
   --pie-5: #7e5b69;
   --pie-6: #695d51;
   --pie-7: #8c8276;
   --hm-l0: #ebe3d3;
-  --hm-l1: rgba(168, 68, 50, 0.24);
-  --hm-l2: rgba(168, 68, 50, 0.48);
-  --hm-l3: rgba(168, 68, 50, 0.74);
-  --hm-l4: #a84432;
+  --hm-l1: rgba(43, 70, 102, 0.24);
+  --hm-l2: rgba(43, 70, 102, 0.48);
+  --hm-l3: rgba(43, 70, 102, 0.74);
+  --hm-l4: #2b4666;
   --hm-r: 3px;
 }
 :root.theme-washi-journal .holm-badge {
@@ -841,42 +842,43 @@
   --hm-l4: #8bd95a;
 }
 
-/* 8. film_studio (darkroom safelight + carbon strip + amber frame numbers) */
+/* 8. film_studio (champagne monograph paper + fine gold rule, strictly light in light mode) */
 :root.theme-film-studio {
-  --bg-surface: #efece8;
-  --bg-pattern: repeating-linear-gradient(to bottom, transparent 0px, transparent 18px, rgba(30, 26, 24, 0.04) 18px, rgba(30, 26, 24, 0.04) 19px);
+  --bg-surface: #f5efe4;
+  --bg-pattern: repeating-linear-gradient(to bottom, transparent 0px, transparent 18px, rgba(154, 111, 43, 0.04) 18px, rgba(154, 111, 43, 0.04) 19px);
   --bg-pattern-size: auto;
-  --bg-card: #faf8f5;
-  --bg-subtle: #e4dfd9;
-  --bg-elevated: rgba(250, 248, 245, 0.94);
-  --text-primary: #1e1a18;
-  --text-secondary: #544944;
-  --text-tertiary: #5d524c;
-  --border: 1px solid #c9bfb6;
-  --border-strong: 1px solid #9e9186;
-  --shadow-card: 0 2px 8px rgba(30, 26, 24, 0.06);
-  --grid-line: rgba(30, 26, 24, 0.12);
+  --bg-card: #fbf8f1;
+  --bg-subtle: #ebe3d4;
+  --bg-elevated: rgba(251, 248, 241, 0.95);
+  --text-primary: #231e1a;
+  --text-secondary: #5a4c3e;
+  --text-tertiary: #7a4f2b;
+  --border: 1px solid #d7cbb8;
+  --border-strong: 1px solid #b78d43;
+  --shadow-card: 0 2px 8px rgba(35, 30, 26, 0.05);
+  --grid-line: rgba(154, 111, 43, 0.14);
   --r-sm: 3px;
   --r-md: 4px;
   --r-lg: 6px;
-  --accent: #9e2a2b;
-  --accent-soft: rgba(158, 42, 43, 0.12);
+  --accent: #7a4f2b;
+  --accent-soft: rgba(122, 79, 43, 0.12);
   --accent-fg: #ffffff;
   --font-heading: var(--font-serif);
   --font-body: var(--font-sans);
-  --pie-2: #525b66;
-  --pie-3: #7f5318;
+  --pie-2: #8a6427;
+  --pie-3: #525b66;
   --pie-4: #3d5a66;
   --pie-5: #6d4c52;
   --pie-6: #5e5650;
   --pie-7: #847b74;
-  --hm-l0: #e0dad2;
-  --hm-l1: rgba(158, 42, 43, 0.25);
-  --hm-l2: rgba(158, 42, 43, 0.50);
-  --hm-l3: rgba(158, 42, 43, 0.76);
-  --hm-l4: #9e2a2b;
+  --hm-l0: #e5dccb;
+  --hm-l1: rgba(122, 79, 43, 0.25);
+  --hm-l2: rgba(122, 79, 43, 0.50);
+  --hm-l3: rgba(122, 79, 43, 0.76);
+  --hm-l4: #7a4f2b;
   --hm-r: 1px;
 }
+:root.theme-film-studio .holm-page-header { border-top: 1.5px solid #b78d43; padding-top: 12px; }
 :root.theme-film-studio .holm-timeline-date { color: #7f5318; font-weight: 600; letter-spacing: 0.05em; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]).theme-film-studio {
@@ -933,26 +935,26 @@
 }
 :root[data-theme="dark"].theme-film-studio .holm-timeline-date { color: #e6b472; }
 
-/* 9. botanical_zen (moss green & rice paper texture + fine serif + calm whitespace) */
+/* 9. botanical_zen (botanical copperplate paper + mineral jade palette) */
 :root.theme-botanical-zen {
-  --bg-surface: #eff3ee;
-  --bg-pattern: radial-gradient(rgba(46, 96, 68, 0.11) 0.9px, transparent 0.9px);
+  --bg-surface: #f1f4ec;
+  --bg-pattern: radial-gradient(rgba(43, 98, 68, 0.10) 0.9px, transparent 0.9px);
   --bg-pattern-size: 18px 18px;
-  --bg-card: #f8faf7;
-  --bg-subtle: #e2e9e0;
-  --bg-elevated: rgba(248, 250, 247, 0.94);
-  --text-primary: #1e2a22;
-  --text-secondary: #47584b;
-  --text-tertiary: #4f6154;
-  --border: 1px solid #cbd6c9;
-  --border-strong: 1px solid #a8bba6;
-  --shadow-card: 0 2px 12px rgba(30, 42, 34, 0.04);
-  --grid-line: rgba(46, 96, 68, 0.10);
-  --r-sm: 8px;
-  --r-md: 12px;
-  --r-lg: 16px;
-  --accent: #2e6044;
-  --accent-soft: rgba(46, 96, 68, 0.11);
+  --bg-card: #fafbf7;
+  --bg-subtle: #e5ebe0;
+  --bg-elevated: rgba(250, 251, 247, 0.95);
+  --text-primary: #1d2921;
+  --text-secondary: #46574b;
+  --text-tertiary: #4e6053;
+  --border: 1px solid #ccd7c8;
+  --border-strong: 1px solid #9eb59d;
+  --shadow-card: 0 2px 10px rgba(29, 41, 33, 0.04);
+  --grid-line: rgba(43, 98, 68, 0.10);
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --accent: #2b6244;
+  --accent-soft: rgba(43, 98, 68, 0.11);
   --accent-fg: #ffffff;
   --font-heading: var(--font-serif);
   --font-body: var(--font-sans);
@@ -962,11 +964,11 @@
   --pie-5: #7a625b;
   --pie-6: #5c6b5e;
   --pie-7: #829183;
-  --hm-l0: #dfe7dd;
-  --hm-l1: rgba(46, 96, 68, 0.25);
-  --hm-l2: rgba(46, 96, 68, 0.48);
-  --hm-l3: rgba(46, 96, 68, 0.72);
-  --hm-l4: #2e6044;
+  --hm-l0: #e0e8dc;
+  --hm-l1: rgba(43, 98, 68, 0.25);
+  --hm-l2: rgba(43, 98, 68, 0.48);
+  --hm-l3: rgba(43, 98, 68, 0.72);
+  --hm-l4: #2b6244;
   --hm-r: 4px;
 }
 @media (prefers-color-scheme: dark) {
@@ -1024,40 +1026,40 @@
   --hm-l4: #81c798;
 }
 
-/* 10. blueprint_arch (Prussian cyanotype drafting grid + monospace CAD annotations) */
+/* 10. blueprint_arch (light blueprint manuscript + Prussian blue & amber accents) */
 :root.theme-blueprint-arch {
-  --bg-surface: #e9f0f8;
-  --bg-pattern: linear-gradient(to right, rgba(15, 82, 186, 0.10) 1px, transparent 1px), linear-gradient(to bottom, rgba(15, 82, 186, 0.10) 1px, transparent 1px);
+  --bg-surface: #edf3f9;
+  --bg-pattern: linear-gradient(to right, rgba(22, 78, 135, 0.09) 1px, transparent 1px), linear-gradient(to bottom, rgba(22, 78, 135, 0.09) 1px, transparent 1px);
   --bg-pattern-size: 24px 24px;
-  --bg-card: #f6f9fd;
-  --bg-subtle: #dce6f2;
-  --bg-elevated: rgba(246, 249, 253, 0.95);
-  --text-primary: #0e2744;
+  --bg-card: #f8fbfe;
+  --bg-subtle: #e0ebf5;
+  --bg-elevated: rgba(248, 251, 254, 0.95);
+  --text-primary: #0f2742;
   --text-secondary: #314d6d;
   --text-tertiary: #3b5878;
-  --border: 1px solid #8eb1d6;
-  --border-strong: 1px solid #0f52ba;
+  --border: 1px solid #96b7d9;
+  --border-strong: 1px solid #164e87;
   --shadow-card: none;
-  --grid-line: rgba(15, 82, 186, 0.16);
+  --grid-line: rgba(22, 78, 135, 0.15);
   --r-sm: 2px;
   --r-md: 3px;
   --r-lg: 4px;
-  --accent: #0f52ba;
-  --accent-soft: rgba(15, 82, 186, 0.11);
+  --accent: #164e87;
+  --accent-soft: rgba(22, 78, 135, 0.11);
   --accent-fg: #ffffff;
   --font-heading: var(--font-mono);
   --font-body: var(--font-sans);
   --pie-2: #1e6f9f;
   --pie-3: #2b8a8e;
-  --pie-4: #b45309;
+  --pie-4: #b45e0c;
   --pie-5: #4c4b8c;
   --pie-6: #2e4a66;
   --pie-7: #5d7894;
-  --hm-l0: #d6e3f2;
-  --hm-l1: rgba(15, 82, 186, 0.25);
-  --hm-l2: rgba(15, 82, 186, 0.50);
-  --hm-l3: rgba(15, 82, 186, 0.75);
-  --hm-l4: #0f52ba;
+  --hm-l0: #d8e5f3;
+  --hm-l1: rgba(22, 78, 135, 0.25);
+  --hm-l2: rgba(22, 78, 135, 0.50);
+  --hm-l3: rgba(22, 78, 135, 0.75);
+  --hm-l4: #164e87;
   --hm-r: 0px;
 }
 @media (prefers-color-scheme: dark) {
@@ -1115,40 +1117,40 @@
   --hm-l4: #7cc4fa;
 }
 
-/* 11. warm_clay (dual-layer matte clay relief shadow + plump soft capsules) */
+/* 11. warm_clay (warm terracotta coffee paper + caramel & pine green accents) */
 :root.theme-warm-clay {
-  --bg-surface: #f5ece6;
-  --bg-pattern: radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.55), transparent 46%), linear-gradient(145deg, #f5ece6 0%, #ede0d7 100%);
+  --bg-surface: #f6efe6;
+  --bg-pattern: radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.55), transparent 46%), linear-gradient(145deg, #f6efe6 0%, #eee4d7 100%);
   --bg-pattern-size: cover;
-  --bg-card: #fcf7f3;
-  --bg-subtle: #ebddd4;
-  --bg-elevated: rgba(252, 247, 243, 0.94);
-  --text-primary: #2b1f19;
-  --text-secondary: #604b40;
+  --bg-card: #fcf8f2;
+  --bg-subtle: #ece2d4;
+  --bg-elevated: rgba(252, 248, 242, 0.95);
+  --text-primary: #291f18;
+  --text-secondary: #5e4a3d;
   --text-tertiary: #695347;
-  --border: 1px solid #decbc0;
-  --border-strong: 1px solid #c9afa1;
-  --shadow-card: 6px 6px 14px rgba(158, 75, 47, 0.08), -4px -4px 10px rgba(255, 255, 255, 0.72);
-  --grid-line: rgba(96, 75, 64, 0.11);
-  --r-sm: 12px;
-  --r-md: 16px;
-  --r-lg: 20px;
-  --accent: #9e4b2f;
-  --accent-soft: rgba(158, 75, 47, 0.12);
+  --border: 1px solid #dfcebe;
+  --border-strong: 1px solid #c9b19f;
+  --shadow-card: 4px 4px 12px rgba(156, 78, 38, 0.07), -3px -3px 8px rgba(255, 255, 255, 0.72);
+  --grid-line: rgba(94, 74, 61, 0.11);
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 18px;
+  --accent: #9c4e26;
+  --accent-soft: rgba(156, 78, 38, 0.12);
   --accent-fg: #ffffff;
   --font-heading: var(--font-rounded);
   --font-body: var(--font-rounded);
-  --pie-2: #6b7c5e;
+  --pie-2: #2a694b;
   --pie-3: #b87a40;
   --pie-4: #597180;
   --pie-5: #8d5668;
   --pie-6: #756054;
   --pie-7: #98867a;
-  --hm-l0: #e8d8cd;
-  --hm-l1: rgba(158, 75, 47, 0.25);
-  --hm-l2: rgba(158, 75, 47, 0.48);
-  --hm-l3: rgba(158, 75, 47, 0.74);
-  --hm-l4: #9e4b2f;
+  --hm-l0: #e9dccf;
+  --hm-l1: rgba(156, 78, 38, 0.25);
+  --hm-l2: rgba(156, 78, 38, 0.48);
+  --hm-l3: rgba(156, 78, 38, 0.74);
+  --hm-l4: #9c4e26;
   --hm-r: 6px;
 }
 @media (prefers-color-scheme: dark) {
@@ -2664,6 +2666,15 @@ html, body {
 .holm-compare-tag.is-right { right:10px; }
 .holm-compare-range { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:ew-resize; margin:0; }
 .holm-compare-slider.is-eink .holm-compare-placeholder.is-before { background:var(--bg-card); color:var(--text-primary); }
+.holm-compare-slider.is-text-mode .holm-compare-stage { aspect-ratio:auto; min-height:176px; background:var(--bg-card); }
+.holm-compare-text-pane { width:100%; height:100%; padding:40px 18px 18px; box-sizing:border-box; display:flex; flex-direction:column; gap:6px; font-family:var(--font-serif, Georgia, serif); }
+.holm-compare-text-pane.is-before { background:var(--bg-card); color:var(--text-primary); }
+.holm-compare-text-pane.is-after { background:var(--bg-subtle); color:var(--text-primary); }
+.holm-compare-text-title { font-size:13px; font-weight:700; color:var(--text-secondary); }
+.holm-compare-text-body { margin:0; font-size:14px; line-height:1.6; white-space:pre-wrap; }
+.holm-compare-slider.is-text-mode .holm-compare-divider { width:2.5px; background:#B43B2E; box-shadow:none; }
+.holm-compare-slider.is-text-mode .holm-compare-knob { background:#B43B2E; color:#FCF9F2; border-color:#FCF9F2; }
+.holm-compare-slider.is-text-mode .holm-compare-tag { background:rgba(34,29,24,.78); color:#FCF9F2; }
 @media (prefers-reduced-motion: reduce) { .holm-pin-bubble, .holm-compare-layer { transition:none; } }
 
 /* === WS-F TactileDial Primitive === */

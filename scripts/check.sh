@@ -18,10 +18,12 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-echo "==> Checking seed JSON parity between seeds/ and Apple HolmKit bundle..."
-for seed in caffeine_tracker daily_ledger habit_pulse; do
+echo "==> Checking seed JSON parity across seeds/, Apple HolmKit bundle, and Android assets..."
+for seed in caffeine_tracker daily_ledger habit_pulse life_lab weekend_handoff decision_journal object_afterlife temp_rule_lab user_manual; do
   diff -u "$ROOT_DIR/seeds/${seed}.json" \
     "$ROOT_DIR/apple/HolmKit/Sources/HolmKit/Resources/Seeds/${seed}.json"
+  diff -u "$ROOT_DIR/seeds/${seed}.json" \
+    "$ROOT_DIR/android/app/src/main/assets/seeds/${seed}.json"
 done
 
 echo "==> Running cargo fmt --check..."

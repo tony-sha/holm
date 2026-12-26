@@ -791,7 +791,9 @@ pub fn revalidate_import_row(
             .trim();
 
         if raw.is_empty() {
-            if let Some(default_val) = &field_spec.default {
+            if field_spec.system {
+                fields.insert(field_name.clone(), String::new());
+            } else if let Some(default_val) = &field_spec.default {
                 fields.insert(field_name.clone(), format_holm_value(default_val));
                 typed_values.insert(field_name.clone(), default_val.clone());
                 defaulted_fields.push(field_name.clone());
@@ -1483,8 +1485,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -1496,8 +1500,10 @@ mod tests {
                 min: Some(0.0),
                 max: Some(1_000_000.0),
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -1515,8 +1521,10 @@ mod tests {
                     "娱乐".to_string(),
                     "其他".to_string(),
                 ]),
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -1528,8 +1536,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -1541,8 +1551,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -1554,8 +1566,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         EntitySpec {
@@ -1821,8 +1835,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -1834,8 +1850,10 @@ mod tests {
                 min: Some(1.0),
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -1847,8 +1865,10 @@ mod tests {
                 min: Some(1.0),
                 max: Some(5.0),
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -1860,8 +1880,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -1873,8 +1895,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         let book_entity = EntitySpec {

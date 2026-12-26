@@ -36,12 +36,12 @@ Never commit real certificate names, Team IDs, passwords, or `.p8` files. Supply
 
 ```bash
 # Unprivileged local rehearsal (honest ad-hoc, offline, zero network)
-python3 scripts/package-macos-dmg.py --version 0.3.0
+python3 scripts/package-macos-dmg.py --version 1.0.0 --require-mpl-text
 
 # Signed & notarized release using a stored Keychain profile
 export APPLE_SIGNING_IDENTITY="<your Developer ID identity>"
 export APPLE_NOTARY_KEYCHAIN_PROFILE="<your keychain profile>"
-python3 scripts/package-macos-dmg.py --version 0.3.0 --notarize --require-mpl-text
+python3 scripts/package-macos-dmg.py --version 1.0.0 --notarize --require-mpl-text
 ```
 
 `scripts/package-macos-dmg.py` never modifies `site/release.json`. Update `site/release.json` only in an explicit release PR after uploading the DMG and verifying `SHA256SUMS.txt`.
@@ -55,7 +55,7 @@ The canonical Cask template lives at `packaging/homebrew/Casks/holm.rb` and is r
 python3 scripts/render-homebrew-cask.py --check
 
 # Re-render after a release PR updates site/release.json (and pin the DMG SHA-256)
-python3 scripts/render-homebrew-cask.py --sha256-file build/releases/0.3.0/SHA256SUMS.txt
+python3 scripts/render-homebrew-cask.py --sha256-file build/releases/1.0.0/SHA256SUMS.txt
 ```
 
 See `packaging/homebrew/README.md` for local installation and tap publication instructions.
@@ -93,4 +93,4 @@ Store metadata for F-Droid / IzzyOnDroid lives under `fastlane/metadata/android/
 ## 5. Third-Party Licenses & Offline Compliance
 
 - `THIRD_PARTY_LICENSES.md` inventories the offline Cargo graph (including `uniffi* 0.29.5` under MPL-2.0, `unicode-ident` Unicode-3.0 terms, and `libsqlite3-sys` bundled SQLite) and Android dependencies (including ZXing Apache-2.0 and JNA).
-- `scripts/package-macos-dmg.py` performs zero network requests. Before publishing a public binary release, place the verbatim Mozilla Public License 2.0 text at `packaging/licenses/UniFFI-MPL-2.0.txt` and pass `--require-mpl-text`.
+- `scripts/package-macos-dmg.py` performs zero network requests. The verbatim Mozilla Public License 2.0 text is vendored at `packaging/licenses/UniFFI-MPL-2.0.txt` and enforced via `--require-mpl-text`.

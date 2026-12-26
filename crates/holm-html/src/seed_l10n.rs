@@ -28,6 +28,13 @@ pub fn localize_seed_text(island_id: &str, locale: HtmlLocale, text: &str) -> St
     }
 
     // Interpolated template rules for seed islands (e.g. habit_pulse runtime strings).
+    if let Some(rest) = text.strip_prefix("当前计时：") {
+        let mapped_habit = exact_seed_en(rest).unwrap_or(rest);
+        return format!("Timer: {mapped_habit}");
+    }
+    if let Some(rest) = text.strip_prefix("参考月度预算 ") {
+        return format!("Monthly budget {rest}");
+    }
     if let Some(rest) = text.strip_prefix("当前目标：") {
         let mapped_habit = exact_seed_en(rest).unwrap_or(rest);
         return format!("Current goal: {mapped_habit}");
@@ -100,6 +107,42 @@ fn exact_seed_en(text: &str) -> Option<&'static str> {
         "支持连续天数 streak 统计、一键打卡/撤销切换与近 7 日打卡趋势" => {
             Some("Track daily streaks, quick check-ins, and 7-day consistency trends.")
         }
+        "连续天数统计、弹珠罐积攒、停表计时打卡与近 7 日节律趋势" => {
+            Some("Track streaks, fill a pebble jar, time sessions, and follow 7-day rhythms.")
+        }
+
+        // Caffeine Tracker v1.0 additions
+        "当前体内代谢液面" => Some("Active Caffeine Level"),
+        "低于 50mg 更容易安心入睡" => Some("Below 50mg makes restful sleep easier"),
+        "今日体内代谢曲线" => Some("Today's Decay Curve"),
+        "按 5 小时半衰期估算当前各杯残留，对照 50mg 安心入睡线" => {
+            Some("5h half-life estimate vs. the 50mg sleep-safe threshold")
+        }
+        "当前剩余咖啡因 (mg)" => Some("Active Caffeine (mg)"),
+        "50mg 安心入睡线" => Some("50mg sleep-safe line"),
+
+        // Daily Ledger v1.0 additions
+        "本月预算水位" => Some("Monthly Budget Level"),
+        "本月分类支出分布" => Some("Monthly Spend by Category"),
+        "各分类支出金额 (¥)" => Some("Category Spend (¥)"),
+
+        // Habit Pulse v1.0 additions
+        "弹珠罐与习惯嫩芽" => Some("Pebble Jar & Sprout"),
+        "每次打卡投入一颗矿物色弹珠，摇一摇感受日积月累" => {
+            Some("Every check-in drops a mineral pebble into the jar")
+        }
+        "习惯弹珠罐" => Some("Habit Pebble Jar"),
+        "连续习惯嫩芽" => Some("Streak Sprout"),
+        "21 天长成稳稳的日常节律" => Some("21 days to grow a steady rhythm"),
+        "专注计时打卡" => Some("Focus Timer Check-in"),
+        "计时结束后自动为当前习惯记一笔并投石入罐" => {
+            Some("Logs the current habit and drops a pebble when finished")
+        }
+        "晨跑 5km" => Some("5km Morning Run"),
+        "拉伸冥想" => Some("Stretch & Meditate"),
+        "今日打卡 / 撤销切换" => Some("Check In / Undo Today"),
+        "累计完成" => Some("Total Check-ins"),
+        "历史打卡记录" => Some("Check-in History"),
 
         // Caffeine Tracker
         "当前体内残留" => Some("Active Caffeine"),
@@ -197,6 +240,20 @@ fn exact_seed_en(text: &str) -> Option<&'static str> {
         "习惯" => Some("Habit"),
         "打卡时间" => Some("Time"),
         "时长 (分钟)" => Some("Duration (min)"),
+
+        // Item 99 capture pack seed additions
+        "+ 自定义" => Some("+ Custom"),
+        "自定义饮品" => Some("Custom Drink"),
+        "确认记一笔" => Some("Save Entry"),
+        "午饭 38 餐饮" => Some("Lunch 38 Dining"),
+        "咖啡 28" => Some("Coffee 28"),
+        "地铁 6 交通" => Some("Subway 6 Transport"),
+        "+ 写新章节" => Some("+ New Chapter"),
+        "帮我起标题与分类" => Some("Suggest Title & Category"),
+        "+ 新增交接事项" => Some("+ Add Handoff Item"),
+        "+ 记录新决定" => Some("+ Log Decision"),
+        "相机清洁镜头" => Some("Clean camera lens"),
+        "背包涂蜡保养" => Some("Wax backpack care"),
         _ => None,
     }
 }

@@ -1,0 +1,732 @@
+{
+  "ir_version": "1.0",
+  "meta": {
+    "island_id": "weekend_handoff",
+    "name": "交接岛",
+    "description": "周末照护家猫与绿植的一页交接卡：三列任务看板加偏好与禁忌清单，可导出单文件离线发给照护人。",
+    "icon": "house.fill",
+    "accent": "indigo",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "bento_glass",
+    "accent": "indigo",
+    "surface": "clean",
+    "typography": "sans",
+    "density": "comfortable",
+    "banner": "horizon",
+    "progress_style": "bar_rounded",
+    "divider_style": "hairline",
+    "chart_geometry": "capsule",
+    "elevation_model": "flat"
+  },
+  "reminders": [
+    {
+      "id": "handoff_morning",
+      "title": "周末交接清单提醒",
+      "body": "核对「今日必处理」与偏好禁忌卡，出门前一键导出离线交接卡。",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 9,
+        "minute": 0,
+        "weekdays": [6, 7]
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "handoff_task": {
+        "label": "交接事项",
+        "fields": {
+          "title": {
+            "field_type": "text",
+            "required": true
+          },
+          "bucket": {
+            "field_type": "enum",
+            "required": true,
+            "default": "today",
+            "enum_values": ["today", "tomorrow", "done"],
+            "enum_labels": {
+              "today": "今日必处理",
+              "tomorrow": "可等明天",
+              "done": "已交接"
+            }
+          },
+          "window": {
+            "field_type": "text",
+            "required": false,
+            "default": "上午 08:30"
+          },
+          "priority": {
+            "field_type": "enum",
+            "required": false,
+            "default": "normal",
+            "enum_values": ["must", "normal"],
+            "enum_labels": {
+              "must": "务必完成",
+              "normal": "常规照护"
+            }
+          },
+          "note": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "updated_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1",
+            "system": true
+          }
+        }
+      },
+      "preference_note": {
+        "label": "偏好与禁忌",
+        "fields": {
+          "kind": {
+            "field_type": "enum",
+            "required": true,
+            "default": "preference",
+            "enum_values": ["preference", "taboo", "emergency"],
+            "enum_labels": {
+              "preference": "偏好",
+              "taboo": "禁忌",
+              "emergency": "应急"
+            }
+          },
+          "topic": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "detail": {
+            "field_type": "text",
+            "required": true
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "priority_filter": {
+      "field_type": "text",
+      "default": "all"
+    }
+  },
+  "queries": {
+    "all_tasks": {
+      "entity": "handoff_task",
+      "filter": "state.priority_filter == 'all' || priority == state.priority_filter",
+      "order_by": {
+        "expr": "updated_at",
+        "direction": "desc"
+      },
+      "limit": 60
+    },
+    "task_counts": {
+      "entity": "handoff_task",
+      "aggregate": {
+        "total": "count()"
+      }
+    },
+    "done_counts": {
+      "entity": "handoff_task",
+      "filter": "bucket == 'done'",
+      "aggregate": {
+        "done_total": "count()"
+      }
+    },
+    "all_notes": {
+      "entity": "preference_note",
+      "limit": 40
+    },
+    "taboo_notes": {
+      "entity": "preference_note",
+      "filter": "kind == 'taboo'",
+      "limit": 20
+    },
+    "note_counts": {
+      "entity": "preference_note",
+      "aggregate": {
+        "notes_total": "count()"
+      }
+    }
+  },
+  "views": {
+    "home": {
+      "id": "wh_home_page",
+      "type": "page",
+      "title": "交接岛",
+      "subtitle": "照护节奏与禁忌一页看清 · 可离线发给家人或照护人",
+      "desktop_layout": "single_column",
+      "archetype": "artifact_card",
+      "toolbar": [
+        {
+          "id": "wh_tb_add_task",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "新增事项",
+          "shortcut": "cmd+n",
+          "action": { "action": "open_create_task" }
+        },
+        {
+          "id": "wh_tb_add_note",
+          "type": "icon_button",
+          "icon": "note.text",
+          "label": "补充禁忌",
+          "action": { "action": "open_create_note" }
+        }
+      ],
+      "children": [
+        {
+          "id": "wh_metrics",
+          "type": "metric_grid",
+          "columns": 3,
+          "children": [
+            {
+              "id": "wh_card_total",
+              "type": "metric_card",
+              "label": "交接事项",
+              "value": "{{queries.task_counts.total}} 项",
+              "subtitle": "分为今日、明天与已交接",
+              "tone": "accent",
+              "variant": "tile"
+            },
+            {
+              "id": "wh_card_done",
+              "type": "metric_card",
+              "label": "已交接",
+              "value": "{{queries.done_counts.done_total}} 项",
+              "subtitle": "点击卡片可流转进度",
+              "tone": "positive",
+              "variant": "ring",
+              "target": "{{queries.task_counts.total}}"
+            },
+            {
+              "id": "wh_card_notes",
+              "type": "metric_card",
+              "label": "偏好与禁忌",
+              "value": "{{queries.note_counts.notes_total}} 条",
+              "subtitle": "出发前先扫读一遍",
+              "tone": "warning",
+              "variant": "tile"
+            }
+          ]
+        },
+        {
+          "id": "wh_filter_chips",
+          "type": "action_chips",
+          "children": [
+            {
+              "id": "wh_chip_all",
+              "type": "chip_item",
+              "label": "全部事项",
+              "active": "state.priority_filter == 'all'",
+              "action": {
+                "action": "set_priority_filter",
+                "params": { "priority": "'all'" }
+              }
+            },
+            {
+              "id": "wh_chip_must",
+              "type": "chip_item",
+              "label": "务必完成",
+              "icon": "star.fill",
+              "tone": "warning",
+              "active": "state.priority_filter == 'must'",
+              "action": {
+                "action": "set_priority_filter",
+                "params": { "priority": "'must'" }
+              }
+            },
+            {
+              "id": "wh_chip_normal",
+              "type": "chip_item",
+              "label": "常规照护",
+              "icon": "leaf",
+              "active": "state.priority_filter == 'normal'",
+              "action": {
+                "action": "set_priority_filter",
+                "params": { "priority": "'normal'" }
+              }
+            }
+          ]
+        },
+        {
+          "id": "wh_sec_taboo",
+          "type": "section",
+          "title": "置顶禁忌 · 千万留意",
+          "subtitle": "出发前第一时间扫读，避免踩雷",
+          "node_style": {
+            "surface": "tinted",
+            "emphasis": "elevated",
+            "shape": "sharp",
+            "pattern": "diagonal"
+          },
+          "children": [
+            {
+              "id": "wh_list_taboos",
+              "type": "list",
+              "data": "queries.taboo_notes",
+              "item_template": {
+                "id": "wh_row_taboo",
+                "type": "record_row",
+                "title": "{{item.topic}}",
+                "subtitle": "{{item.detail}}",
+                "badge": "禁忌",
+                "variant": "card",
+                "tone": "danger"
+              },
+              "empty_state": {
+                "id": "wh_empty_taboos",
+                "type": "empty_state",
+                "icon": "bell",
+                "title": "暂无置顶禁忌",
+                "subtitle": "把绝对不能触碰的食物、门窗或药品记在这里",
+                "action_label": "补充禁忌",
+                "action": { "action": "open_create_note" }
+              }
+            }
+          ]
+        },
+        {
+          "id": "wh_sec_kanban",
+          "type": "section",
+          "title": "交接进度看板",
+          "subtitle": "今日必处理 / 可等明天 / 已交接",
+          "node_style": {
+            "surface": "card",
+            "emphasis": "elevated",
+            "shape": "sharp",
+            "pattern": "diagonal"
+          },
+          "children": [
+            {
+              "id": "handoff_inline_composer",
+              "type": "form",
+              "entity": "handoff_task",
+              "mode": "create",
+              "presentation": "inline_composer",
+              "collapsible": true,
+              "trigger_label": "+ 新增交接事项",
+              "submit_action": "create_task",
+              "submit_label": "加入看板",
+              "children": [
+                {
+                  "id": "wh_ic_title",
+                  "type": "field_input",
+                  "field": "title",
+                  "label": "事项标题",
+                  "placeholder": "如 晚间换温水与湿粮",
+                  "role": "title"
+                },
+                {
+                  "id": "wh_ic_note",
+                  "type": "field_input",
+                  "field": "note",
+                  "label": "照护细节",
+                  "placeholder": "写下剂量、位置或注意事项",
+                  "input_style": "multiline",
+                  "role": "body"
+                },
+                {
+                  "id": "wh_ic_bucket",
+                  "type": "field_input",
+                  "field": "bucket",
+                  "label": "分组",
+                  "input_style": "segmented",
+                  "role": "meta"
+                },
+                {
+                  "id": "wh_ic_priority",
+                  "type": "field_input",
+                  "field": "priority",
+                  "label": "优先级",
+                  "input_style": "segmented",
+                  "role": "meta"
+                }
+              ]
+            },
+            {
+              "id": "wh_kanban",
+              "type": "kanban_board",
+              "data": "queries.all_tasks",
+              "group_field": "bucket",
+              "title": "{{item.title}}",
+              "subtitle": "{{item.window}} · {{item.note}}",
+              "trailing": "{{item.priority}}",
+              "tone": "accent",
+              "on_move": {
+                "action": "move_task",
+                "params": {
+                  "record_id": "{{item._id}}",
+                  "target_group": "'done'"
+                }
+              },
+              "on_tap": {
+                "action": "open_edit_task",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            },
+            {
+              "id": "wh_list_tasks",
+              "type": "list",
+              "data": "queries.all_tasks",
+              "item_template": {
+                "id": "wh_row_task",
+                "type": "record_row",
+                "title": "{{item.title}}",
+                "subtitle": "{{item.window}} · {{item.note}}",
+                "badge": "{{item.bucket}}",
+                "variant": "card",
+                "on_tap": {
+                  "action": "open_edit_task",
+                  "params": { "record_id": "{{item._id}}" }
+                }
+              },
+              "empty_state": {
+                "id": "wh_empty_tasks",
+                "type": "empty_state",
+                "icon": "checkmark.circle",
+                "title": "还没有交接事项",
+                "subtitle": "选一张常见照护场景快速开始，或点击上方新增",
+                "action_label": "新增事项",
+                "action": { "action": "open_create_task" },
+                "starter_prompts": [
+                  {
+                    "id": "wh_sp_feed",
+                    "badge": "今日必处理",
+                    "title": "早晚换温水与湿粮",
+                    "hint": "注明食量、水碗位置与储粮罐",
+                    "prefill": {
+                      "title": "早晚换温水与湿粮",
+                      "bucket": "today",
+                      "priority": "must"
+                    },
+                    "target_form_id": "handoff_inline_composer"
+                  },
+                  {
+                    "id": "wh_sp_plants",
+                    "badge": "可等明天",
+                    "title": "阳台绿植浇水与通风",
+                    "hint": "标明喜阴/喜阳与浇水量",
+                    "prefill": {
+                      "title": "阳台绿植浇水与通风",
+                      "bucket": "tomorrow",
+                      "priority": "normal"
+                    },
+                    "target_form_id": "handoff_inline_composer"
+                  },
+                  {
+                    "id": "wh_sp_lock",
+                    "badge": "今日必处理",
+                    "title": "出门前核对门窗与电源",
+                    "hint": "交代纱窗锁扣、燃气阀与备用钥匙",
+                    "prefill": {
+                      "title": "出门前核对门窗与电源",
+                      "bucket": "today",
+                      "priority": "must"
+                    },
+                    "target_form_id": "handoff_inline_composer"
+                  }
+                ]
+              },
+              "on_delete": {
+                "action": "delete_task",
+                "params": { "record_id": "{{item._id}}" }
+              }
+            }
+          ]
+        },
+        {
+          "id": "wh_sec_prefs",
+          "type": "section",
+          "title": "偏好、禁忌与应急提示",
+          "subtitle": "把家里最容易忽略的小习惯留在这里，不必临时打电话问",
+          "node_style": {
+            "surface": "card",
+            "emphasis": "default",
+            "shape": "rounded"
+          },
+          "children": [
+            {
+              "id": "wh_list_notes",
+              "type": "list",
+              "data": "queries.all_notes",
+              "card_layout": {
+                "atom": "col",
+                "spacing": 4,
+                "children": [
+                  {
+                    "atom": "row",
+                    "spacing": 6,
+                    "children": [
+                      {
+                        "atom": "micro_badge",
+                        "label": "{{item.kind}}",
+                        "tone_expr": "kind == 'taboo' ? 'danger' : (kind == 'emergency' ? 'warning' : 'positive')"
+                      },
+                      {
+                        "atom": "micro_text",
+                        "value": "{{item.topic}}",
+                        "style": "headline",
+                        "max_lines": 1
+                      }
+                    ]
+                  },
+                  {
+                    "atom": "micro_text",
+                    "value": "{{item.detail}}",
+                    "style": "caption",
+                    "max_lines": 2
+                  }
+                ]
+              },
+              "item_template": {
+                "id": "wh_row_note",
+                "type": "record_row",
+                "title": "{{item.topic}}",
+                "subtitle": "{{item.detail}}",
+                "badge": "{{item.kind}}",
+                "variant": "card",
+                "tone_expr": "kind == 'taboo' ? 'danger' : (kind == 'emergency' ? 'warning' : 'positive')"
+              },
+              "empty_state": {
+                "id": "wh_empty_notes",
+                "type": "empty_state",
+                "icon": "heart",
+                "title": "还没有偏好与禁忌卡",
+                "subtitle": "记下不能喂的食物、怕惊吓的声音或备用钥匙位置",
+                "action_label": "补充一条",
+                "action": { "action": "open_create_note" }
+              },
+              "on_delete": {
+                "action": "delete_note",
+                "params": { "record_id": "{{item._id}}" }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_task": {
+      "id": "wh_create_task_page",
+      "type": "page",
+      "title": "新增交接事项",
+      "children": [
+        {
+          "id": "wh_form_create_task",
+          "type": "form",
+          "entity": "handoff_task",
+          "mode": "create",
+          "submit_action": "create_task",
+          "submit_label": "加入看板",
+          "children": [
+            { "id": "wh_in_title", "type": "field_input", "field": "title", "label": "事项标题", "placeholder": "如 晚间换温水与湿粮" },
+            { "id": "wh_in_bucket", "type": "field_input", "field": "bucket", "label": "分组", "input_style": "segmented" },
+            { "id": "wh_in_window", "type": "field_input", "field": "window", "label": "建议时间段", "placeholder": "如 傍晚 18:30" },
+            { "id": "wh_in_priority", "type": "field_input", "field": "priority", "label": "优先级", "input_style": "segmented" },
+            { "id": "wh_in_note", "type": "field_input", "field": "note", "label": "照护细节", "input_style": "multiline" }
+          ]
+        }
+      ]
+    },
+    "edit_task": {
+      "id": "wh_edit_task_page",
+      "type": "page",
+      "title": "编辑交接事项",
+      "children": [
+        {
+          "id": "wh_form_edit_task",
+          "type": "form",
+          "entity": "handoff_task",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_task",
+          "submit_label": "保存修改",
+          "children": [
+            { "id": "wh_ed_title", "type": "field_input", "field": "title", "label": "事项标题" },
+            { "id": "wh_ed_bucket", "type": "field_input", "field": "bucket", "label": "分组", "input_style": "segmented" },
+            { "id": "wh_ed_window", "type": "field_input", "field": "window", "label": "建议时间段" },
+            { "id": "wh_ed_priority", "type": "field_input", "field": "priority", "label": "优先级", "input_style": "segmented" },
+            { "id": "wh_ed_note", "type": "field_input", "field": "note", "label": "照护细节", "input_style": "multiline" }
+          ]
+        },
+        {
+          "id": "wh_btn_del_task",
+          "type": "button",
+          "label": "删除这项交接",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_task",
+            "params": { "record_id": "{{params.record_id}}" }
+          }
+        }
+      ]
+    },
+    "create_note": {
+      "id": "wh_create_note_page",
+      "type": "page",
+      "title": "补充偏好与禁忌",
+      "children": [
+        {
+          "id": "wh_form_create_note",
+          "type": "form",
+          "entity": "preference_note",
+          "mode": "create",
+          "submit_action": "create_note",
+          "submit_label": "保存卡片",
+          "children": [
+            { "id": "wh_note_kind", "type": "field_input", "field": "kind", "label": "类型" },
+            { "id": "wh_note_topic", "type": "field_input", "field": "topic", "label": "主题", "placeholder": "如 阳台窗锁与绿植" },
+            { "id": "wh_note_detail", "type": "field_input", "field": "detail", "label": "具体说明", "placeholder": "如 百合花对猫咪有毒，请勿带入室内" }
+          ]
+        }
+      ]
+    }
+  },
+  "actions": {
+    "set_priority_filter": {
+      "steps": [
+        { "op": "set_state", "key": "priority_filter", "value": "args.priority" }
+      ]
+    },
+    "open_create_task": {
+      "steps": [
+        { "op": "navigate", "view_id": "create_task", "presentation": "sheet" }
+      ]
+    },
+    "open_edit_task": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_task",
+          "presentation": "sheet",
+          "params": { "record_id": "args.record_id" }
+        }
+      ]
+    },
+    "open_create_note": {
+      "steps": [
+        { "op": "navigate", "view_id": "create_note", "presentation": "sheet" }
+      ]
+    },
+    "move_task": {
+      "steps": [
+        {
+          "op": "update_record",
+          "entity": "handoff_task",
+          "record_id": "args.record_id",
+          "data": {
+            "bucket": "args.target_group",
+            "updated_at": "now()"
+          }
+        },
+        { "op": "haptic", "style": "success" },
+        { "op": "toast", "message": "已更新交接进度", "tone": "positive" }
+      ]
+    },
+    "create_task": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "wh_in_title",
+          "message": "请填写交接事项标题"
+        },
+        {
+          "op": "insert_record",
+          "entity": "handoff_task",
+          "data": {
+            "title": "form.title",
+            "bucket": "coalesce(form.bucket, 'today')",
+            "window": "coalesce(form.window, '上午 08:30')",
+            "priority": "coalesce(form.priority, 'normal')",
+            "note": "coalesce(form.note, '')"
+          }
+        },
+        { "op": "haptic", "style": "success" },
+        { "op": "toast", "message": "已加入交接看板", "tone": "positive" },
+        { "op": "dismiss" }
+      ]
+    },
+    "update_task": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "wh_ed_title",
+          "message": "请填写交接事项标题"
+        },
+        {
+          "op": "update_record",
+          "entity": "handoff_task",
+          "record_id": "params.record_id",
+          "data": {
+            "title": "form.title",
+            "bucket": "coalesce(form.bucket, 'today')",
+            "window": "coalesce(form.window, '')",
+            "priority": "coalesce(form.priority, 'normal')",
+            "note": "coalesce(form.note, '')"
+          }
+        },
+        { "op": "toast", "message": "交接事项已更新", "tone": "positive" },
+        { "op": "dismiss" }
+      ]
+    },
+    "delete_task": {
+      "confirm": {
+        "title": "移除这项交接事项？",
+        "message": "移除后将不再出现在离线交接卡中。",
+        "confirm_label": "移除",
+        "cancel_label": "取消",
+        "destructive": true
+      },
+      "steps": [
+        { "op": "delete_record", "entity": "handoff_task", "record_id": "args.record_id" },
+        { "op": "toast", "message": "已移除交接事项", "tone": "neutral" },
+        { "op": "dismiss" }
+      ]
+    },
+    "create_note": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.topic) > 0",
+          "field_id": "wh_note_topic",
+          "message": "请填写卡片主题"
+        },
+        {
+          "op": "insert_record",
+          "entity": "preference_note",
+          "data": {
+            "kind": "coalesce(form.kind, 'preference')",
+            "topic": "form.topic",
+            "detail": "form.detail"
+          }
+        },
+        { "op": "toast", "message": "已补充偏好与禁忌", "tone": "positive" },
+        { "op": "dismiss" }
+      ]
+    },
+    "delete_note": {
+      "confirm": {
+        "title": "删除这条偏好卡片？",
+        "message": "删除后请留意提醒照护人最新习惯。",
+        "confirm_label": "删除",
+        "cancel_label": "保留",
+        "destructive": true
+      },
+      "steps": [
+        { "op": "delete_record", "entity": "preference_note", "record_id": "args.record_id" },
+        { "op": "toast", "message": "已删除卡片", "tone": "neutral" }
+      ]
+    }
+  }
+}

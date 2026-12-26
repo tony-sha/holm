@@ -53,7 +53,7 @@ private struct InMemorySecretStore: SecretStore {
     func deleteSecret(for account: String) throws {}
 }
 
-private actor MockAgentTransport: AgentTransporting {
+actor MockAgentTransport: AgentTransporting {
     nonisolated let isConfigured: Bool
     nonisolated let supportsVision: Bool
     nonisolated let forceJsonProtocol: Bool
@@ -108,16 +108,19 @@ private actor MockAgentTransport: AgentTransporting {
     }
 }
 
-private actor ScriptedToolEngine: HolmEngineClient {
+actor ScriptedToolEngine: HolmEngineClient, HolmAgentTurnContextAwareDispatching {
     private let delegate = PreviewMockEngineClient()
     private var toolHandler: @Sendable (AgentToolContextModel, String, String, Int) async throws -> AgentToolOutputModel
     private(set) var toolInvocations: [(name: String, argsJson: String, ctx: AgentToolContextModel)] = []
+    private(set) var turnInvocations: [(name: String, userTurnText: String?, userTurnHasImage: Bool)] = []
 
     // Smart form hooks
     var smartFormContextResponse: String = "{\"entity\":\"intake\",\"schema\":{}}"
     var smartFormValidateHandler: (@Sendable (String, String) async throws -> SmartFormFillResultModel)?
     var smartFormOfflineHandler: (@Sendable (String) async throws -> SmartFormFillResultModel)?
     private(set) var smartFormValidateInputs: [String] = []
+    // Item115 P2: controllable local-media save for detached writeback tests.
+    var saveMediaAttachmentHandler: (@Sendable (String, Data, Data, UInt32, UInt32, Int64) async throws -> MediaAttachmentMeta)?
 
     init(
         toolHandler: @escaping @Sendable (AgentToolContextModel, String, String, Int) async throws -> AgentToolOutputModel = { _, name, _, _ in
@@ -143,6 +146,17 @@ private actor ScriptedToolEngine: HolmEngineClient {
         let index = toolInvocations.count
         toolInvocations.append((toolName, argsJson, context))
         return try await toolHandler(context, toolName, argsJson, index)
+    }
+
+    func dispatchAgentTool(
+        context: AgentToolContextModel,
+        toolName: String,
+        argsJson: String,
+        userTurnText: String?,
+        userTurnHasImage: Bool
+    ) async throws -> AgentToolOutputModel {
+        turnInvocations.append((toolName, userTurnText, userTurnHasImage))
+        return try await dispatchAgentTool(context: context, toolName: toolName, argsJson: argsJson)
     }
 
     func createAgentSession(islandId: String?, title: String, nowMs: Int64) async throws -> AgentSessionModel {
@@ -279,6 +293,26 @@ private actor ScriptedToolEngine: HolmEngineClient {
     func deleteThemePack(packId: String) async throws -> Bool { try await delegate.deleteThemePack(packId: packId) }
     func listEvolutionFrames(islandId: String) async throws -> [EvolutionFrameRecord] { try await delegate.listEvolutionFrames(islandId: islandId) }
     func extractDominantColor(rgba32x32: Data, defaultAccentHex: String, einkMode: Bool) async throws -> ExtractedPaletteRecord { try await delegate.extractDominantColor(rgba32x32: rgba32x32, defaultAccentHex: defaultAccentHex, einkMode: einkMode) }
+    // Item115 P2: scripted media save (the protocol default throws coreFailure).
+    func setSaveMediaAttachmentHandler(
+        _ handler: (@Sendable (String, Data, Data, UInt32, UInt32, Int64) async throws -> MediaAttachmentMeta)?
+    ) {
+        saveMediaAttachmentHandler = handler
+    }
+
+    func saveMediaAttachment(
+        attachmentsRoot: String,
+        mainBytes: Data,
+        thumbBytes: Data,
+        width: UInt32,
+        height: UInt32,
+        nowMs: Int64
+    ) async throws -> MediaAttachmentMeta {
+        if let saveMediaAttachmentHandler {
+            return try await saveMediaAttachmentHandler(attachmentsRoot, mainBytes, thumbBytes, width, height, nowMs)
+        }
+        throw HolmEngineError.coreFailure("ScriptedToolEngine: saveMediaAttachment not scripted")
+    }
 }
 
 // MARK: - Tests
@@ -353,7 +387,7 @@ final class HolmAgentCoreTests: XCTestCase {
         )
 
         let toolEnds = events.compactMap { event -> String? in
-            if case let .toolEnd(_, name, true, _, _) = event { return name }
+            if case let .toolEnd(_, name, true, _, _, _) = event { return name }
             return nil
         }
         XCTAssertEqual(toolEnds.count, 8, "Loop must continue past the old 6-turn ceiling")
@@ -1028,5 +1062,1065 @@ final class HolmAgentCoreTests: XCTestCase {
         XCTAssertEqual(calls[0].id, "toolu_01")
         XCTAssertEqual(calls[0].name, "set_theme")
         XCTAssertEqual(calls[0].argsJson, "{\"style\":\"retro_arcade\"}")
+    }
+
+    // MARK: - v1.0.0 WS-2 Tests: Privacy Web Search, Ledger Guard & Decision Check-in Routines
+
+    func testWebSearchSanitizerScrubsPrivateDataAndTruncates() {
+        let hex64 = String(repeating: "a1b2c3d4", count: 8)
+        let raw = "瑞幸生椰拿铁咖啡因\n\(hex64) user@example.com 13812345678 6222021234567890 sk-proj-secret1234567890"
+        let clean = AgentWebSearchSanitizer.sanitize(raw)
+        XCTAssertTrue(clean.contains("瑞幸生椰拿铁咖啡因"))
+        XCTAssertFalse(clean.contains(hex64))
+        XCTAssertFalse(clean.contains("user@example.com"))
+        XCTAssertFalse(clean.contains("13812345678"))
+        XCTAssertFalse(clean.contains("6222021234567890"))
+        XCTAssertFalse(clean.contains("sk-proj-"))
+        XCTAssertFalse(clean.contains("\n"))
+
+        let veryLong = String(repeating: "咖啡因含量测试 ", count: 40)
+        XCTAssertLessThanOrEqual(AgentWebSearchSanitizer.sanitize(veryLong).count, AgentWebSearchSanitizer.maxQueryCharacters)
+    }
+
+    func testWebSearchParsersHandleDuckDuckGoTavilyAndBrave() {
+        let ddgHtml = """
+        <html>
+        <head><style>.x{color:red}</style><script>alert("xss")</script></head>
+        <body>
+          <div class="result">
+            <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.starbucks.com%2Fmenu">Starbucks Iced &amp; Hot Americano</a>
+            <a class="result__snippet">A grande iced americano contains about <b>225 mg</b> of caffeine.</a>
+          </div>
+        </body>
+        </html>
+        """
+        let htmlResults = AgentWebSearchClient.parseDuckDuckGoHtml(ddgHtml, maxResults: 5)
+        XCTAssertEqual(htmlResults.count, 1)
+        XCTAssertEqual(htmlResults[0].title, "Starbucks Iced & Hot Americano")
+        XCTAssertEqual(htmlResults[0].url, "https://www.starbucks.com/menu")
+        XCTAssertEqual(htmlResults[0].snippet, "A grande iced americano contains about 225 mg of caffeine.")
+        XCTAssertEqual(htmlResults[0].sourceDomain, "starbucks.com")
+
+        let instantJson = Data(#"{"Heading":"USD to CNY","AbstractText":"1 USD is approximately 7.25 CNY.","AbstractURL":"https://example.org/fx"}"#.utf8)
+        let instantResults = AgentWebSearchClient.parseDuckDuckGoInstantAnswerJson(instantJson, maxResults: 3)
+        XCTAssertEqual(instantResults.count, 1)
+        XCTAssertEqual(instantResults[0].title, "USD to CNY")
+
+        let tavilyJson = Data(#"{"results":[{"title":"Luckin Nutrition","url":"https://luckin.example.com/menu","content":"Coconut latte has ~110mg caffeine."}]}"#.utf8)
+        let tavilyResults = AgentWebSearchClient.parseTavilyJson(tavilyJson, maxResults: 3)
+        XCTAssertEqual(tavilyResults.count, 1)
+        XCTAssertEqual(tavilyResults[0].sourceDomain, "luckin.example.com")
+
+        let braveJson = Data(#"{"web":{"results":[{"title":"Matcha Caffeine","url":"https://tea.example.com/matcha","description":"A cup of matcha has ~70mg caffeine."}]}}"#.utf8)
+        let braveResults = AgentWebSearchClient.parseBraveJson(braveJson, maxResults: 3)
+        XCTAssertEqual(braveResults.count, 1)
+        XCTAssertEqual(braveResults[0].snippet, "A cup of matcha has ~70mg caffeine.")
+    }
+
+    func testWebSearchDisabledAndOfflineSkipGracefully() async {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AgentTestURLProtocol.self]
+        let mockSession = URLSession(configuration: config)
+
+        final class CounterBox: Sendable {
+            let count = Mutex<Int>(0)
+        }
+        let counter = CounterBox()
+        AgentTestURLProtocol.setHandler { _ in
+            counter.count.withLock { $0 += 1 }
+            throw URLError(.notConnectedToInternet)
+        }
+        defer { AgentTestURLProtocol.setHandler(nil) }
+
+        // 1. Disabled switch: 0 network requests, clean disabled fallback.
+        let disabledClient = AgentWebSearchClient(
+            configProvider: { AgentWebSearchConfigSnapshot(isEnabled: false) },
+            session: mockSession
+        )
+        let disabledResp = await disabledClient.search(query: "冰美式 咖啡因")
+        XCTAssertFalse(disabledResp.ok)
+        XCTAssertTrue(disabledResp.offline)
+        XCTAssertEqual(disabledResp.provider, "disabled")
+        XCTAssertEqual(counter.count.withLock { $0 }, 0, "Disabled toggle must send zero network requests")
+
+        // 2. Enabled + offline error: gracefully degrades to { ok: false, offline: true }.
+        let offlineClient = AgentWebSearchClient(
+            configProvider: { AgentWebSearchConfigSnapshot(isEnabled: true, provider: .duckDuckGo) },
+            session: mockSession
+        )
+        let offlineResp = await offlineClient.search(query: "美元汇率")
+        XCTAssertFalse(offlineResp.ok)
+        XCTAssertTrue(offlineResp.offline)
+        XCTAssertTrue(offlineResp.results.isEmpty)
+        XCTAssertGreaterThan(counter.count.withLock { $0 }, 0)
+    }
+
+    func testHolmAgentSessionWebSearchToolInjectionExecutionAndToggleOff() async {
+        final class StubWebSearch: AgentWebSearching, Sendable {
+            let isEnabled: Bool
+            private let queries = Mutex<[String]>([])
+
+            init(isEnabled: Bool) {
+                self.isEnabled = isEnabled
+            }
+
+            func capturedQueries() -> [String] {
+                queries.withLock { $0 }
+            }
+
+            func search(query: String, maxResults: Int) async -> AgentWebSearchResponse {
+                let sanitized = AgentWebSearchSanitizer.sanitize(query)
+                queries.withLock { $0.append(sanitized) }
+                return AgentWebSearchResponse(
+                    ok: true,
+                    offline: false,
+                    query: sanitized,
+                    provider: "duckduckgo",
+                    results: [
+                        AgentWebSearchResult(
+                            title: "Chagee Bo Ya Jue Xian",
+                            url: "https://nutrition.example.com/chagee",
+                            snippet: "Medium cup contains ~95mg caffeine and ~190 kcal."
+                        ),
+                    ]
+                )
+            }
+        }
+
+        XCTAssertEqual(AgentStatusCopy.humanStatusLabel(for: "web_search", locale: "zh-Hans"), "正在联网查一下…")
+        XCTAssertEqual(AgentStatusCopy.humanStatusLabel(for: "web_search", locale: "en"), "Searching the web…")
+
+        // A. Enabled: injects `web_search` schema, intercepts tool call client-side without touching Rust engine.
+        let webSearch = StubWebSearch(isEnabled: true)
+        let engine = ScriptedToolEngine()
+        let transport = MockAgentTransport(responses: [
+            AgentChatResponse(
+                text: "",
+                toolCalls: [
+                    AgentToolCall(
+                        id: "ws_1",
+                        name: "web_search",
+                        argsJson: #"{"query":"霸王茶姬 伯牙绝弦 咖啡因 user@private.com","max_results":3}"#
+                    ),
+                ]
+            ),
+            AgentChatResponse(text: "中杯伯牙绝弦大约含 95mg 咖啡因。"),
+        ])
+        let session = HolmAgentSession(engine: engine, transport: transport, webSearchClient: webSearch)
+        let events = await session.runAndCollect(
+            userText: "霸王茶姬伯牙绝弦有多少咖啡因？",
+            context: AgentRunContext(activeIslandId: "caffeine_tracker", locale: "zh-Hans")
+        )
+
+        let requests = await transport.capturedRequests
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertTrue(requests[0].toolsJson?.contains("\"web_search\"") == true)
+        let rustToolInvocations = await engine.toolInvocations
+        XCTAssertTrue(rustToolInvocations.isEmpty, "web_search must execute on Apple client, never via Rust FFI")
+        XCTAssertEqual(webSearch.capturedQueries(), ["霸王茶姬 伯牙绝弦 咖啡因"])
+        XCTAssertTrue(events.contains {
+            if case let .toolStart(_, name, label, _) = $0 {
+                return name == "web_search" && label == "正在联网搜索「霸王茶姬 伯牙绝弦 咖啡因」…"
+            }
+            return false
+        })
+
+        // B. Disabled: web_search schema is NOT injected into LLM tool list.
+        let disabledSearch = StubWebSearch(isEnabled: false)
+        let transport2 = MockAgentTransport(responses: [AgentChatResponse(text: "基于已有知识回答。")])
+        let session2 = HolmAgentSession(engine: engine, transport: transport2, webSearchClient: disabledSearch)
+        _ = await session2.runAndCollect(
+            userText: "现在美元汇率是多少？",
+            context: AgentRunContext(activeIslandId: "daily_ledger", locale: "zh-Hans")
+        )
+        let requests2 = await transport2.capturedRequests
+        XCTAssertFalse(requests2[0].toolsJson?.contains("\"web_search\"") == true)
+    }
+
+    func testSmartFormWebSearchEnrichmentAndStrictDailyLedgerAmountGuard() async throws {
+        struct StubWebSearch: AgentWebSearching {
+            let isEnabled: Bool = true
+            func search(query: String, maxResults: Int) async -> AgentWebSearchResponse {
+                AgentWebSearchResponse(
+                    ok: true,
+                    offline: false,
+                    query: query,
+                    provider: "duckduckgo",
+                    results: [
+                        AgentWebSearchResult(
+                            title: "Chagee Nutrition",
+                            url: "https://chagee.example.com/nutrition",
+                            snippet: "Bo Ya Jue Xian medium cup ~95mg caffeine"
+                        ),
+                    ]
+                )
+            }
+        }
+
+        let live = try LiveHolmEngineClient.inMemory()
+        _ = try await live.installBundledSeedsIfEmpty()
+
+        // 1. SmartFormFill enriches caffeine_tracker drink lookup with source domain citation.
+        let transport = MockAgentTransport(responses: [
+            AgentChatResponse(text: #"{"fields":{"drink":"伯牙绝弦","mg":95},"estimated":["mg"],"notes":{"mg":"中杯估算约 95mg"}}"#),
+        ])
+        let session = HolmAgentSession(engine: live, transport: transport, webSearchClient: StubWebSearch())
+        let filled = await session.smartFillForm(
+            islandId: "caffeine_tracker",
+            formViewId: "entry",
+            prompt: "霸王茶姬 伯牙绝弦",
+            currentValues: [:]
+        )
+        let sentPrompt = await transport.capturedRequests.first?.messages.first?.contentText ?? ""
+        XCTAssertTrue(sentPrompt.contains("chagee.example.com"))
+        XCTAssertTrue(filled.estimationNotes["mg"]?.contains("chagee.example.com") == true)
+
+        // 2. Empty SmartFormFill prompt returns inline guidance diagnostic.
+        let emptyFill = await session.smartFillForm(
+            islandId: "daily_ledger",
+            formViewId: "transaction",
+            prompt: "   ",
+            currentValues: [:]
+        )
+        XCTAssertFalse(emptyFill.diagnostics.isEmpty)
+        XCTAssertTrue(emptyFill.fields.isEmpty)
+
+        // 3. Strict daily_ledger "abc" rejection in SmartFormFill: never guesses default amount.
+        let abcFill = await session.smartFillForm(
+            islandId: "daily_ledger",
+            formViewId: "transaction",
+            prompt: "abc",
+            currentValues: [:]
+        )
+        XCTAssertNil(abcFill.fields["amount"], "Must never fabricate a default amount for 'abc'")
+        XCTAssertFalse(abcFill.diagnostics.isEmpty)
+
+        // 4. Strict daily_ledger "abc" rejection in Agent tool loop: rejects INVALID_AMOUNT before SQLite write.
+        let badToolTransport = MockAgentTransport(responses: [
+            AgentChatResponse(
+                text: "",
+                toolCalls: [
+                    AgentToolCall(
+                        id: "bad_amt",
+                        name: "add_record",
+                        argsJson: #"{"island_id":"daily_ledger","entity":"transaction","data":{"title":"午餐","amount":"abc"}}"#
+                    ),
+                ]
+            ),
+            AgentChatResponse(text: "请告诉我具体花了多少钱？"),
+        ])
+        let ledgerSession = HolmAgentSession(engine: live, transport: badToolTransport)
+        let events = await ledgerSession.runAndCollect(
+            userText: "abc",
+            context: AgentRunContext(activeIslandId: "daily_ledger", locale: "zh-Hans")
+        )
+        XCTAssertTrue(events.contains {
+            if case let .toolEnd(_, name, ok, _, code, _) = $0 {
+                return name == "add_record" && !ok && code == "INVALID_AMOUNT"
+            }
+            return false
+        })
+        let islands = try await live.listIslands()
+        XCTAssertEqual(islands.first(where: { $0.islandId == "daily_ledger" })?.recordCount, 0)
+
+        // 5. A1: AgentTalkController only blocks truly blank input; "abc" is no longer
+        //    intercepted at the UI layer and instead flows into the Agent loop where the
+        //    tool-layer amount guard rejects fabricated amounts before SQLite.
+        await MainActor.run {
+            let controller = AgentTalkController(session: ledgerSession, engine: live)
+            controller.submit(islandId: "daily_ledger", explicitPrompt: "   ")
+            XCTAssertNotNil(controller.inlineGuidanceHint)
+            XCTAssertFalse(controller.isRunning)
+
+            controller.submit(islandId: "daily_ledger", explicitPrompt: "abc")
+            XCTAssertNil(controller.inlineGuidanceHint, "A1: non-empty input must not be blocked in the talk bar")
+            controller.stop()
+        }
+    }
+
+    @MainActor
+    func testRoutineCategoriesAndDecisionCheckinEndToEndLoop() async throws {
+        // 1. Verify all 4 deterministic category badges.
+        let sampleRun = AgentRoutineRunModel(
+            runId: "r1",
+            routineId: "rt1",
+            islandId: "caffeine_tracker",
+            dedupKey: "k1",
+            status: "unread",
+            title: "T",
+            summaryMarkdown: "S",
+            widgetJson: nil,
+            engineMode: "offline_template",
+            createdAt: 1000
+        )
+        let dailyRoutine = AgentRoutineModel(
+            routineId: "rt1",
+            islandId: "caffeine_tracker",
+            title: "每日提醒",
+            promptText: "",
+            triggerKind: "schedule",
+            triggerJson: RoutineScheduleTrigger(hour: 9, minute: 0).encodedJson(),
+            cooldownBucket: "day",
+            lastFiredKey: nil,
+            enabled: true,
+            readOnly: true,
+            createdAt: 1000,
+            updatedAt: 1000
+        )
+        XCTAssertEqual(RoutineRunCategory.classify(run: sampleRun, routine: dailyRoutine), .reminder)
+
+        let thresholdRoutine = AgentRoutineModel(
+            routineId: "rt2",
+            islandId: "caffeine_tracker",
+            title: "咖啡因偏高",
+            promptText: "",
+            triggerKind: "threshold",
+            triggerJson: RoutineThresholdTrigger(metricLabel: "咖啡因", op: "gt", threshold: 300).encodedJson(),
+            cooldownBucket: "day",
+            lastFiredKey: nil,
+            enabled: true,
+            readOnly: true,
+            createdAt: 1000,
+            updatedAt: 1000
+        )
+        XCTAssertEqual(RoutineRunCategory.classify(run: sampleRun, routine: thresholdRoutine), .worthALook)
+
+        let weeklyRoutine = AgentRoutineModel(
+            routineId: "rt3",
+            islandId: "daily_ledger",
+            title: "每周消费小结",
+            promptText: "",
+            triggerKind: "schedule",
+            triggerJson: RoutineScheduleTrigger(hour: 18, minute: 0, weekdays: [5]).encodedJson(),
+            cooldownBucket: "week",
+            lastFiredKey: nil,
+            enabled: true,
+            readOnly: true,
+            createdAt: 1000,
+            updatedAt: 1000
+        )
+        XCTAssertEqual(RoutineRunCategory.classify(run: sampleRun, routine: weeklyRoutine), .weeklyRecap)
+
+        // 2. End-to-end "Ask me in two weeks" loop on live SQLite `decision_journal`.
+        final class ClockBox: Sendable {
+            let value = Mutex<Int64>(1_800_000_000_000)
+            func now() -> Int64 { value.withLock { $0 } }
+            func advance(by deltaMs: Int64) { value.withLock { $0 += deltaMs } }
+        }
+        let clock = ClockBox()
+        let live = try LiveHolmEngineClient.inMemory(
+            nowMsProvider: { clock.now() },
+            tzOffsetProvider: { 8 * 3600 }
+        )
+        _ = try await live.seedMissingStarterIslandsOnce()
+
+        let createdOutcome = try await live.executeAction(
+            islandId: "decision_journal",
+            actionId: "create_decision",
+            args: [:],
+            formDraft: [
+                "title": .text("接下跨团队重构"),
+                "certainty": .float(75),
+                "impact": .float(85),
+                "initial_thesis": .text("预计两周理顺核心链路，风险可控。"),
+                "decided_at": .timestampMs(clock.now()),
+                "review_due_at": .timestampMs(clock.now() + 14 * 86_400_000),
+            ],
+            viewId: "create_decision",
+            params: [:],
+            viewState: [:],
+            snapshotSeq: 1,
+            nowMs: clock.now(),
+            tzOffsetSecs: 8 * 3600
+        )
+        XCTAssertTrue(createdOutcome.succeeded)
+        let decisionRecordId = try XCTUnwrap(createdOutcome.insertedRecords.first?.recordId)
+
+        let store = RoutineInboxStore(
+            engine: live,
+            nowMsProvider: { clock.now() },
+            tzOffsetProvider: { 8 * 3600 }
+        )
+
+        let scheduled = await store.scheduleDecisionCheckin(
+            recordId: decisionRecordId,
+            decisionTitle: "接下跨团队重构",
+            originalThesis: "预计两周理顺核心链路，风险可控。",
+            horizonDays: 14,
+            decidedAtMs: clock.now()
+        )
+        XCTAssertNotNil(scheduled)
+        XCTAssertEqual(scheduled?.cooldownBucket, "once")
+
+        // Before due date: 0 runs generated.
+        await store.refresh()
+        XCTAssertEqual(store.unreadCount, 0)
+
+        // Advance +14 days: due check-in fires once (`once`).
+        clock.advance(by: 14 * 86_400_000 + 1_000)
+        await store.refresh()
+        XCTAssertEqual(store.unreadCount, 1)
+        let firstRun = try XCTUnwrap(store.unreadRuns.first)
+        XCTAssertEqual(RoutineRunCategory.classify(run: firstRun, routine: store.routine(for: firstRun)), .needsYourTake)
+        XCTAssertTrue(firstRun.dedupKey.hasSuffix(":once"))
+
+        // Snooze ("改天再说" +7 days): dismisses current run and bumps snooze_count -> 1.
+        let snoozed = await store.snoozeDecisionCheckin(run: firstRun, days: 7)
+        XCTAssertTrue(snoozed)
+        XCTAssertEqual(store.unreadCount, 0)
+
+        // Advance +7 days: fires again with `once:s1` deduplication key.
+        clock.advance(by: 7 * 86_400_000 + 1_000)
+        await store.refresh()
+        XCTAssertEqual(store.unreadCount, 1)
+        let secondRun = try XCTUnwrap(store.unreadRuns.first)
+        XCTAssertTrue(secondRun.dedupKey.hasSuffix(":once:s1"))
+
+        // Inline writeback ("写回选择日志"): updates real SQLite `decision_entry` and closes one-shot routine.
+        let written = await store.submitDecisionCheckinOutcome(
+            run: secondRun,
+            actualOutcome: "主干已稳定上线，耗时 12 天。",
+            reflection: "前期拆解清晰非常关键。"
+        )
+        XCTAssertTrue(written)
+        XCTAssertEqual(store.unreadCount, 0)
+        XCTAssertEqual(store.routines.first(where: { $0.routineId == scheduled?.routineId })?.enabled, false)
+
+        // Confirm real SQLite `decision_entry` now contains actual_outcome & status == "reviewed".
+        let queryOut = try await live.dispatchReadonlyRoutineToolCall(
+            context: AgentToolContextModel(
+                activeIslandId: "decision_journal",
+                nowMs: clock.now(),
+                tzOffsetSecs: 8 * 3600,
+                locale: "zh-Hans"
+            ),
+            toolName: "query_records",
+            argsJson: #"{"island_id":"decision_journal","entity":"decision_entry","limit":10}"#
+        )
+        XCTAssertTrue(queryOut.ok)
+        XCTAssertTrue(queryOut.payloadJson.contains("主干已稳定上线，耗时 12 天。"))
+        XCTAssertTrue(queryOut.payloadJson.contains("reviewed"))
+    }
+
+    // MARK: - v1.0.0 WS-2 (A1–A5, A7, A9) Design v2 coverage
+
+    func testV100EntryModeToolNarrowingAndFallbackEntryContext() async throws {
+        let allTools: Set<String> = [
+            "list_memories", "save_memory", "forget_memory",
+            "list_todos", "create_todo", "complete_todo", "schedule_reminder",
+            "list_islands", "get_island_schema", "query_records", "aggregate_records", "get_recent_activity",
+            "add_record", "update_record", "delete_record", "propose_batch_mutation",
+            "export_html", "sync_markdown",
+            "set_theme", "apply_layout_tweak", "get_ir_guide",
+            "patch_island", "create_island", "dry_run_preview",
+            "list_revisions", "preview_rollback",
+        ]
+        let talkBar = Set(SessionEntryMode.talkBar.allowedToolNames())
+        XCTAssertEqual(talkBar, allTools)
+        XCTAssertTrue(Set(SessionEntryMode.talkBar.allowedToolNames(for: .core)).isSubset(of: allTools))
+
+        for mode in [SessionEntryMode.createIsland, .shapeIsland, .shapeNode] {
+            let allowed = Set(mode.allowedToolNames())
+            XCTAssertTrue(allowed.isSubset(of: allTools), "Mode \(mode.rawValue) must stay inside 26-tool catalog")
+            XCTAssertFalse(allowed.contains("add_record"), "\(mode.rawValue) must exclude add_record")
+            XCTAssertFalse(allowed.contains("update_record"), "\(mode.rawValue) must exclude update_record")
+            XCTAssertFalse(allowed.contains("delete_record"), "\(mode.rawValue) must exclude delete_record")
+            XCTAssertFalse(allowed.contains("propose_batch_mutation"), "\(mode.rawValue) must exclude propose_batch_mutation")
+            XCTAssertFalse(allowed.contains("list_todos"), "\(mode.rawValue) must exclude todos")
+            XCTAssertFalse(allowed.contains("export_html"), "\(mode.rawValue) must exclude export")
+        }
+        let recordFocus = Set(SessionEntryMode.recordFocus.allowedToolNames())
+        XCTAssertTrue(recordFocus.isSuperset(of: ["add_record", "update_record", "delete_record", "propose_batch_mutation"]))
+        XCTAssertFalse(recordFocus.contains("save_memory"))
+        XCTAssertFalse(recordFocus.contains("forget_memory"))
+        XCTAssertFalse(recordFocus.contains("list_todos"))
+
+        XCTAssertTrue(SessionEntryMode.talkBar.allowsWebSearch)
+        XCTAssertTrue(SessionEntryMode.createIsland.allowsWebSearch)
+        XCTAssertTrue(SessionEntryMode.recordFocus.allowsWebSearch)
+        XCTAssertFalse(SessionEntryMode.shapeIsland.allowsWebSearch)
+        XCTAssertFalse(SessionEntryMode.shapeNode.allowsWebSearch)
+
+        let live = try LiveHolmEngineClient.inMemory()
+        _ = try await live.installBundledSeedsIfEmpty()
+        let nowMs: Int64 = 1_700_000_000_000
+        _ = try await live.upsertShaperMemory(
+            memoryId: nil,
+            category: .styleLayout,
+            keySlug: "ws2_compact_layout",
+            content: "偏好紧凑双列布局",
+            enabled: true,
+            nowMs: nowMs
+        )
+        let shapePayload = try await live.buildSessionEntryContext(
+            request: SessionEntryRequestModel(
+                mode: .shapeIsland,
+                activeIslandId: "daily_ledger",
+                focusedNodeId: "node_ws2_1",
+                focusedDisplayLabel: "收支流水",
+                includeMemories: true,
+                locale: "zh-Hans",
+                nowMs: nowMs,
+                tzOffsetSecs: 8 * 3600
+            )
+        )
+        XCTAssertTrue(shapePayload.contextEnvelope.contains("[entry_mode=shape_island]"))
+        XCTAssertTrue(shapePayload.contextEnvelope.contains("island=daily_ledger"))
+        XCTAssertTrue(shapePayload.contextEnvelope.contains("views:"))
+        XCTAssertTrue(shapePayload.contextEnvelope.contains("偏好紧凑双列布局"))
+        XCTAssertFalse(shapePayload.injectedMemories.isEmpty)
+        XCTAssertEqual(shapePayload.allowedToolNames, SessionEntryMode.shapeIsland.allowedToolNames())
+        XCTAssertGreaterThan(shapePayload.estimatedTokens, 0)
+        XCTAssertNotNil(shapePayload.activeIslandName)
+
+        let talkPayload = try await live.buildSessionEntryContext(
+            request: SessionEntryRequestModel(
+                mode: .talkBar,
+                activeIslandId: nil,
+                includeMemories: false,
+                locale: "zh-Hans",
+                nowMs: nowMs,
+                tzOffsetSecs: 8 * 3600
+            )
+        )
+        XCTAssertTrue(talkPayload.contextEnvelope.contains("scope=today_space"))
+        XCTAssertTrue(talkPayload.contextEnvelope.contains("islands_catalog"))
+        XCTAssertTrue(talkPayload.injectedMemories.isEmpty)
+        XCTAssertNil(talkPayload.activeIslandName)
+    }
+
+    func testV100SessionTurnContextInjectionToolNarrowingAndTurnAwareDispatch() async throws {
+        // 1. Shape mode narrows tools_json to exclude record writes and injects entry context into system prompt.
+        let shapeTransport = MockAgentTransport(responses: [AgentChatResponse(text: "已调整颜色。")])
+        let shapeEngine = ScriptedToolEngine()
+        let shapeSession = HolmAgentSession(engine: shapeEngine, transport: shapeTransport)
+        let shapeEvents = await shapeSession.runAndCollect(
+            userText: "把这个岛的主色换成暖陶色",
+            context: AgentRunContext(activeIslandId: "daily_ledger", entryMode: .shapeIsland, locale: "zh-Hans")
+        )
+        let shapeRequests = await shapeTransport.capturedRequests
+        let shapeReq = try XCTUnwrap(shapeRequests.first)
+        XCTAssertTrue(shapeReq.systemPrompt.contains("[entry_mode=shape_island]"))
+        let toolsJson = try XCTUnwrap(shapeReq.toolsJson)
+        XCTAssertFalse(toolsJson.contains("\"add_record\""))
+        XCTAssertFalse(toolsJson.contains("\"update_record\""))
+        XCTAssertTrue(toolsJson.contains("\"patch_island\""))
+        XCTAssertTrue(shapeEvents.contains {
+            if case .memoriesInjected = $0 { return true }
+            return false
+        })
+
+        // 2. Turn-aware dispatch hook receives user text and image flag; tool-layer amount guard rejects fabricated amount.
+        let toolTransport = MockAgentTransport(responses: [
+            AgentChatResponse(
+                text: "",
+                toolCalls: [
+                    AgentToolCall(
+                        id: "t1",
+                        name: "add_record",
+                        argsJson: #"{"island_id":"daily_ledger","entity":"transaction","fields":{"title":"午餐","amount":28.5}}"#
+                    ),
+                ]
+            ),
+            AgentChatResponse(text: "请先告诉我这次实际花了多少钱？"),
+        ])
+        let toolEngine = ScriptedToolEngine { _, name, _, _ in
+            AgentToolOutputModel(ok: true, toolName: name, sideEffect: .writeUndoable, payloadJson: #"{"ok":true}"#, undoToken: "u_ws2")
+        }
+        let toolSession = HolmAgentSession(engine: toolEngine, transport: toolTransport)
+        let toolEvents = await toolSession.runAndCollect(
+            userText: "abc",
+            context: AgentRunContext(activeIslandId: "daily_ledger", entryMode: .recordFocus, locale: "zh-Hans")
+        )
+        let turnCalls = await toolEngine.turnInvocations
+        // The anti-hallucination guard intercepts before dispatching to the engine.
+        XCTAssertTrue(turnCalls.isEmpty)
+        XCTAssertTrue(toolEvents.contains {
+            if case let .toolEnd(_, name, ok, _, code, _) = $0 {
+                return name == "add_record" && !ok && code == "AMOUNT_NOT_PROVIDED_IN_USER_INPUT"
+            }
+            return false
+        })
+
+        // Grounded amount flows through the turn-aware hook with userTurnText populated.
+        let groundedTransport = MockAgentTransport(responses: [
+            AgentChatResponse(
+                text: "",
+                toolCalls: [
+                    AgentToolCall(
+                        id: "q1",
+                        name: "query_records",
+                        argsJson: #"{"island_id":"daily_ledger"}"#
+                    ),
+                ]
+            ),
+            AgentChatResponse(text: "已查过。"),
+        ])
+        let groundedEngine = ScriptedToolEngine { _, name, _, _ in
+            AgentToolOutputModel(ok: true, toolName: name, sideEffect: .read, payloadJson: #"{"ok":true}"#)
+        }
+        let groundedSession = HolmAgentSession(engine: groundedEngine, transport: groundedTransport)
+        _ = await groundedSession.runAndCollect(
+            userText: "查一下本月记录",
+            context: AgentRunContext(activeIslandId: "daily_ledger", entryMode: .recordFocus)
+        )
+        let groundedCalls = await groundedEngine.turnInvocations
+        XCTAssertEqual(groundedCalls.count, 1)
+        XCTAssertEqual(groundedCalls.first?.name, "query_records")
+        XCTAssertEqual(groundedCalls.first?.userTurnText, "查一下本月记录")
+        XCTAssertEqual(groundedCalls.first?.userTurnHasImage, false)
+    }
+
+    func testV100AmountTextGuardArabicChineseAndToolRejectsFabrication() async throws {
+        let positives = [
+            "午餐 28.5",
+            "午餐 28.5 元",
+            "打车三十五块",
+            "买咖啡二十八块五",
+            "花了1,200元",
+            "两百",
+            "¥38",
+            "3块",
+            "房租 2000",
+        ]
+        for text in positives {
+            XCTAssertTrue(HolmAmountTextGuard.containsPositiveAmountLiteral(text), "Should detect amount literal in: \(text)")
+        }
+        let negatives = [
+            "abc",
+            "吃了顿饭",
+            "买了两杯咖啡",
+            "五个人聚餐",
+            "昨天 2026-12-21 喝了杯美式",
+            "三天",
+            "十二点开会",
+        ]
+        for text in negatives {
+            XCTAssertFalse(HolmAmountTextGuard.containsPositiveAmountLiteral(text), "Should NOT detect amount literal in: \(text)")
+        }
+
+        let invalidArgs = #"{"island_id":"daily_ledger","entity":"transaction","fields":{"title":"午餐","amount":"abc"}}"#
+        let invalid = HolmAgentSession.validateLedgerToolAmountIfNeeded(
+            toolName: "add_record",
+            argsJson: invalidArgs,
+            activeIslandId: "daily_ledger",
+            userTurnText: "abc",
+            userTurnHasImage: false
+        )
+        XCTAssertEqual(invalid?.errorCode, "INVALID_AMOUNT")
+
+        let fabricatedArgs = #"{"island_id":"daily_ledger","entity":"transaction","fields":{"title":"午餐","amount":28.5}}"#
+        let fabricated = HolmAgentSession.validateLedgerToolAmountIfNeeded(
+            toolName: "add_record",
+            argsJson: fabricatedArgs,
+            activeIslandId: "daily_ledger",
+            userTurnText: "午餐吃过了",
+            userTurnHasImage: false
+        )
+        XCTAssertEqual(fabricated?.errorCode, "AMOUNT_NOT_PROVIDED_IN_USER_INPUT")
+
+        let grounded = HolmAgentSession.validateLedgerToolAmountIfNeeded(
+            toolName: "add_record",
+            argsJson: fabricatedArgs,
+            activeIslandId: "daily_ledger",
+            userTurnText: "午餐 28.5 元",
+            userTurnHasImage: false
+        )
+        XCTAssertNil(grounded)
+
+        let imageAllowed = HolmAgentSession.validateLedgerToolAmountIfNeeded(
+            toolName: "add_record",
+            argsJson: fabricatedArgs,
+            activeIslandId: "daily_ledger",
+            userTurnText: "abc",
+            userTurnHasImage: true
+        )
+        XCTAssertNil(imageAllowed, "Image turns may estimate amounts from visible receipts")
+
+        let updateNoAmount = HolmAgentSession.validateLedgerToolAmountIfNeeded(
+            toolName: "update_record",
+            argsJson: #"{"island_id":"daily_ledger","entity":"transaction","record_id":"r1","fields":{"title":"晚餐"}}"#,
+            activeIslandId: "daily_ledger",
+            userTurnText: "abc",
+            userTurnHasImage: false
+        )
+        XCTAssertNil(updateNoAmount)
+
+        let nonLedger = HolmAgentSession.validateLedgerToolAmountIfNeeded(
+            toolName: "add_record",
+            argsJson: #"{"island_id":"caffeine_tracker","entity":"cup","fields":{"amount":28.5}}"#,
+            activeIslandId: "caffeine_tracker",
+            userTurnText: "abc",
+            userTurnHasImage: false
+        )
+        XCTAssertNil(nonLedger)
+    }
+
+    func testV100WriteActionCardPersistenceUndoAndPreviewChangeLines() async throws {
+        // 1. Preview proposal human-readable change lines & preserved count.
+        let previewPayload = #"{"summary":"调整配色","change_lines":[" 将主色改为暖陶色 ","新增 1 个汇总卡片","","保留原有布局"],"preserved_record_count":12}"#
+        XCTAssertEqual(
+            AgentPreviewProposal.extractChangeLines(from: previewPayload),
+            ["将主色改为暖陶色", "新增 1 个汇总卡片", "保留原有布局"]
+        )
+        XCTAssertEqual(AgentPreviewProposal.extractPreservedRecordCount(from: previewPayload), 12)
+        let sevenLines = (1...7).map { "\"改动 \($0)\"" }.joined(separator: ",")
+        let longPayload = "{\"change_lines\":[\(sevenLines)]}"
+        XCTAssertEqual(AgentPreviewProposal.extractChangeLines(from: longPayload).count, 5)
+
+        let previewTransport = MockAgentTransport(responses: [
+            AgentChatResponse(
+                text: "",
+                toolCalls: [
+                    AgentToolCall(id: "p1", name: "patch_island", argsJson: #"{"island_id":"daily_ledger","ops":[]}"#),
+                ]
+            ),
+            AgentChatResponse(text: "预览已经准备好了。"),
+        ])
+        let previewEngine = ScriptedToolEngine { _, name, _, _ in
+            AgentToolOutputModel(
+                ok: true,
+                toolName: name,
+                sideEffect: .sandboxPreview,
+                payloadJson: previewPayload,
+                previewId: "pv_ws2"
+            )
+        }
+        let previewSession = HolmAgentSession(engine: previewEngine, transport: previewTransport)
+        let previewEvents = await previewSession.runAndCollect(
+            userText: "把主色改成暖陶色",
+            context: AgentRunContext(activeIslandId: "daily_ledger", entryMode: .shapeIsland)
+        )
+        let previews = previewEvents.compactMap { event -> AgentPreviewProposal? in
+            if case let .previewReady(proposal) = event { return proposal }
+            return nil
+        }
+        let proposal = try XCTUnwrap(previews.first)
+        XCTAssertEqual(proposal.changeLines, ["将主色改为暖陶色", "新增 1 个汇总卡片", "保留原有布局"])
+        XCTAssertEqual(proposal.preservedRecordCount, 12)
+
+        // 2. Real write action card + safe ui_meta persistence + undo restoring SQLite state.
+        let live = try LiveHolmEngineClient.inMemory()
+        _ = try await live.installBundledSeedsIfEmpty()
+        let nowMs: Int64 = 1_760_000_000_000
+        let writeTransport = MockAgentTransport(responses: [
+            AgentChatResponse(
+                text: "",
+                toolCalls: [
+                    AgentToolCall(
+                        id: "w1",
+                        name: "add_record",
+                        argsJson: #"{"island_id":"daily_ledger","entity":"transaction","fields":{"title":"午餐","amount":28.5,"kind":"expense","category":"餐饮","spent_at":1760000000000}}"#
+                    ),
+                ]
+            ),
+            AgentChatResponse(text: "已记下午餐 28.5 元。"),
+        ])
+        let session = HolmAgentSession(engine: live, transport: writeTransport)
+        let events = await session.runAndCollect(
+            userText: "午餐 28.5 元",
+            context: AgentRunContext(activeIslandId: "daily_ledger", locale: "zh-Hans")
+        )
+        let cards = events.compactMap { event -> AgentWriteActionCard? in
+            if case let .writeActionReady(card) = event { return card }
+            return nil
+        }
+        let card = try XCTUnwrap(cards.first)
+        XCTAssertEqual(card.toolName, "add_record")
+        XCTAssertEqual(card.islandId, "daily_ledger")
+        XCTAssertFalse(card.recordId.isEmpty)
+        XCTAssertNotNil(card.undoToken)
+        XCTAssertFalse(card.summaryLabel.isEmpty)
+        XCTAssertFalse(card.summaryLabel.contains("add_record"))
+
+        let encodedPersisted = String(decoding: try JSONEncoder().encode(card.persistedMeta), as: UTF8.self)
+        XCTAssertFalse(encodedPersisted.contains("undo_token"))
+        XCTAssertTrue(encodedPersisted.contains("write_action") == false)
+        XCTAssertTrue(encodedPersisted.contains("add_record"))
+
+        let sessions = try await live.listAgentSessions(islandId: "daily_ledger", limit: 5)
+        let activeSession = try XCTUnwrap(sessions.first)
+        let messages = try await live.listAgentMessages(sessionId: activeSession.sessionId)
+        let assistantWithMeta = messages.last(where: { $0.uiMetaJson?.contains("\"write_action\"") == true })
+        XCTAssertNotNil(assistantWithMeta)
+        XCTAssertFalse(assistantWithMeta?.uiMetaJson?.contains("undo_token") ?? false)
+
+        let before = try await live.listIslands().first(where: { $0.islandId == "daily_ledger" })?.recordCount ?? 0
+        XCTAssertGreaterThanOrEqual(before, 1)
+        let token = try XCTUnwrap(card.undoToken)
+        let undone = try await live.undoAgentAction(undoToken: token, nowMs: nowMs)
+        XCTAssertTrue(undone)
+        let after = try await live.listIslands().first(where: { $0.islandId == "daily_ledger" })?.recordCount ?? 0
+        XCTAssertEqual(after, before - 1)
+    }
+
+    func testV100MemoryInjectionTransparencyAndOptInSuggestionDoesNotSilentlyWrite() async throws {
+        let live = try LiveHolmEngineClient.inMemory()
+        _ = try await live.installBundledSeedsIfEmpty()
+
+        // 1. First run: prompt suggests a habit; zero silent persistence.
+        let transport1 = MockAgentTransport(responses: [AgentChatResponse(text: "好的。")])
+        let session1 = HolmAgentSession(engine: live, transport: transport1)
+        let events1 = await session1.runAndCollect(
+            userText: "我习惯每周一复盘工作进度。",
+            context: AgentRunContext(locale: "zh-Hans")
+        )
+        let memoriesAfterSuggestion = try await live.listShaperMemories(includeDisabled: true)
+        XCTAssertTrue(memoriesAfterSuggestion.isEmpty, "Memory suggestion must never silently persist")
+        let suggestions = events1.compactMap { event -> AgentMemorySuggestion? in
+            if case let .memorySuggestionReady(suggestion) = event { return suggestion }
+            return nil
+        }
+        let suggestion = try XCTUnwrap(suggestions.first)
+        XCTAssertTrue(suggestion.keySlug.hasPrefix("pref_"))
+        XCTAssertTrue(suggestion.contentZh.contains("每周一复盘"))
+        XCTAssertFalse(suggestion.localizedContent(isEnglish: true).isEmpty)
+        XCTAssertEqual(suggestion.shaperCategory, .favoriteInstruction)
+
+        // 2. Explicit user acceptance writes the habit once.
+        _ = try await live.upsertShaperMemory(
+            memoryId: nil,
+            category: suggestion.shaperCategory,
+            keySlug: suggestion.keySlug,
+            content: suggestion.contentZh,
+            enabled: true,
+            nowMs: 1_700_000_000_000
+        )
+        let stored = try await live.listShaperMemories(includeDisabled: false)
+        XCTAssertEqual(stored.count, 1)
+
+        // 3. Next run transparently emits memoriesInjected and injects habit content into Turn-1 system prompt.
+        let transport2 = MockAgentTransport(responses: [AgentChatResponse(text: "明白。")])
+        let session2 = HolmAgentSession(engine: live, transport: transport2)
+        let events2 = await session2.runAndCollect(
+            userText: "今天复盘一下",
+            context: AgentRunContext(injectMemories: true, locale: "zh-Hans")
+        )
+        let injectedRefs = events2.compactMap { event -> [InjectedMemoryRef]? in
+            if case let .memoriesInjected(refs) = event { return refs }
+            return nil
+        }.flatMap { $0 }
+        XCTAssertFalse(injectedRefs.isEmpty)
+        XCTAssertTrue(injectedRefs.contains { $0.content.contains("每周一复盘") })
+        let reqs2 = await transport2.capturedRequests
+        let req2 = try XCTUnwrap(reqs2.first)
+        XCTAssertTrue(req2.systemPrompt.contains("每周一复盘"))
+        XCTAssertTrue(req2.systemPrompt.contains("用户偏好习惯"))
+        XCTAssertTrue(req2.systemPrompt.contains("favorite_instruction"))
+
+        // 4. Turning injection off skips habits entirely.
+        let transport3 = MockAgentTransport(responses: [AgentChatResponse(text: "好的。")])
+        let session3 = HolmAgentSession(engine: live, transport: transport3)
+        let events3 = await session3.runAndCollect(
+            userText: "随便聊聊",
+            context: AgentRunContext(injectMemories: false, locale: "zh-Hans")
+        )
+        let injected3 = events3.compactMap { event -> [InjectedMemoryRef]? in
+            if case let .memoriesInjected(refs) = event { return refs }
+            return nil
+        }.flatMap { $0 }
+        XCTAssertTrue(injected3.isEmpty)
+        let reqs3 = await transport3.capturedRequests
+        XCTAssertFalse((reqs3.first?.systemPrompt ?? "").contains("每周一复盘"))
+    }
+
+    func testV100GestureIsolationAndKeyboardDismissPoliciesAndDraftPreservation() async throws {
+        // A7: all 7 interactive primitive families isolate ancestor long-press context menus.
+        let interactiveKinds: [(String, FlatNodeKind)] = [
+            ("stampGrid", .stampGrid(StampGridProps(title: "习惯", cells: []), onStamp: nil)),
+            ("pebbleJar", .pebbleJar(PebbleJarProps(title: "罐子", jarShape: "jar", shakeEnabled: true, overflowCount: 0, pebbles: []), onPebbleTap: nil)),
+            ("creativeCanvas", .creativeCanvas(CreativeCanvasProps(canvasKind: "sketch", title: "画布", baseAttachmentId: nil), onSaveSketch: nil, onMoveItem: nil)),
+            ("tactileDial", .tactileDial(TactileDialProps(label: "旋钮", value: 5, min: 0, max: 10, step: 1, unit: nil), onChange: nil)),
+            ("compareSlider", .compareSlider(CompareSliderProps(title: "对比", beforeLabel: "前", afterLabel: "后", pairs: []))),
+            ("imagePinboard", .imagePinboard(ImagePinboardProps(title: "拼贴", pins: []))),
+            ("visualPlot", .visualPlot(VisualPlotProps(mark: "line", title: "轨迹"), onSelect: nil)),
+        ]
+        for (label, kind) in interactiveKinds {
+            XCTAssertTrue(HolmGestureIsolationPolicy.isolatesAncestorContextMenu(for: kind), "\(label) must isolate ancestor context menu")
+        }
+        XCTAssertFalse(HolmGestureIsolationPolicy.isolatesAncestorContextMenu(for: .text(TextProps(content: "普通文本"))))
+        XCTAssertEqual(HolmGestureIsolationPolicy.stampGridDragCancelThresholdPt, 14.0)
+        XCTAssertFalse(HolmGestureIsolationPolicy.shouldCancelStampCharge(translation: CGSize(width: 10, height: 8)))
+        XCTAssertTrue(HolmGestureIsolationPolicy.shouldCancelStampCharge(translation: CGSize(width: 15, height: 0)))
+        XCTAssertTrue(HolmGestureIsolationPolicy.shouldCancelStampCharge(translation: CGSize(width: 0, height: 15)))
+
+        // Section containing interactive subtree never wraps children; header-only or none.
+        XCTAssertEqual(
+            HolmGestureIsolationPolicy.sectionAiModifyTarget(hasHeader: true, containsInteractiveChild: true),
+            .headerOnly
+        )
+        XCTAssertEqual(
+            HolmGestureIsolationPolicy.sectionAiModifyTarget(hasHeader: false, containsInteractiveChild: true),
+            .none
+        )
+        XCTAssertEqual(
+            HolmGestureIsolationPolicy.sectionAiModifyTarget(hasHeader: true, containsInteractiveChild: false),
+            .headerOnly
+        )
+        XCTAssertEqual(
+            HolmGestureIsolationPolicy.sectionAiModifyTarget(hasHeader: false, containsInteractiveChild: false),
+            .fullContainer
+        )
+
+        // A9: non-blocking outside-tap keyboard dismissal thresholds.
+        XCTAssertEqual(HolmKeyboardDismissPolicy.maxTapMovementPt, 10.0)
+        XCTAssertEqual(HolmKeyboardDismissPolicy.maxTapDurationSeconds, 0.25)
+        XCTAssertTrue(HolmKeyboardDismissPolicy.shouldDismissKeyboard(distancePt: 3, durationSeconds: 0.1, touchedInsideTextInput: false))
+        XCTAssertTrue(HolmKeyboardDismissPolicy.shouldDismissKeyboard(distancePt: 9.9, durationSeconds: 0.24, touchedInsideTextInput: false))
+        XCTAssertFalse(HolmKeyboardDismissPolicy.shouldDismissKeyboard(distancePt: 10, durationSeconds: 0.1, touchedInsideTextInput: false))
+        XCTAssertFalse(HolmKeyboardDismissPolicy.shouldDismissKeyboard(distancePt: 3, durationSeconds: 0.25, touchedInsideTextInput: false))
+        XCTAssertFalse(HolmKeyboardDismissPolicy.shouldDismissKeyboard(distancePt: 3, durationSeconds: 0.1, touchedInsideTextInput: true))
+        XCTAssertFalse(HolmKeyboardDismissPolicy.shouldDismissKeyboard(distancePt: -1, durationSeconds: 0.1, touchedInsideTextInput: false))
+        XCTAssertFalse(HolmKeyboardDismissPolicy.shouldDismissKeyboard(distancePt: .nan, durationSeconds: 0.1, touchedInsideTextInput: false))
+        XCTAssertFalse(HolmKeyboardDismissPolicy.shouldDismissKeyboard(distancePt: 3, durationSeconds: .infinity, touchedInsideTextInput: false))
+
+        // A9: external keyboard dismissal/focus loss preserves the draft inputText.
+        let draft = "午餐 28.5 元"
+        let savedDraft: String = await MainActor.run {
+            let controller = AgentTalkController(session: HolmAgentSession(engine: ScriptedToolEngine(), transport: MockAgentTransport()), engine: ScriptedToolEngine())
+            controller.inputText = draft
+            controller.submit(islandId: "daily_ledger", explicitPrompt: "   ")
+            return controller.inputText
+        }
+        XCTAssertEqual(savedDraft, draft)
+    }
+}
+
+// MARK: - Agent progress semantic state transitions (v100)
+
+@MainActor
+final class AgentProgressStateTransitionTests: XCTestCase {
+
+    private func waitFor(_ timeout: TimeInterval = 6, _ condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(condition(), "timed out waiting for controller condition")
+    }
+
+    func testSuccessfulToolTransitionRendersSemanticSuccessAndAggregate() async {
+        let transport = MockAgentTransport(responses: [
+            AgentChatResponse(text: "", toolCalls: [
+                AgentToolCall(id: "q1", name: "query_records", argsJson: #"{"island_id":"daily_ledger"}"#)
+            ]),
+            AgentChatResponse(text: "最近查到 3 条记录。"),
+        ])
+        let engine = ScriptedToolEngine { _, name, _, _ in
+            AgentToolOutputModel(ok: true, toolName: name, sideEffect: .read,
+                                 payloadJson: #"{"ok":true,"count":3}"#)
+        }
+        let session = HolmAgentSession(engine: engine, transport: transport)
+        let controller = AgentTalkController(session: session, engine: engine)
+
+        controller.submit(islandId: "daily_ledger", explicitPrompt: "看看最近记录")
+        await waitFor { !controller.isRunning }
+
+        XCTAssertEqual(controller.steps.count, 1)
+        let step = try? XCTUnwrap(controller.steps.first)
+        XCTAssertEqual(step?.phase, .succeeded)
+        XCTAssertEqual(controller.processState, .succeeded)
+        XCTAssertFalse(step?.label.contains("query_records") ?? true,
+                       "primary label must not be the raw tool name")
+        if controller.currentLocaleTag.hasPrefix("en") {
+            // The mock entry context resolves daily_ledger to its seeded name.
+            XCTAssertEqual(controller.processSummaryText, "Reviewed records in \"极简日常记账\" (3)")
+        } else {
+            XCTAssertEqual(controller.processSummaryText, "已查看「极简日常记账」的记录（3 条）")
+        }
+        XCTAssertTrue(controller.processAccessibilityLabel.contains("个步骤")
+                      || controller.processAccessibilityLabel.contains("steps"))
+    }
+
+    func testFailedToolTransitionPreservesErrorMessageAndAggregateFailure() async {
+        let transport = MockAgentTransport(responses: [
+            AgentChatResponse(text: "", toolCalls: [
+                AgentToolCall(id: "q2", name: "query_records", argsJson: "{}")
+            ]),
+            AgentChatResponse(text: "稍后再试。"),
+        ])
+        let engine = ScriptedToolEngine { _, name, _, _ in
+            AgentToolOutputModel(
+                ok: false, toolName: name, sideEffect: .read,
+                payloadJson: #"{"ok":false,"error":"模拟引擎故障：连接被拒绝"}"#,
+                errorCode: "BOOM"
+            )
+        }
+        let session = HolmAgentSession(engine: engine, transport: transport)
+        let controller = AgentTalkController(session: session, engine: engine)
+
+        controller.submit(islandId: nil, explicitPrompt: "查一下")
+        await waitFor { !controller.isRunning }
+
+        XCTAssertEqual(controller.steps.count, 1)
+        let step = try? XCTUnwrap(controller.steps.first)
+        XCTAssertEqual(step?.phase, .failed)
+        XCTAssertEqual(step?.errorMessage, "模拟引擎故障：连接被拒绝",
+                       "the underlying error must survive into the step model")
+        XCTAssertEqual(controller.processState, .failed)
+        XCTAssertEqual(controller.processSummaryText, step?.label)
+        XCTAssertTrue(controller.processAccessibilityLabel.contains("失败")
+                      || controller.processAccessibilityLabel.contains("失败"))
+        XCTAssertTrue(controller.processAccessibilityLabel.contains("模拟引擎故障"))
+        // VoiceOver label carries the error too.
+        let spoken = step?.accessibilityLabel(locale: controller.currentLocaleTag) ?? ""
+        XCTAssertTrue(spoken.contains("模拟引擎故障"))
+    }
+
+    func testStopCancelsInFlightRunningStepAndMarksCancelledPhase() async {
+        let transport = MockAgentTransport(responses: [
+            AgentChatResponse(text: "", toolCalls: [
+                AgentToolCall(id: "hang1", name: "query_records", argsJson: "{}")
+            ]),
+            AgentChatResponse(text: "done"),
+        ])
+        let engine = ScriptedToolEngine { _, name, _, _ in
+            // Simulate a long-running tool that only unwinds on cancellation.
+            try? await Task.sleep(for: .seconds(5))
+            return AgentToolOutputModel(ok: true, toolName: name, sideEffect: .read,
+                                        payloadJson: #"{"ok":true}"#)
+        }
+        let session = HolmAgentSession(engine: engine, transport: transport)
+        let controller = AgentTalkController(session: session, engine: engine)
+
+        controller.submit(islandId: nil, explicitPrompt: "慢慢查")
+        await waitFor { controller.steps.contains { $0.phase == .running } }
+
+        controller.stop()
+
+        XCTAssertFalse(controller.isRunning)
+        XCTAssertEqual(controller.steps.count, 1)
+        XCTAssertEqual(controller.steps.first?.phase, .cancelled)
+        XCTAssertEqual(controller.processState, .cancelled)
+        let spoken = controller.steps.first?.accessibilityLabel(locale: controller.currentLocaleTag) ?? ""
+        XCTAssertTrue(spoken.hasPrefix("已取消") || spoken.hasPrefix("Cancelled"))
+    }
+
+    func testRunningAggregateReflectsInFlightStepBeforeCompletion() async {
+        let transport = MockAgentTransport(responses: [
+            AgentChatResponse(text: "", toolCalls: [
+                AgentToolCall(id: "r1", name: "aggregate_records", argsJson: "{}")
+            ]),
+            AgentChatResponse(text: "汇总完成。"),
+        ])
+        let engine = ScriptedToolEngine { _, name, _, _ in
+            try? await Task.sleep(for: .seconds(1))
+            return AgentToolOutputModel(ok: true, toolName: name, sideEffect: .read,
+                                        payloadJson: #"{"ok":true}"#)
+        }
+        let session = HolmAgentSession(engine: engine, transport: transport)
+        let controller = AgentTalkController(session: session, engine: engine)
+
+        controller.submit(islandId: nil, explicitPrompt: "算个汇总")
+        await waitFor { controller.steps.contains { $0.phase == .running } }
+
+        XCTAssertEqual(controller.processState, .running)
+        if controller.currentLocaleTag.hasPrefix("en") {
+            XCTAssertEqual(controller.processSummaryText, "Calculating your summary…")
+        } else {
+            XCTAssertEqual(controller.processSummaryText, "正在计算汇总…")
+        }
+        controller.stop()
     }
 }

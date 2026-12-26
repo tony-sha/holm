@@ -43,6 +43,11 @@ GALLERY_COPY = {
         "filter_label": "Filter templates by theme",
         "filter_all": "All themes",
         "grid_label": "Template catalog",
+        "starter_heading": "Built-in Islands",
+        "starter_intro": "Thoughtfully crafted everyday spaces with IR v1.0 archetypes, offline HTML cards, and zero API key needed to explore.",
+        "classic_heading": "12 Classic Theme Templates",
+        "classic_intro": "Original signature templates spanning all 12 Holm theme styles and declarative local reminders.",
+        "tier_starter_badge": "Built-in 1.0",
         "copy_link": "Copy holm:// link",
         "copied_link": "Copied",
         "prompt_copy": "Copy this short QR deep link:",
@@ -69,12 +74,17 @@ GALLERY_COPY = {
         "nav_home": "首页",
         "nav_gallery": "模板画廊",
         "eyebrow": "精选蓝图 · 零后端纯静态",
-        "heading": "从一座打磨好的小岛开始。",
+        "heading": "从一座打磨好的小\u2060岛开始。",
         "intro": "{count} 座官方精选本地优先模板，每座配 1 套标志性主题皮肤与纯本地定时提醒。",
         "honesty_note": "可筛选与切换主题的只读预览 — 导入 Holm App 后可交互增删改查。",
         "filter_label": "按主题筛选模板",
         "filter_all": "全部主题",
         "grid_label": "模板列表",
+        "starter_heading": "内置小岛",
+        "starter_intro": "为真实生活场景打磨的内置小岛，支持离线单文件卡片，无需密钥即可体验。",
+        "classic_heading": "12 套经典主题模板",
+        "classic_intro": "覆盖全部 12 套 Holm 主题皮肤与纯本地定时提醒的经典模板。",
+        "tier_starter_badge": "内置小岛",
         "copy_link": "复制 holm:// 短链",
         "copied_link": "已复制",
         "prompt_copy": "复制短链二维码链接：",
@@ -204,26 +214,38 @@ def build_gallery(release):
         home_href = "../"
         language_target = "../../gallery/" if language == "zh" else "../zh/gallery/"
 
-        filter_buttons = "\n        ".join(
-            f'<button type="button" data-filter="{html.escape(item["style"], quote=True)}" aria-pressed="false">'
-            f'{html.escape(item[language]["style_label"])}</button>'
-            for item in catalog["templates"]
-        )
-
-        card_parts = []
+        seen_styles = set()
+        filter_button_parts = []
         for item in catalog["templates"]:
+            style = item["style"]
+            if style in seen_styles:
+                continue
+            seen_styles.add(style)
+            filter_button_parts.append(
+                f'<button type="button" data-filter="{html.escape(style, quote=True)}" aria-pressed="false">'
+                f'{html.escape(item[language]["style_label"])}</button>'
+            )
+        filter_buttons = "\n        ".join(filter_button_parts)
+
+        def render_card(item, is_starter=False):
             loc = item[language]
             slug = item["slug"]
             style = item["style"]
             accent = item["accent"]
             preview_href = f"{tpl_prefix}{slug}.{language}.html"
             deep_link = f"holm://gallery/{slug}?theme={style}&accent={accent}"
-            card_parts.append(
-                f'<article class="tpl-card" data-style="{html.escape(style, quote=True)}">\n'
+            tier_cls = " tpl-card-starter" if is_starter else ""
+            tier_badge = (
+                f'<span class="tpl-tier-pill">{html.escape(copy["tier_starter_badge"])}</span>'
+                if is_starter
+                else ""
+            )
+            return (
+                f'<article class="tpl-card{tier_cls}" data-style="{html.escape(style, quote=True)}" data-tier="{html.escape(item.get("tier", "classic"), quote=True)}">\n'
                 f'        <div class="tpl-swatch swatch-{html.escape(style, quote=True)}">\n'
                 f'          <div class="tpl-badge-row">\n'
                 f'            <span class="tpl-style-pill">{html.escape(loc["style_label"])}</span>\n'
-                f'            <span class="tpl-meta-pill">{html.escape(loc["highlight"])}</span>\n'
+                f'            {tier_badge}<span class="tpl-meta-pill">{html.escape(loc["highlight"])}</span>\n'
                 f'          </div>\n'
                 f'          <div class="tpl-swatch-title">{html.escape(loc["name"])}</div>\n'
                 f'        </div>\n'
@@ -240,6 +262,11 @@ def build_gallery(release):
                 f'      </article>'
             )
 
+        starter_items = [item for item in catalog["templates"] if item.get("tier") == "starter"]
+        classic_items = [item for item in catalog["templates"] if item.get("tier") != "starter"]
+        starter_cards = "\n      ".join(render_card(item, is_starter=True) for item in starter_items)
+        classic_cards = "\n      ".join(render_card(item, is_starter=False) for item in classic_items)
+
         values = {key: html.escape(val, quote=True) for key, val in copy.items()}
         values.update(
             site_url=SITE_URL,
@@ -250,7 +277,8 @@ def build_gallery(release):
             language_target=language_target,
             json_ld=software_json_ld(copy, release, canonical_url),
             filter_buttons=filter_buttons,
-            template_cards="\n      ".join(card_parts),
+            starter_cards=starter_cards,
+            classic_cards=classic_cards,
         )
         out_path = OUTPUT / ("zh/gallery/index.html" if language == "zh" else "gallery/index.html")
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -264,6 +292,8 @@ def main():
     args = parser.parse_args()
     copies = json.loads((SOURCE / "copy.json").read_text())
     release = json.loads((SOURCE / "release.json").read_text())
+    catalog = json.loads((GALLERY_SOURCE / "catalog.json").read_text())
+    starter_items = [item for item in catalog["templates"] if item.get("tier") == "starter"]
     template = string.Template((SOURCE / "template.html").read_text())
     OUTPUT.mkdir(parents=True, exist_ok=True)
     shutil.copytree(SOURCE / "assets", OUTPUT / "assets", dirs_exist_ok=True)
@@ -271,14 +301,25 @@ def main():
     shutil.copyfile(SOURCE / "release.json", OUTPUT / "release.json")
     for language, copy in copies.items():
         canonical_url = SITE_URL + "zh/" if language == "zh" else SITE_URL
+        prefix = "../" if language == "zh" else ""
+        home_starter_cards = "\n        ".join(
+            f'<a class="starter-card" href="{prefix}gallery/templates/{html.escape(item["slug"], quote=True)}.{language}.html">'
+            f'<span class="starter-style">{html.escape(item[language]["style_label"])}</span>'
+            f'<h3>{html.escape(item[language]["name"])}</h3>'
+            f'<p>{html.escape(item[language]["tagline"])}</p>'
+            f'<span class="starter-meta">{html.escape(item[language]["highlight"])} →</span>'
+            f'</a>'
+            for item in starter_items
+        )
         values = {key: html.escape(value, quote=True) for key, value in copy.items()}
         values.update(
-            prefix="../" if language == "zh" else "",
+            prefix=prefix,
             language_target="../" if language == "zh" else "zh/",
             site_url=SITE_URL,
             canonical_url=canonical_url,
             og_image_url=OG_IMAGE_URL,
             json_ld=software_json_ld(copy, release, canonical_url),
+            starter_cards=home_starter_cards,
         )
         values["download_block"] = download_block(values, release, args.verify_release)
         page = OUTPUT / "zh/index.html" if language == "zh" else OUTPUT / "index.html"

@@ -121,6 +121,10 @@ pub enum LayoutTweakOp {
         node_id: String,
         chart_type: ChartType,
     },
+    /// Clear the explicit layout marker so an archetype page returns to its
+    /// authored/default composition. The authored archetype nodes are never
+    /// removed; only `layout_explicit` is reset to `false`.
+    ResetPageLayout { view_id: String },
 }
 
 /// Pure result of preparing a deterministic layout tweak before committing to storage.
@@ -193,6 +197,7 @@ pub fn prepare_layout_tweak(
             node_id,
             chart_type,
         } => plan_set_chart_type(ir, view_id, node_id, *chart_type, storage)?,
+        LayoutTweakOp::ResetPageLayout { view_id } => plan_reset_page_layout(ir, view_id)?,
     };
 
     let patch_bundle = PatchBundle {
@@ -412,6 +417,10 @@ fn plan_set_page_layout(
         "desktop_layout".to_string(),
         Value::String(layout_wire.to_string()),
     );
+    // Any explicit editor choice is authoritative: persist the marker so the
+    // renderer forces the selected branch (notably single_column -> stack)
+    // even when the page also carries an archetype default.
+    props.insert("layout_explicit".to_string(), Value::Bool(true));
     Ok((
         vec![PatchOp::UiUpdateNode {
             view_id: view_id.to_string(),
@@ -420,6 +429,38 @@ fn plan_set_page_layout(
         }],
         format!("切换为{label_zh}布局"),
         format!("Switched to {label_en} layout"),
+    ))
+}
+
+/// Restores the authored/default page composition by clearing the explicit
+/// layout marker and the concrete persisted layout. The archetype composition
+/// nodes are untouched; Apple's truth table
+/// (`!layout_explicit && has_archetype -> archetype composition`) renders the
+/// original design again, while Android is mode-driven and falls back to its
+/// default single-column stack once `desktop_layout` is removed. Clearing both
+/// fields keeps the two platforms at the same semantic "Default" entry.
+fn plan_reset_page_layout(
+    ir: &IslandIr,
+    view_id: &str,
+) -> Result<(Vec<PatchOp>, String, String), EvolutionError> {
+    let root = ir
+        .views
+        .get(view_id)
+        .ok_or_else(|| EvolutionError::ViewNotFound {
+            view_id: view_id.to_string(),
+        })?;
+    let mut props = Map::new();
+    props.insert("layout_explicit".to_string(), Value::Bool(false));
+    // JSON null deletes the flattened `desktop_layout` key via RFC 7396 merge.
+    props.insert("desktop_layout".to_string(), Value::Null);
+    Ok((
+        vec![PatchOp::UiUpdateNode {
+            view_id: view_id.to_string(),
+            node_id: root.id.clone(),
+            props_patch: props,
+        }],
+        "恢复默认布局".to_string(),
+        "Restored default layout".to_string(),
     ))
 }
 
@@ -618,15 +659,38 @@ fn plan_set_grid_columns(
             view_id: view_id.to_string(),
             node_id: node_id.to_string(),
         })?;
+    // Captured G12 dialect: the model calls `set_columns` with an explicit
+    // node_id equal to the current view's page root (`ledger_home_page`). A
+    // column count aimed at the page root expresses a page-level desktop-layout
+    // change — identical intent to omitting node_id (the bridge parser maps
+    // that shape to SetPageLayout). Reuse that planner so the patch binds
+    // `desktop_layout` to the real view root instead of being rejected as a
+    // non-grid node. Explicit targets that are real grids keep the grid path.
+    if node.id == root.id || matches!(node.kind, ViewNodeKind::Page { .. }) {
+        let layout = match columns {
+            1 => DesktopLayout::SingleColumn,
+            3 | 4 => DesktopLayout::Split,
+            _ => DesktopLayout::TwoColumn,
+        };
+        return plan_set_page_layout(ir, view_id, layout);
+    }
     if !matches!(
         node.kind,
         ViewNodeKind::MetricGrid { .. }
             | ViewNodeKind::CoverShelf { .. }
             | ViewNodeKind::MediaGallery { .. }
     ) {
+        // Agent-facing error: name the legal targets in this view so the model
+        // can retarget on its next call instead of guessing.
+        let legal_targets = list_grid_column_targets(root);
+        let mut message = format!("{}不支持调整列数", node.kind.display_name_zh());
+        if !legal_targets.is_empty() {
+            message.push_str("；当前视图可调整列数的区块：");
+            message.push_str(&legal_targets.join("、"));
+        }
         return Err(EvolutionError::GuardRejected {
             code: "columns_unsupported",
-            message: format!("{}不支持调整列数", node.kind.display_name_zh()),
+            message,
         });
     }
     let mut props = Map::new();
@@ -641,6 +705,28 @@ fn plan_set_grid_columns(
         format!("将{label}切换为 {columns} 列"),
         format!("Changed {label} to {columns} columns"),
     ))
+}
+
+/// Lists every grid-like node in a view that accepts a `columns` update
+/// (metric grid / cover shelf / media gallery), rendered as
+/// `中文类型（stable_id）` so `columns_unsupported` is actionable.
+fn list_grid_column_targets(root: &ViewNode) -> Vec<String> {
+    let mut out = Vec::new();
+    fn walk(node: &ViewNode, out: &mut Vec<String>) {
+        if matches!(
+            node.kind,
+            ViewNodeKind::MetricGrid { .. }
+                | ViewNodeKind::CoverShelf { .. }
+                | ViewNodeKind::MediaGallery { .. }
+        ) {
+            out.push(format!("{}（{}）", human_block_label(node), node.id));
+        }
+        for (_, child) in node.all_child_nodes() {
+            walk(child, out);
+        }
+    }
+    walk(root, &mut out);
+    out
 }
 
 fn plan_set_chart_type(
@@ -1434,8 +1520,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: Some(IndexSlot::Text1),
                 deprecated_at: None,
+                system: false,
             },
         );
         fields.insert(
@@ -1447,8 +1535,10 @@ mod tests {
                 min: None,
                 max: None,
                 enum_values: None,
+                enum_labels: None,
                 index_slot: Some(IndexSlot::Num1),
                 deprecated_at: None,
+                system: false,
             },
         );
         entities.insert(
@@ -1527,6 +1617,7 @@ mod tests {
                         subtitle: None,
                         action: None,
                         action_label: None,
+                        starter_prompts: None,
                     },
                     cross_filter: None,
                     node_style: None,
@@ -1534,6 +1625,9 @@ mod tests {
                 }),
                 on_delete: None,
                 card_layout: None,
+                sortable: false,
+                sort_field: None,
+                sortable_filter_state_key: None,
             },
             cross_filter: None,
             node_style: None,
@@ -1598,6 +1692,7 @@ mod tests {
                     toolbar: Vec::new(),
                     children: vec![grid_node, chart_node, list_node],
                     archetype: None,
+                    layout_explicit: false,
                 },
                 cross_filter: None,
                 node_style: None,
@@ -1627,6 +1722,7 @@ mod tests {
                         tone_expr: None,
                     }],
                     archetype: None,
+                    layout_explicit: false,
                 },
                 cross_filter: None,
                 node_style: None,
@@ -2014,5 +2110,148 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn set_page_layout_persists_explicit_marker_and_legacy_json_defaults_false() {
+        let ir = sample_expense_ir(false);
+        let storage = setup_storage_with_ir(&ir);
+        let id = "expense_demo";
+
+        // The authored sample page starts without an explicit marker.
+        match &ir.views["home"].kind {
+            ViewNodeKind::Page {
+                layout_explicit, ..
+            } => assert!(!layout_explicit),
+            _ => panic!("expected page"),
+        }
+
+        // Every editor-driven layout switch stamps the explicit marker.
+        let (rev, _) = commit_layout_tweak(
+            &storage,
+            id,
+            &LayoutTweakOp::SetPageLayout {
+                view_id: "home".to_string(),
+                layout: DesktopLayout::SingleColumn,
+            },
+            9_000,
+            0,
+        )
+        .expect("set single column");
+        let updated: IslandIr = serde_json::from_str(&rev.ir_json).unwrap();
+        match &updated.views["home"].kind {
+            ViewNodeKind::Page {
+                desktop_layout,
+                layout_explicit,
+                ..
+            } => {
+                assert_eq!(*desktop_layout, Some(DesktopLayout::SingleColumn));
+                assert!(*layout_explicit);
+            }
+            _ => panic!("expected page"),
+        }
+
+        // The marker survives a JSON round trip and is omitted when false.
+        let json = serde_json::to_string(&updated).unwrap();
+        assert!(json.contains("\"layout_explicit\":true"));
+        let reparsed: IslandIr = serde_json::from_str(&json).unwrap();
+        match &reparsed.views["home"].kind {
+            ViewNodeKind::Page {
+                layout_explicit, ..
+            } => assert!(*layout_explicit),
+            _ => panic!("expected page"),
+        }
+
+        // Old DB/seed documents lacking the marker deserialize to false, so the
+        // archetype default keeps owning the legacy look.
+        let legacy: ViewNode = serde_json::from_str(
+            r#"{"id":"p","type":"page","title":"P","desktop_layout":"single_column","archetype":"artifact_card"}"#,
+        )
+        .unwrap();
+        match legacy.kind {
+            ViewNodeKind::Page {
+                layout_explicit,
+                desktop_layout,
+                archetype,
+                ..
+            } => {
+                assert!(!layout_explicit);
+                assert_eq!(desktop_layout, Some(DesktopLayout::SingleColumn));
+                assert_eq!(archetype, Some(holm_ir::PageArchetype::ArtifactCard));
+            }
+            _ => panic!("expected page"),
+        }
+    }
+
+    #[test]
+    fn reset_page_layout_clears_explicit_layout_without_touching_children() {
+        let ir = sample_expense_ir(false);
+        let storage = setup_storage_with_ir(&ir);
+        let id = "expense_demo";
+
+        // Choose an explicit two-column preset first.
+        let (dual_rev, _) = commit_layout_tweak(
+            &storage,
+            id,
+            &LayoutTweakOp::SetPageLayout {
+                view_id: "home".to_string(),
+                layout: DesktopLayout::TwoColumn,
+            },
+            9_000,
+            0,
+        )
+        .expect("set two column");
+        let dual: IslandIr = serde_json::from_str(&dual_rev.ir_json).unwrap();
+        let child_count_after_dual = match &dual.views["home"].kind {
+            ViewNodeKind::Page { children, .. } => children.len(),
+            _ => panic!("expected page"),
+        };
+        match &dual.views["home"].kind {
+            ViewNodeKind::Page {
+                layout_explicit,
+                desktop_layout,
+                ..
+            } => {
+                assert!(*layout_explicit);
+                assert_eq!(*desktop_layout, Some(DesktopLayout::TwoColumn));
+            }
+            _ => panic!("expected page"),
+        }
+
+        // Reset to the authored default: marker and concrete layout are
+        // cleared; children are untouched.
+        let (reset_rev, prepared) = commit_layout_tweak(
+            &storage,
+            id,
+            &LayoutTweakOp::ResetPageLayout {
+                view_id: "home".to_string(),
+            },
+            9_001,
+            0,
+        )
+        .expect("reset page layout");
+        assert_eq!(prepared.summary_zh, "恢复默认布局");
+        assert_eq!(prepared.summary_en, "Restored default layout");
+
+        let reset: IslandIr = serde_json::from_str(&reset_rev.ir_json).unwrap();
+        match &reset.views["home"].kind {
+            ViewNodeKind::Page {
+                layout_explicit,
+                desktop_layout,
+                children,
+                ..
+            } => {
+                assert!(!*layout_explicit, "marker must be cleared");
+                // Android is mode-driven: the concrete wire value must be
+                // removed so it falls back to its default single stack.
+                assert_eq!(*desktop_layout, None);
+                assert_eq!(children.len(), child_count_after_dual);
+            }
+            _ => panic!("expected page"),
+        }
+
+        // The reset is a real committed revision with a safe summary.
+        assert_eq!(reset_rev.schema_rev, dual_rev.schema_rev);
+        assert_ne!(reset_rev.rev_id, dual_rev.rev_id);
     }
 }

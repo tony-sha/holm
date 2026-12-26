@@ -1,0 +1,141 @@
+{
+  "actions": {
+    "add_destination": {
+      "label": "添加愿望",
+      "steps": [
+        {
+          "data": {
+            "desire": "form.desire",
+            "location": "form.location",
+            "name": "form.name",
+            "visited": "false"
+          },
+          "entity": "destination",
+          "op": "insert_record"
+        }
+      ]
+    },
+    "check_in": {
+      "label": "打卡",
+      "params": {
+        "id": {
+          "required": true,
+          "type": "text"
+        }
+      },
+      "steps": [
+        {
+          "data": {
+            "visited": "true"
+          },
+          "entity": "destination",
+          "op": "update_record",
+          "record_id": "args.id"
+        }
+      ]
+    }
+  },
+  "default_view": "home",
+  "ir_version": "1.0",
+  "kind": "create_island",
+  "meta": {
+    "accent": "indigo",
+    "icon": "sparkles",
+    "island_id": "travel_wishlist",
+    "name": "旅行愿望清单"
+  },
+  "queries": {
+    "destination_list": {
+      "entity": "destination"
+    }
+  },
+  "schema": {
+    "entities": {
+      "destination": {
+        "fields": {
+          "desire": {
+            "field_type": "number",
+            "label": "想去程度（1–5）",
+            "max": 5,
+            "min": 1,
+            "required": true
+          },
+          "location": {
+            "field_type": "text",
+            "label": "地点",
+            "required": true
+          },
+          "name": {
+            "field_type": "text",
+            "label": "名称",
+            "required": true
+          },
+          "visited": {
+            "default": false,
+            "field_type": "bool",
+            "label": "已打卡"
+          }
+        },
+        "name": "旅行愿望"
+      }
+    }
+  },
+  "views": {
+    "add": {
+      "children": [
+        {
+          "field": "name",
+          "id": "input_name",
+          "label": "name",
+          "type": "field_input"
+        },
+        {
+          "field": "location",
+          "id": "input_location",
+          "label": "location",
+          "type": "field_input"
+        },
+        {
+          "field": "desire",
+          "id": "input_desire",
+          "label": "desire",
+          "type": "field_input"
+        }
+      ],
+      "entity": "destination",
+      "id": "add_page",
+      "mode": "create",
+      "submit_action": "add_destination",
+      "title": "添加愿望",
+      "type": "form"
+    },
+    "home": {
+      "data": "queries.destination_list",
+      "empty_state": {
+        "action_view": "add",
+        "id": "list_empty",
+        "subtitle": "添加一个你想去的地方吧。",
+        "title": "还没有旅行愿望",
+        "type": "empty_state"
+      },
+      "id": "home_page",
+      "item_actions": [
+        {
+          "action": "check_in",
+          "args": {
+            "id": "{{item.id}}"
+          },
+          "label": "打卡"
+        }
+      ],
+      "item_template": {
+        "id": "list_row",
+        "subtitle": "{{item.location}} · {{item.desire}} · {{item.visited}}",
+        "title": "{{item.name}}",
+        "type": "record_row"
+      },
+      "title": "旅行愿望清单",
+      "type": "list"
+    }
+  }
+}

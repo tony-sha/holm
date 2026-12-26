@@ -21,6 +21,13 @@
 			remoteGlobalIDString = 4ED663B8E66767AA47D26B47;
 			remoteInfo = HolmWidgetExtension;
 		};
+		21297077BD00B6855474241F /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 6AE1ABA3355A58CAAD1F5C62 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 875F91636DBD4A500C0C325B;
+			remoteInfo = Holm;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -41,6 +48,7 @@
 		F89ACB1753BB748E3ACC22DD /* Holm.app (ios) */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Holm.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2D5001CB035D29EC237FC784 /* Holm.app (mac) */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Holm.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		00B1AF12DACBD88832DBBC15 /* HolmWidgetExtension.appex (widget) */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = HolmWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		AEE64C13E0B042F5E80704EB /* HolmUITests.xctest (uitests) */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HolmUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F76F248EF6DFED245F0568B9 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		61DDCF882A585639762D7101 /* LocalSigning.xcconfig.example */ = {isa = PBXFileReference; lastKnownFileType = text; path = LocalSigning.xcconfig.example; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -95,6 +103,11 @@
 			path = HolmWidgetExtension;
 			sourceTree = "<group>";
 		};
+		CF8AE5FAA1552E1CEA96A780 /* HolmAppUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = HolmAppUITests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -122,6 +135,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5BBDDC2DB1606135B74EAF24 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -130,6 +150,7 @@
 			children = (
 				E5C46BE8DC1B66FE3A794CA3 /* HolmApp */,
 				42BC24DB03C7ED6B112442C5 /* HolmWidgetExtension */,
+				CF8AE5FAA1552E1CEA96A780 /* HolmAppUITests */,
 				9254F1BEEE676BB62D2011EA /* Config */,
 				4C97F6FB9E67BEBD00D137C3 /* Products */,
 			);
@@ -150,6 +171,7 @@
 				F89ACB1753BB748E3ACC22DD /* Holm.app (ios) */,
 				2D5001CB035D29EC237FC784 /* Holm.app (mac) */,
 				00B1AF12DACBD88832DBBC15 /* HolmWidgetExtension.appex (widget) */,
+				AEE64C13E0B042F5E80704EB /* HolmUITests.xctest (uitests) */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -228,6 +250,29 @@
 			productReference = 00B1AF12DACBD88832DBBC15 /* HolmWidgetExtension.appex (widget) */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		FCF6A3F871B80C4224405C60 /* HolmUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EA062BC3FDB4936E6C261DFF /* Build configuration list for PBXNativeTarget "HolmUITests" */;
+			buildPhases = (
+				8DF0BC04E823226943C9B686 /* Sources */,
+				5BBDDC2DB1606135B74EAF24 /* Frameworks */,
+				41B08AD4F63D36E7EC511487 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7EE0187A38AEEB00A0D86C42 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				CF8AE5FAA1552E1CEA96A780 /* HolmAppUITests */,
+			);
+			name = HolmUITests;
+			packageProductDependencies = (
+			);
+			productName = HolmUITests;
+			productReference = AEE64C13E0B042F5E80704EB /* HolmUITests.xctest (uitests) */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -246,6 +291,10 @@
 					};
 					4ED663B8E66767AA47D26B47 = {
 						CreatedOnToolsVersion = 26.0;
+					};
+					FCF6A3F871B80C4224405C60 = {
+						CreatedOnToolsVersion = 26.0;
+						TestTargetID = 875F91636DBD4A500C0C325B;
 					};
 				};
 			};
@@ -271,6 +320,7 @@
 				875F91636DBD4A500C0C325B /* Holm */,
 				7107A9BD56B545420280FCE7 /* HolmMac */,
 				4ED663B8E66767AA47D26B47 /* HolmWidgetExtension */,
+				FCF6A3F871B80C4224405C60 /* HolmUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -291,6 +341,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		AD541FDE5398962FE2E8D19B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		41B08AD4F63D36E7EC511487 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -321,6 +378,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		8DF0BC04E823226943C9B686 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -328,6 +392,11 @@
 			isa = PBXTargetDependency;
 			target = 4ED663B8E66767AA47D26B47 /* HolmWidgetExtension */;
 			targetProxy = C5C93E1FFEA43799436850A5 /* PBXContainerItemProxy */;
+		};
+		7EE0187A38AEEB00A0D86C42 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 875F91636DBD4A500C0C325B /* Holm */;
+			targetProxy = 21297077BD00B6855474241F /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -499,6 +568,44 @@
 			};
 			name = Release;
 		};
+		F0BE305A7FD263CD2FD7F874 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HOLM_BUNDLE_ID_PREFIX).app.uitests";
+				PRODUCT_MODULE_NAME = HolmUITests;
+				PRODUCT_NAME = HolmUITests;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Holm;
+			};
+			name = Debug;
+		};
+		5D0679BF3BC2073E8CFCB975 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HOLM_BUNDLE_ID_PREFIX).app.uitests";
+				PRODUCT_MODULE_NAME = HolmUITests;
+				PRODUCT_NAME = HolmUITests;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Holm;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -534,6 +641,15 @@
 			buildConfigurations = (
 				2396A8D55E1E8D84856E3A75 /* Debug */,
 				4ACFE2C437F4C1B27CD0B532 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EA062BC3FDB4936E6C261DFF /* Build configuration list for PBXNativeTarget "HolmUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F0BE305A7FD263CD2FD7F874 /* Debug */,
+				5D0679BF3BC2073E8CFCB975 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

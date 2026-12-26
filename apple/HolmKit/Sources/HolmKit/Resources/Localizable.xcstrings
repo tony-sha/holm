@@ -780,13 +780,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Manage Models & Providers…"
+            "value": "Manage AI Settings…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "管理模型与渠道设置…"
+            "value": "管理 AI 设置…"
           }
         }
       },
@@ -1014,13 +1014,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Models & Providers"
+            "value": "AI Settings"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "模型与渠道中心"
+            "value": "AI 设置"
           }
         }
       },
@@ -1590,13 +1590,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Models & Providers"
+            "value": "Open AI Settings"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打开 Model Hub 模型与渠道中心"
+            "value": "打开 AI 设置"
           }
         }
       },

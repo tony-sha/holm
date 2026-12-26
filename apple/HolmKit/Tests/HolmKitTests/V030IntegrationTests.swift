@@ -106,7 +106,7 @@ struct V030IntegrationTests {
         let service = HolmEngineService(client: live)
 
         let initial = try await service.getIslandTheme(islandId: islandId)
-        #expect(initial.style == .native)
+        #expect(initial.style == .warmClay)
 
         let desired = HolmThemeSpec(
             style: .cyberTelemetry,

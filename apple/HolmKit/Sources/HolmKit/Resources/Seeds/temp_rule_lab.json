@@ -1,0 +1,375 @@
+{
+  "ir_version": "1.0",
+  "meta": {
+    "island_id": "temp_rule_lab",
+    "name": "小型规则试行",
+    "description": "不喊永远，只试 14 天。例如「午后 3 点后不看工作消息」，用印章与摩擦日志决定保留、调整还是废止。",
+    "icon": "flame.fill",
+    "accent": "orange",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "swiss_brutal",
+    "accent": "orange",
+    "surface": "flat",
+    "typography": "mono",
+    "density": "compact",
+    "banner": "grid",
+    "progress_style": "bar_sharp",
+    "divider_style": "double_rule",
+    "chart_geometry": "stepped",
+    "elevation_model": "hard_offset"
+  },
+  "reminders": [
+    {
+      "id": "evening_rule_check",
+      "title": "晚间规则试行打卡",
+      "body": "花 10 秒记下今天是否守住这条小规则，以及有没有遇到摩擦。",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 20,
+        "minute": 0
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "rule_check": {
+        "label": "试行打卡",
+        "fields": {
+          "day_num": {
+            "field_type": "number",
+            "required": true,
+            "min": 1.0,
+            "max": 14.0,
+            "index_slot": "num_1"
+          },
+          "checked_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          },
+          "kept": {
+            "field_type": "bool",
+            "required": true,
+            "default": true
+          },
+          "friction_note": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "verdict": {
+            "field_type": "enum",
+            "required": true,
+            "default": "keep",
+            "enum_values": ["keep", "tweak", "drop"],
+            "enum_labels": {
+              "keep": "继续",
+              "tweak": "微调",
+              "drop": "结束"
+            }
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "verdict_view": {
+      "field_type": "text",
+      "default": "keep"
+    }
+  },
+  "queries": {
+    "rule_summary": {
+      "entity": "rule_check",
+      "aggregate": {
+        "total_days": "count()"
+      }
+    },
+    "kept_summary": {
+      "entity": "rule_check",
+      "filter": "kept == true",
+      "aggregate": {
+        "kept_days": "count()"
+      }
+    },
+    "all_checks": {
+      "entity": "rule_check",
+      "order_by": {
+        "expr": "day_num",
+        "direction": "desc"
+      },
+      "limit": 30
+    }
+  },
+  "views": {
+    "home": {
+      "id": "trl_home_page",
+      "type": "page",
+      "title": "小型规则试行",
+      "subtitle": "午后 3 点后不看工作消息 · 试行 14 天，到期再裁决",
+      "desktop_layout": "two_column",
+      "archetype": "artifact_card",
+      "toolbar": [
+        {
+          "id": "trl_tb_add",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "打卡今日",
+          "shortcut": "cmd+n",
+          "action": { "action": "open_create" }
+        }
+      ],
+      "children": [
+        {
+          "id": "trl_hero_metric",
+          "type": "metric_card",
+          "label": "14 天试行进度",
+          "value": "{{queries.kept_summary.kept_days}} / 14",
+          "subtitle": "已记录 {{queries.rule_summary.total_days}} 天 · 不顺手随时可调整",
+          "tone": "accent",
+          "variant": "hero",
+          "target": "14",
+          "node_style": {
+            "surface": "tinted",
+            "emphasis": "hero",
+            "shape": "sharp",
+            "span": "full"
+          }
+        },
+        {
+          "id": "trl_sec_stamps",
+          "type": "section",
+          "title": "14 天试行印章",
+          "subtitle": "盖满即进入裁决日——没有失败，只有实测反馈",
+          "node_style": {
+            "surface": "card",
+            "emphasis": "elevated",
+            "shape": "sharp"
+          },
+          "children": [
+            {
+              "id": "trl_stamp_grid",
+              "type": "stamp_grid",
+              "data": "queries.all_checks",
+              "date_field": "checked_at",
+              "title": "试行印章墙",
+              "target_count": 14,
+              "stamp_icon": "checkmark.circle.fill",
+              "tone": "accent",
+              "on_stamp": { "action": "open_create" }
+            }
+          ]
+        },
+        {
+          "id": "trl_sec_feedback",
+          "type": "section",
+          "title": "摩擦与顺手反馈",
+          "subtitle": "记下哪一刻最想破例，比强迫坚持更有用",
+          "children": [
+            {
+              "id": "trl_timeline",
+              "type": "timeline",
+              "data": "queries.all_checks",
+              "date_field": "checked_at",
+              "title": "第 {{item.day_num}} 天 · {{item.verdict}}",
+              "subtitle": "{{item.friction_note}}",
+              "badge": "{{item.verdict}}",
+              "tone": "warning",
+              "on_tap": {
+                "action": "open_edit",
+                "params": { "record_id": "{{item._id}}" }
+              },
+              "empty_state": {
+                "id": "trl_empty",
+                "type": "empty_state",
+                "icon": "flame",
+                "title": "还没有试行记录",
+                "subtitle": "盖下第 1 天印章，观察它究竟帮到了你还是添了乱",
+                "action_label": "打卡第 1 天",
+                "action": { "action": "open_create" }
+              }
+            }
+          ]
+        },
+        {
+          "id": "trl_sec_verdict",
+          "type": "section",
+          "title": "到期复盘结论",
+          "subtitle": "第 14 天由你自己拍板：保留、调整还是废止",
+          "node_style": {
+            "surface": "outlined",
+            "emphasis": "elevated",
+            "shape": "sharp"
+          },
+          "children": [
+            {
+              "id": "trl_verdict_segment",
+              "type": "segmented_control",
+              "state_key": "verdict_view",
+              "label": "倾向结论",
+              "options": [
+                { "value": "keep", "label": "保留" },
+                { "value": "tweak", "label": "调整" },
+                { "value": "drop", "label": "废止" }
+              ]
+            },
+            {
+              "id": "trl_verdict_caption",
+              "type": "text",
+              "content": "好的规则像合身的外套：14 天到期后，不合身就改短一寸或直接收起。",
+              "style": "subheadline",
+              "tone": "accent"
+            },
+            {
+              "id": "trl_btn_log",
+              "type": "button",
+              "label": "记下今天的试行反馈",
+              "icon": "plus",
+              "style": "primary",
+              "action": { "action": "open_create" }
+            }
+          ]
+        }
+      ]
+    },
+    "create_check": {
+      "id": "trl_create_page",
+      "type": "page",
+      "title": "新增试行打卡",
+      "children": [
+        {
+          "id": "trl_form_create",
+          "type": "form",
+          "entity": "rule_check",
+          "mode": "create",
+          "submit_action": "create_check",
+          "submit_label": "盖下印章",
+          "children": [
+            { "id": "trl_in_day", "type": "field_input", "field": "day_num", "label": "第几天 (1-14)", "placeholder": "如 1" },
+            { "id": "trl_in_time", "type": "field_input", "field": "checked_at", "label": "打卡时间" },
+            { "id": "trl_in_kept", "type": "field_input", "field": "kept", "label": "今日是否守住" },
+            { "id": "trl_in_verdict", "type": "field_input", "field": "verdict", "label": "试行倾向" },
+            { "id": "trl_in_note", "type": "field_input", "field": "friction_note", "label": "摩擦或感受", "placeholder": "比如 15:20 忍不住看了一次，改关桌面角标好多了", "input_style": "multiline" }
+          ]
+        }
+      ]
+    },
+    "edit_check": {
+      "id": "trl_edit_page",
+      "type": "page",
+      "title": "编辑试行反馈",
+      "children": [
+        {
+          "id": "trl_form_edit",
+          "type": "form",
+          "entity": "rule_check",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_check",
+          "submit_label": "保存修改",
+          "children": [
+            { "id": "trl_ed_day", "type": "field_input", "field": "day_num", "label": "第几天 (1-14)" },
+            { "id": "trl_ed_time", "type": "field_input", "field": "checked_at", "label": "打卡时间" },
+            { "id": "trl_ed_kept", "type": "field_input", "field": "kept", "label": "今日是否守住" },
+            { "id": "trl_ed_verdict", "type": "field_input", "field": "verdict", "label": "试行倾向" },
+            { "id": "trl_ed_note", "type": "field_input", "field": "friction_note", "label": "摩擦或感受", "input_style": "multiline" }
+          ]
+        },
+        {
+          "id": "trl_btn_del",
+          "type": "button",
+          "label": "删除这条打卡",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_check",
+            "params": { "record_id": "{{params.record_id}}" }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "open_create": {
+      "steps": [
+        { "op": "navigate", "view_id": "create_check", "presentation": "sheet" }
+      ]
+    },
+    "open_edit": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_check",
+          "presentation": "sheet",
+          "params": { "record_id": "args.record_id" }
+        }
+      ]
+    },
+    "create_check": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "form.day_num >= 1 && form.day_num <= 14",
+          "field_id": "trl_in_day",
+          "message": "请填写 1 到 14 之间的天数"
+        },
+        {
+          "op": "insert_record",
+          "entity": "rule_check",
+          "data": {
+            "day_num": "form.day_num",
+            "checked_at": "coalesce(form.checked_at, now())",
+            "kept": "coalesce(form.kept, true)",
+            "verdict": "coalesce(form.verdict, 'keep')",
+            "friction_note": "coalesce(form.friction_note, '')"
+          }
+        },
+        { "op": "haptic", "style": "success" },
+        { "op": "toast", "message": "已盖下今日印章", "tone": "positive" },
+        { "op": "dismiss" }
+      ]
+    },
+    "update_check": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "form.day_num >= 1 && form.day_num <= 14",
+          "field_id": "trl_ed_day",
+          "message": "请填写 1 到 14 之间的天数"
+        },
+        {
+          "op": "update_record",
+          "entity": "rule_check",
+          "record_id": "params.record_id",
+          "data": {
+            "day_num": "form.day_num",
+            "checked_at": "form.checked_at",
+            "kept": "coalesce(form.kept, true)",
+            "verdict": "coalesce(form.verdict, 'keep')",
+            "friction_note": "coalesce(form.friction_note, '')"
+          }
+        },
+        { "op": "toast", "message": "反馈已更新", "tone": "positive" },
+        { "op": "dismiss" }
+      ]
+    },
+    "delete_check": {
+      "confirm": {
+        "title": "删除这条试行记录？",
+        "message": "删除后印章进度与时间轴将同步刷新。",
+        "confirm_label": "删除",
+        "cancel_label": "保留",
+        "destructive": true
+      },
+      "steps": [
+        { "op": "delete_record", "entity": "rule_check", "record_id": "args.record_id" },
+        { "op": "toast", "message": "已删除记录", "tone": "neutral" },
+        { "op": "dismiss" }
+      ]
+    }
+  }
+}

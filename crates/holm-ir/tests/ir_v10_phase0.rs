@@ -284,3 +284,39 @@ fn ir_v10_sealed_primitives_roundtrip_and_layout_frame_insert() {
         SectionVariant::Notebook,
     );
 }
+
+#[test]
+fn ir_v10_theme_supports_custom_design_without_changing_enums() {
+    let theme = ThemeSpec {
+        style: ThemeStyle::WashiJournal,
+        typography: holm_ir::ThemeTypography::Serif,
+        custom_design: Some(holm_ir::CustomThemeDesign {
+            custom_theme_name: Some("京都抹茶手账风".to_string()),
+            appearance: Some(holm_ir::ThemeAppearance::Light),
+            canvas_bg: Some("#F6F1E3".to_string()),
+            card_bg: Some("#FFFBF0".to_string()),
+            ink_primary: Some("#2B2A1F".to_string()),
+            ink_secondary: Some("#5A5740".to_string()),
+            accent: Some("#B23A2B".to_string()),
+            accent_fg: Some("#FFFFFF".to_string()),
+            accent_secondary: Some("#4F6F3A".to_string()),
+            border_color: Some("#D8CDB0".to_string()),
+            card_radius: Some(16),
+            border_width: Some(1),
+            shadow_style: Some("soft".to_string()),
+            surface_pattern: Some("linen_weave".to_string()),
+        }),
+        ..ThemeSpec::default()
+    };
+    let json = serde_json::to_value(&theme).unwrap();
+    let back: ThemeSpec = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(back, theme);
+    assert_eq!(
+        json["custom_design"]["custom_theme_name"],
+        json!("京都抹茶手账风")
+    );
+    assert_eq!(json["style"], json!("washi_journal"));
+    // Existing IR v1.0 serialized shape remains unchanged when no custom design is present.
+    let plain = serde_json::to_value(ThemeSpec::default()).unwrap();
+    assert_eq!(plain, json!({}));
+}

@@ -86,6 +86,7 @@ public struct HolmCrossFilterBannerView: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(isEnglish ? "Clear filter \(val)" : "清除筛选 \(val)")
+                            .accessibilityHint(isEnglish ? "Removes this filter from the view" : "点击移除此筛选条件")
                         }
                     }
 
@@ -96,9 +97,13 @@ public struct HolmCrossFilterBannerView: View {
                         .font(.system(.caption, design: theme.bodyFontDesign))
                         .foregroundStyle(theme.textSecondaryColor)
                         .buttonStyle(.plain)
+                        .accessibilityLabel(isEnglish ? "Reset all filters" : "重置全部筛选")
+                        .accessibilityHint(isEnglish ? "Clears all active chart filters" : "清除当前全部图表筛选条件")
                     }
                 }
                 .padding(.vertical, 2)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(isEnglish ? "Active filters" : "当前筛选条件")
             }
         }
     }
@@ -116,6 +121,8 @@ public struct HolmVisualPlotAnnotation: Sendable, Equatable {
 public struct HolmVisualPlotView: View {
     public let props: VisualPlotProps
     public let crossFilter: CrossFilterSpec?
+    public let irNodeId: String?
+    public let renderContext: RenderContext?
     public let onSelectPoint: (@MainActor (_ index: Int, _ point: ChartPoint) -> Void)?
 
     @Environment(\.holmThemeSpec) private var themeSpec
@@ -123,14 +130,21 @@ public struct HolmVisualPlotView: View {
     @Environment(\.holmCrossFilterStore) private var crossFilterStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedIndex: Int?
+    @State private var scrubbedIndex: Int?
+
+    public static let minimumAxisTouchTargetSize: CGFloat = 44.0
 
     public init(
         props: VisualPlotProps,
         crossFilter: CrossFilterSpec? = nil,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil,
         onSelectPoint: (@MainActor (_ index: Int, _ point: ChartPoint) -> Void)? = nil
     ) {
         self.props = props
         self.crossFilter = crossFilter
+        self.irNodeId = irNodeId
+        self.renderContext = renderContext
         self.onSelectPoint = onSelectPoint
     }
 
@@ -179,6 +193,52 @@ public struct HolmVisualPlotView: View {
         return out
     }
 
+    /// Deterministic VoiceOver summary covering data point count, band range, and reference lines.
+    public static func accessibilitySummary(props: VisualPlotProps, isEnglish: Bool) -> String {
+        guard !props.points.isEmpty else {
+            return isEnglish ? "No chart data available" : "暂无图表数据"
+        }
+        var parts: [String] = []
+        let count = props.points.count
+        parts.append(isEnglish ? "\(count) data point\(count == 1 ? "" : "s")" : "共 \(count) 个数据点")
+
+        let validBands = props.bandRanges.filter { $0.low.isFinite && $0.high.isFinite && $0.low <= $0.high }
+        if let minLow = validBands.map(\.low).min(), let maxHigh = validBands.map(\.high).max() {
+            let lowText = formatNumber(minLow)
+            let highText = formatNumber(maxHigh)
+            parts.append(isEnglish ? "safe band \(lowText) to \(highText)" : "警戒带范围 \(lowText) 至 \(highText)")
+        }
+
+        let validRefs = props.referenceLines.filter { $0.value.isFinite }
+        if !validRefs.isEmpty {
+            let refDescriptions = validRefs.map { ref in
+                let valText = formatNumber(ref.value)
+                if let label = ref.label, !label.isEmpty {
+                    return isEnglish ? "\(label) \(valText)" : "\(label) \(valText)"
+                }
+                return valText
+            }
+            let joined = refDescriptions.joined(separator: isEnglish ? ", " : "、")
+            parts.append(isEnglish ? "target line \(joined)" : "参考线 \(joined)")
+        }
+
+        return parts.joined(separator: isEnglish ? ", " : "，")
+    }
+
+    public static func accessibilityPointLabel(point: ChartPoint, isEnglish: Bool) -> String {
+        let name = (point.label?.isEmpty == false ? point.label : nil) ?? point.x
+        let value = formatNumber(point.y)
+        return isEnglish ? "\(name), value \(value)" : "\(name)，数值 \(value)"
+    }
+
+    private static func formatNumber(_ value: Double) -> String {
+        guard value.isFinite else { return "—" }
+        if value == value.rounded() {
+            return String(Int(value.rounded()))
+        }
+        return String(format: "%.1f", value)
+    }
+
     public var body: some View {
         let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
         let usesCustomTheme = themeSpec != .default
@@ -188,6 +248,9 @@ public struct HolmVisualPlotView: View {
         let annotations = Self.resolveAnnotations(points: props.points, specs: props.annotations)
         let activeFilterValue = activeChannel.flatMap { crossFilterStore?.value(for: $0) }
         let isEnglish = HolmKitL10n.isEnglish()
+        let plotTitle = (props.title?.isEmpty == false ? props.title! : nil)
+            ?? (isEnglish ? "Chart" : "数据图表")
+        let summaryText = Self.accessibilitySummary(props: props, isEnglish: isEnglish)
 
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
             HStack {
@@ -195,21 +258,39 @@ public struct HolmVisualPlotView: View {
                     Text(title)
                         .font(.system(.subheadline, design: theme.headingFontDesign, weight: .semibold))
                         .foregroundStyle(usesCustomTheme ? theme.textPrimaryColor : .primary)
+                        .accessibilityAddTraits(.isHeader)
+                        .holmAiHeaderLeadingCluster()
                 }
                 Spacer()
                 if let yLabel = props.yLabel, !yLabel.isEmpty {
                     Text(yLabel)
                         .font(.system(.caption2, design: theme.bodyFontDesign))
                         .foregroundStyle(usesCustomTheme ? theme.textTertiaryColor : .secondary)
+                        .holmAiHeaderTrailingCluster()
                 }
             }
+            .contentShape(Rectangle())
+            .holmAiModifiableHeaderOnly(irNodeId: irNodeId, context: renderContext)
+            .accessibilityElement(children: .combine)
 
             if props.points.isEmpty {
                 Text(isEnglish ? "No plot data" : "暂无图表数据")
                     .font(.system(.footnote, design: theme.bodyFontDesign))
                     .foregroundStyle(usesCustomTheme ? theme.textSecondaryColor : .secondary)
                     .frame(maxWidth: .infinity, minHeight: 120)
+                    .accessibilityLabel(plotTitle)
+                    .accessibilityValue(summaryText)
             } else {
+                let activeScrubIdx = scrubbedIndex ?? selectedIndex
+                if let activeScrubIdx, props.points.indices.contains(activeScrubIdx) {
+                    scrubberReadoutBar(
+                        point: props.points[activeScrubIdx],
+                        theme: theme,
+                        primaryColor: primaryColor,
+                        isEnglish: isEnglish
+                    )
+                }
+
                 GeometryReader { geo in
                     let plotSize = geo.size
                     Canvas { ctx, size in
@@ -219,38 +300,190 @@ public struct HolmVisualPlotView: View {
                             theme: theme,
                             primaryColor: primaryColor,
                             annotations: annotations,
-                            activeFilterValue: activeFilterValue
+                            activeFilterValue: activeFilterValue,
+                            cursorIndex: activeScrubIdx
                         )
                     }
                     .contentShape(Rectangle())
                     .gesture(
-                        SpatialTapGesture().onEnded { tap in
-                            handleTap(at: tap.location, size: plotSize)
-                        }
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { drag in
+                                handleScrub(at: drag.location, size: plotSize)
+                            }
+                            .onEnded { drag in
+                                let moved = hypot(drag.translation.width, drag.translation.height)
+                                if moved < 6 {
+                                    handleTap(at: drag.location, size: plotSize)
+                                } else if let idx = scrubbedIndex {
+                                    selectedIndex = idx
+                                }
+                                scrubbedIndex = nil
+                            }
                     )
                 }
-                .frame(height: props.resolvedMark == .arc ? 200 : 186)
+                .frame(height: props.resolvedMark == .arc ? 200 : 190)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(plotTitle)
+                .accessibilityValue(
+                    activeScrubIdx.flatMap { idx -> String? in
+                        guard props.points.indices.contains(idx) else { return nil }
+                        return Self.accessibilityPointLabel(point: props.points[idx], isEnglish: isEnglish) + ", " + summaryText
+                    } ?? summaryText
+                )
+                .accessibilityHint(
+                    activeChannel != nil
+                        ? (isEnglish ? "Drag along chart or swipe up and down to inspect points and filter records" : "拖动游标或上下轻扫查看各时刻数值，并可筛选关联记录")
+                        : (isEnglish ? "Drag along chart or swipe up and down to inspect recorded values" : "拖动游标或上下轻扫查看各时刻数值与参考线对比")
+                )
+                .accessibilityAdjustableAction { direction in
+                    guard !props.points.isEmpty else { return }
+                    let current = selectedIndex ?? -1
+                    switch direction {
+                    case .increment:
+                        let next = min(props.points.count - 1, current + 1)
+                        emitSelection(index: next, toggleOffIfSame: false)
+                    case .decrement:
+                        let prev = max(0, current - 1)
+                        emitSelection(index: prev, toggleOffIfSame: false)
+                    @unknown default:
+                        break
+                    }
+                }
 
                 if props.resolvedMark != .arc {
-                    HStack(spacing: 4) {
-                        ForEach(Array(props.points.prefix(7).enumerated()), id: \.offset) { idx, pt in
-                            let isFiltered = activeFilterValue == pt.x || activeFilterValue == pt.label
-                            Text(shortLabel(pt.x))
-                                .font(.system(size: 10, weight: isFiltered ? .bold : .regular, design: theme.bodyFontDesign))
-                                .foregroundStyle(isFiltered ? primaryColor : theme.textTertiaryColor)
-                                .lineLimit(1)
-                                .frame(maxWidth: .infinity)
-                                .onTapGesture {
+                    let count = props.points.count
+                    let maxLabels = 9
+                    let strideStep = count > maxLabels ? Int((Double(count) / Double(maxLabels)).rounded(.up)) : 1
+                    let sampledIndices = (0..<count).filter { idx in
+                        idx == 0 || idx == count - 1 || idx % strideStep == 0
+                    }
+                    GeometryReader { axisGeo in
+                        let padLeading: CGFloat = 14
+                        let padTrailing: CGFloat = 14
+                        let plotW = max(1, axisGeo.size.width - padLeading - padTrailing)
+                        ZStack(alignment: .topLeading) {
+                            ForEach(sampledIndices, id: \.self) { idx in
+                                let pt = props.points[idx]
+                                let rawX: CGFloat = count == 1
+                                    ? padLeading + plotW / 2
+                                    : padLeading + plotW * CGFloat(idx) / CGFloat(count - 1)
+                                let clampedX = min(max(rawX, 24), max(24, axisGeo.size.width - 24))
+                                let isFiltered = activeFilterValue == pt.x || activeFilterValue == pt.label || selectedIndex == idx || scrubbedIndex == idx
+                                Button {
                                     emitSelection(index: idx)
+                                } label: {
+                                    Text(shortLabel(pt.x))
+                                        .font(.system(size: 11, weight: isFiltered ? .bold : .regular, design: theme.bodyFontDesign))
+                                        .foregroundStyle(isFiltered ? primaryColor : theme.textSecondaryColor)
+                                        .lineLimit(1)
+                                        .padding(.horizontal, 4)
+                                        .frame(minWidth: Self.minimumAxisTouchTargetSize, minHeight: Self.minimumAxisTouchTargetSize)
+                                        .background(
+                                            isFiltered ? primaryColor.opacity(0.12) : Color.clear,
+                                            in: RoundedRectangle(cornerRadius: theme.radiusSM)
+                                        )
+                                        .contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
+                                .position(x: clampedX, y: Self.minimumAxisTouchTargetSize / 2)
+                                .accessibilityLabel(Self.accessibilityPointLabel(point: pt, isEnglish: isEnglish))
+                                .accessibilityValue(
+                                    isFiltered
+                                        ? (isEnglish ? "Selected" : "已选中")
+                                        : (isEnglish ? "Not selected" : "未选中")
+                                )
+                                .accessibilityHint(
+                                    activeChannel != nil
+                                        ? (isEnglish ? "Double tap to toggle filter for this data point" : "轻点以按此数据点筛选或取消筛选")
+                                        : (isEnglish ? "Double tap to inspect this data point" : "轻点以选中查看此数据点")
+                                )
+                                .accessibilityAddTraits(isFiltered ? [.isSelected] : [])
+                            }
                         }
                     }
+                    .frame(height: Self.minimumAxisTouchTargetSize)
+                    .accessibilityElement(children: .contain)
                 }
             }
         }
         .padding(usesCustomTheme ? theme.cardPadding : DesignTokens.Spacing.md)
         .modifier(VisualPlotCardModifier(theme: theme, usesCustomTheme: usesCustomTheme))
+        .accessibilityElement(children: .contain)
         .holmMotionAnimation(.easeOut(duration: 0.18), value: selectedIndex)
+    }
+
+    private func scrubberReadoutBar(
+        point: ChartPoint,
+        theme: HolmResolvedTheme,
+        primaryColor: Color,
+        isEnglish: Bool
+    ) -> some View {
+        let name = (point.label?.isEmpty == false ? point.label! : point.x)
+        let valText = Self.formatNumber(point.y)
+        let unitText = (props.yLabel?.isEmpty == false ? " \(props.yLabel!)" : "")
+        let refStatus: (text: String, color: Color)? = {
+            guard let ref = props.referenceLines.first(where: { $0.value.isFinite }) else { return nil }
+            let refLabel = ref.label ?? Self.formatNumber(ref.value)
+            let isBelow = point.y <= ref.value
+            let toneColor = DesignTokens.toneColor(isBelow ? .positive : .warning, theme: theme)
+            let statusText: String
+            if isEnglish {
+                statusText = isBelow ? "≤ \(refLabel)" : "> \(refLabel)"
+            } else {
+                statusText = isBelow ? "低于 \(refLabel)" : "高于 \(refLabel)"
+            }
+            return (statusText, toneColor)
+        }()
+
+        return HStack(spacing: 8) {
+            Text(name)
+                .font(.system(.caption, design: .monospaced, weight: .semibold))
+                .foregroundStyle(theme.textPrimaryColor)
+            Text("\(valText)\(unitText)")
+                .font(.system(.caption, design: .monospaced, weight: .bold).monospacedDigit())
+                .foregroundStyle(primaryColor)
+            if let refStatus {
+                Text(refStatus.text)
+                    .font(.system(.caption2, design: theme.bodyFontDesign, weight: .medium))
+                    .foregroundStyle(refStatus.color)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(refStatus.color.opacity(0.12), in: Capsule())
+            }
+            Spacer(minLength: 4)
+            Button {
+                selectedIndex = nil
+                scrubbedIndex = nil
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(theme.textTertiaryColor)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isEnglish ? "Clear cursor" : "关闭游标读数")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(theme.subtleColor, in: RoundedRectangle(cornerRadius: theme.radiusSM))
+        .overlay(RoundedRectangle(cornerRadius: theme.radiusSM).strokeBorder(theme.borderColor, lineWidth: 0.8))
+    }
+
+    private func nearestPointIndex(at location: CGPoint, size: CGSize) -> Int? {
+        guard !props.points.isEmpty else { return nil }
+        let padLeft: CGFloat = 14
+        let padRight: CGFloat = 14
+        let innerW = max(1, size.width - padLeft - padRight)
+        let normX = min(max((location.x - padLeft) / innerW, 0), 1)
+        let idx = min(props.points.count - 1, max(0, Int((normX * CGFloat(props.points.count - 1)).rounded())))
+        return idx
+    }
+
+    private func handleScrub(at location: CGPoint, size: CGSize) {
+        guard props.resolvedMark != .arc, let idx = nearestPointIndex(at: location, size: size) else { return }
+        if scrubbedIndex != idx {
+            scrubbedIndex = idx
+            HolmSensoryEngine.shared.play(.tick)
+        }
     }
 
     private func handleTap(at location: CGPoint, size: CGSize) {
@@ -274,20 +507,18 @@ public struct HolmVisualPlotView: View {
             }
             return
         }
-        let padLeft: CGFloat = 14
-        let padRight: CGFloat = 14
-        let innerW = max(1, size.width - padLeft - padRight)
-        let normX = min(max((location.x - padLeft) / innerW, 0), 1)
-        let idx = min(props.points.count - 1, max(0, Int((normX * CGFloat(props.points.count - 1)).rounded())))
-        emitSelection(index: idx)
+        if let idx = nearestPointIndex(at: location, size: size) {
+            emitSelection(index: idx)
+        }
     }
 
-    private func emitSelection(index: Int) {
+    private func emitSelection(index: Int, toggleOffIfSame: Bool = true) {
         guard props.points.indices.contains(index) else { return }
         let pt = props.points[index]
         HolmReducedMotion.perform(.snappy(duration: 0.18), reduceMotion: reduceMotion) {
-            selectedIndex = (selectedIndex == index) ? nil : index
+            selectedIndex = (toggleOffIfSame && selectedIndex == index) ? nil : index
         }
+        HolmSensoryEngine.shared.play(.tick)
         if let channel = activeChannel {
             let value = (pt.label?.isEmpty == false ? pt.label : nil) ?? pt.x
             crossFilterStore?.toggle(channel: channel, value: value)
@@ -308,7 +539,8 @@ public struct HolmVisualPlotView: View {
         theme: HolmResolvedTheme,
         primaryColor: Color,
         annotations: [HolmVisualPlotAnnotation],
-        activeFilterValue: String?
+        activeFilterValue: String?,
+        cursorIndex: Int?
     ) {
         let mark = props.resolvedMark
         if mark == .arc {
@@ -451,6 +683,33 @@ public struct HolmVisualPlotView: View {
             }
         }
 
+        // Interactive scrubber crosshair hairline & snapped point highlight.
+        if let cursorIndex, props.points.indices.contains(cursorIndex) {
+            let pt = props.points[cursorIndex]
+            if pt.y.isFinite {
+                let cx = xPos(cursorIndex)
+                let cy = yPos(pt.y)
+                var vLine = Path()
+                vLine.move(to: CGPoint(x: cx, y: pad.top))
+                vLine.addLine(to: CGPoint(x: cx, y: pad.top + h))
+                ctx.stroke(
+                    vLine,
+                    with: .color(primaryColor.opacity(0.65)),
+                    style: StrokeStyle(lineWidth: 1.2, dash: [3, 3])
+                )
+                var hLine = Path()
+                hLine.move(to: CGPoint(x: pad.leading, y: cy))
+                hLine.addLine(to: CGPoint(x: pad.leading + w, y: cy))
+                ctx.stroke(
+                    hLine,
+                    with: .color(primaryColor.opacity(0.32)),
+                    style: StrokeStyle(lineWidth: 0.9, dash: [3, 3])
+                )
+                ctx.fill(Path(ellipseIn: CGRect(x: cx - 6, y: cy - 6, width: 12, height: 12)), with: .color(theme.cardColor))
+                ctx.stroke(Path(ellipseIn: CGRect(x: cx - 6, y: cy - 6, width: 12, height: 12)), with: .color(primaryColor), lineWidth: 2.2)
+            }
+        }
+
         // Annotations (Peak / Trough / Anomaly / PointIndex)
         for ann in annotations where props.points.indices.contains(ann.index) {
             let pt = props.points[ann.index]
@@ -461,7 +720,22 @@ public struct HolmVisualPlotView: View {
             ctx.fill(Path(ellipseIn: CGRect(x: cx - 4.5, y: cy - 4.5, width: 9, height: 9)), with: .color(color))
             ctx.stroke(Path(ellipseIn: CGRect(x: cx - 6, y: cy - 6, width: 12, height: 12)), with: .color(theme.cardColor), lineWidth: 1.5)
             let labelText = Text(ann.label).font(.system(size: 9, weight: .bold)).foregroundStyle(color)
-            ctx.draw(labelText, at: CGPoint(x: cx, y: max(7, cy - 13)), anchor: .center)
+            let estHalfW: CGFloat = max(16, CGFloat(ann.label.count) * 5.2)
+            let minX = pad.leading + 6
+            let maxX = pad.leading + w - 6
+            let anchor: UnitPoint
+            let labelX: CGFloat
+            if ann.index == 0 || cx - estHalfW < minX {
+                anchor = .leading
+                labelX = min(max(cx, minX), maxX)
+            } else if ann.index == props.points.count - 1 || cx + estHalfW > maxX {
+                anchor = .trailing
+                labelX = min(max(cx, minX), maxX)
+            } else {
+                anchor = .center
+                labelX = min(max(cx, minX + estHalfW), maxX - estHalfW)
+            }
+            ctx.draw(labelText, at: CGPoint(x: labelX, y: max(7, cy - 13)), anchor: anchor)
         }
     }
 

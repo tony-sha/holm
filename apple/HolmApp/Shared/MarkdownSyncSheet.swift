@@ -291,6 +291,8 @@ public struct MarkdownSyncSheet: View {
             selectedFolderPath = url.path
             errorMessage = nil
         case .failure(let error):
+            // User cancels the panel via the system dialog: stay silent.
+            guard !ImportPickerPolicy.isUserCancellation(error) else { return }
             errorMessage = error.localizedDescription
         }
     }

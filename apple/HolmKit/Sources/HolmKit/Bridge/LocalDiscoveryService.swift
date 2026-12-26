@@ -30,18 +30,18 @@ public extension LocalDiscoveryProviding {
     func readEnvSecret(for envVarName: String) -> String? { nil }
 }
 
-/// Discovers whitelisted environment API keys and local inference servers (Magpie / Ollama / LM Studio / MLX)
-/// within a bounded two-phase loopback budget (`<500ms` fast hit + `800ms` slow fallback) using a proxy-isolated
+/// Discovers whitelisted environment API keys and local inference servers (Local Gateway / Ollama / LM Studio / MLX)
+/// within a bounded two-phase loopback budget (`<500ms` fast hit + `2500ms` slow fallback) using a proxy-isolated
 /// ephemeral `URLSession`. Never sends probes to non-loopback hosts.
 public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
-    public static let defaultMagpieBaseURL = "http://127.0.0.1:3425/v1"
+    public static let defaultLocalGatewayBaseURL = "http://127.0.0.1:3425/v1"
     public static let defaultMLXModelsURL = URL(string: "http://127.0.0.1:8080/v1/models")!
-    public static let defaultLoopbackTimeout: TimeInterval = 0.8
+    public static let defaultLoopbackTimeout: TimeInterval = 2.5
     public static let defaultFastBudget: Duration = .milliseconds(450)
-    public static let defaultTotalBudget: Duration = .milliseconds(800)
+    public static let defaultTotalBudget: Duration = .milliseconds(2500)
 
     public static let localServiceOrder: [String: Int] = [
-        "magpie": 0,
+        "local_gateway": 0,
         "ollama": 1,
         "lm_studio": 2,
         "mlx": 3,
@@ -60,7 +60,7 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
     public let core: any ModelHubCoreClient
     public let session: URLSession
     public let homeDirectoryURL: URL
-    public let magpieBaseURLOverride: URL?
+    public let localGatewayBaseURLOverride: URL?
     public let ollamaTagsURL: URL
     public let lmStudioModelsURL: URL
     public let mlxModelsURL: URL
@@ -95,7 +95,7 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
         core: any ModelHubCoreClient = LiveModelHubCoreClient(),
         session: URLSession? = nil,
         homeDirectoryURL: URL = LocalDiscoveryService.defaultHomeDirectoryURL(),
-        magpieBaseURL: URL? = nil,
+        localGatewayBaseURL: URL? = nil,
         ollamaTagsURL: URL = URL(string: "http://127.0.0.1:11434/api/tags")!,
         lmStudioModelsURL: URL = URL(string: "http://127.0.0.1:1234/v1/models")!,
         mlxModelsURL: URL = LocalDiscoveryService.defaultMLXModelsURL,
@@ -106,7 +106,7 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
         self.core = core
         self.session = session ?? URLSession(configuration: Self.makeProbeSessionConfiguration())
         self.homeDirectoryURL = homeDirectoryURL
-        self.magpieBaseURLOverride = magpieBaseURL
+        self.localGatewayBaseURLOverride = localGatewayBaseURL
         self.ollamaTagsURL = ollamaTagsURL
         self.lmStudioModelsURL = lmStudioModelsURL
         self.mlxModelsURL = mlxModelsURL
@@ -125,38 +125,27 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
         return host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
     }
 
-    /// Resolves Magpie gateway base URL with priority:
-    /// 1. `MAGPIE_BASE_URL` env var
-    /// 2. `~/.config/magpie/gateway.json` (`{"addr": "127.0.0.1:3425"}`)
+    /// Resolves local gateway base URL with priority:
+    /// 1. Explicit `localGatewayBaseURL` override
+    /// 2. `HOLM_LOCAL_GATEWAY_BASE_URL` env var
     /// 3. Default `http://127.0.0.1:3425/v1`
-    public func resolveMagpieBaseURL() -> String {
-        if let overrideURL = magpieBaseURLOverride,
-           let normalized = Self.normalizeMagpieBaseURL(overrideURL.absoluteString, core: core) {
+    public func resolveLocalGatewayBaseURL() -> String {
+        if let overrideURL = localGatewayBaseURLOverride,
+           let normalized = Self.normalizeLocalGatewayBaseURL(overrideURL.absoluteString, core: core) {
             return normalized
         }
 
-        if let envBase = environmentProvider.environment["MAGPIE_BASE_URL"]?
+        if let envBase = environmentProvider.environment["HOLM_LOCAL_GATEWAY_BASE_URL"]?
             .trimmingCharacters(in: .whitespacesAndNewlines),
            !envBase.isEmpty,
-           let normalized = Self.normalizeMagpieBaseURL(envBase, core: core) {
+           let normalized = Self.normalizeLocalGatewayBaseURL(envBase, core: core) {
             return normalized
         }
 
-        let gatewayFile = homeDirectoryURL
-            .appendingPathComponent(".config", isDirectory: true)
-            .appendingPathComponent("magpie", isDirectory: true)
-            .appendingPathComponent("gateway.json", isDirectory: false)
-        if let data = try? Data(contentsOf: gatewayFile),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let rawAddr = json["addr"] as? String,
-           let normalized = Self.normalizeMagpieBaseURL(rawAddr, core: core) {
-            return normalized
-        }
-
-        return Self.defaultMagpieBaseURL
+        return Self.defaultLocalGatewayBaseURL
     }
 
-    public static func normalizeMagpieBaseURL(
+    public static func normalizeLocalGatewayBaseURL(
         _ raw: String,
         core: any ModelHubCoreClient
     ) -> String? {
@@ -269,13 +258,13 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
         return results
     }
 
-    private func resolveMagpieBearerToken() -> String {
-        if let token = environmentProvider.environment["MAGPIE_API_KEY"]?
+    private func resolveLocalGatewayBearerToken() -> String {
+        if let token = environmentProvider.environment["HOLM_LOCAL_GATEWAY_API_KEY"]?
             .trimmingCharacters(in: .whitespacesAndNewlines),
            !token.isEmpty {
             return token
         }
-        return "magpie"
+        return "local"
     }
 
     private func probeLocalServicesWithBudget(
@@ -289,8 +278,8 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
             case budgetExpired
         }
 
-        let magpieBase = resolveMagpieBaseURL()
-        let magpieToken = resolveMagpieBearerToken()
+        let localGatewayBase = resolveLocalGatewayBaseURL()
+        let localGatewayToken = resolveLocalGatewayBearerToken()
         let ollamaURL = ollamaTagsURL
         let lmURL = lmStudioModelsURL
         let mlxURL = mlxModelsURL
@@ -302,9 +291,9 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
 
         let collected = await withTaskGroup(of: ProbeOutcome.self, returning: [LocalServiceDiscovery].self) { group in
             group.addTask {
-                let result = await Self.probeMagpie(
-                    baseURL: magpieBase,
-                    bearerToken: magpieToken,
+                let result = await Self.probeLocalGateway(
+                    baseURL: localGatewayBase,
+                    bearerToken: localGatewayToken,
                     session: sessionRef,
                     core: coreRef
                 )
@@ -396,7 +385,7 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
         services.sorted { (localServiceOrder[$0.providerId] ?? 99) < (localServiceOrder[$1.providerId] ?? 99) }
     }
 
-    private static func probeMagpie(
+    private static func probeLocalGateway(
         baseURL: String,
         bearerToken: String,
         session: URLSession,
@@ -427,8 +416,8 @@ public struct LocalDiscoveryService: LocalDiscoveryProviding, Sendable {
             }
             let latencyMs = durationMilliseconds(start.duration(to: clock.now))
             return LocalServiceDiscovery(
-                providerId: "magpie",
-                displayName: "Magpie 本机网关",
+                providerId: "local_gateway",
+                displayName: HolmKitL10n.isEnglish() ? "Local Gateway" : "本机网关",
                 protocolFamily: .openAICompatible,
                 baseURL: baseURL,
                 models: models,

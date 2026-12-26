@@ -220,6 +220,8 @@ public struct HolmTactileDialView: View {
     public let accentColor: Color
     public let isPreviewMode: Bool
     public let externalValue: Double?
+    public let irNodeId: String?
+    public let renderContext: RenderContext?
     public let onChange: ((Double) -> Void)?
 
     @Environment(\.holmThemeSpec) private var themeSpec
@@ -240,12 +242,16 @@ public struct HolmTactileDialView: View {
         accentColor: Color = .accentColor,
         isPreviewMode: Bool = false,
         externalValue: Double? = nil,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil,
         onChange: ((Double) -> Void)? = nil
     ) {
         self.props = props
         self.accentColor = accentColor
         self.isPreviewMode = isPreviewMode
         self.externalValue = externalValue
+        self.irNodeId = irNodeId
+        self.renderContext = renderContext
         self.onChange = onChange
         let initial = TactileDialMath.quantize(
             externalValue ?? props.value,
@@ -295,6 +301,8 @@ public struct HolmTactileDialView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             headerRow
+                .contentShape(Rectangle())
+                .holmAiModifiableHeaderOnly(irNodeId: irNodeId, context: renderContext)
             tickTrack
             boundsRow
         }
@@ -349,46 +357,51 @@ public struct HolmTactileDialView: View {
                 .font(.system(.subheadline, design: theme.headingFontDesign, weight: .semibold))
                 .foregroundStyle(theme.textPrimaryColor)
                 .lineLimit(1)
+                .holmAiHeaderLeadingCluster()
 
             Spacer(minLength: 8)
 
-            if isEditingInline {
-                inlineEditor
-            } else {
-                Button {
-                    guard !isPreviewMode else { return }
-                    inlineText = displayValueString
-                    isEditingInline = true
-                    isInlineFieldFocused = true
-                } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text(displayValueString)
-                            .font(.system(size: 20, weight: .bold, design: .monospaced))
-                            .monospacedDigit()
-                            .foregroundStyle(effectiveTint)
-                            .contentTransition(reduceMotion ? .identity : .numericText())
-                        if let unit = props.unit {
-                            Text(unit)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(theme.textSecondaryColor)
+            HStack(alignment: .center, spacing: 8) {
+                if isEditingInline {
+                    inlineEditor
+                } else {
+                    Button {
+                        guard !isPreviewMode else { return }
+                        inlineText = displayValueString
+                        isEditingInline = true
+                        isInlineFieldFocused = true
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 3) {
+                            Text(displayValueString)
+                                .font(.system(size: 20, weight: .bold, design: .monospaced))
+                                .monospacedDigit()
+                                .foregroundStyle(effectiveTint)
+                                .contentTransition(reduceMotion ? .identity : .numericText())
+                            if let unit = props.unit {
+                                Text(unit)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(theme.textSecondaryColor)
+                            }
                         }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(
+                            RoundedRectangle(cornerRadius: isSquareStyle ? 2 : 7, style: .continuous)
+                                .fill(effectiveTint.opacity(0.10))
+                        )
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(
-                        RoundedRectangle(cornerRadius: isSquareStyle ? 2 : 7, style: .continuous)
-                            .fill(effectiveTint.opacity(0.10))
-                    )
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("holm.tactileDial.value")
+                    .disabled(isPreviewMode)
+                    .help(HolmKitL10n.isEnglish() ? "Click to enter value" : "点击直接输入数值")
                 }
-                .buttonStyle(.plain)
-                .disabled(isPreviewMode)
-                .help(HolmKitL10n.isEnglish() ? "Click to enter value" : "点击直接输入数值")
-            }
 
-            HStack(spacing: 4) {
-                stepButton(systemImage: "minus", delta: -1, enabled: currentValue > props.min + 1e-12)
-                stepButton(systemImage: "plus", delta: 1, enabled: currentValue < props.max - 1e-12)
+                HStack(spacing: 4) {
+                    stepButton(systemImage: "minus", delta: -1, enabled: currentValue > props.min + 1e-12)
+                    stepButton(systemImage: "plus", delta: 1, enabled: currentValue < props.max - 1e-12)
+                }
             }
+            .holmAiHeaderTrailingCluster()
         }
     }
 
@@ -435,6 +448,7 @@ public struct HolmTactileDialView: View {
         }
         .buttonStyle(.plain)
         .disabled(isPreviewMode || !enabled)
+        .accessibilityIdentifier(delta > 0 ? "holm.tactileDial.stepPlus" : "holm.tactileDial.stepMinus")
         .accessibilityLabel(
             delta > 0
                 ? (HolmKitL10n.isEnglish() ? "Increase" : "增加")

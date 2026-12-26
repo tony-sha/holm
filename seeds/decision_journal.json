@@ -1,0 +1,656 @@
+{
+  "ir_version": "1.0",
+  "meta": {
+    "island_id": "decision_journal",
+    "name": "选择日志",
+    "description": "整理材料，判断归你。记录关键决定当时的把握与假设，30 或 90 天后并排回看当时判断与实际结果。",
+    "icon": "book.fill",
+    "accent": "brown",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "editorial_paper",
+    "accent": "brown",
+    "surface": "textured",
+    "typography": "serif",
+    "density": "comfortable",
+    "banner": "dots",
+    "progress_style": "ink_brush",
+    "divider_style": "double_rule",
+    "chart_geometry": "smooth",
+    "elevation_model": "flat"
+  },
+  "reminders": [
+    {
+      "id": "decision_due_review",
+      "title": "有决定即将到期回看",
+      "body": "对照当时的判断与实际发生的结果，写下真正学到的经验。",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "record_date_lead_time",
+        "entity": "decision_entry",
+        "date_field": "review_due_at",
+        "lead_days": 3,
+        "filter_expr": "status == 'pending'",
+        "hour": 20,
+        "minute": 0
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "decision_entry": {
+        "label": "选择记录",
+        "fields": {
+          "title": {
+            "field_type": "text",
+            "required": true
+          },
+          "decided_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          },
+          "review_due_at": {
+            "field_type": "timestamp",
+            "required": true
+          },
+          "certainty": {
+            "field_type": "number",
+            "required": true,
+            "min": 0.0,
+            "max": 100.0,
+            "index_slot": "num_1"
+          },
+          "impact": {
+            "field_type": "number",
+            "required": true,
+            "min": 0.0,
+            "max": 100.0
+          },
+          "status": {
+            "field_type": "enum",
+            "required": true,
+            "default": "pending",
+            "enum_values": ["pending", "reviewed"],
+            "enum_labels": {
+              "pending": "待回看",
+              "reviewed": "已复盘"
+            }
+          },
+          "initial_thesis": {
+            "field_type": "text",
+            "required": true
+          },
+          "actual_outcome": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "reflection": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "status_filter": {
+      "field_type": "text",
+      "default": "all"
+    }
+  },
+  "queries": {
+    "all_decisions": {
+      "entity": "decision_entry",
+      "filter": "state.status_filter == 'all' || status == state.status_filter",
+      "order_by": {
+        "expr": "decided_at",
+        "direction": "desc"
+      },
+      "limit": 50
+    },
+    "reviewed_decisions": {
+      "entity": "decision_entry",
+      "filter": "status == 'reviewed'",
+      "order_by": {
+        "expr": "decided_at",
+        "direction": "desc"
+      },
+      "limit": 20
+    },
+    "decision_stats": {
+      "entity": "decision_entry",
+      "aggregate": {
+        "total": "count()",
+        "avg_certainty": "round(coalesce(avg(certainty), 0), 0)"
+      }
+    },
+    "pending_stats": {
+      "entity": "decision_entry",
+      "filter": "status == 'pending'",
+      "aggregate": {
+        "pending_count": "count()"
+      }
+    },
+    "latest_review": {
+      "entity": "decision_entry",
+      "filter": "status == 'reviewed'",
+      "order_by": {
+        "expr": "decided_at",
+        "direction": "desc"
+      },
+      "limit": 2
+    }
+  },
+  "views": {
+    "home": {
+      "id": "dj_home_page",
+      "type": "page",
+      "title": "选择日志",
+      "subtitle": "整理材料，判断归你 · 记录假设，到期并排回看",
+      "desktop_layout": "two_column",
+      "archetype": "editorial_magazine",
+      "toolbar": [
+        {
+          "id": "dj_tb_add",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "记录新选择",
+          "shortcut": "cmd+n",
+          "action": { "action": "open_create" }
+        }
+      ],
+      "children": [
+        {
+          "id": "dj_ethos_banner",
+          "type": "section",
+          "column": "full",
+          "variant": "notebook",
+          "node_style": {
+            "surface": "tinted",
+            "emphasis": "subtle",
+            "shape": "sharp",
+            "pattern": "paper_grain"
+          },
+          "children": [
+            {
+              "id": "dj_ethos_text",
+              "type": "text",
+              "content": "助手只负责整理背景与时间线；真正拍板与承担后果的，始终是你自己。",
+              "style": "subheadline",
+              "tone": "accent"
+            }
+          ]
+        },
+        {
+          "id": "decision_inline_composer",
+          "type": "form",
+          "column": "full",
+          "entity": "decision_entry",
+          "mode": "create",
+          "presentation": "inline_composer",
+          "collapsible": true,
+          "trigger_label": "+ 记录新决定",
+          "submit_action": "quick_create_decision",
+          "submit_label": "存档选择",
+          "children": [
+            {
+              "id": "dj_ic_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "决定标题",
+              "placeholder": "如 拒绝并行接第二个兼职项目",
+              "role": "title"
+            },
+            {
+              "id": "dj_ic_thesis",
+              "type": "field_input",
+              "field": "initial_thesis",
+              "label": "当时判断与理由",
+              "placeholder": "写下你此刻最真实的预期与前提假设",
+              "input_style": "multiline",
+              "role": "body"
+            }
+          ]
+        },
+        {
+          "id": "dj_metrics",
+          "type": "metric_grid",
+          "column": "full",
+          "columns": 3,
+          "children": [
+            {
+              "id": "dj_card_total",
+              "type": "metric_card",
+              "label": "累计记录",
+              "value": "{{queries.decision_stats.total}} 项",
+              "subtitle": "每一步都值得诚实归档",
+              "tone": "accent",
+              "variant": "tile"
+            },
+            {
+              "id": "dj_card_pending",
+              "type": "metric_card",
+              "label": "待到期回看",
+              "value": "{{queries.pending_stats.pending_count}} 项",
+              "subtitle": "提前 3 天静默提醒",
+              "tone": "warning",
+              "variant": "tile"
+            },
+            {
+              "id": "dj_card_certainty",
+              "type": "metric_card",
+              "label": "平均当时把握",
+              "value": "{{queries.decision_stats.avg_certainty}}%",
+              "subtitle": "校准直觉而非追求全中",
+              "tone": "positive",
+              "variant": "gauge",
+              "target": "100"
+            }
+          ]
+        },
+        {
+          "id": "dj_sec_compare",
+          "type": "section",
+          "column": "full",
+          "title": "到期并排复盘",
+          "subtitle": "拖动绯红拉帘，对照当时写下的原话与时间给出的实际回响",
+          "children": [
+            {
+              "id": "dj_compare_slider",
+              "type": "compare_slider",
+              "data": "queries.latest_review",
+              "before_text_field": "initial_thesis",
+              "after_text_field": "actual_outcome",
+              "before_label": "当时判断",
+              "after_label": "实际结果",
+              "date_field": "decided_at",
+              "title": "当时 vs 现在"
+            },
+            {
+              "id": "dj_compare_pair",
+              "type": "h_stack",
+              "spacing": 12,
+              "children": [
+                {
+                  "id": "dj_thesis_col",
+                  "type": "section",
+                  "title": "当时判断",
+                  "variant": "notebook",
+                  "children": [
+                    {
+                      "id": "dj_thesis_list",
+                      "type": "list",
+                      "data": "queries.latest_review",
+                      "item_template": {
+                        "id": "dj_thesis_row",
+                        "type": "record_row",
+                        "title": "{{item.title}}",
+                        "subtitle": "{{item.initial_thesis}}",
+                        "badge": "把握 {{item.certainty}}%",
+                        "variant": "card",
+                        "tone": "neutral"
+                      },
+                      "empty_state": {
+                        "id": "dj_thesis_empty",
+                        "type": "empty_state",
+                        "icon": "book",
+                        "title": "等待第一条到期复盘",
+                        "subtitle": "把状态改为已复盘后，这里会呈现当时写下的原话"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "dj_outcome_col",
+                  "type": "section",
+                  "title": "实际结果",
+                  "variant": "card",
+                  "children": [
+                    {
+                      "id": "dj_outcome_list",
+                      "type": "list",
+                      "data": "queries.latest_review",
+                      "item_template": {
+                        "id": "dj_outcome_row",
+                        "type": "record_row",
+                        "title": "{{item.title}}",
+                        "subtitle": "{{item.actual_outcome}}",
+                        "badge": "影响 {{item.impact}}",
+                        "variant": "card",
+                        "tone": "positive"
+                      },
+                      "empty_state": {
+                        "id": "dj_outcome_empty",
+                        "type": "empty_state",
+                        "icon": "checkmark.circle",
+                        "title": "时间尚未揭晓",
+                        "subtitle": "到期回看时填上实际结果与简短反思"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "dj_sec_quadrant",
+          "type": "section",
+          "column": "left",
+          "title": "确定性 × 影响度",
+          "subtitle": "看清哪些重大选择曾高度依赖直觉，哪些低风险决定不必反复内耗",
+          "children": [
+            {
+              "id": "dj_quadrant",
+              "type": "quadrant_board",
+              "cross_filter": {
+                "role": "source",
+                "channel": "decision_pick",
+                "value_field": "_id"
+              },
+              "data": "queries.all_decisions",
+              "x_field": "certainty",
+              "y_field": "impact",
+              "label": "{{item.title}}",
+              "x_min": 0.0,
+              "x_max": 100.0,
+              "y_min": 0.0,
+              "y_max": 100.0,
+              "quadrant_labels": ["高影响·笃定推进", "高影响·需验证", "低影响·小步试错", "低影响·果断放手"],
+              "tone": "accent",
+              "on_tap": {
+                "action": "open_edit",
+                "params": { "record_id": "{{item._id}}" }
+              }
+            }
+          ]
+        },
+        {
+          "id": "dj_sec_timeline",
+          "type": "section",
+          "column": "right",
+          "title": "选择时间轴",
+          "subtitle": "按决定日期回顾每一次转折与复盘",
+          "children": [
+            {
+              "id": "dj_status_chips",
+              "type": "action_chips",
+              "children": [
+                {
+                  "id": "dj_chip_all",
+                  "type": "chip_item",
+                  "label": "全部",
+                  "active": "state.status_filter == 'all'",
+                  "action": {
+                    "action": "set_status_filter",
+                    "params": { "status": "'all'" }
+                  }
+                },
+                {
+                  "id": "dj_chip_pending",
+                  "type": "chip_item",
+                  "label": "待回看",
+                  "icon": "clock",
+                  "active": "state.status_filter == 'pending'",
+                  "action": {
+                    "action": "set_status_filter",
+                    "params": { "status": "'pending'" }
+                  }
+                },
+                {
+                  "id": "dj_chip_reviewed",
+                  "type": "chip_item",
+                  "label": "已复盘",
+                  "icon": "checkmark.circle",
+                  "active": "state.status_filter == 'reviewed'",
+                  "action": {
+                    "action": "set_status_filter",
+                    "params": { "status": "'reviewed'" }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "dj_timeline",
+              "type": "timeline",
+              "cross_filter": {
+                "role": "target",
+                "channel": "decision_pick",
+                "match_field": "_id"
+              },
+              "data": "queries.all_decisions",
+              "date_field": "decided_at",
+              "title": "{{item.title}}",
+              "subtitle": "当时判断：{{item.initial_thesis}}",
+              "badge": "{{item.status}} · 把握 {{item.certainty}}%",
+              "tone": "accent",
+              "on_tap": {
+                "action": "open_edit",
+                "params": { "record_id": "{{item._id}}" }
+              },
+              "empty_state": {
+                "id": "dj_empty_timeline",
+                "type": "empty_state",
+                "icon": "book",
+                "title": "还没有写下第一条选择",
+                "subtitle": "下次面临两难时，花两分钟记录你的理由和把握度",
+                "action_label": "记录新选择",
+                "action": { "action": "open_create" }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_decision": {
+      "id": "dj_create_page",
+      "type": "page",
+      "title": "记录新选择",
+      "children": [
+        {
+          "id": "dj_form_create",
+          "type": "form",
+          "entity": "decision_entry",
+          "mode": "create",
+          "submit_action": "create_decision",
+          "submit_label": "存档选择",
+          "children": [
+            { "id": "dj_in_title", "type": "field_input", "field": "title", "label": "决定标题", "placeholder": "如 拒绝并行接第二个兼职项目" },
+            { "id": "dj_in_decided", "type": "field_input", "field": "decided_at", "label": "决定日期" },
+            { "id": "dj_in_due", "type": "field_input", "field": "review_due_at", "label": "回看日期" },
+            { "id": "dj_in_cert", "type": "field_input", "field": "certainty", "label": "当时把握 (0-100)", "placeholder": "例如 70" },
+            { "id": "dj_in_impact", "type": "field_input", "field": "impact", "label": "影响程度 (0-100)", "placeholder": "例如 80" },
+            { "id": "dj_in_status", "type": "field_input", "field": "status", "label": "状态" },
+            { "id": "dj_in_thesis", "type": "field_input", "field": "initial_thesis", "label": "当时判断与理由", "placeholder": "写下你此刻最真实的预期", "input_style": "multiline" },
+            { "id": "dj_in_outcome", "type": "field_input", "field": "actual_outcome", "label": "实际结果（回看时填写）", "input_style": "multiline" },
+            { "id": "dj_in_reflect", "type": "field_input", "field": "reflection", "label": "复盘笔记", "input_style": "multiline" }
+          ]
+        }
+      ]
+    },
+    "edit_decision": {
+      "id": "dj_edit_page",
+      "type": "page",
+      "title": "回看与修订选择",
+      "children": [
+        {
+          "id": "dj_form_edit",
+          "type": "form",
+          "entity": "decision_entry",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_decision",
+          "submit_label": "保存复盘",
+          "children": [
+            { "id": "dj_ed_title", "type": "field_input", "field": "title", "label": "决定标题" },
+            { "id": "dj_ed_decided", "type": "field_input", "field": "decided_at", "label": "决定日期" },
+            { "id": "dj_ed_due", "type": "field_input", "field": "review_due_at", "label": "回看日期" },
+            { "id": "dj_ed_cert", "type": "field_input", "field": "certainty", "label": "当时把握 (0-100)" },
+            { "id": "dj_ed_impact", "type": "field_input", "field": "impact", "label": "影响程度 (0-100)" },
+            { "id": "dj_ed_status", "type": "field_input", "field": "status", "label": "状态" },
+            { "id": "dj_ed_thesis", "type": "field_input", "field": "initial_thesis", "label": "当时判断与理由", "input_style": "multiline" },
+            { "id": "dj_ed_outcome", "type": "field_input", "field": "actual_outcome", "label": "实际结果", "input_style": "multiline" },
+            { "id": "dj_ed_reflect", "type": "field_input", "field": "reflection", "label": "复盘笔记", "input_style": "multiline" }
+          ]
+        },
+        {
+          "id": "dj_btn_delete",
+          "type": "button",
+          "label": "删除这条选择",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_decision",
+            "params": { "record_id": "{{params.record_id}}" }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "set_status_filter": {
+      "steps": [
+        { "op": "set_state", "key": "status_filter", "value": "args.status" }
+      ]
+    },
+    "open_create": {
+      "steps": [
+        { "op": "navigate", "view_id": "create_decision", "presentation": "sheet" }
+      ]
+    },
+    "open_edit": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_decision",
+          "presentation": "sheet",
+          "params": { "record_id": "args.record_id" }
+        }
+      ]
+    },
+    "create_decision": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "dj_in_title",
+          "message": "请填写决定标题"
+        },
+        {
+          "op": "insert_record",
+          "entity": "decision_entry",
+          "data": {
+            "title": "form.title",
+            "decided_at": "coalesce(form.decided_at, now())",
+            "review_due_at": "coalesce(form.review_due_at, now())",
+            "certainty": "form.certainty",
+            "impact": "form.impact",
+            "status": "coalesce(form.status, 'pending')",
+            "initial_thesis": "form.initial_thesis",
+            "actual_outcome": "coalesce(form.actual_outcome, '')",
+            "reflection": "coalesce(form.reflection, '')"
+          }
+        },
+        { "op": "haptic", "style": "success" },
+        { "op": "toast", "message": "选择已安静归档", "tone": "positive" },
+        { "op": "dismiss" }
+      ]
+    },
+    "quick_create_decision": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(coalesce(form.title, '')) > 0",
+          "field_id": "dj_ic_title",
+          "message": "请填写决定标题"
+        },
+        {
+          "op": "insert_record",
+          "entity": "decision_entry",
+          "data": {
+            "title": "form.title",
+            "decided_at": "now()",
+            "review_due_at": "coalesce(form.review_due_at, now())",
+            "certainty": "70",
+            "impact": "70",
+            "status": "'pending'",
+            "initial_thesis": "form.initial_thesis",
+            "actual_outcome": "''",
+            "reflection": "''"
+          }
+        },
+        { "op": "haptic", "style": "success" },
+        { "op": "toast", "message": "选择已安静归档", "tone": "positive" }
+      ]
+    },
+    "update_decision": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "dj_ed_title",
+          "message": "请填写决定标题"
+        },
+        {
+          "op": "update_record",
+          "entity": "decision_entry",
+          "record_id": "params.record_id",
+          "data": {
+            "title": "form.title",
+            "decided_at": "form.decided_at",
+            "review_due_at": "form.review_due_at",
+            "certainty": "form.certainty",
+            "impact": "form.impact",
+            "status": "coalesce(form.status, 'pending')",
+            "initial_thesis": "form.initial_thesis",
+            "actual_outcome": "coalesce(form.actual_outcome, '')",
+            "reflection": "coalesce(form.reflection, '')"
+          }
+        },
+        { "op": "toast", "message": "复盘已保存", "tone": "positive" },
+        { "op": "dismiss" }
+      ]
+    },
+    "record_checkin_outcome": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(args.actual_outcome) > 0",
+          "field_id": "dj_ed_outcome",
+          "message": "请写下实际发生的结果"
+        },
+        {
+          "op": "update_record",
+          "entity": "decision_entry",
+          "record_id": "args.record_id",
+          "data": {
+            "actual_outcome": "args.actual_outcome",
+            "reflection": "coalesce(args.reflection, '')",
+            "status": "'reviewed'"
+          }
+        },
+        { "op": "haptic", "style": "success" },
+        { "op": "toast", "message": "已写回选择日志", "tone": "positive" }
+      ]
+    },
+    "delete_decision": {
+      "confirm": {
+        "title": "删除这条选择记录？",
+        "message": "删除后四象限与时间轴将同步更新。",
+        "confirm_label": "删除",
+        "cancel_label": "保留",
+        "destructive": true
+      },
+      "steps": [
+        { "op": "delete_record", "entity": "decision_entry", "record_id": "args.record_id" },
+        { "op": "toast", "message": "已删除记录", "tone": "neutral" },
+        { "op": "dismiss" }
+      ]
+    }
+  }
+}

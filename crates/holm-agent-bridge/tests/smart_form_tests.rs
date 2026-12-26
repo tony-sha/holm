@@ -18,8 +18,10 @@ fn caffeine_entity() -> EntitySpec {
             enum_values: None,
             min: None,
             max: None,
+            enum_labels: None,
             index_slot: None,
             deprecated_at: None,
+            system: false,
         },
     );
     fields.insert(
@@ -31,8 +33,10 @@ fn caffeine_entity() -> EntitySpec {
             enum_values: None,
             min: Some(0.0),
             max: Some(1000.0),
+            enum_labels: None,
             index_slot: None,
             deprecated_at: None,
+            system: false,
         },
     );
     fields.insert(
@@ -48,8 +52,10 @@ fn caffeine_entity() -> EntitySpec {
             ]),
             min: None,
             max: None,
+            enum_labels: None,
             index_slot: None,
             deprecated_at: None,
+            system: false,
         },
     );
     EntitySpec {

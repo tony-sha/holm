@@ -785,25 +785,25 @@ struct ModelHubStoreTests {
 
     @Test("First-launch discovery lists candidates without selecting a model and preserves explicit choices")
     @MainActor
-    func testFirstLaunchAutoActivatesMagpieAndSearchFiltersModels() async throws {
-        // 1. Fresh install (profiles.isEmpty) with Magpie + Ollama online -> Magpie wins priority
+    func testFirstLaunchAutoActivatesLocalGatewayAndSearchFiltersModels() async throws {
+        // 1. Fresh install (profiles.isEmpty) with Local Gateway + Ollama online -> Local Gateway wins priority
         let dir = try makeIsolatedDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let (suite, defaults) = makeIsolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        let magpieModels: [DiscoveredModelRaw] = [
+        let gatewayModels: [DiscoveredModelRaw] = [
             DiscoveredModelRaw(rawId: "auto/gpt-6.2-sol", displayHint: "GPT-6.2 Sol", ownedBy: "codex"),
             DiscoveredModelRaw(rawId: "claude/claude-sonnet-4", displayHint: "Claude Sonnet 4", ownedBy: "anthropic"),
             DiscoveredModelRaw(rawId: "gemini/gemini-2.5-pro", displayHint: "Gemini 2.5 Pro", ownedBy: "google"),
             DiscoveredModelRaw(rawId: "codex/gpt-6.3-astra", displayHint: "GPT-6.3-Astra", ownedBy: "codex"),
         ]
-        let magpieService = LocalServiceDiscovery(
-            providerId: "magpie",
-            displayName: "Magpie 本机网关",
+        let gatewayService = LocalServiceDiscovery(
+            providerId: "local_gateway",
+            displayName: "Local Gateway",
             protocolFamily: .openAICompatible,
             baseURL: "http://127.0.0.1:3425/v1",
-            models: magpieModels,
+            models: gatewayModels,
             latencyMs: 9
         )
         let ollamaService = LocalServiceDiscovery(
@@ -818,7 +818,7 @@ struct ModelHubStoreTests {
         let discovery = StubDiscoveryProvider(
             snapshot: LocalDiscoverySnapshot(
                 envKeys: [],
-                localServices: [magpieService, ollamaService],
+                localServices: [gatewayService, ollamaService],
                 discoveredAtMs: 1_700_000_000_000
             )
         )
@@ -835,8 +835,8 @@ struct ModelHubStoreTests {
         #expect(store.discoverySnapshot.localServices.count == 2)
 
         // Adding a discovered channel still requires a separate model choice.
-        let active = try store.importLocalServiceAsProfile(magpieService)
-        #expect(active.providerId == "magpie")
+        let active = try store.importLocalServiceAsProfile(gatewayService)
+        #expect(active.providerId == "local_gateway")
         #expect(active.baseURL == "http://127.0.0.1:3425/v1")
         #expect(active.modelId == "")
         #expect(!active.requiresAPIKey)
@@ -863,7 +863,7 @@ struct ModelHubStoreTests {
         store.switchActiveModel(modelId: "auto/gpt-6.2-sol")
         #expect(store.activeProfile?.modelId == "auto/gpt-6.2-sol")
         #expect(store.activeReadiness == .ready(latencyMs: nil))
-        #expect(store.activeSnapshotBox.current()?.defaultBearerToken == "magpie")
+        #expect(store.activeSnapshotBox.current()?.defaultBearerToken == "local")
         #expect(store.displayModelName(for: try #require(store.activeProfile)) == "GPT-6.2 Sol")
 
         // 2. Existing profile present -> bootstrapAndDiscover does NOT overwrite active profile
@@ -883,7 +883,7 @@ struct ModelHubStoreTests {
         #expect(existingStore.activeProfileId == savedOpenAI.id)
         #expect(existingStore.activeProfile?.modelId == "gpt-4.1")
         #expect(existingStore.profiles.count == 1)
-        #expect(existingStore.discoverySnapshot.localServices.first?.providerId == "magpie")
+        #expect(existingStore.discoverySnapshot.localServices.first?.providerId == "local_gateway")
     }
 
     @Test("Fresh install and single or multiple local candidates remain unselected until explicit choice")
@@ -920,8 +920,8 @@ struct ModelHubStoreTests {
         defer { multiDefaults.removePersistentDomain(forName: multiSuite) }
 
         let multiService = LocalServiceDiscovery(
-            providerId: "magpie",
-            displayName: "Magpie 本机网关",
+            providerId: "local_gateway",
+            displayName: "Local Gateway",
             protocolFamily: .openAICompatible,
             baseURL: "http://127.0.0.1:3425/v1",
             models: [
@@ -1231,6 +1231,598 @@ struct ModelHubStoreTests {
             #expect(reloaded.profiles == profiles)
             #expect(reloaded.activeSnapshotBox.current()?.modelId == profile.modelId)
         }
+    }
+
+    // MARK: - Pillar B: Vendor Dynamic Reasoning Levels & Per-Model Persistence
+
+    @Test("Zero model-name hardcoding: bare /models JSON returns nil capability even for well-known reasoning IDs")
+    func testZeroModelNameHeuristicsInReasoningMetadataParser() throws {
+        let bareOpenAI = """
+        {
+          "data": [
+            {"id": "o3-mini", "object": "model", "owned_by": "openai"},
+            {"id": "deepseek-r1", "object": "model", "owned_by": "deepseek"},
+            {"id": "o4-mini", "object": "model", "owned_by": "openai"},
+            {"id": "gpt-5", "object": "model", "owned_by": "openai"}
+          ]
+        }
+        """
+        let bareAnthropic = """
+        {
+          "data": [
+            {"id": "claude-3-7-sonnet-20250219", "display_name": "Claude 3.7 Sonnet"},
+            {"id": "claude-opus-4-20250514", "display_name": "Claude Opus 4"}
+          ]
+        }
+        """
+        let bareGemini = """
+        {
+          "models": [
+            {"name": "models/gemini-2.5-pro", "displayName": "Gemini 2.5 Pro", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/gemini-2.5-flash", "displayName": "Gemini 2.5 Flash", "supportedGenerationMethods": ["generateContent"]}
+          ]
+        }
+        """
+
+        for client in [LiveModelHubCoreClient() as any ModelHubCoreClient, FallbackModelHubCoreClient() as any ModelHubCoreClient] {
+            let openAI = try client.parseModelsResponse(protocolFamily: .openAICompatible, rawBody: bareOpenAI).get()
+            #expect(openAI.count == 4)
+            for item in openAI {
+                #expect(item.reasoningCapability == nil, "Must never guess reasoning for bare \(item.rawId)")
+            }
+
+            let anthropic = try client.parseModelsResponse(protocolFamily: .anthropicMessages, rawBody: bareAnthropic).get()
+            #expect(anthropic.count == 2)
+            for item in anthropic {
+                #expect(item.reasoningCapability == nil, "Must never guess reasoning for bare \(item.rawId)")
+            }
+
+            let gemini = try client.parseModelsResponse(protocolFamily: .geminiRest, rawBody: bareGemini).get()
+            #expect(gemini.count == 2)
+            for item in gemini {
+                #expect(item.reasoningCapability == nil, "Must never guess reasoning for bare \(item.rawId)")
+            }
+        }
+    }
+
+    @Test("Parses 3-state reasoning metadata dynamically across OpenAI, OpenRouter, Anthropic, Gemini, and Ollama")
+    func testDynamicVendorReasoningMetadataParsing() throws {
+        let openAIGatewayJSON = """
+        {
+          "data": [
+            {
+              "id": "custom/thinker-1",
+              "supported_reasoning_efforts": ["minimal", "low", "medium", "high", "xhigh"],
+              "default_reasoning_effort": "medium"
+            },
+            {
+              "id": "openrouter/nested-1",
+              "supported_parameters": ["reasoning"],
+              "reasoning": {"levels": ["low", "high"]}
+            },
+            {
+              "id": "openrouter/param-effort",
+              "supported_parameters": ["temperature", "reasoning_effort"]
+            },
+            {
+              "id": "openrouter/param-bool",
+              "supported_parameters": ["include_reasoning"]
+            },
+            {
+              "id": "plain-chat-model"
+            }
+          ]
+        }
+        """
+        let anthropicJSON = """
+        {
+          "data": [
+            {
+              "id": "claude-effort",
+              "capabilities": {"effort": {"levels": ["low", "medium", "high", "max"], "default": "medium"}}
+            },
+            {
+              "id": "claude-think-bool",
+              "capabilities": {"thinking": {"supported": true, "budget_min": 2048, "budget_max": 32768}}
+            }
+          ]
+        }
+        """
+        let geminiJSON = """
+        {
+          "models": [
+            {
+              "name": "models/gemini-level-test",
+              "supportedGenerationMethods": ["generateContent"],
+              "supportedThinkingLevels": ["MINIMAL", "LOW", "MEDIUM", "HIGH"],
+              "defaultThinkingLevel": "MEDIUM"
+            },
+            {
+              "name": "models/gemini-budget-test",
+              "supportedGenerationMethods": ["generateContent"],
+              "thinking": true,
+              "thinkingBudget": {"min": 1024, "max": 8192}
+            }
+          ]
+        }
+        """
+
+        let live = LiveModelHubCoreClient()
+        let oai = try live.parseModelsResponse(protocolFamily: .openAICompatible, rawBody: openAIGatewayJSON).get()
+        let byId = Dictionary(uniqueKeysWithValues: oai.map { ($0.rawId, $0.reasoningCapability) })
+
+        let thinker = try #require(byId["custom/thinker-1"] ?? nil)
+        #expect(thinker.support == .explicitLevels)
+        #expect(thinker.availableLevels == ["minimal", "low", "medium", "high", "xhigh"])
+        #expect(thinker.defaultLevel == "medium")
+        #expect(thinker.parameterStyle == .openAiReasoningEffort)
+
+        let nested = try #require(byId["openrouter/nested-1"] ?? nil)
+        #expect(nested.support == .explicitLevels)
+        #expect(nested.availableLevels == ["low", "high"])
+        #expect(nested.parameterStyle == .openAiNestedReasoning)
+
+        let paramEffort = try #require(byId["openrouter/param-effort"] ?? nil)
+        #expect(paramEffort.support == .booleanToggle)
+        #expect(paramEffort.parameterStyle == .openAiReasoningEffort)
+
+        let paramBool = try #require(byId["openrouter/param-bool"] ?? nil)
+        #expect(paramBool.support == .booleanToggle)
+        #expect(paramBool.parameterStyle == .openAiNestedReasoning)
+
+        #expect((byId["plain-chat-model"] ?? nil) == nil)
+
+        let ant = try live.parseModelsResponse(protocolFamily: .anthropicMessages, rawBody: anthropicJSON).get()
+        let antById = Dictionary(uniqueKeysWithValues: ant.map { ($0.rawId, $0.reasoningCapability) })
+        let antEffort = try #require(antById["claude-effort"] ?? nil)
+        #expect(antEffort.support == .explicitLevels)
+        #expect(antEffort.availableLevels == ["low", "medium", "high", "max"])
+        #expect(antEffort.parameterStyle == .anthropicOutputConfigEffort)
+
+        let antBool = try #require(antById["claude-think-bool"] ?? nil)
+        #expect(antBool.support == .booleanToggle)
+        #expect(antBool.parameterStyle == .anthropicThinking)
+        #expect(antBool.budgetMin == 2048)
+        #expect(antBool.budgetMax == 32768)
+
+        let gem = try live.parseModelsResponse(protocolFamily: .geminiRest, rawBody: geminiJSON).get()
+        let gemById = Dictionary(uniqueKeysWithValues: gem.map { ($0.rawId, $0.reasoningCapability) })
+        let gemLvl = try #require(gemById["gemini-level-test"] ?? nil)
+        #expect(gemLvl.support == .explicitLevels)
+        #expect(gemLvl.availableLevels == ["MINIMAL", "LOW", "MEDIUM", "HIGH"])
+        #expect(gemLvl.parameterStyle == .geminiThinkingLevel)
+
+        let gemBdg = try #require(gemById["gemini-budget-test"] ?? nil)
+        #expect(gemBdg.support == .booleanToggle)
+        #expect(gemBdg.parameterStyle == .geminiThinkingBudget)
+        #expect(gemBdg.budgetMin == 1024)
+        #expect(gemBdg.budgetMax == 8192)
+
+        // Ollama /api/show parsing
+        let ollamaCap = live.parseOllamaShowCapability(rawBody: #"{"capabilities":["completion","thinking"]}"#)
+        #expect(ollamaCap?.support == .booleanToggle)
+        #expect(ollamaCap?.parameterStyle == .ollamaThink)
+        #expect(live.parseOllamaShowCapability(rawBody: #"{"capabilities":["completion"]}"#) == nil)
+
+        // ReasoningEffortPill visibility strictly matches State 1 & 2 vs State 3
+        #expect(ReasoningEffortPill.isVisible(for: thinker))
+        #expect(ReasoningEffortPill.isVisible(for: ollamaCap))
+        #expect(!ReasoningEffortPill.isVisible(for: nil))
+    }
+
+    @Test("ModelHubStore persists per-model reasoning, auto-resets on incompatible model switch/refresh, and probes Ollama /api/show")
+    @MainActor
+    func testPerModelReasoningPersistenceSwitchResetAndOllamaShow() async throws {
+        let dir = try makeIsolatedDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (suite, defaults) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let phase = Mutex<Int>(1)
+        StoreMockURLProtocol.handlerLock.withLock { handler in
+            handler = { req in
+                let url = req.url?.absoluteString ?? ""
+                let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                if url.contains("/api/tags") {
+                    return (resp, Data(#"{"models":[{"name":"qwen3:8b","details":{"parameter_size":"8B"}}]}"#.utf8))
+                }
+                if url.contains("/api/show") {
+                    return (resp, Data(#"{"capabilities":["completion","thinking"]}"#.utf8))
+                }
+                if phase.withLock({ $0 }) == 1 {
+                    let body = """
+                    {
+                      "data": [
+                        {"id": "model-a", "supported_reasoning_efforts": ["low", "medium", "high"]},
+                        {"id": "model-b"}
+                      ]
+                    }
+                    """
+                    return (resp, Data(body.utf8))
+                } else {
+                    // Phase 2: provider drops "high" from model-a
+                    let body = """
+                    {
+                      "data": [
+                        {"id": "model-a", "supported_reasoning_efforts": ["low", "medium"]},
+                        {"id": "model-b"}
+                      ]
+                    }
+                    """
+                    return (resp, Data(body.utf8))
+                }
+            }
+        }
+        defer { StoreMockURLProtocol.handlerLock.withLock { $0 = nil } }
+
+        let secrets = TrackingSecretStore()
+        let box = ActiveProfileSnapshotBox()
+        let mockSession = makeMockSession()
+        let http = LlmHttpClient(
+            snapshotProvider: { box.current() },
+            secretStore: secrets,
+            session: mockSession
+        )
+        let store = ModelHubStore(
+            secretStore: secrets,
+            discoveryService: StubDiscoveryProvider(),
+            httpClient: http,
+            ollamaTagsSession: mockSession,
+            profilesDirectoryURL: dir,
+            userDefaults: defaults,
+            signingStatusProvider: StubSigningProvider(mode: .adHocOrUnsigned),
+            activeSnapshotBox: box
+        )
+
+        let openai = try #require(store.preset(for: "openai"))
+        let profile = try store.upsertProfile(
+            makeDraft(preset: openai, modelId: "model-a", name: "Reasoning Gateway"),
+            apiKeyInput: "sk-test-reasoning"
+        )
+        // Default must always be nil (follow provider)
+        #expect(store.activeReasoningEffort() == nil)
+
+        await store.refreshModels(for: profile.id, force: true)
+        #expect(store.activeReasoningCapability()?.availableLevels == ["low", "medium", "high"])
+        #expect(store.activeReasoningEffort() == nil)
+
+        // Select "high" for model-a
+        store.setActiveReasoningEffort("high")
+        #expect(store.activeReasoningEffort() == "high")
+        #expect(store.activeSnapshotBox.current()?.reasoningStyle == .openAiReasoningEffort)
+
+        // Switch to State 3 model-b -> active reasoning immediately becomes nil
+        store.switchActiveModel(modelId: "model-b")
+        #expect(store.activeReasoningCapability() == nil)
+        #expect(store.activeReasoningEffort() == nil)
+        #expect(store.activeSnapshotBox.current()?.reasoningEffort == nil)
+
+        // Switch back to model-a -> persisted "high" restored
+        store.switchActiveModel(modelId: "model-a")
+        #expect(store.activeReasoningEffort() == "high")
+
+        // Refresh where provider removes "high" -> stale validation auto-resets to nil
+        phase.withLock { $0 = 2 }
+        await store.refreshModels(for: profile.id, force: true)
+        #expect(store.activeReasoningEffort() == nil)
+        #expect(store.activeProfile?.reasoningEffortByModel["model-a"] == nil)
+
+        // Ollama /api/tags + /api/show enrichment
+        let ollamaPreset = try #require(store.preset(for: "ollama"))
+        let ollamaProfile = try store.upsertProfile(
+            makeDraft(preset: ollamaPreset, modelId: "qwen3:8b", name: "Local Ollama"),
+            apiKeyInput: nil
+        )
+        await store.refreshModels(for: ollamaProfile.id, force: true)
+        let ollamaCap = store.reasoningCapability(for: ollamaProfile)
+        #expect(ollamaCap?.support == .booleanToggle)
+        #expect(ollamaCap?.parameterStyle == .ollamaThink)
+
+        store.setActiveReasoningEffort(ModelReasoningCapability.booleanOnToken)
+        #expect(store.activeSnapshotBox.current()?.reasoningEffort == "__on__")
+        #expect(store.activeSnapshotBox.current()?.reasoningStyle == .ollamaThink)
+
+        // Reset helper clears persisted effort
+        store.resetActiveReasoningEffortToDefault()
+        #expect(store.activeSnapshotBox.current()?.reasoningEffort == nil)
+    }
+
+    @Test("Legacy model_profiles.json without reasoningEffortByModel decodes cleanly")
+    func testLegacyModelProfilesJsonBackwardCompatibility() throws {
+        let legacyJSON = """
+        {
+          "schemaVersion": 1,
+          "activeProfileId": "p-legacy",
+          "profiles": [
+            {
+              "id": "p-legacy",
+              "name": "Legacy OpenAI",
+              "providerId": "openai",
+              "protocolFamily": "openAICompatible",
+              "baseURL": "https://api.openai.com/v1",
+              "modelId": "gpt-4.1",
+              "requiresAPIKey": true,
+              "secretAccount": "holm.profile.p-legacy",
+              "sourceKind": {"manual": {}},
+              "temperature": 0.2,
+              "customHeaders": {},
+              "sensitiveHeaderAccounts": {}
+            }
+          ]
+        }
+        """
+        let decoded = try JSONDecoder().decode(ModelProfilesDocument.self, from: Data(legacyJSON.utf8))
+        #expect(decoded.profiles.count == 1)
+        #expect(decoded.profiles[0].reasoningEffortByModel.isEmpty)
+        #expect(decoded.profiles[0].manualReasoningEffortOverride == nil)
+    }
+
+    @Test("Offline Local Gateway recovers to .ready across testConnection, testDraftConnection, refreshModels, refreshDraftModels, and reconnectActiveProfile, and drops back to .offline when unreachable")
+    @MainActor
+    func testOfflineLocalGatewayReconnectsAcrossAllProbeAndRefreshPaths() async throws {
+        let dir = try makeIsolatedDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (suite, defaults) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let gatewayOnline = Mutex(true)
+        StoreMockURLProtocol.handlerLock.withLock { handler in
+            handler = { req in
+                guard gatewayOnline.withLock({ $0 }) else {
+                    throw URLError(.cannotConnectToHost)
+                }
+                let urlStr = req.url?.absoluteString ?? ""
+                let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                if urlStr.hasSuffix("/v1/models") {
+                    let body = """
+                    {
+                      "data": [
+                        {"id": "auto/deepseek-v4.1-flash-1214", "display_name": "DeepSeek V4.1 Flash 1214", "owned_by": "deepseek"}
+                      ]
+                    }
+                    """
+                    return (resp, Data(body.utf8))
+                }
+                return (resp, Data(#"{"choices":[{"message":{"content":"OK"}}]}"#.utf8))
+            }
+        }
+        defer { StoreMockURLProtocol.handlerLock.withLock { $0 = nil } }
+
+        // Simulate startup discovery having already run once while Local Gateway was not yet up (discoveredAtMs > 0, localServices: []).
+        let discovery = StubDiscoveryProvider(
+            snapshot: LocalDiscoverySnapshot(
+                envKeys: [],
+                localServices: [],
+                discoveredAtMs: 1_700_000_000_000
+            )
+        )
+        let savedGateway = ModelProfile(
+            id: "local-gateway-1",
+            name: "Local Gateway",
+            providerId: "local_gateway",
+            protocolFamily: .openAICompatible,
+            baseURL: "http://127.0.0.1:3425/v1",
+            modelId: "auto/deepseek-v4.1-flash-1214",
+            requiresAPIKey: false,
+            secretAccount: "",
+            sourceKind: .localDiscovered
+        )
+        let initialDoc = ModelProfilesDocument(
+            schemaVersion: 1,
+            activeProfileId: savedGateway.id,
+            profiles: [savedGateway]
+        )
+        try JSONEncoder().encode(initialDoc).write(to: dir.appendingPathComponent("model_profiles.json"), options: .atomic)
+
+        let store = makeStore(dir: dir, defaults: defaults, discovery: discovery)
+        await store.bootstrapAndDiscover()
+
+        // Initially .offline because startup discovery snapshot had no localServices.
+        #expect(store.activeReadiness == .offline)
+        #expect(store.readinessByProfileId[savedGateway.id] == .offline)
+        #expect(ModelQuickSwitcher.shouldShowReconnectAction(activeProfile: store.activeProfile, readiness: store.activeReadiness))
+        #expect(
+            ModelHubSettingsView.shouldAutoRefreshDiscoveryOnAppear(
+                discoveredAtMs: store.discoverySnapshot.discoveredAtMs,
+                activeReadiness: store.activeReadiness,
+                isDiscovering: false
+            )
+        )
+
+        // 1. testConnection succeeds -> upserts discoverySnapshot.localServices and turns .ready
+        let probe1 = await store.testConnection(profileId: savedGateway.id)
+        #expect(probe1.isSuccess)
+        #expect(store.discoverySnapshot.localServices.contains { $0.providerId == "local_gateway" })
+        #expect(store.activeReadiness == .ready(latencyMs: probe1.latencyMs))
+        #expect(store.readinessByProfileId[savedGateway.id] == .ready(latencyMs: probe1.latencyMs))
+        #expect(!ModelQuickSwitcher.shouldShowReconnectAction(activeProfile: store.activeProfile, readiness: store.activeReadiness))
+
+        // Gateway stops -> failed probe evicts stale loopback service and returns to .offline (never stays falsely .ready)
+        gatewayOnline.withLock { $0 = false }
+        let offlineProbe = await store.testConnection(profileId: savedGateway.id)
+        #expect(!offlineProbe.isSuccess)
+        #expect(store.discoverySnapshot.localServices.isEmpty)
+        #expect(store.activeReadiness == .offline)
+
+        // 2. testDraftConnection + upsertProfile ("保存并启用") keeps profile .ready even after draftProbeResult resets to nil
+        gatewayOnline.withLock { $0 = true }
+        let draftProbe = await store.testDraftConnection(
+            ModelProfileDraft(profile: try #require(store.activeProfile)),
+            apiKeyInput: nil
+        )
+        #expect(draftProbe.isSuccess)
+        #expect(store.activeReadiness == .ready(latencyMs: draftProbe.latencyMs))
+        let resaved = try store.upsertProfile(
+            ModelProfileDraft(profile: try #require(store.activeProfile)),
+            apiKeyInput: nil
+        )
+        #expect(store.activeReadiness.isReady)
+        let postSaveSettingsReadiness = ModelHubSettingsView.resolveDraftReadiness(
+            draft: ModelProfileDraft(profile: resaved),
+            apiKeyInput: "",
+            sensitiveHeaderInputs: [:],
+            isProbingDraft: false,
+            draftProbeResult: nil,
+            savedProfile: resaved,
+            savedSecret: nil,
+            savedReadiness: store.readinessByProfileId[resaved.id],
+            fallbackEvaluate: {
+                ModelHubSettingsView.evaluateDraftReadiness(
+                    draft: ModelProfileDraft(profile: resaved),
+                    apiKeyInput: "",
+                    store: store
+                )
+            }
+        )
+        #expect(postSaveSettingsReadiness.isReady)
+
+        // 3. refreshModels recovers from .offline (bypassing TTL cache while offline)
+        gatewayOnline.withLock { $0 = false }
+        _ = await store.testConnection(profileId: savedGateway.id)
+        #expect(store.activeReadiness == .offline)
+
+        gatewayOnline.withLock { $0 = true }
+        await store.refreshModels(for: savedGateway.id, force: false)
+        #expect(store.activeReadiness.isReady)
+        #expect(store.mergedModels(for: resaved).map(\.rawId) == ["auto/deepseek-v4.1-flash-1214"])
+
+        // 4. refreshDraftModels recovers from .offline
+        gatewayOnline.withLock { $0 = false }
+        _ = await store.testConnection(profileId: savedGateway.id)
+        #expect(store.activeReadiness == .offline)
+
+        gatewayOnline.withLock { $0 = true }
+        await store.refreshDraftModels(
+            providerId: resaved.providerId,
+            protocolFamily: resaved.protocolFamily,
+            baseURL: resaved.baseURL,
+            requiresAPIKey: resaved.requiresAPIKey,
+            secretAccount: resaved.secretAccount,
+            apiKeyInput: nil,
+            force: true
+        )
+        #expect(store.activeReadiness.isReady)
+
+        // 5. reconnectActiveProfile() recovers from .offline even when discoveryService returns empty,
+        // and never fabricates .ready when truly unreachable.
+        gatewayOnline.withLock { $0 = false }
+        await store.reconnectActiveProfile()
+        #expect(store.activeReadiness == .offline)
+
+        gatewayOnline.withLock { $0 = true }
+        await store.reconnectActiveProfile()
+        #expect(store.activeReadiness.isReady)
+        #expect((store.activeProfile?.lastVerifiedLatencyMs ?? 0) >= 1)
+    }
+
+    @Test("Silently migrates persisted keyless loopback :3425 profiles with legacy providerId to local_gateway")
+    @MainActor
+    func testSilentMigrationForLegacyLoopback3425Profile() throws {
+        let dir = try makeIsolatedDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (suite, defaults) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let legacyProfile = ModelProfile(
+            id: "legacy-3425-1",
+            name: "Legacy Gateway",
+            providerId: "legacy_gateway",
+            protocolFamily: .openAICompatible,
+            baseURL: "http://127.0.0.1:3425/v1",
+            modelId: "auto/deepseek-v4.1-flash-1214",
+            requiresAPIKey: false,
+            secretAccount: "",
+            sourceKind: .localDiscovered
+        )
+        let customProfile = ModelProfile(
+            id: "custom-3425-1",
+            name: "Custom Local",
+            providerId: "custom",
+            protocolFamily: .openAICompatible,
+            baseURL: "http://127.0.0.1:3425/v1",
+            modelId: "my-model",
+            requiresAPIKey: false,
+            secretAccount: "",
+            sourceKind: .manual
+        )
+        let doc = ModelProfilesDocument(
+            schemaVersion: 1,
+            activeProfileId: legacyProfile.id,
+            profiles: [legacyProfile, customProfile]
+        )
+        try JSONEncoder().encode(doc).write(to: dir.appendingPathComponent("model_profiles.json"), options: .atomic)
+
+        let store = makeStore(dir: dir, defaults: defaults)
+        let migrated = try #require(store.profiles.first(where: { $0.id == legacyProfile.id }))
+        #expect(migrated.providerId == "local_gateway")
+        #expect(migrated.isLocalProvider)
+        #expect(migrated.name == "Local Gateway" || migrated.name == "本机网关")
+        #expect(store.activeSnapshotBox.current()?.defaultBearerToken == "local")
+
+        let untouchedCustom = try #require(store.profiles.first(where: { $0.id == customProfile.id }))
+        #expect(untouchedCustom.providerId == "custom")
+        #expect(untouchedCustom.name == "Custom Local")
+    }
+
+    @Test("iOS and non-loopback LAN local-engine profiles are not locked into .offline by macOS loopback discovery")
+    @MainActor
+    func testIOSAndLanLocalProfilesAreNotLockedOffline() throws {
+        let dir = try makeIsolatedDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (suite, defaults) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = makeStore(dir: dir, defaults: defaults)
+
+        // Non-loopback LAN Local Gateway/Ollama endpoint on macOS -> not gated by loopback discoverySnapshot
+        let lanDraft = ModelProfileDraft(
+            name: "局域网网关",
+            providerId: "local_gateway",
+            protocolFamily: .openAICompatible,
+            baseURL: "http://192.168.1.42:3425/v1",
+            modelId: "auto/deepseek-v4.1-flash-1214",
+            requiresAPIKey: false,
+            sourceKind: .manual
+        )
+        let lanSaved = try store.upsertProfile(lanDraft, apiKeyInput: nil)
+        #expect(store.evaluateReadiness(for: lanSaved, isMacOS: true) == .ready(latencyMs: nil))
+        #expect(
+            ModelHubSettingsView.evaluateDraftReadiness(
+                draft: ModelProfileDraft(profile: lanSaved),
+                apiKeyInput: "",
+                store: store,
+                isMacOS: true
+            ) == .ready(latencyMs: nil)
+        )
+
+        // Loopback endpoint with empty discoverySnapshot -> .offline on macOS, .ready on iOS
+        let loopbackProfile = ModelProfile(
+            id: "loopback-local-gateway",
+            name: "Local Gateway",
+            providerId: "local_gateway",
+            protocolFamily: .openAICompatible,
+            baseURL: "http://127.0.0.1:3425/v1",
+            modelId: "auto/deepseek-v4.1-flash-1214",
+            requiresAPIKey: false,
+            secretAccount: "",
+            sourceKind: .localDiscovered
+        )
+        #expect(store.evaluateReadiness(for: loopbackProfile, isMacOS: true) == .offline)
+        #expect(store.evaluateReadiness(for: loopbackProfile, isMacOS: false) == .ready(latencyMs: nil))
+        #expect(
+            ModelHubSettingsView.evaluateDraftReadiness(
+                draft: ModelProfileDraft(profile: loopbackProfile),
+                apiKeyInput: "",
+                store: store,
+                isMacOS: false
+            ) == .ready(latencyMs: nil)
+        )
+
+        // Invariant: requiresAPIKey == true without a key remains strictly .unconfigured everywhere
+        var keyRequiredProfile = loopbackProfile
+        keyRequiredProfile.requiresAPIKey = true
+        #expect(store.evaluateReadiness(for: keyRequiredProfile, isMacOS: true) == .unconfigured)
+        #expect(store.evaluateReadiness(for: keyRequiredProfile, isMacOS: false) == .unconfigured)
     }
 }
 

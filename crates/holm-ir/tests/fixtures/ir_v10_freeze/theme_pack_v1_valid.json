@@ -1,0 +1,25 @@
+{
+  "schema_version": "holm.theme-pack/v1",
+  "pack_id": "v10_freeze_palette",
+  "name": "封版冻结配色",
+  "name_en": "Freeze Palette",
+  "author": "Holm Spec",
+  "palette": {
+    "light": {
+      "bg_surface": "#F4F6F0",
+      "bg_card": "#FFFFFF",
+      "text_primary": "#1D261C",
+      "text_secondary": "#4A5947",
+      "accent": "#2E6A43",
+      "accent_fg": "#FFFFFF"
+    },
+    "dark": {
+      "bg_surface": "#121712",
+      "bg_card": "#1A211A",
+      "text_primary": "#ECF2EA",
+      "text_secondary": "#A7B8A3",
+      "accent": "#76C48D",
+      "accent_fg": "#0F1B12"
+    }
+  }
+}

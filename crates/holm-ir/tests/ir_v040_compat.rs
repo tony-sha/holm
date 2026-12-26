@@ -1,22 +1,22 @@
 use std::collections::BTreeMap;
 
 use holm_ir::{
-    ActionBinding, IslandIr, PickerStyle, ThemeSpec, ThemeStyle, TimerMode, ViewNode, ViewNodeKind,
-    IR_VERSION_V0_5,
+    ActionBinding, CustomThemeDesign, IslandIr, PickerStyle, ThemeAppearance, ThemeSpec,
+    ThemeStyle, TimerMode, ViewNode, ViewNodeKind, IR_VERSION_V0_5,
 };
 
 const ALL_SEED_JSONS: &[(&str, &str)] = &[
     (
-        "caffeine_tracker",
-        include_str!("../../../seeds/caffeine_tracker.json"),
+        "caffeine_tracker_v05",
+        include_str!("fixtures/ir_v10_freeze/caffeine_tracker.v05.json"),
     ),
     (
-        "daily_ledger",
-        include_str!("../../../seeds/daily_ledger.json"),
+        "daily_ledger_v05",
+        include_str!("fixtures/ir_v10_freeze/daily_ledger.v05.json"),
     ),
     (
-        "habit_pulse",
-        include_str!("../../../seeds/habit_pulse.json"),
+        "habit_pulse_v05",
+        include_str!("fixtures/ir_v10_freeze/habit_pulse.v05.json"),
     ),
 ];
 
@@ -81,6 +81,7 @@ fn all_9_v040_creative_primitives_roundtrip_and_traverse_empty_state() {
                 subtitle: None,
                 action: None,
                 action_label: None,
+                starter_prompts: None,
             },
             cross_filter: None,
             node_style: None,
@@ -265,4 +266,51 @@ fn all_9_v040_creative_primitives_roundtrip_and_traverse_empty_state() {
             assert!(node.find_node_mut(&child_id).is_some());
         }
     }
+}
+
+#[test]
+fn theme_spec_custom_design_is_optional_and_backward_compatible() {
+    // Legacy ThemeSpec JSON without `custom_design` still parses with None.
+    let legacy: ThemeSpec = serde_json::from_str(
+        r#"{"style":"washi_journal","accent":"amber","surface":"flat","typography":"serif"}"#,
+    )
+    .unwrap();
+    assert!(legacy.custom_design.is_none());
+
+    // Default serialization stays byte-identical to v0.4 when custom_design is None.
+    let plain = ThemeSpec {
+        style: ThemeStyle::WashiJournal,
+        ..ThemeSpec::default()
+    };
+    let plain_json = serde_json::to_string(&plain).unwrap();
+    assert_eq!(plain_json, r#"{"style":"washi_journal"}"#);
+    assert!(!plain_json.contains("custom"));
+
+    // Custom design round-trips and preserves every optional field.
+    let custom = CustomThemeDesign {
+        custom_theme_name: Some("京都抹茶手账".to_string()),
+        appearance: Some(ThemeAppearance::Light),
+        canvas_bg: Some("#F6F1E3".to_string()),
+        card_bg: Some("#FFFBF0".to_string()),
+        ink_primary: Some("#2B2A1F".to_string()),
+        ink_secondary: Some("#5A5740".to_string()),
+        accent: Some("#B23A2B".to_string()),
+        accent_fg: Some("#FFFFFF".to_string()),
+        accent_secondary: Some("#4F6F3A".to_string()),
+        border_color: Some("#D8CDB0".to_string()),
+        card_radius: Some(14),
+        border_width: Some(1),
+        shadow_style: Some("soft".to_string()),
+        surface_pattern: Some("paper_grain".to_string()),
+    };
+    let with_custom = ThemeSpec {
+        style: ThemeStyle::WashiJournal,
+        typography: holm_ir::ThemeTypography::Serif,
+        custom_design: Some(custom.clone()),
+        ..ThemeSpec::default()
+    };
+    let encoded = serde_json::to_string(&with_custom).unwrap();
+    let decoded: ThemeSpec = serde_json::from_str(&encoded).unwrap();
+    assert_eq!(decoded, with_custom);
+    assert_eq!(decoded.custom_design, Some(custom));
 }

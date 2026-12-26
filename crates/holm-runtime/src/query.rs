@@ -1281,8 +1281,10 @@ mod cross_island_tests {
                 max: None,
                 enum_values: None,
                 default: None,
+                enum_labels: None,
                 index_slot: None,
                 deprecated_at: None,
+                system: false,
             },
         );
         if include_amount {
@@ -1295,8 +1297,10 @@ mod cross_island_tests {
                     max: None,
                     enum_values: None,
                     default: None,
+                    enum_labels: None,
                     index_slot: None,
                     deprecated_at: None,
+                    system: false,
                 },
             );
         }
@@ -1321,6 +1325,7 @@ mod cross_island_tests {
                     toolbar: Vec::new(),
                     children: Vec::new(),
                     archetype: None,
+                    layout_explicit: false,
                 },
                 cross_filter: None,
                 node_style: None,
@@ -1383,6 +1388,7 @@ mod cross_island_tests {
                     toolbar: Vec::new(),
                     children: Vec::new(),
                     archetype: None,
+                    layout_explicit: false,
                 },
                 cross_filter: None,
                 node_style: None,

@@ -347,11 +347,16 @@ fn synthesize_form_draft_for_dry_run(
 ) -> BTreeMap<String, HolmValue> {
     let mut draft = BTreeMap::new();
     for (field_name, field_spec) in &entity_spec.fields {
+        // Never fabricate engine-managed system fields (exercises real runtime auto-fill & update protection).
+        if field_spec.system {
+            continue;
+        }
         // Intentionally leave optional fields omitted to mirror real users leaving optional inputs blank.
         if !field_spec.required {
             continue;
         }
-        if !form_fields.contains(field_name) && field_spec.default.is_some() {
+        // Only synthesize fields that actually have a FieldInput in this form (or are required with no default when form is legacy empty).
+        if !form_fields.contains(field_name) {
             continue;
         }
         let val = match field_spec.field_type {

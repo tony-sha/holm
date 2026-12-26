@@ -87,17 +87,21 @@ pub fn build_smart_form_prompt_context(
     let fields_schema: BTreeMap<String, Value> = entity_spec
         .fields
         .iter()
+        .filter(|(_, spec)| !spec.system && spec.deprecated_at.is_none())
         .map(|(name, spec)| {
-            (
-                name.clone(),
-                json!({
-                    "type": spec.field_type,
-                    "required": spec.required,
-                    "values": spec.enum_values,
-                    "min": spec.min,
-                    "max": spec.max,
-                }),
-            )
+            let mut obj = json!({
+                "type": spec.field_type,
+                "required": spec.required,
+                "values": spec.enum_values,
+                "min": spec.min,
+                "max": spec.max,
+            });
+            if let Some(labels) = &spec.enum_labels {
+                if !labels.is_empty() {
+                    obj["enum_labels"] = json!(labels);
+                }
+            }
+            (name.clone(), obj)
         })
         .collect();
 
@@ -110,29 +114,38 @@ pub fn build_smart_form_prompt_context(
         "current_values": current_values,
         "user_input": user_input,
         "prefs": mem_lines,
-        "instructions": "Return JSON {\"fields\":{...},\"estimated\":[...],\"notes\":{...},\"quick_adjustments\":[{\"field\":\"...\",\"label\":\"...\",\"value\":...}]}. Never overwrite non-empty current_values. IMPORTANT: write all notes and quick_adjustments labels strictly in the same language as user_input and schema field names (if Chinese, write strictly in Chinese — never mix English)."
+        "instructions": "Return JSON {\"fields\":{...},\"estimated\":[...],\"notes\":{...},\"quick_adjustments\":[{\"field\":\"...\",\"label\":\"...\",\"value\":...}]}. Never overwrite non-empty current_values. Never guess or invent default values for required numeric fields (such as amount) when the input contains no valid number. IMPORTANT: write all notes and quick_adjustments labels strictly in the same language as user_input and schema field names (if Chinese, write strictly in Chinese — never mix English)."
     });
     serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string())
 }
 
 fn strip_numeric_unit(raw: &str) -> Option<f64> {
     let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let stripped = trimmed
+        .trim_start_matches(['¥', '￥', '$', '€', '£', '+'])
+        .trim_start();
     let mut num = String::new();
     let mut seen_dot = false;
-    for (idx, ch) in trimmed.char_indices() {
+    for (idx, ch) in stripped.char_indices() {
         if ch.is_ascii_digit() || (ch == '-' && idx == 0) {
             num.push(ch);
         } else if ch == ',' && !num.is_empty() && !seen_dot {
             // Support thousands separators such as "1,200" -> 1200.0 (P2-3).
             continue;
-        } else if ch == '.' && !seen_dot {
+        } else if ch == '.' && !seen_dot && !num.is_empty() {
             seen_dot = true;
             num.push(ch);
-        } else if !num.is_empty() {
+        } else if num.is_empty() {
+            // Reject leading garbage such as "abc" or "abc123".
+            return None;
+        } else {
             break;
         }
     }
-    num.parse::<f64>().ok()
+    num.parse::<f64>().ok().filter(|f| f.is_finite())
 }
 
 fn clamp_number(v: f64, min: Option<f64>, max: Option<f64>) -> f64 {
@@ -220,6 +233,10 @@ pub fn validate_and_merge_smart_form_fill(
                 diagnostics.push(format!("unknown field dropped: {fname}"));
                 continue;
             };
+            if spec.system {
+                // Never allow model output to write engine-managed system fields.
+                continue;
+            }
             // Silently protect non-empty manual values.
             if !is_empty_value(current_values.get(fname)) {
                 continue;
@@ -228,8 +245,17 @@ pub fn validate_and_merge_smart_form_fill(
                 FieldType::Number => {
                     let num = fval
                         .as_f64()
+                        .filter(|f| f.is_finite())
                         .or_else(|| fval.as_str().and_then(strip_numeric_unit));
                     match num {
+                        Some(n)
+                            if spec.required && spec.min.is_some_and(|lo| lo > 0.0) && n <= 0.0 =>
+                        {
+                            diagnostics.push(format!(
+                                "non-positive number {n} rejected for required positive field '{fname}'"
+                            ));
+                            None
+                        }
                         Some(n) => {
                             let clamped = clamp_number(n, spec.min, spec.max);
                             Some(json!(clamped))
@@ -241,25 +267,13 @@ pub fn validate_and_merge_smart_form_fill(
                     }
                 }
                 FieldType::Enum => match fval.as_str() {
-                    Some(s)
-                        if spec
-                            .enum_values
-                            .as_deref()
-                            .is_some_and(|vals| vals.iter().any(|allowed| allowed == s)) =>
-                    {
-                        Some(Value::String(s.to_string()))
-                    }
-                    Some(s) => {
-                        if let Some(matched) = spec.enum_values.as_deref().and_then(|vals| {
-                            vals.iter()
-                                .find(|allowed| allowed.eq_ignore_ascii_case(s.trim()))
-                        }) {
-                            Some(Value::String(matched.clone()))
-                        } else {
+                    Some(s) => match resolve_enum_key_or_label(spec, s) {
+                        Some(canonical) => Some(Value::String(canonical)),
+                        None => {
                             diagnostics.push(format!("invalid enum '{s}' for '{fname}'"));
                             None
                         }
-                    }
+                    },
                     None => {
                         diagnostics.push(format!("enum '{fname}' must be a string"));
                         None
@@ -312,6 +326,9 @@ pub fn validate_and_merge_smart_form_fill(
             let Some(spec) = entity_spec.fields.get(field) else {
                 continue;
             };
+            if spec.system {
+                continue;
+            }
             let Some(raw_val) = adj.get("value") else {
                 continue;
             };
@@ -320,15 +337,10 @@ pub fn validate_and_merge_smart_form_fill(
                     .as_f64()
                     .or_else(|| raw_val.as_str().and_then(strip_numeric_unit))
                     .map(|n| json!(clamp_number(n, spec.min, spec.max))),
-                FieldType::Enum => raw_val.as_str().and_then(|s| {
-                    let trimmed = s.trim();
-                    spec.enum_values.as_deref().and_then(|vals| {
-                        vals.iter()
-                            .find(|v| v.as_str() == trimmed || v.eq_ignore_ascii_case(trimmed))
-                            .cloned()
-                            .map(Value::String)
-                    })
-                }),
+                FieldType::Enum => raw_val
+                    .as_str()
+                    .and_then(|s| resolve_enum_key_or_label(spec, s))
+                    .map(Value::String),
                 _ => Some(raw_val.clone()),
             };
             if let Some(value) = clamped_val {
@@ -419,6 +431,107 @@ fn normalize_quick_adjustment_label(field: &str, raw_label: &str, value: &Value)
     format!("{trimmed} · {formatted_with_unit}")
 }
 
+/// Resolves a raw string against `spec.enum_values` (exact or ASCII case-insensitive) or
+/// reverse-maps a localized display label in `spec.enum_labels` back to its canonical enum key.
+fn resolve_enum_key_or_label(spec: &holm_ir::FieldSpec, raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let allowed = spec.enum_values.as_deref()?;
+    if let Some(exact) = allowed.iter().find(|v| v.as_str() == trimmed) {
+        return Some(exact.clone());
+    }
+    if let Some(ci) = allowed.iter().find(|v| v.eq_ignore_ascii_case(trimmed)) {
+        return Some(ci.clone());
+    }
+    if let Some(labels) = &spec.enum_labels {
+        if let Some(key) = labels.iter().find_map(|(k, lbl)| {
+            let l = lbl.trim();
+            if (l == trimmed || l.eq_ignore_ascii_case(trimmed)) && allowed.iter().any(|a| a == k) {
+                Some(k.clone())
+            } else {
+                None
+            }
+        }) {
+            return Some(key);
+        }
+    }
+    None
+}
+
+fn collapse_whitespace_single_line(raw: &str) -> String {
+    raw.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn infer_offline_enum_for_field(spec: &holm_ir::FieldSpec, raw_text: &str) -> Option<String> {
+    let allowed = spec.enum_values.as_deref()?;
+    if allowed.is_empty() {
+        return None;
+    }
+    let lower = raw_text.to_lowercase();
+
+    // 1. Direct match on enum_values or enum_labels.
+    for key in allowed {
+        if !key.is_empty() && lower.contains(&key.to_lowercase()) {
+            return Some(key.clone());
+        }
+        if let Some(lbl) = spec.enum_labels.as_ref().and_then(|m| m.get(key)) {
+            let l = lbl.trim().to_lowercase();
+            if !l.is_empty() && lower.contains(&l) {
+                return Some(key.clone());
+            }
+        }
+    }
+
+    // 2. Deterministic keyword inference table (Item 99 A5).
+    const KEYWORD_RULES: &[(&[&str], &[&str])] = &[
+        (
+            &["rhythm"],
+            &[
+                "作息", "起床", "睡眠", "早起", "晚睡", "精力", "节奏", "上午", "下午", "安静",
+            ],
+        ),
+        (
+            &["communication"],
+            &[
+                "沟通", "对话", "讨论", "反馈", "消息", "边界", "文字", "同步", "会议",
+            ],
+        ),
+        (
+            &["focus"],
+            &["专注", "深度工作", "打扰", "工作", "沉浸", "免打扰"],
+        ),
+        (
+            &["recharge"],
+            &["恢复", "独处", "充电", "休息", "放松", "散步", "冥想"],
+        ),
+        (
+            &["餐饮", "food", "dining"],
+            &[
+                "餐饮", "午饭", "晚饭", "早饭", "咖啡", "奶茶", "拉面", "火锅", "外卖", "零食",
+            ],
+        ),
+        (
+            &["交通", "transport", "commute"],
+            &[
+                "地铁", "打车", "公交", "交通", "高铁", "滴滴", "油费", "停车",
+            ],
+        ),
+    ];
+    for (targets, keywords) in KEYWORD_RULES {
+        if let Some(canonical) = allowed
+            .iter()
+            .find(|val| targets.iter().any(|t| val.eq_ignore_ascii_case(t)))
+        {
+            if keywords.iter().any(|kw| lower.contains(kw)) {
+                return Some(canonical.clone());
+            }
+        }
+    }
+    None
+}
+
 /// Pure local offline fallback reusing `holm_runtime::quick_capture`.
 #[must_use]
 pub fn extract_smart_form_offline(
@@ -438,7 +551,15 @@ pub fn extract_smart_form_offline(
     }
 
     let draft = parse_quick_capture(entity_name, entity_spec, raw_text, now_ms, tz_offset_secs);
+    let matched_field_names: std::collections::BTreeSet<&str> = draft
+        .matched_tokens
+        .iter()
+        .map(|t| t.field.as_str())
+        .collect();
     for (k, hv) in draft.fields {
+        if entity_spec.fields.get(&k).is_some_and(|s| s.system) {
+            continue;
+        }
         if !is_empty_value(current_values.get(&k)) {
             continue;
         }
@@ -446,6 +567,64 @@ pub fn extract_smart_form_offline(
             if !is_empty_value(Some(&val)) {
                 fields.insert(k.clone(), val);
                 sources.insert(k, SmartFormFieldSource::Extracted);
+            }
+        }
+    }
+
+    // Deterministic offline title + enum inference for InlineComposer / CompleteEmpty (Item 99 A5).
+    let collapsed = collapse_whitespace_single_line(raw_text);
+    if !collapsed.is_empty() {
+        let title_field = ["title", "name"]
+            .into_iter()
+            .find(|cand| {
+                entity_spec.fields.get(*cand).is_some_and(|s| {
+                    !s.system && s.deprecated_at.is_none() && s.field_type == FieldType::Text
+                })
+            })
+            .map(str::to_string)
+            .or_else(|| {
+                entity_spec
+                    .fields
+                    .iter()
+                    .find(|(_, s)| {
+                        !s.system
+                            && s.deprecated_at.is_none()
+                            && s.required
+                            && s.field_type == FieldType::Text
+                    })
+                    .map(|(name, _)| name.clone())
+            });
+
+        if let Some(tf) = title_field {
+            if is_empty_value(current_values.get(&tf)) {
+                let needs_14char_summary = match fields.get(&tf).and_then(Value::as_str) {
+                    None => true,
+                    Some(existing) => existing.trim().is_empty() || existing.chars().count() > 14,
+                };
+                if needs_14char_summary {
+                    let short_title: String = collapsed.chars().take(14).collect();
+                    if !short_title.is_empty() {
+                        fields.insert(tf.clone(), Value::String(short_title));
+                        sources.insert(tf, SmartFormFieldSource::Estimated);
+                    }
+                }
+            }
+        }
+
+        // Deterministic enum matching using enum_values, enum_labels, and keywords.
+        for (fname, spec) in &entity_spec.fields {
+            if spec.system || spec.deprecated_at.is_some() || spec.field_type != FieldType::Enum {
+                continue;
+            }
+            if !is_empty_value(current_values.get(fname)) {
+                continue;
+            }
+            if matched_field_names.contains(fname.as_str()) {
+                continue;
+            }
+            if let Some(inferred) = infer_offline_enum_for_field(spec, &collapsed) {
+                fields.insert(fname.clone(), Value::String(inferred));
+                sources.insert(fname.clone(), SmartFormFieldSource::Extracted);
             }
         }
     }

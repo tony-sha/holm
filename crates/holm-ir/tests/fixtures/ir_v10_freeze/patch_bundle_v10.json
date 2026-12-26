@@ -1,0 +1,56 @@
+{
+  "summary": "IR v1.0 freeze patch bundle",
+  "ops": [
+    {
+      "op": "ui.insert_node",
+      "view_id": "home",
+      "parent_id": "frame_bento",
+      "anchor": {
+        "position": "append"
+      },
+      "node": {
+        "id": "inserted_jar",
+        "node_style": {
+          "surface": "tinted",
+          "emphasis": "elevated",
+          "shape": "chamfer",
+          "span": "2",
+          "row_span": 2,
+          "pattern": "linen_weave",
+          "motion": "float"
+        },
+        "tone_expr": "positive",
+        "type": "pebble_jar",
+        "data": "queries.entries",
+        "label_field": "title",
+        "capacity": 60,
+        "jar_shape": "pill",
+        "title": "Inserted Jar",
+        "shake_enabled": true
+      }
+    },
+    {
+      "op": "ui.update_node",
+      "view_id": "home",
+      "node_id": "inserted_jar",
+      "props_patch": {
+        "column": "full",
+        "cross_filter": {
+          "role": "target",
+          "channel": "category",
+          "match_field": "tag"
+        },
+        "node_style": {
+          "surface": "outlined",
+          "emphasis": "hero",
+          "shape": "pill",
+          "span": "full",
+          "row_span": 1,
+          "pattern": "terrazzo_subtle",
+          "motion": "pulse"
+        },
+        "tone_expr": "critical"
+      }
+    }
+  ]
+}

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +49,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -276,6 +284,8 @@ fun HolmCoverShelf(
     modifier: Modifier = Modifier,
     columns: Int = 3,
     isEnglish: Boolean = false,
+    title: String? = null,
+    onFocusHeader: (() -> Unit)? = null,
     coverContent: (@Composable (attachmentId: String) -> Unit)? = null,
     coverBitmapLoader: ((String) -> androidx.compose.ui.graphics.ImageBitmap?)? = null,
     onItemClick: (CoverItemModel) -> Unit = {},
@@ -285,20 +295,31 @@ fun HolmCoverShelf(
     val isMono = theme.spec.style == ThemeStyle.EINK_MONO
 
     if (items.isEmpty()) {
-        Box(
+        Column(
             modifier = modifier
                 .fillMaxWidth()
-                .clip(shape)
-                .background(theme.bgCard)
-                .border(theme.borderWidth, theme.border, shape)
-                .padding(vertical = 28.dp, horizontal = 16.dp),
-            contentAlignment = Alignment.Center,
+                .clip(shape),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = if (isEnglish) "No covers yet" else "书架还没有封面",
-                style = MaterialTheme.typography.bodyMedium,
-                color = theme.textSecondary,
+            HolmModuleAiHeaderRow(
+                title = title?.takeIf { it.isNotBlank() }
+                    ?: if (isEnglish) "Cover shelf" else "封面架",
+                onFocusHeader = onFocusHeader,
             )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(theme.bgCard)
+                    .border(theme.borderWidth, theme.border, shape)
+                    .padding(vertical = 28.dp, horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (isEnglish) "No covers yet" else "书架还没有封面",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = theme.textSecondary,
+                )
+            }
         }
         return
     }
@@ -310,6 +331,11 @@ fun HolmCoverShelf(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        HolmModuleAiHeaderRow(
+            title = title?.takeIf { it.isNotBlank() }
+                ?: if (isEnglish) "Cover shelf" else "封面架",
+            onFocusHeader = onFocusHeader,
+        )
         rows.forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -352,10 +378,27 @@ private fun CoverShelfCard(
         )
     }
 
+    val coverState = buildString {
+        if (!item.badge.isNullOrBlank()) append(item.badge)
+        item.safeProgress?.let { p ->
+            if (isNotEmpty()) append(", ")
+            append("${(p * 100f).roundToInt()}%")
+        }
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clickable(onClick = onClick)
+            .semantics {
+                role = Role.Button
+                contentDescription = listOfNotNull(item.title, item.subtitle)
+                    .filter { it.isNotBlank() }
+                    .joinToString(", ")
+                if (coverState.isNotBlank()) {
+                    stateDescription = coverState
+                }
+            },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
@@ -585,6 +628,8 @@ fun HolmKanbanBoard(
     items: List<KanbanItemModel>,
     modifier: Modifier = Modifier,
     isEnglish: Boolean = false,
+    title: String? = null,
+    onFocusHeader: (() -> Unit)? = null,
     onMoveItem: (recordId: String, targetGroup: String) -> Unit = { _, _ -> },
     onItemClick: (KanbanItemModel) -> Unit = {},
 ) {
@@ -594,44 +639,64 @@ fun HolmKanbanBoard(
     val laneShape = RoundedCornerShape(theme.cornerRadius)
 
     if (grouped.isEmpty()) {
-        Box(
+        Column(
             modifier = modifier
                 .fillMaxWidth()
-                .clip(laneShape)
-                .background(theme.bgCard)
-                .border(theme.borderWidth, theme.border, laneShape)
-                .padding(vertical = 28.dp, horizontal = 16.dp),
-            contentAlignment = Alignment.Center,
+                .clip(laneShape),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = if (isEnglish) "No board columns yet" else "看板暂时为空",
-                style = MaterialTheme.typography.bodyMedium,
-                color = theme.textSecondary,
+            HolmModuleAiHeaderRow(
+                title = title?.takeIf { it.isNotBlank() }
+                    ?: if (isEnglish) "Kanban board" else "看板",
+                onFocusHeader = onFocusHeader,
             )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(theme.bgCard)
+                    .border(theme.borderWidth, theme.border, laneShape)
+                    .padding(vertical = 28.dp, horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (isEnglish) "No board columns yet" else "看板暂时为空",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = theme.textSecondary,
+                )
+            }
         }
         return
     }
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        grouped.forEachIndexed { colIndex, lane ->
-            val prevCol = if (colIndex > 0) allCols[colIndex - 1] else null
-            val nextCol = if (colIndex + 1 < allCols.size) allCols[colIndex + 1] else null
+        HolmModuleAiHeaderRow(
+            title = title?.takeIf { it.isNotBlank() }
+                ?: if (isEnglish) "Kanban board" else "看板",
+            onFocusHeader = onFocusHeader,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            grouped.forEachIndexed { colIndex, lane ->
+                val prevCol = if (colIndex > 0) allCols[colIndex - 1] else null
+                val nextCol = if (colIndex + 1 < allCols.size) allCols[colIndex + 1] else null
 
-            Column(
-                modifier = Modifier
-                    .width(248.dp)
-                    .clip(laneShape)
-                    .background(theme.bgSurface)
-                    .border(theme.borderWidth, theme.border, laneShape)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+                Column(
+                    modifier = Modifier
+                        .width(248.dp)
+                        .clip(laneShape)
+                        .background(theme.bgSurface)
+                        .border(theme.borderWidth, theme.border, laneShape)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -643,7 +708,17 @@ fun HolmKanbanBoard(
                         color = theme.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics {
+                                heading()
+                                contentDescription = lane.column.label
+                                stateDescription = if (isEnglish) {
+                                    "${lane.items.size} items"
+                                } else {
+                                    "${lane.items.size} 项"
+                                }
+                            },
                     )
                     Box(
                         modifier = Modifier
@@ -691,6 +766,7 @@ fun HolmKanbanBoard(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -710,10 +786,20 @@ private fun KanbanItemCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .sizeIn(minHeight = 48.dp)
             .clip(shape)
             .background(theme.bgCard)
             .border(theme.borderWidth, theme.border, shape)
             .clickable(onClick = onClick)
+            .semantics {
+                role = Role.Button
+                contentDescription = listOfNotNull(item.title, item.subtitle)
+                    .filter { it.isNotBlank() }
+                    .joinToString(", ")
+                if (!item.trailing.isNullOrBlank()) {
+                    stateDescription = item.trailing
+                }
+            }
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -751,49 +837,86 @@ private fun KanbanItemCard(
             if (prevCol != null) {
                 Box(
                     modifier = Modifier
-                        .size(26.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(theme.bgSurface)
-                        .clickable { onMove(prevCol.key) },
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onMove(prevCol.key) }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = if (isEnglish) "Move to ${prevCol.label}" else "移至${prevCol.label}"
+                            stateDescription = if (isEnglish) "Previous column" else "上一列"
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                        contentDescription = if (isEnglish) "Move to ${prevCol.label}" else "移至${prevCol.label}",
-                        tint = theme.textSecondary,
-                        modifier = Modifier.size(16.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(theme.bgSurface),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                            contentDescription = null,
+                            tint = theme.textSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
             if (nextCol != null) {
                 Box(
                     modifier = Modifier
-                        .size(26.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(theme.accent)
-                        .clickable { onMove(nextCol.key) },
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onMove(nextCol.key) }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = if (isEnglish) "Move to ${nextCol.label}" else "移至${nextCol.label}"
+                            stateDescription = if (isEnglish) "Next column" else "下一列"
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                        contentDescription = if (isEnglish) "Move to ${nextCol.label}" else "移至${nextCol.label}",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(theme.accent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
             if (allCols.size > 2) {
                 Box {
-                    Icon(
-                        imageVector = Icons.Outlined.MoreHoriz,
-                        contentDescription = if (isEnglish) "Move to column" else "移动到其他列",
-                        tint = theme.textSecondary,
+                    Box(
                         modifier = Modifier
-                            .size(24.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable { menuExpanded = true }
-                            .padding(2.dp),
-                    )
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = if (isEnglish) "Move to column" else "移动到其他列"
+                                stateDescription = if (menuExpanded) {
+                                    if (isEnglish) "Menu open" else "菜单已展开"
+                                } else {
+                                    if (isEnglish) "Menu closed" else "菜单已收起"
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.MoreHoriz,
+                            contentDescription = null,
+                            tint = theme.textSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                     DropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
@@ -831,6 +954,7 @@ fun HolmQuadrantBoard(
     isEnglish: Boolean = false,
     crossFilterChannel: String? = null,
     onPointClick: (QuadrantPointModel) -> Unit = {},
+    onFocusHeader: (() -> Unit)? = null,
 ) {
     val theme = LocalHolmTheme.current
     val crossFilter = LocalHolmCrossFilter.current
@@ -852,23 +976,29 @@ fun HolmQuadrantBoard(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val displayLabel = label.trim().ifEmpty { if (isEnglish) "Quadrant" else "四象限" }
-        Row(
+        HolmHeaderAiFocusWrapper(
+            onFocusHeader = onFocusHeader,
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = displayLabel,
-                style = MaterialTheme.typography.titleMedium,
-                color = theme.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = if (isEnglish) "${points.size} pts" else "${points.size} 个点",
-                style = MaterialTheme.typography.labelSmall,
-                color = theme.textSecondary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = displayLabel,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = theme.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    text = if (isEnglish) "${points.size} pts" else "${points.size} 个点",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = theme.textSecondary,
+                )
+            }
         }
 
         BoxWithConstraints(
@@ -876,7 +1006,15 @@ fun HolmQuadrantBoard(
                 .fillMaxWidth()
                 .height(260.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .border(theme.borderWidth, theme.border, RoundedCornerShape(8.dp)),
+                .border(theme.borderWidth, theme.border, RoundedCornerShape(8.dp))
+                .semantics {
+                    contentDescription = displayLabel
+                    stateDescription = if (isEnglish) {
+                        "${points.size} plotted points" + if (activeFilterVal != null) ", filtered by $activeFilterVal" else ""
+                    } else {
+                        "${points.size} 个坐标点" + if (activeFilterVal != null) "，已筛选 $activeFilterVal" else ""
+                    }
+                },
         ) {
             val widthPx = constraints.maxWidth.toFloat()
             val heightPx = constraints.maxHeight.toFloat()
@@ -991,19 +1129,34 @@ fun HolmQuadrantBoard(
                     }
                     val labelOffsetY = if (yn < 0.22f) labelOffsetAbovePx else labelOffsetBelowPx
                     val isFilteredMatch = activeFilterVal != null && activeFilterVal == pt.label
+                    val touchHalfPx = with(density) { 24.dp.roundToPx() }
+                    val dotOffsetPx = with(density) { 17.dp.roundToPx() }
                     Box(
                         modifier = Modifier
-                            .offset { IntOffset((px - dotRadiusPx).roundToInt(), (py - dotRadiusPx).roundToInt()) }
+                            .offset { IntOffset(px.roundToInt() - touchHalfPx, py.roundToInt() - touchHalfPx) }
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                             .clickable {
                                 inspectedPoint = if (inspectedPoint?.recordId == pt.recordId) null else pt
                                 if (!crossFilterChannel.isNullOrBlank()) {
                                     crossFilter?.toggle(crossFilterChannel, pt.label)
                                 }
                                 onPointClick(pt)
+                            }
+                            .semantics {
+                                role = Role.Button
+                                selected = isFilteredMatch
+                                contentDescription = pt.label
+                                stateDescription = String.format(
+                                    java.util.Locale.US,
+                                    "(%.1f, %.1f)",
+                                    pt.safeRawX,
+                                    pt.safeRawY,
+                                )
                             },
                     ) {
                         Box(
                             modifier = Modifier
+                                .offset { IntOffset(dotOffsetPx, dotOffsetPx) }
                                 .size(14.dp)
                                 .clip(CircleShape)
                                 .background(
@@ -1026,7 +1179,7 @@ fun HolmQuadrantBoard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .offset { IntOffset(labelOffsetX, labelOffsetY) }
+                                .offset { IntOffset(dotOffsetPx + labelOffsetX, dotOffsetPx + labelOffsetY) }
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(theme.bgCard.copy(alpha = 0.90f))
                                 .padding(horizontal = 4.dp, vertical = 1.dp),
@@ -1038,11 +1191,17 @@ fun HolmQuadrantBoard(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .padding(top = 6.dp)
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(theme.bgCard.copy(alpha = 0.96f))
                             .border(1.dp, theme.border, RoundedCornerShape(999.dp))
                             .clickable { inspectedPoint = null }
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = if (isEnglish) "Dismiss ${sel.label}" else "关闭 ${sel.label}"
+                                stateDescription = String.format(java.util.Locale.US, "(%.1f, %.1f)", sel.rawX, sel.rawY)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

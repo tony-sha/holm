@@ -12,19 +12,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.automirrored.outlined.FactCheck
+import androidx.compose.material.icons.outlined.EventRepeat
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -49,6 +52,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,7 +73,7 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * Compact top briefing banner shown in Today Space or when unread briefings arrive.
+ * Compact top banner shown in Today Space when unread routine updates or decision check-ins arrive.
  */
 @Composable
 fun RoutineBriefingStrip(
@@ -75,12 +86,21 @@ fun RoutineBriefingStrip(
     if (unreadCount <= 0) return
     val theme = LocalHolmTheme.current
     val shape = RoundedCornerShape(14.dp)
+    val headline = if (isChinese) "$unreadCount 条自动任务动态" else "$unreadCount routine updates"
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .sizeIn(minHeight = 48.dp)
             .clip(shape)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .semantics {
+                role = Role.Button
+                contentDescription = headline
+                if (!latestTitle.isNullOrBlank()) {
+                    stateDescription = latestTitle
+                }
+            },
         shape = shape,
         color = theme.accent.copy(alpha = 0.10f),
         border = BorderStroke(1.dp, theme.accent.copy(alpha = 0.28f)),
@@ -98,7 +118,7 @@ fun RoutineBriefingStrip(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.NotificationsActive,
+                    imageVector = Icons.Outlined.EventRepeat,
                     contentDescription = null,
                     tint = theme.accent,
                     modifier = Modifier.size(16.dp),
@@ -106,7 +126,7 @@ fun RoutineBriefingStrip(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isChinese) "$unreadCount 条未读简报" else "$unreadCount unread briefings",
+                    text = headline,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = theme.textPrimary,
@@ -132,9 +152,11 @@ fun RoutineBriefingStrip(
 }
 
 /**
- * Strictly read-only proactive briefing inbox and local schedule manager sheet.
- * Every rule is hard-locked to read-only at both DB (`CHECK (read_only = 1)`) and Rust boundary.
- * Zero engineering jargon in UI copy.
+ * Local-only Routines ("自动任务 / Routines") panel featuring:
+ * - Two tabs: "刚刚发生 / Recent" and "我的规则 / My Rules"
+ * - 4 human category tags (提醒 / 待你确认 / 串门看看 / 每周小结)
+ * - Interactive Decision Journal check-in cards with inline write-back & "+7d snooze"
+ * - Full TalkBack semantics (>= 48dp touch targets) and confirmation dialog before deleting rules
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -151,13 +173,24 @@ fun RoutineInboxSheet(
     onToggleRoutineEnabled: (routineId: String, enabled: Boolean) -> Unit,
     onDeleteRoutine: (routineId: String) -> Unit,
     onDismiss: () -> Unit,
+    checkinCards: List<DecisionCheckinCard> = emptyList(),
+    onSubmitDecisionCheckin: (card: DecisionCheckinCard, actualOutcome: String, reflection: String) -> Unit = { _, _, _ -> },
+    onSnoozeDecisionCheckin: (card: DecisionCheckinCard) -> Unit = {},
     isChinese: Boolean = Locale.getDefault().language.startsWith("zh"),
 ) {
     val theme = LocalHolmTheme.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var showCreateForm by remember { mutableStateOf(false) }
+    var pendingDeleteRule by remember { mutableStateOf<AgentRoutineItem?>(null) }
 
     val timeFmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
+    val routinesById = remember(routines) { routines.associateBy { it.routineId } }
+    val checkinRunIds = remember(checkinCards) { checkinCards.mapNotNull { it.runId }.toSet() }
+    val checkinDedupKeys = remember(checkinCards) { checkinCards.map { it.dedupKey }.toSet() }
+    val regularRuns = remember(runs, checkinRunIds, checkinDedupKeys) {
+        runs.filter { it.status != "dismissed" && it.runId !in checkinRunIds && it.dedupKey !in checkinDedupKeys }
+    }
+    val unreadCount = regularRuns.count { it.isUnread } + checkinCards.count { it.isUnread }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -172,13 +205,25 @@ fun RoutineInboxSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isChinese) "例行简报" else "Briefings",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = theme.textPrimary,
-                    )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.EventRepeat,
+                            contentDescription = null,
+                            tint = theme.accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = if (isChinese) "自动任务" else "Routines",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = theme.textPrimary,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -190,31 +235,38 @@ fun RoutineInboxSheet(
                             modifier = Modifier.size(13.dp),
                         )
                         Text(
-                            text = if (isChinese) "本地只读保护 · 不擅自修改记录" else "Read-only locally · never edits your entries",
+                            text = if (isChinese) {
+                                "只在本地帮你留意，所有改动都会等你点头。"
+                            } else {
+                                "Runs locally and waits for your go-ahead before changing anything."
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = theme.textSecondary,
                         )
                     }
                 }
-                IconButton(onClick = onDismiss) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
                     Icon(
                         imageVector = Icons.Outlined.Close,
-                        contentDescription = if (isChinese) "关闭" else "Close",
+                        contentDescription = if (isChinese) "关闭自动任务" else "Close routines",
                     )
                 }
             }
 
-            val unreadCount = runs.count { it.isUnread }
             TabRow(selectedTabIndex = selectedTab) {
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
+                    modifier = Modifier.sizeIn(minHeight = 48.dp),
                     text = {
                         Text(
                             if (isChinese) {
-                                if (unreadCount > 0) "简报箱 ($unreadCount)" else "简报箱"
+                                if (unreadCount > 0) "刚刚发生 ($unreadCount)" else "刚刚发生"
                             } else {
-                                if (unreadCount > 0) "Inbox ($unreadCount)" else "Inbox"
+                                if (unreadCount > 0) "Recent ($unreadCount)" else "Recent"
                             },
                         )
                     },
@@ -222,15 +274,15 @@ fun RoutineInboxSheet(
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
+                    modifier = Modifier.sizeIn(minHeight = 48.dp),
                     text = {
-                        Text(if (isChinese) "定时规则 (${routines.size})" else "Schedules (${routines.size})")
+                        Text(if (isChinese) "我的规则 (${routines.size})" else "My Rules (${routines.size})")
                     },
                 )
             }
 
             if (selectedTab == 0) {
-                val visibleRuns = runs.filter { it.status != "dismissed" }
-                if (visibleRuns.isEmpty()) {
+                if (checkinCards.isEmpty() && regularRuns.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -242,12 +294,16 @@ fun RoutineInboxSheet(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = if (isChinese) "暂时没有新的简报" else "All caught up",
+                                text = if (isChinese) "暂时没有新动态" else "All caught up",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = theme.textPrimary,
                             )
                             Text(
-                                text = if (isChinese) "可以在「定时规则」里设一个每周小结或阈值提醒。" else "Add a weekly recap or threshold rule in Schedules.",
+                                text = if (isChinese) {
+                                    "可以在「我的规则」里设一个每周小结，或在「选择日志」约一次到期回访。"
+                                } else {
+                                    "Add a weekly recap in My Rules, or schedule a follow-up in Decision Journal."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = theme.textSecondary,
                             )
@@ -258,7 +314,24 @@ fun RoutineInboxSheet(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        items(visibleRuns, key = { it.runId }) { run ->
+                        items(checkinCards, key = { "checkin_${it.dedupKey}" }) { card ->
+                            DecisionCheckinInteractiveCard(
+                                card = card,
+                                isChinese = isChinese,
+                                onSubmit = { outcome, reflection ->
+                                    onSubmitDecisionCheckin(card, outcome, reflection)
+                                },
+                                onSnooze = { onSnoozeDecisionCheckin(card) },
+                            )
+                        }
+                        items(regularRuns, key = { it.runId }) { run ->
+                            val parentRoutine = routinesById[run.routineId]
+                            val tag = RoutineCategoryTag.resolve(
+                                triggerKind = parentRoutine?.triggerKind,
+                                triggerJson = parentRoutine?.triggerJson,
+                                cooldownBucket = parentRoutine?.cooldownBucket,
+                                islandId = run.islandId,
+                            )
                             val cardShape = RoundedCornerShape(14.dp)
                             Surface(
                                 shape = cardShape,
@@ -285,10 +358,11 @@ fun RoutineInboxSheet(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             modifier = Modifier.weight(1f),
                                         ) {
+                                            RoutineCategoryPill(tag = tag, isChinese = isChinese)
                                             if (run.isUnread) {
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(8.dp)
+                                                        .size(7.dp)
                                                         .clip(CircleShape)
                                                         .background(theme.accent),
                                                 )
@@ -330,6 +404,7 @@ fun RoutineInboxSheet(
                                     ) {
                                         TextButton(
                                             onClick = { onConvertToTodo(run) },
+                                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                                         ) {
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Outlined.FactCheck,
@@ -341,6 +416,7 @@ fun RoutineInboxSheet(
                                         }
                                         TextButton(
                                             onClick = { onPreviewEdit(run) },
+                                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.AutoAwesome,
@@ -348,11 +424,12 @@ fun RoutineInboxSheet(
                                                 modifier = Modifier.size(15.dp),
                                             )
                                             Spacer(Modifier.size(4.dp))
-                                            Text(if (isChinese) "预览调整" else "Preview edit")
+                                            Text(if (isChinese) "预览调整" else "Preview")
                                         }
                                         if (run.isUnread) {
                                             OutlinedButton(
                                                 onClick = { onUpdateRunStatus(run.runId, "read") },
+                                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Outlined.Check,
@@ -365,8 +442,9 @@ fun RoutineInboxSheet(
                                         } else {
                                             TextButton(
                                                 onClick = { onUpdateRunStatus(run.runId, "dismissed") },
+                                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                                             ) {
-                                                Text(if (isChinese) "忽略" else "Dismiss")
+                                                Text(if (isChinese) "收起" else "Dismiss")
                                             }
                                         }
                                     }
@@ -376,7 +454,7 @@ fun RoutineInboxSheet(
                     }
                 }
             } else {
-                // --- Read-only schedule & threshold rule manager ---
+                // --- My Rules ("我的规则") ---
                 if (showCreateForm) {
                     RoutineCreateCard(
                         activeIslandId = activeIslandId,
@@ -391,11 +469,13 @@ fun RoutineInboxSheet(
                 } else {
                     OutlinedButton(
                         onClick = { showCreateForm = true },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .sizeIn(minHeight = 48.dp),
                     ) {
                         Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.size(6.dp))
-                        Text(if (isChinese) "新建例行规则" else "New schedule")
+                        Text(if (isChinese) "新建规则" else "New rule")
                     }
                 }
 
@@ -407,7 +487,7 @@ fun RoutineInboxSheet(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = if (isChinese) "还没有定时或阈值提醒规则" else "No schedules yet",
+                            text = if (isChinese) "还没有自动任务规则" else "No rules yet",
                             style = MaterialTheme.typography.bodySmall,
                             color = theme.textSecondary,
                         )
@@ -419,6 +499,7 @@ fun RoutineInboxSheet(
                     ) {
                         items(routines, key = { it.routineId }) { item ->
                             val rowShape = RoundedCornerShape(12.dp)
+                            val tag = item.categoryTag()
                             Surface(
                                 shape = rowShape,
                                 color = theme.bgCard,
@@ -432,15 +513,24 @@ fun RoutineInboxSheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = item.title,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            color = theme.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            RoutineCategoryPill(tag = tag, isChinese = isChinese)
+                                            Text(
+                                                text = item.title,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = theme.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                         Text(
                                             text = item.scheduleSummary(isChinese) +
                                                 if (item.islandId == null) {
@@ -455,13 +545,36 @@ fun RoutineInboxSheet(
                                         onCheckedChange = { checked ->
                                             onToggleRoutineEnabled(item.routineId, checked)
                                         },
+                                        modifier = Modifier
+                                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                            .semantics {
+                                                contentDescription = if (isChinese) {
+                                                    "开关规则：${item.title}"
+                                                } else {
+                                                    "Enable rule: ${item.title}"
+                                                }
+                                                stateDescription = if (item.enabled) {
+                                                    if (isChinese) "已开启" else "On"
+                                                } else {
+                                                    if (isChinese) "已暂停" else "Off"
+                                                }
+                                            },
                                     )
                                     IconButton(
-                                        onClick = { onDeleteRoutine(item.routineId) },
+                                        onClick = { pendingDeleteRule = item },
+                                        modifier = Modifier
+                                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                            .semantics {
+                                                contentDescription = if (isChinese) {
+                                                    "删除规则：${item.title}"
+                                                } else {
+                                                    "Delete rule: ${item.title}"
+                                                }
+                                            },
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Delete,
-                                            contentDescription = if (isChinese) "删除" else "Delete",
+                                            contentDescription = null,
                                             tint = theme.textSecondary,
                                             modifier = Modifier.size(18.dp),
                                         )
@@ -470,6 +583,234 @@ fun RoutineInboxSheet(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    pendingDeleteRule?.let { rule ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteRule = null },
+            title = {
+                Text(
+                    if (isChinese) "删除规则「${rule.title}」？" else "Delete rule \"${rule.title}\"?",
+                )
+            },
+            text = {
+                Text(
+                    if (isChinese) {
+                        "删除后将不再按此规则提醒，不会影响小岛里已保存的记录。"
+                    } else {
+                        "This removes the automatic rule without affecting any saved records in your islands."
+                    },
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingDeleteRule = null },
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Text(if (isChinese) "取消" else "Cancel")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDeleteRule = null
+                        onDeleteRoutine(rule.routineId)
+                    },
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Text(if (isChinese) "删除" else "Delete")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun RoutineCategoryPill(
+    tag: RoutineCategoryTag,
+    isChinese: Boolean,
+) {
+    val theme = LocalHolmTheme.current
+    val tint: Color = when (tag) {
+        RoutineCategoryTag.NEEDS_YOUR_TAKE -> theme.warning
+        RoutineCategoryTag.WORTH_A_LOOK -> theme.accent
+        RoutineCategoryTag.WEEKLY_RECAP -> theme.positive
+        RoutineCategoryTag.REMINDER -> theme.textSecondary
+    }
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = tint.copy(alpha = 0.14f),
+        border = BorderStroke(0.8.dp, tint.copy(alpha = 0.35f)),
+    ) {
+        Text(
+            text = tag.label(isChinese),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = tint,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@Composable
+private fun DecisionCheckinInteractiveCard(
+    card: DecisionCheckinCard,
+    isChinese: Boolean,
+    onSubmit: (actualOutcome: String, reflection: String) -> Unit,
+    onSnooze: () -> Unit,
+) {
+    val theme = LocalHolmTheme.current
+    val shape = RoundedCornerShape(14.dp)
+    var outcomeText by remember(card.dedupKey) { mutableStateOf("") }
+    var reflectionText by remember(card.dedupKey) { mutableStateOf("") }
+    var emptyOutcomeError by remember(card.dedupKey) { mutableStateOf(false) }
+
+    Surface(
+        shape = shape,
+        color = theme.bgCard,
+        border = BorderStroke(1.2.dp, theme.warning.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    RoutineCategoryPill(tag = RoutineCategoryTag.NEEDS_YOUR_TAKE, isChinese = isChinese)
+                    Text(
+                        text = card.spec.decisionTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = theme.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = card.decidedDateLabel(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = theme.textSecondary,
+                )
+            }
+
+            if (card.spec.originalThesis.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = theme.bgSurface,
+                    border = BorderStroke(0.8.dp, theme.border),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = if (isChinese) "当时的原话" else "What you wrote then",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textSecondary,
+                        )
+                        Text(
+                            text = "“${card.spec.originalThesis}”",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = theme.titleFontFamily,
+                                fontStyle = FontStyle.Italic,
+                            ),
+                            color = theme.textPrimary,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = card.promptQuestion(isChinese),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = theme.textPrimary,
+            )
+
+            OutlinedTextField(
+                value = outcomeText,
+                onValueChange = {
+                    outcomeText = it
+                    if (it.isNotBlank()) emptyOutcomeError = false
+                },
+                label = { Text(if (isChinese) "实际发生了什么" else "What actually happened") },
+                placeholder = { Text(if (isChinese) "写下一两句真实结果…" else "Write what unfolded…") },
+                isError = emptyOutcomeError,
+                supportingText = if (emptyOutcomeError) {
+                    {
+                        Text(
+                            if (isChinese) "请先写下实际发生的结果" else "Please enter what actually happened first",
+                        )
+                    }
+                } else {
+                    null
+                },
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            OutlinedTextField(
+                value = reflectionText,
+                onValueChange = { reflectionText = it },
+                label = { Text(if (isChinese) "简短反思（可选）" else "Reflection (optional)") },
+                maxLines = 2,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = onSnooze,
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .semantics {
+                            contentDescription = if (isChinese) "改天再说，顺延七天" else "Ask again in 7 days"
+                        },
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Schedule,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.size(4.dp))
+                    Text(if (isChinese) "改天再说" else "Later (+7d)")
+                }
+                Button(
+                    onClick = {
+                        val trimmed = outcomeText.trim()
+                        if (trimmed.isEmpty()) {
+                            emptyOutcomeError = true
+                            return@Button
+                        }
+                        onSubmit(trimmed, reflectionText.trim())
+                    },
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .semantics {
+                            contentDescription = if (isChinese) "写回选择日志" else "Save outcome to Decision Journal"
+                        },
+                ) {
+                    Text(if (isChinese) "写回选择日志" else "Save to Journal")
                 }
             }
         }
@@ -514,7 +855,7 @@ private fun RoutineCreateCard(
             OutlinedTextField(
                 value = promptText,
                 onValueChange = { promptText = it },
-                label = { Text(if (isChinese) "简报关注点" else "Focus") },
+                label = { Text(if (isChinese) "关注内容" else "Focus") },
                 maxLines = 2,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -522,17 +863,21 @@ private fun RoutineCreateCard(
                 FilterChip(
                     selected = isWeekly,
                     onClick = { isWeekly = true },
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                     label = { Text(if (isChinese) "每周五 18:00" else "Fri 18:00") },
                 )
                 FilterChip(
                     selected = !isWeekly,
                     onClick = { isWeekly = false },
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                     label = { Text(if (isChinese) "每天 09:00" else "Daily 09:00") },
                 )
             }
             if (activeIslandId != null) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .sizeIn(minHeight = 48.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -545,7 +890,15 @@ private fun RoutineCreateCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = theme.textSecondary,
                     )
-                    Switch(checked = scopeToIsland, onCheckedChange = { scopeToIsland = it })
+                    Switch(
+                        checked = scopeToIsland,
+                        onCheckedChange = { scopeToIsland = it },
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .semantics {
+                                contentDescription = if (isChinese) "仅针对当前小岛" else "Limit rule to current island"
+                            },
+                    )
                 }
             }
             Spacer(Modifier.height(2.dp))
@@ -553,7 +906,10 @@ private fun RoutineCreateCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
-                TextButton(onClick = onCancel) {
+                TextButton(
+                    onClick = onCancel,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
                     Text(if (isChinese) "取消" else "Cancel")
                 }
                 Button(
@@ -581,6 +937,7 @@ private fun RoutineCreateCard(
                         )
                     },
                     enabled = title.isNotBlank(),
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
                     Text(if (isChinese) "保存规则" else "Save")
                 }

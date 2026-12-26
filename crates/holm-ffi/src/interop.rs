@@ -364,13 +364,31 @@ impl HolmEngine {
         if !outcome.upserts_to_holm.is_empty() {
             let binding = ir_entity_binding(&ir, &entity);
             let storage = self.lock_storage()?;
+            let mut sys_counters = BTreeMap::new();
             for upsert in outcome.upserts_to_holm {
-                let payload: BTreeMap<String, serde_json::Value> = upsert.fields;
+                let mut payload: BTreeMap<String, serde_json::Value> = upsert.fields;
                 if let Some(rec_id) = upsert.existing_record_id {
+                    if spec
+                        .fields
+                        .get("updated_at")
+                        .is_some_and(|f| f.system && f.field_type == holm_ir::FieldType::Timestamp)
+                        && !payload.contains_key("updated_at")
+                    {
+                        payload.insert("updated_at".to_string(), serde_json::json!(now_ms));
+                    }
                     storage.update_record(
                         &island_id, &entity, &rec_id, schema_rev, payload, &binding, now_ms,
                     )?;
                 } else {
+                    holm_runtime::fill_system_fields_json_for_insert(
+                        &storage,
+                        &island_id,
+                        &entity,
+                        &spec,
+                        &mut payload,
+                        now_ms,
+                        &mut sys_counters,
+                    )?;
                     storage.insert_record(
                         &island_id, &entity, schema_rev, payload, &binding, now_ms,
                     )?;

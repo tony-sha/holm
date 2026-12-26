@@ -308,6 +308,167 @@ object HolmVectorAssetsV10 {
     }
 }
 
+enum class ThemeAppearance(val wireName: String) {
+    SYSTEM("system"),
+    LIGHT("light"),
+    DARK("dark"),
+    ;
+
+    companion object {
+        fun fromWire(value: String?): ThemeAppearance? = when (value?.lowercase()) {
+            "system" -> SYSTEM
+            "light" -> LIGHT
+            "dark" -> DARK
+            else -> null
+        }
+    }
+}
+
+@Immutable
+data class HolmThemePackModePalette(
+    val bgSurface: String,
+    val bgCard: String,
+    val textPrimary: String,
+    val textSecondary: String,
+    val accent: String,
+    val accentFg: String,
+) {
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        put("bg_surface", bgSurface)
+        put("bg_card", bgCard)
+        put("text_primary", textPrimary)
+        put("text_secondary", textSecondary)
+        put("accent", accent)
+        put("accent_fg", accentFg)
+    }
+
+    companion object {
+        fun fromJsonObject(obj: JSONObject?): HolmThemePackModePalette? {
+            if (obj == null) return null
+            val bgSurface = obj.optString("bg_surface").trim()
+            val bgCard = obj.optString("bg_card").trim()
+            val textPrimary = obj.optString("text_primary").trim()
+            val textSecondary = obj.optString("text_secondary").trim()
+            val accent = obj.optString("accent").trim()
+            // v1.0.0 canonical slot is `accent_fg`; tolerate legacy pre-release `border` JSON.
+            val accentFg = obj.optString("accent_fg").trim().ifEmpty { obj.optString("border").trim() }
+            if (bgSurface.isEmpty() || bgCard.isEmpty() || textPrimary.isEmpty()) return null
+            return HolmThemePackModePalette(
+                bgSurface = bgSurface,
+                bgCard = bgCard,
+                textPrimary = textPrimary,
+                textSecondary = textSecondary.ifEmpty { textPrimary },
+                accent = accent.ifEmpty { textPrimary },
+                accentFg = accentFg.ifEmpty { "#FFFFFF" },
+            )
+        }
+    }
+}
+
+@Immutable
+data class HolmThemePackPalette(
+    val light: HolmThemePackModePalette,
+    val dark: HolmThemePackModePalette,
+) {
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        put("light", light.toJsonObject())
+        put("dark", dark.toJsonObject())
+    }
+
+    companion object {
+        fun fromJsonObject(obj: JSONObject?): HolmThemePackPalette? {
+            if (obj == null) return null
+            val light = HolmThemePackModePalette.fromJsonObject(obj.optJSONObject("light")) ?: return null
+            val dark = HolmThemePackModePalette.fromJsonObject(obj.optJSONObject("dark")) ?: return null
+            return HolmThemePackPalette(light = light, dark = dark)
+        }
+    }
+}
+
+/**
+ * Agent-authored custom theme overrides layered atop `ThemeSpec.style` baseline (Design v2 §2.8.1).
+ * Strictly closed tokens + `#RRGGBB` hex colors (zero arbitrary CSS/URLs/fonts).
+ */
+@Immutable
+data class HolmCustomThemeDesign(
+    val customThemeName: String? = null,
+    val appearance: ThemeAppearance? = null,
+    val canvasBg: String? = null,
+    val cardBg: String? = null,
+    val inkPrimary: String? = null,
+    val inkSecondary: String? = null,
+    val accent: String? = null,
+    val accentFg: String? = null,
+    val accentSecondary: String? = null,
+    val borderColor: String? = null,
+    val cardRadius: Int? = null,
+    val borderWidth: Int? = null,
+    val shadowStyle: String? = null,
+    val surfacePattern: String? = null,
+) {
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        customThemeName?.takeIf { it.isNotBlank() }?.let { put("custom_theme_name", it) }
+        appearance?.let { put("appearance", it.wireName) }
+        canvasBg?.takeIf { it.isNotBlank() }?.let { put("canvas_bg", it) }
+        cardBg?.takeIf { it.isNotBlank() }?.let { put("card_bg", it) }
+        inkPrimary?.takeIf { it.isNotBlank() }?.let { put("ink_primary", it) }
+        inkSecondary?.takeIf { it.isNotBlank() }?.let { put("ink_secondary", it) }
+        accent?.takeIf { it.isNotBlank() }?.let { put("accent", it) }
+        accentFg?.takeIf { it.isNotBlank() }?.let { put("accent_fg", it) }
+        accentSecondary?.takeIf { it.isNotBlank() }?.let { put("accent_secondary", it) }
+        borderColor?.takeIf { it.isNotBlank() }?.let { put("border_color", it) }
+        cardRadius?.let { put("card_radius", it.coerceIn(0, 24)) }
+        borderWidth?.let { put("border_width", it.coerceIn(0, 3)) }
+        shadowStyle?.takeIf { it.isNotBlank() }?.let { put("shadow_style", it) }
+        surfacePattern?.takeIf { it.isNotBlank() }?.let { put("surface_pattern", it) }
+    }
+
+    companion object {
+        private fun optCleanStr(obj: JSONObject, vararg keys: String): String? {
+            for (k in keys) {
+                val v = obj.optString(k).trim()
+                if (v.isNotEmpty() && !v.equals("null", ignoreCase = true)) return v
+            }
+            return null
+        }
+
+        fun fromJsonObject(obj: JSONObject?): HolmCustomThemeDesign? {
+            if (obj == null) return null
+            val design = HolmCustomThemeDesign(
+                customThemeName = optCleanStr(obj, "custom_theme_name", "name")?.take(32),
+                appearance = ThemeAppearance.fromWire(optCleanStr(obj, "appearance")),
+                canvasBg = optCleanStr(obj, "canvas_bg"),
+                cardBg = optCleanStr(obj, "card_bg"),
+                inkPrimary = optCleanStr(obj, "ink_primary"),
+                inkSecondary = optCleanStr(obj, "ink_secondary"),
+                accent = optCleanStr(obj, "accent"),
+                accentFg = optCleanStr(obj, "accent_fg"),
+                accentSecondary = optCleanStr(obj, "accent_secondary"),
+                borderColor = optCleanStr(obj, "border_color"),
+                cardRadius = if (obj.has("card_radius") && !obj.isNull("card_radius")) {
+                    obj.optInt("card_radius").coerceIn(0, 24)
+                } else {
+                    null
+                },
+                borderWidth = if (obj.has("border_width") && !obj.isNull("border_width")) {
+                    obj.optInt("border_width").coerceIn(0, 3)
+                } else {
+                    null
+                },
+                shadowStyle = optCleanStr(obj, "shadow_style"),
+                surfacePattern = optCleanStr(obj, "surface_pattern"),
+            )
+            return design.takeIf {
+                it.customThemeName != null || it.appearance != null || it.canvasBg != null ||
+                    it.cardBg != null || it.inkPrimary != null || it.inkSecondary != null ||
+                    it.accent != null || it.accentFg != null || it.accentSecondary != null ||
+                    it.borderColor != null || it.cardRadius != null || it.borderWidth != null ||
+                    it.shadowStyle != null || it.surfacePattern != null
+            }
+        }
+    }
+}
+
 @Immutable
 data class HolmThemeSpec(
     val style: ThemeStyle = ThemeStyle.NATIVE,
@@ -321,6 +482,8 @@ data class HolmThemeSpec(
     val dividerStyle: ThemeDividerStyle = ThemeDividerStyle.AUTO,
     val chartGeometry: ThemeChartGeometry = ThemeChartGeometry.AUTO,
     val elevationModel: ThemeElevationModel = ThemeElevationModel.AUTO,
+    val packPalette: HolmThemePackPalette? = null,
+    val customDesign: HolmCustomThemeDesign? = null,
 ) {
     fun toJson(): String = JSONObject().apply {
         put("style", style.wireName)
@@ -334,6 +497,8 @@ data class HolmThemeSpec(
         if (dividerStyle != ThemeDividerStyle.AUTO) put("divider_style", dividerStyle.wireName)
         if (chartGeometry != ThemeChartGeometry.AUTO) put("chart_geometry", chartGeometry.wireName)
         if (elevationModel != ThemeElevationModel.AUTO) put("elevation_model", elevationModel.wireName)
+        packPalette?.let { put("pack_palette", it.toJsonObject()) }
+        customDesign?.let { put("custom_design", it.toJsonObject()) }
     }.toString()
 
     companion object {
@@ -341,6 +506,7 @@ data class HolmThemeSpec(
             if (json.isNullOrBlank()) return HolmThemeSpec()
             return runCatching {
                 val obj = JSONObject(json)
+                val customObj = obj.optJSONObject("custom_design") ?: obj.optJSONObject("custom")
                 HolmThemeSpec(
                     style = ThemeStyle.fromWire(obj.optString("style")),
                     accent = obj.optString("accent").takeIf { it.isNotBlank() && it != "null" },
@@ -353,6 +519,8 @@ data class HolmThemeSpec(
                     dividerStyle = ThemeDividerStyle.fromWire(obj.optString("divider_style")),
                     chartGeometry = ThemeChartGeometry.fromWire(obj.optString("chart_geometry")),
                     elevationModel = ThemeElevationModel.fromWire(obj.optString("elevation_model")),
+                    packPalette = HolmThemePackPalette.fromJsonObject(obj.optJSONObject("pack_palette")),
+                    customDesign = HolmCustomThemeDesign.fromJsonObject(customObj),
                 )
             }.getOrDefault(HolmThemeSpec())
         }
@@ -399,6 +567,92 @@ object ContrastUtils {
         val darker = min(l1, l2)
         return (lighter + 0.05) / (darker + 0.05)
     }
+
+    /**
+     * Strictly parses `#RGB` or `#RRGGBB` into an opaque ARGB Long (`0xFFRRGGBB`).
+     * Rejects any CSS/URL/injection string.
+     */
+    fun parseStrictHexArgb(raw: String?): Long? {
+        val trimmed = raw?.trim() ?: return null
+        if (!trimmed.startsWith("#")) return null
+        val hex = trimmed.substring(1)
+        val expanded = when (hex.length) {
+            3 -> buildString {
+                for (c in hex) {
+                    if (!isHexDigit(c)) return null
+                    append(c).append(c)
+                }
+            }
+            6 -> {
+                if (!hex.all(::isHexDigit)) return null
+                hex
+            }
+            else -> return null
+        }
+        val rgb = expanded.toLongOrNull(16) ?: return null
+        return 0xFF000000L or rgb
+    }
+
+    fun isNearGrayscale(argb: Long): Boolean {
+        val r = ((argb shr 16) and 0xFFL).toInt()
+        val g = ((argb shr 8) and 0xFFL).toInt()
+        val b = (argb and 0xFFL).toInt()
+        return maxOf(r, g, b) - minOf(r, g, b) <= 12
+    }
+
+    /**
+     * Deterministic 8-step binary blend toward `#141413` (on light bg) or `#F7F6F2` (on dark bg)
+     * until WCAG AA >= [minRatio] is satisfied against both [bg1] and [bg2] (Design v2 §2.8.3).
+     */
+    fun healContrast(
+        fgArgb: Long,
+        bg1: Long,
+        bg2: Long = bg1,
+        minRatio: Double = 4.5,
+    ): Long {
+        if (contrastRatio(fgArgb, bg1) >= minRatio && contrastRatio(fgArgb, bg2) >= minRatio) {
+            return fgArgb
+        }
+        val avgLum = (relativeLuminance(bg1) + relativeLuminance(bg2)) * 0.5
+        val target = if (avgLum > 0.35) 0xFF141413L else 0xFFF7F6F2L
+        var lo = 0.0
+        var hi = 1.0
+        var best = target
+        repeat(8) {
+            val mid = (lo + hi) * 0.5
+            val candidate = blendArgb(fgArgb, target, mid)
+            if (contrastRatio(candidate, bg1) >= minRatio && contrastRatio(candidate, bg2) >= minRatio) {
+                best = candidate
+                hi = mid
+            } else {
+                lo = mid
+            }
+        }
+        return best
+    }
+
+    fun pickContrastingForeground(bgArgb: Long): Long {
+        val white = 0xFFFFFFFFL
+        val darkInk = 0xFF141413L
+        return if (contrastRatio(white, bgArgb) >= contrastRatio(darkInk, bgArgb)) white else darkInk
+    }
+
+    private fun blendArgb(from: Long, to: Long, t: Double): Long {
+        val clamped = t.coerceIn(0.0, 1.0)
+        val r1 = ((from shr 16) and 0xFFL).toDouble()
+        val g1 = ((from shr 8) and 0xFFL).toDouble()
+        val b1 = (from and 0xFFL).toDouble()
+        val r2 = ((to shr 16) and 0xFFL).toDouble()
+        val g2 = ((to shr 8) and 0xFFL).toDouble()
+        val b2 = (to and 0xFFL).toDouble()
+        val r = (r1 + (r2 - r1) * clamped).toInt().coerceIn(0, 255).toLong()
+        val g = (g1 + (g2 - g1) * clamped).toInt().coerceIn(0, 255).toLong()
+        val b = (b1 + (b2 - b1) * clamped).toInt().coerceIn(0, 255).toLong()
+        return 0xFF000000L or (r shl 16) or (g shl 8) or b
+    }
+
+    private fun isHexDigit(c: Char): Boolean =
+        c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
 }
 
 /**
@@ -433,20 +687,21 @@ object HolmThemeCatalog {
                 chartKind = ChartVisualKind.ROUNDED_SMOOTH,
             )
         } else {
+            // Nordic ledger paper (Design v2 §3.2)
             RawThemePalette(
                 style = style,
                 isDark = false,
-                bgSurface = 0xFFF5F5F7,
+                bgSurface = 0xFFF6F5F0,
                 bgCard = 0xFFFFFFFF,
-                textPrimary = 0xFF1D1D1F,
-                textSecondary = 0xFF515154,
-                textTertiary = 0xFF59595E,
-                accent = 0xFF0066CC,
+                textPrimary = 0xFF1C1E1B,
+                textSecondary = 0xFF4C524B,
+                textTertiary = 0xFF565D55,
+                accent = 0xFF246B4C,
                 accentFg = 0xFFFFFFFF,
-                border = 0x141D1D1F,
+                border = 0x1F1C1E1B,
                 borderWidthDp = 1f,
                 hardShadowOffsetDp = 0f,
-                cornerRadiusDp = 12f,
+                cornerRadiusDp = 10f,
                 chartKind = ChartVisualKind.ROUNDED_SMOOTH,
             )
         }
@@ -467,14 +722,17 @@ object HolmThemeCatalog {
                 chartKind = ChartVisualKind.SHARP_EDITORIAL,
             )
         } else {
+            // Editorial paper press with vermilion accent (Design v2 §3.2)
             RawThemePalette(
                 style = style,
                 isDark = false,
-                bgSurface = 0xFFF6F1E7,
-                bgCard = 0xFFFBF8F1,
-                textPrimary = 0xFF231F1A,
-                textSecondary = 0xFF5E564B,
-                accent = 0xFF8C3B2B,
+                bgSurface = 0xFFF7F2E7,
+                bgCard = 0xFFFCF9F2,
+                textPrimary = 0xFF221D18,
+                textSecondary = 0xFF564A3E,
+                textTertiary = 0xFF5F5245,
+                accent = 0xFFB43B2E,
+                accentFg = 0xFFFFFFFF,
                 border = 0xFFD8CFC0,
                 borderWidthDp = 1f,
                 hardShadowOffsetDp = 0f,
@@ -499,15 +757,18 @@ object HolmThemeCatalog {
                 chartKind = ChartVisualKind.BRUTAL_STEPPED,
             )
         } else {
+            // Risograph warm cream stock with bold ink border & vermilion stamp (Design v2 §3.2)
             RawThemePalette(
                 style = style,
                 isDark = false,
-                bgSurface = 0xFFFFF8E7,
-                bgCard = 0xFFFFFFFF,
-                textPrimary = 0xFF0F0F0F,
-                textSecondary = 0xFF333333,
-                accent = 0xFFC83200,
-                border = 0xFF0F0F0F,
+                bgSurface = 0xFFFBF5E6,
+                bgCard = 0xFFFFFDF7,
+                textPrimary = 0xFF161616,
+                textSecondary = 0xFF3A3A3A,
+                textTertiary = 0xFF4A4A4A,
+                accent = 0xFFBD2F1E,
+                accentFg = 0xFFFFFFFF,
+                border = 0xFF161616,
                 borderWidthDp = 2f,
                 hardShadowOffsetDp = 3f,
                 cornerRadiusDp = 2f,
@@ -534,11 +795,13 @@ object HolmThemeCatalog {
             RawThemePalette(
                 style = style,
                 isDark = false,
-                bgSurface = 0xFFEBF1F5,
-                bgCard = 0xFFF7FAFC,
+                bgSurface = 0xFFEFF4F8,
+                bgCard = 0xFFF9FCFE,
                 textPrimary = 0xFF0F2130,
                 textSecondary = 0xFF3D5568,
-                accent = 0xFF00796B,
+                textTertiary = 0xFF455E72,
+                accent = 0xFF006E61,
+                accentFg = 0xFFFFFFFF,
                 border = 0xFF9AB3C4,
                 borderWidthDp = 1f,
                 hardShadowOffsetDp = 0f,
@@ -563,18 +826,21 @@ object HolmThemeCatalog {
                 chartKind = ChartVisualKind.GLASS_CAPSULE,
             )
         } else {
+            // Architectural drafting clean sheet (Design v2 §3.2)
             RawThemePalette(
                 style = style,
                 isDark = false,
-                bgSurface = 0xFFEEF2F9,
-                bgCard = 0xFFF9FAFD,
-                textPrimary = 0xFF181C26,
-                textSecondary = 0xFF4A5268,
-                accent = 0xFF4338CA,
-                border = 0xA6FFFFFF,
+                bgSurface = 0xFFF7F7F5,
+                bgCard = 0xFFFFFFFF,
+                textPrimary = 0xFF181A1D,
+                textSecondary = 0xFF4A5260,
+                textTertiary = 0xFF535C6B,
+                accent = 0xFF2F3A47,
+                accentFg = 0xFFFFFFFF,
+                border = 0xFFD9DCE0,
                 borderWidthDp = 1f,
                 hardShadowOffsetDp = 0f,
-                cornerRadiusDp = 20f,
+                cornerRadiusDp = 14f,
                 chartKind = ChartVisualKind.GLASS_CAPSULE,
             )
         }
@@ -633,20 +899,21 @@ object HolmThemeCatalog {
                 chartKind = ChartVisualKind.WASHI_SOFT,
             )
         } else {
+            // Kyoto woodblock washi paper with indigo & vermilion accents (Design v2 §3.2)
             RawThemePalette(
                 style = style,
                 isDark = false,
-                bgSurface = 0xFFF8F4EC,
-                bgCard = 0xFFFFFCF6,
-                textPrimary = 0xFF26211B,
-                textSecondary = 0xFF5A5044,
-                textTertiary = 0xFF63584B,
-                accent = 0xFFA84432,
+                bgSurface = 0xFFF7F3EA,
+                bgCard = 0xFFFCF9F2,
+                textPrimary = 0xFF231E18,
+                textSecondary = 0xFF584E43,
+                textTertiary = 0xFF62574B,
+                accent = 0xFF2B4666,
                 accentFg = 0xFFFFFFFF,
-                border = 0xFFDDD2C1,
+                border = 0xFFD9CFBF,
                 borderWidthDp = 1f,
                 hardShadowOffsetDp = 0f,
-                cornerRadiusDp = 10f,
+                cornerRadiusDp = 8f,
                 chartKind = ChartVisualKind.WASHI_SOFT,
             )
         }
@@ -672,8 +939,8 @@ object HolmThemeCatalog {
             RawThemePalette(
                 style = style,
                 isDark = false,
-                bgSurface = 0xFFE9F0DF,
-                bgCard = 0xFFF6FAEF,
+                bgSurface = 0xFFEEF3E5,
+                bgCard = 0xFFF8FBF2,
                 textPrimary = 0xFF182618,
                 textSecondary = 0xFF3A4D35,
                 textTertiary = 0xFF43573D,
@@ -705,17 +972,18 @@ object HolmThemeCatalog {
                 chartKind = ChartVisualKind.FILM_FRAME,
             )
         } else {
+            // Champagne luxury monograph paper (Design v2 §3.2, zero dark-in-light flash)
             RawThemePalette(
                 style = style,
                 isDark = false,
-                bgSurface = 0xFFEFECE8,
-                bgCard = 0xFFFAF8F5,
-                textPrimary = 0xFF1E1A18,
-                textSecondary = 0xFF544944,
-                textTertiary = 0xFF5D524C,
-                accent = 0xFF9E2A2B,
+                bgSurface = 0xFFF5EFE4,
+                bgCard = 0xFFFBF8F1,
+                textPrimary = 0xFF231E1A,
+                textSecondary = 0xFF564B43,
+                textTertiary = 0xFF60544B,
+                accent = 0xFF855D1E,
                 accentFg = 0xFFFFFFFF,
-                border = 0xFFC9BFB6,
+                border = 0xFFD5C8B5,
                 borderWidthDp = 1f,
                 hardShadowOffsetDp = 0f,
                 cornerRadiusDp = 4f,
@@ -741,20 +1009,21 @@ object HolmThemeCatalog {
                 chartKind = ChartVisualKind.ZEN_ORGANIC,
             )
         } else {
+            // Naturalist copperplate botanical plate (Design v2 §3.2)
             RawThemePalette(
                 style = style,
                 isDark = false,
-                bgSurface = 0xFFEFF3EE,
-                bgCard = 0xFFF8FAF7,
-                textPrimary = 0xFF1E2A22,
-                textSecondary = 0xFF47584B,
-                textTertiary = 0xFF4F6154,
-                accent = 0xFF2E6044,
+                bgSurface = 0xFFF1F4EC,
+                bgCard = 0xFFFAFBF7,
+                textPrimary = 0xFF1D2921,
+                textSecondary = 0xFF46574B,
+                textTertiary = 0xFF4E6053,
+                accent = 0xFF2B6244,
                 accentFg = 0xFFFFFFFF,
                 border = 0xFFCBD6C9,
                 borderWidthDp = 1f,
                 hardShadowOffsetDp = 0f,
-                cornerRadiusDp = 12f,
+                cornerRadiusDp = 10f,
                 chartKind = ChartVisualKind.ZEN_ORGANIC,
             )
         }
@@ -777,15 +1046,16 @@ object HolmThemeCatalog {
                 chartKind = ChartVisualKind.BLUEPRINT_DRAFT,
             )
         } else {
+            // Light blueprint drafting manuscript (Design v2 §3.2)
             RawThemePalette(
                 style = style,
                 isDark = false,
-                bgSurface = 0xFFE9F0F8,
-                bgCard = 0xFFF6F9FD,
-                textPrimary = 0xFF0E2744,
+                bgSurface = 0xFFEDF3F9,
+                bgCard = 0xFFF8FBFE,
+                textPrimary = 0xFF0F2742,
                 textSecondary = 0xFF314D6D,
                 textTertiary = 0xFF3B5878,
-                accent = 0xFF0F52BA,
+                accent = 0xFF164E87,
                 accentFg = 0xFFFFFFFF,
                 border = 0xFF8EB1D6,
                 borderWidthDp = 1f,
@@ -813,20 +1083,21 @@ object HolmThemeCatalog {
                 chartKind = ChartVisualKind.CLAY_CAPSULE,
             )
         } else {
+            // Warm oat clay coffee paper (Design v2 §3.2)
             RawThemePalette(
                 style = style,
                 isDark = false,
-                bgSurface = 0xFFF5ECE6,
-                bgCard = 0xFFFCF7F3,
-                textPrimary = 0xFF2B1F19,
-                textSecondary = 0xFF604B40,
-                textTertiary = 0xFF695347,
-                accent = 0xFF9E4B2F,
+                bgSurface = 0xFFF6EFE6,
+                bgCard = 0xFFFCF8F2,
+                textPrimary = 0xFF291F18,
+                textSecondary = 0xFF5C483C,
+                textTertiary = 0xFF655043,
+                accent = 0xFF9C4E26,
                 accentFg = 0xFFFFFFFF,
                 border = 0xFFDECBC0,
                 borderWidthDp = 1f,
                 hardShadowOffsetDp = 0f,
-                cornerRadiusDp = 18f,
+                cornerRadiusDp = 16f,
                 chartKind = ChartVisualKind.CLAY_CAPSULE,
             )
         }
@@ -836,13 +1107,15 @@ object HolmThemeCatalog {
         if (name.isNullOrBlank()) return null
         if (style == ThemeStyle.EINK_MONO) return null // E-Ink strictly zero-color
         return when (name.lowercase()) {
-            "blue", "sky" -> if (isDark) 0xFF409CFF else 0xFF0071E3
+            "blue", "sky" -> if (isDark) 0xFF409CFF else 0xFF164E87
             "amber", "orange" -> if (isDark) 0xFFFFB340 else 0xFFB45309
-            "emerald", "green", "mint" -> if (isDark) 0xFF34D399 else 0xFF047857
-            "rose", "red", "pink" -> if (isDark) 0xFFFB7185 else 0xFFBE123C
-            "indigo" -> if (isDark) 0xFF818CF8 else 0xFF4338CA
+            "brown", "clay", "caramel" -> if (isDark) 0xFFE79D7F else 0xFF9C4E26
+            "emerald", "green", "mint" -> if (isDark) 0xFF34D399 else 0xFF246B4C
+            "rose", "red", "pink", "vermilion" -> if (isDark) 0xFFFB7185 else 0xFFB43B2E
+            "indigo" -> if (isDark) 0xFF818CF8 else 0xFF2B4666
             "teal", "cyan" -> if (isDark) 0xFF2DD4BF else 0xFF0F766E
             "purple" -> if (isDark) 0xFFC084FC else 0xFF7E22CE
+            "gold", "champagne" -> if (isDark) 0xFFE5B869 else 0xFF855D1E
             else -> null
         }
     }
@@ -939,6 +1212,7 @@ data class HolmThemeTokens(
     val textTertiary: Color = textSecondary,
     val accent: Color,
     val accentFg: Color = if (isDark) Color(0xFF0A0F14) else Color.White,
+    val accentSecondary: Color = accent,
     val border: Color,
     val borderWidth: Dp,
     val hardShadowOffset: Dp,
@@ -953,6 +1227,7 @@ data class HolmThemeTokens(
     val titleFontFamily: FontFamily,
     val bannerStyle: BannerStyle,
     val morphology: ResolvedThemeMorphology = HolmThemeCatalog.defaultMorphology(spec.style),
+    val surfacePattern: HolmPatternKind = HolmPatternKind.NONE,
 ) {
     val progressStyle: ThemeProgressStyle get() = morphology.progressStyle
     val dividerStyle: ThemeDividerStyle get() = morphology.dividerStyle
@@ -1051,26 +1326,151 @@ data class HolmThemeTokens(
 
     companion object {
         fun resolve(spec: HolmThemeSpec, systemIsDark: Boolean): HolmThemeTokens {
-            val isDark = when (spec.colorMode) {
-                ColorModePreference.SYSTEM -> systemIsDark
-                ColorModePreference.LIGHT -> false
-                ColorModePreference.DARK -> true
+            val customAppearance = spec.customDesign?.appearance
+            val isDark = when {
+                spec.colorMode == ColorModePreference.LIGHT -> false
+                spec.colorMode == ColorModePreference.DARK -> true
+                customAppearance == ThemeAppearance.LIGHT -> false
+                customAppearance == ThemeAppearance.DARK -> true
+                else -> systemIsDark
             }
             val raw = HolmThemeCatalog.rawPalette(spec.style, isDark)
-            val resolvedAccentArgb = HolmThemeCatalog.accentOverrideArgb(spec.accent, isDark, spec.style) ?: raw.accent
+            val isMono = spec.style == ThemeStyle.EINK_MONO
+
+            var bgSurfaceArgb = raw.bgSurface
+            var bgCardArgb = raw.bgCard
+            var textPrimaryArgb = raw.textPrimary
+            var textSecondaryArgb = raw.textSecondary
+            var textTertiaryArgb = raw.textTertiary
+            var accentArgb = HolmThemeCatalog.accentOverrideArgb(spec.accent, isDark, spec.style) ?: raw.accent
+            var accentFgArgb = raw.accentFg
+            var accentSecondaryArgb = accentArgb
+            var borderArgb = raw.border
+            var resolvedCornerRadiusDp = raw.cornerRadiusDp
+            var resolvedBorderWidthDp = raw.borderWidthDp
+            var resolvedHardShadowDp = raw.hardShadowOffsetDp
+            var resolvedSurfacePattern = HolmPatternKind.NONE
+            var customElevationOverride: ThemeElevationModel? = null
+
+            // Layer 1: Optional Theme Pack Palette
+            spec.packPalette?.let { pack ->
+                val modePal = if (isDark) pack.dark else pack.light
+                ContrastUtils.parseStrictHexArgb(modePal.bgSurface)?.let { bgSurfaceArgb = it }
+                ContrastUtils.parseStrictHexArgb(modePal.bgCard)?.let { bgCardArgb = it }
+                ContrastUtils.parseStrictHexArgb(modePal.textPrimary)?.let { textPrimaryArgb = it }
+                ContrastUtils.parseStrictHexArgb(modePal.textSecondary)?.let {
+                    textSecondaryArgb = it
+                    textTertiaryArgb = it
+                }
+                if (!isMono) {
+                    ContrastUtils.parseStrictHexArgb(modePal.accent)?.let {
+                        accentArgb = it
+                        accentSecondaryArgb = it
+                    }
+                    ContrastUtils.parseStrictHexArgb(modePal.accentFg)?.let { fg ->
+                        accentFgArgb = ContrastUtils.healContrast(fg, accentArgb)
+                    }
+                }
+            }
+
+            // Layer 2: Agent-authored CustomThemeDesign (A8, Design v2 §2.8.3 & §2.8.4)
+            spec.customDesign?.let { design ->
+                val customCanvas = ContrastUtils.parseStrictHexArgb(design.canvasBg)
+                val customCard = ContrastUtils.parseStrictHexArgb(design.cardBg)
+                val customIsLightPalette = customCanvas != null && ContrastUtils.relativeLuminance(customCanvas) > 0.45
+                // When appearance is System and host is Dark while custom canvas is Light,
+                // keep the preset dark base canvas/card to avoid white flash while preserving accent/geometry.
+                val applyCanvasColors = !(isDark && (design.appearance == null || design.appearance == ThemeAppearance.SYSTEM) && customIsLightPalette)
+
+                if (applyCanvasColors) {
+                    if (customCanvas != null && (!isMono || ContrastUtils.isNearGrayscale(customCanvas))) {
+                        bgSurfaceArgb = customCanvas
+                    }
+                    if (customCard != null && (!isMono || ContrastUtils.isNearGrayscale(customCard))) {
+                        bgCardArgb = customCard
+                    }
+                    ContrastUtils.parseStrictHexArgb(design.inkPrimary)?.let { ink ->
+                        if (!isMono || ContrastUtils.isNearGrayscale(ink)) {
+                            textPrimaryArgb = ink
+                        }
+                    }
+                    ContrastUtils.parseStrictHexArgb(design.inkSecondary)?.let { ink2 ->
+                        if (!isMono || ContrastUtils.isNearGrayscale(ink2)) {
+                            textSecondaryArgb = ink2
+                            textTertiaryArgb = ink2
+                        }
+                    }
+                    ContrastUtils.parseStrictHexArgb(design.borderColor)?.let { bdr ->
+                        if (!isMono || ContrastUtils.isNearGrayscale(bdr)) {
+                            borderArgb = bdr
+                        }
+                    }
+                }
+                if (!isMono) {
+                    ContrastUtils.parseStrictHexArgb(design.accent)?.let { acc ->
+                        accentArgb = acc
+                        accentSecondaryArgb = acc
+                    }
+                    ContrastUtils.parseStrictHexArgb(design.accentSecondary)?.let { sec ->
+                        accentSecondaryArgb = sec
+                    }
+                }
+                val explicitAccentFg = ContrastUtils.parseStrictHexArgb(design.accentFg)
+                accentFgArgb = if (explicitAccentFg != null) {
+                    ContrastUtils.healContrast(explicitAccentFg, accentArgb)
+                } else {
+                    ContrastUtils.pickContrastingForeground(accentArgb)
+                }
+                // Deterministic WCAG AA >= 4.5:1 healing for custom primary/secondary inks
+                textPrimaryArgb = ContrastUtils.healContrast(textPrimaryArgb, bgCardArgb, bgSurfaceArgb)
+                textSecondaryArgb = ContrastUtils.healContrast(textSecondaryArgb, bgCardArgb, bgSurfaceArgb)
+
+                design.cardRadius?.let { resolvedCornerRadiusDp = it.coerceIn(0, 24).toFloat() }
+                design.borderWidth?.let { w ->
+                    val clamped = w.coerceIn(0, 3)
+                    resolvedBorderWidthDp = if (clamped == 0) 0.5f else clamped.toFloat()
+                }
+                design.shadowStyle?.lowercase()?.let { shadow ->
+                    when (shadow) {
+                        "none" -> {
+                            customElevationOverride = ThemeElevationModel.FLAT
+                            resolvedHardShadowDp = 0f
+                        }
+                        "soft" -> {
+                            customElevationOverride = ThemeElevationModel.SOFT_SHADOW
+                            resolvedHardShadowDp = 0f
+                        }
+                        "hard" -> {
+                            customElevationOverride = ThemeElevationModel.HARD_OFFSET
+                            resolvedHardShadowDp = 3f
+                        }
+                        "recessed" -> {
+                            customElevationOverride = ThemeElevationModel.RECESSED
+                            resolvedHardShadowDp = 0f
+                        }
+                        "frosted" -> {
+                            customElevationOverride = ThemeElevationModel.FROSTED
+                            resolvedHardShadowDp = 0f
+                        }
+                    }
+                }
+                design.surfacePattern?.let { pat ->
+                    resolvedSurfacePattern = HolmPatternKind.fromWire(pat)
+                }
+            }
 
             val resolvedBgCard = when (spec.surface) {
-                SurfaceKnob.FLAT -> Color(raw.bgSurface)
-                SurfaceKnob.GLASS -> Color(raw.bgCard).copy(alpha = if (isDark) 0.72f else 0.80f)
-                else -> Color(raw.bgCard)
+                SurfaceKnob.FLAT -> Color(bgSurfaceArgb)
+                SurfaceKnob.GLASS -> Color(bgCardArgb).copy(alpha = if (isDark) 0.72f else 0.80f)
+                else -> Color(bgCardArgb)
             }
             val resolvedBorderWidth = when (spec.surface) {
                 SurfaceKnob.FLAT -> 0.5.dp
-                else -> raw.borderWidthDp.dp
+                else -> resolvedBorderWidthDp.dp
             }
             val resolvedShadow = when (spec.surface) {
                 SurfaceKnob.FLAT -> 0.dp
-                else -> raw.hardShadowOffsetDp.dp
+                else -> resolvedHardShadowDp.dp
             }
 
             val defaultBodyFont = when (spec.style) {
@@ -1096,32 +1496,33 @@ data class HolmThemeTokens(
             }
 
             val isCompact = spec.density == DensityKnob.COMPACT
-            val isMono = spec.style == ThemeStyle.EINK_MONO
             val defaultMorph = HolmThemeCatalog.defaultMorphology(spec.style)
             val resolvedMorph = ResolvedThemeMorphology(
                 progressStyle = if (spec.progressStyle == ThemeProgressStyle.AUTO) defaultMorph.progressStyle else spec.progressStyle,
                 dividerStyle = if (spec.dividerStyle == ThemeDividerStyle.AUTO) defaultMorph.dividerStyle else spec.dividerStyle,
                 chartGeometry = if (spec.chartGeometry == ThemeChartGeometry.AUTO) defaultMorph.chartGeometry else spec.chartGeometry,
-                elevationModel = if (spec.elevationModel == ThemeElevationModel.AUTO) defaultMorph.elevationModel else spec.elevationModel,
+                elevationModel = customElevationOverride
+                    ?: if (spec.elevationModel == ThemeElevationModel.AUTO) defaultMorph.elevationModel else spec.elevationModel,
             )
 
             return HolmThemeTokens(
                 spec = spec,
                 isDark = isDark,
-                bgSurface = Color(raw.bgSurface),
+                bgSurface = Color(bgSurfaceArgb),
                 bgCard = resolvedBgCard,
-                textPrimary = Color(raw.textPrimary),
-                textSecondary = Color(raw.textSecondary),
-                textTertiary = Color(raw.textTertiary),
-                accent = Color(resolvedAccentArgb),
-                accentFg = Color(raw.accentFg),
-                border = Color(raw.border),
+                textPrimary = Color(textPrimaryArgb),
+                textSecondary = Color(textSecondaryArgb),
+                textTertiary = Color(textTertiaryArgb),
+                accent = Color(accentArgb),
+                accentFg = Color(accentFgArgb),
+                accentSecondary = Color(accentSecondaryArgb),
+                border = Color(borderArgb),
                 borderWidth = resolvedBorderWidth,
                 hardShadowOffset = resolvedShadow,
-                cornerRadius = raw.cornerRadiusDp.dp,
-                positive = if (isMono) Color(raw.textPrimary) else if (isDark) Color(0xFF34D399) else Color(0xFF047857),
-                warning = if (isMono) Color(raw.textPrimary) else if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
-                danger = if (isMono) Color(raw.textPrimary) else if (isDark) Color(0xFFF87171) else Color(0xFFB91C1C),
+                cornerRadius = resolvedCornerRadiusDp.dp,
+                positive = if (isMono) Color(textPrimaryArgb) else if (isDark) Color(0xFF34D399) else Color(0xFF047857),
+                warning = if (isMono) Color(textPrimaryArgb) else if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
+                danger = if (isMono) Color(textPrimaryArgb) else if (isDark) Color(0xFFF87171) else Color(0xFFB91C1C),
                 chartKind = raw.chartKind,
                 cardPadding = if (isCompact) 10.dp else 14.dp,
                 sectionSpacing = if (isCompact) 10.dp else 16.dp,
@@ -1129,6 +1530,7 @@ data class HolmThemeTokens(
                 titleFontFamily = titleFont,
                 bannerStyle = spec.banner,
                 morphology = resolvedMorph,
+                surfacePattern = resolvedSurfacePattern,
             )
         }
     }

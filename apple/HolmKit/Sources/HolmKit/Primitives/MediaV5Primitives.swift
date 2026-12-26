@@ -177,6 +177,8 @@ public struct ComparePairItemModel: Identifiable, Sendable, Equatable, Hashable,
     public let afterAttachmentId: String?
     public let dateLabel: String?
     public let title: String?
+    public let beforeText: String?
+    public let afterText: String?
 
     public var id: String { recordId }
 
@@ -185,13 +187,17 @@ public struct ComparePairItemModel: Identifiable, Sendable, Equatable, Hashable,
         beforeAttachmentId: String? = nil,
         afterAttachmentId: String? = nil,
         dateLabel: String? = nil,
-        title: String? = nil
+        title: String? = nil,
+        beforeText: String? = nil,
+        afterText: String? = nil
     ) {
         self.recordId = recordId
         self.beforeAttachmentId = beforeAttachmentId
         self.afterAttachmentId = afterAttachmentId
         self.dateLabel = dateLabel
         self.title = title
+        self.beforeText = beforeText
+        self.afterText = afterText
     }
 
     public init(ffi: FfiComparePairItem) {
@@ -200,7 +206,9 @@ public struct ComparePairItemModel: Identifiable, Sendable, Equatable, Hashable,
             beforeAttachmentId: ffi.beforeAttachmentId,
             afterAttachmentId: ffi.afterAttachmentId,
             dateLabel: ffi.dateLabel,
-            title: ffi.title
+            title: ffi.title,
+            beforeText: ffi.beforeText,
+            afterText: ffi.afterText
         )
     }
 }
@@ -257,6 +265,8 @@ public struct HolmImagePinboardView: View {
     public let props: ImagePinboardProps
     public let accentColor: Color
     public let isPreviewMode: Bool
+    public let irNodeId: String?
+    public let renderContext: RenderContext?
     public let imageLoader: ((String) -> Data?)?
     public let onPinTap: ((PinboardPinModel) -> Void)?
     public let onPinAdd: ((Double, Double) -> Void)?
@@ -270,6 +280,8 @@ public struct HolmImagePinboardView: View {
         props: ImagePinboardProps,
         accentColor: Color = .accentColor,
         isPreviewMode: Bool = false,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil,
         imageLoader: ((String) -> Data?)? = nil,
         onPinTap: ((PinboardPinModel) -> Void)? = nil,
         onPinAdd: ((Double, Double) -> Void)? = nil
@@ -277,6 +289,8 @@ public struct HolmImagePinboardView: View {
         self.props = props
         self.accentColor = accentColor
         self.isPreviewMode = isPreviewMode
+        self.irNodeId = irNodeId
+        self.renderContext = renderContext
         self.imageLoader = imageLoader
         self.onPinTap = onPinTap
         self.onPinAdd = onPinAdd
@@ -296,12 +310,16 @@ public struct HolmImagePinboardView: View {
                 Text(props.title ?? (HolmKitL10n.isEnglish() ? "Pinboard" : "图钉标注板"))
                     .font(.headline)
                     .foregroundStyle(.primary)
+                    .holmAiHeaderLeadingCluster()
                 Spacer()
                 Text(HolmKitL10n.isEnglish() ? "\(props.pins.count) pins" : "\(props.pins.count) 个标记")
                     .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
+                    .holmAiHeaderTrailingCluster()
             }
+            .contentShape(Rectangle())
+            .holmAiModifiableHeaderOnly(irNodeId: irNodeId, context: renderContext)
 
             // INV-11 hard contract: Color.clear.frame(maxWidth: .infinity).aspectRatio().overlay().clipped().clipShape()
             Color.clear
@@ -448,6 +466,9 @@ public struct HolmFilmstripView: View {
     public let thumbnailLoader: ((String) -> Data?)?
     public let fullImageLoader: ((String) -> Data?)?
     public let onTapItem: ((FilmstripItemModel) -> Void)?
+    /// Item 101: exact IR node id / render context for the module-header AI entry.
+    public let irNodeId: String?
+    public let renderContext: RenderContext?
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
@@ -459,7 +480,9 @@ public struct HolmFilmstripView: View {
         isPreviewMode: Bool = false,
         thumbnailLoader: ((String) -> Data?)? = nil,
         fullImageLoader: ((String) -> Data?)? = nil,
-        onTapItem: ((FilmstripItemModel) -> Void)? = nil
+        onTapItem: ((FilmstripItemModel) -> Void)? = nil,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil
     ) {
         self.props = props
         self.accentColor = accentColor
@@ -467,6 +490,8 @@ public struct HolmFilmstripView: View {
         self.thumbnailLoader = thumbnailLoader
         self.fullImageLoader = fullImageLoader
         self.onTapItem = onTapItem
+        self.irNodeId = irNodeId
+        self.renderContext = renderContext
     }
 
     private var theme: HolmResolvedTheme {
@@ -483,12 +508,24 @@ public struct HolmFilmstripView: View {
                 Text(props.title ?? (HolmKitL10n.isEnglish() ? "Filmstrip" : "时间胶片"))
                     .font(.headline)
                     .foregroundStyle(.primary)
+                    .holmAiHeaderLeadingCluster()
                 Spacer()
-                Text(HolmKitL10n.isEnglish() ? "\(props.items.count) frames" : "\(props.items.count) 帧")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if let irNodeId, let renderContext {
+                        HolmAiModuleInlineButton(irNodeId: irNodeId, context: renderContext)
+                    }
+                    Text(HolmKitL10n.isEnglish() ? "\(props.items.count) frames" : "\(props.items.count) 帧")
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                .holmAiHeaderTrailingCluster()
             }
+            .holmAiModifiableHeaderOnly(
+                irNodeId: irNodeId,
+                context: renderContext,
+                showsHoverCapsule: HolmAiModuleHeaderGate.showsHoverCapsule(renderContext)
+            )
 
             if props.items.isEmpty {
                 VStack(spacing: 6) {
@@ -603,26 +640,36 @@ public struct HolmCompareSliderView: View {
     public let props: CompareSliderProps
     public let accentColor: Color
     public let isPreviewMode: Bool
+    public let irNodeId: String?
+    public let renderContext: RenderContext?
     public let imageLoader: ((String) -> Data?)?
     public let onExportPng: ((Data) -> Void)?
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.holmCrossFilterStore) private var crossFilterStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var splitRatio: Double = 0.5
     @State private var beforeIndex: Int = 0
     @State private var afterIndex: Int = 0
+    @State private var selectedPairIndex: Int = 0
+    @State private var lastDetentBucket: Int = 2
     @State private var exportStatusText: String?
 
     public init(
         props: CompareSliderProps,
         accentColor: Color = .accentColor,
         isPreviewMode: Bool = false,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil,
         imageLoader: ((String) -> Data?)? = nil,
         onExportPng: ((Data) -> Void)? = nil
     ) {
         self.props = props
         self.accentColor = accentColor
         self.isPreviewMode = isPreviewMode
+        self.irNodeId = irNodeId
+        self.renderContext = renderContext
         self.imageLoader = imageLoader
         self.onExportPng = onExportPng
         _afterIndex = State(initialValue: max(0, props.pairs.count - 1))
@@ -632,38 +679,87 @@ public struct HolmCompareSliderView: View {
         DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
     }
 
+    private var activeSinglePair: ComparePairItemModel? {
+        guard !props.pairs.isEmpty else { return nil }
+        if let crossFilterStore, !crossFilterStore.activeValues.isEmpty {
+            let filterValues = Array(crossFilterStore.activeValues.values)
+            if let matched = props.pairs.first(where: { pair in
+                filterValues.contains { val in
+                    pair.recordId == val
+                        || (pair.title?.localizedCaseInsensitiveContains(val) ?? false)
+                        || (pair.beforeText?.localizedCaseInsensitiveContains(val) ?? false)
+                }
+            }) {
+                return matched
+            }
+        }
+        let idx = min(max(selectedPairIndex, 0), props.pairs.count - 1)
+        return props.pairs[idx]
+    }
+
     private var activeBeforeId: String? {
         guard !props.pairs.isEmpty else { return nil }
-        let idx = min(max(beforeIndex, 0), props.pairs.count - 1)
         if props.dualRecordMode {
+            let idx = min(max(beforeIndex, 0), props.pairs.count - 1)
             return MediaV5Math.dualRecordAttachmentId(props.pairs[idx])
         }
-        return props.pairs[idx].beforeAttachmentId
+        return activeSinglePair?.beforeAttachmentId
     }
 
     private var activeAfterId: String? {
         guard !props.pairs.isEmpty else { return nil }
-        let idx = min(max(afterIndex, 0), props.pairs.count - 1)
         if props.dualRecordMode {
+            let idx = min(max(afterIndex, 0), props.pairs.count - 1)
             return MediaV5Math.dualRecordAttachmentId(props.pairs[idx])
         }
-        return props.pairs[idx].afterAttachmentId
+        return activeSinglePair?.afterAttachmentId
+    }
+
+    private var activeBeforeText: String? {
+        guard !props.pairs.isEmpty else { return nil }
+        if props.dualRecordMode {
+            let idx = min(max(beforeIndex, 0), props.pairs.count - 1)
+            return props.pairs[idx].beforeText ?? props.pairs[idx].title
+        }
+        return activeSinglePair?.beforeText
+    }
+
+    private var activeAfterText: String? {
+        guard !props.pairs.isEmpty else { return nil }
+        if props.dualRecordMode {
+            let idx = min(max(afterIndex, 0), props.pairs.count - 1)
+            return props.pairs[idx].afterText ?? props.pairs[idx].title
+        }
+        return activeSinglePair?.afterText
+    }
+
+    private var isTextCurtainMode: Bool {
+        let hasText = (activeBeforeText?.isEmpty == false) || (activeAfterText?.isEmpty == false)
+        let hasMediaIds = (activeBeforeId?.isEmpty == false) || (activeAfterId?.isEmpty == false)
+        return hasText && !hasMediaIds
+    }
+
+    private var curtainLineColor: Color {
+        if theme.isMonochrome { return theme.textPrimaryColor }
+        return HolmRGB(hex: theme.isDark ? "#E88580" : "#B8292F").color
     }
 
     public var body: some View {
         let beforeData = activeBeforeId.flatMap { imageLoader?($0) }
         let afterData = activeAfterId.flatMap { imageLoader?($0) }
-        let beforeLabel = props.beforeLabel ?? (HolmKitL10n.isEnglish() ? "Before" : "之前")
-        let afterLabel = props.afterLabel ?? (HolmKitL10n.isEnglish() ? "After" : "之后")
+        let isEnglish = HolmKitL10n.isEnglish()
+        let beforeLabel = props.beforeLabel ?? (isTextCurtainMode ? (isEnglish ? "Initial Thesis" : "当初怎么想") : (isEnglish ? "Before" : "之前"))
+        let afterLabel = props.afterLabel ?? (isTextCurtainMode ? (isEnglish ? "Actual Outcome" : "后来怎么样") : (isEnglish ? "After" : "之后"))
         let corner = RoundedRectangle(cornerRadius: theme.radiusMD, style: .continuous)
 
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(props.title ?? (HolmKitL10n.isEnglish() ? "Before & After" : "前后对比"))
-                    .font(.headline)
-                    .foregroundStyle(.primary)
+                Text(props.title ?? (isTextCurtainMode ? (isEnglish ? "Then vs Now" : "当初 vs 现在") : (isEnglish ? "Before & After" : "前后对比")))
+                    .font(.system(.headline, design: theme.headingFontDesign))
+                    .foregroundStyle(theme.textPrimaryColor)
+                    .holmAiHeaderLeadingCluster()
                 Spacer()
-                if props.allowExportCard && !isPreviewMode {
+                if props.allowExportCard && !isPreviewMode && !isTextCurtainMode {
                     Button {
                         exportComparisonPng(
                             beforeData: beforeData,
@@ -673,103 +769,313 @@ public struct HolmCompareSliderView: View {
                         )
                     } label: {
                         Label(
-                            HolmKitL10n.isEnglish() ? "Export PNG" : "导出对比图",
+                            isEnglish ? "Export PNG" : "导出对比图",
                             systemImage: "square.and.arrow.up"
                         )
                         .font(.caption.weight(.medium))
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .accessibilityIdentifier("holm.compareSlider.export")
+                    .holmAiHeaderTrailingCluster()
                 }
             }
+            .contentShape(Rectangle())
+            .holmAiModifiableHeaderOnly(irNodeId: irNodeId, context: renderContext)
 
             if props.dualRecordMode && props.pairs.count >= 2 {
                 HStack(spacing: 10) {
                     pairPicker(label: beforeLabel, selection: $beforeIndex)
                     pairPicker(label: afterLabel, selection: $afterIndex)
                 }
+            } else if isTextCurtainMode && props.pairs.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(Array(props.pairs.enumerated()), id: \.element.id) { idx, item in
+                            let isCurrent = activeSinglePair?.recordId == item.recordId
+                            Button {
+                                HolmReducedMotion.perform(.easeOut(duration: 0.16), reduceMotion: reduceMotion) {
+                                    selectedPairIndex = idx
+                                }
+                                HolmSensoryEngine.shared.play(.tick)
+                            } label: {
+                                Text(item.title ?? item.dateLabel ?? "#\(idx + 1)")
+                                    .font(.system(.caption, design: theme.bodyFontDesign, weight: isCurrent ? .semibold : .regular))
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        isCurrent ? curtainLineColor.opacity(0.14) : theme.subtleColor,
+                                        in: Capsule()
+                                    )
+                                    .overlay(
+                                        Capsule().strokeBorder(isCurrent ? curtainLineColor : theme.borderColor, lineWidth: 0.9)
+                                    )
+                                    .foregroundStyle(isCurrent ? curtainLineColor : theme.textSecondaryColor)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
             }
 
-            // INV-11 hard contract: Color.clear.frame(maxWidth: .infinity).aspectRatio().overlay().clipped().clipShape()
-            Color.clear
-                .frame(maxWidth: .infinity)
-                .aspectRatio(4 / 3, contentMode: .fit)
-                .overlay {
-                    compareLayer(data: afterData, fallbackTitle: afterLabel)
-                }
-                .overlay {
-                    GeometryReader { geo in
-                        let splitX = geo.size.width * CGFloat(splitRatio)
-                        ZStack(alignment: .topLeading) {
-                            compareLayer(data: beforeData, fallbackTitle: beforeLabel)
-                                .mask(alignment: .leading) {
-                                    Rectangle().frame(width: max(0, splitX))
-                                }
+            if isTextCurtainMode {
+                textCurtainStage(
+                    pair: activeSinglePair,
+                    beforeLabel: beforeLabel,
+                    afterLabel: afterLabel,
+                    beforeText: activeBeforeText,
+                    afterText: activeAfterText,
+                    corner: corner,
+                    isEnglish: isEnglish
+                )
+            } else {
+                // INV-11 hard contract: Color.clear.frame(maxWidth: .infinity).aspectRatio().overlay().clipped().clipShape()
+                Color.clear
+                    .frame(maxWidth: .infinity)
+                    .aspectRatio(4 / 3, contentMode: .fit)
+                    .overlay {
+                        compareLayer(data: afterData, fallbackTitle: afterLabel)
+                    }
+                    .overlay {
+                        GeometryReader { geo in
+                            let splitX = geo.size.width * CGFloat(splitRatio)
+                            ZStack(alignment: .topLeading) {
+                                compareLayer(data: beforeData, fallbackTitle: beforeLabel)
+                                    .mask(alignment: .leading) {
+                                        Rectangle().frame(width: max(0, splitX))
+                                    }
 
-                            Rectangle()
-                                .fill(.white.opacity(0.95))
-                                .frame(width: 2)
-                                .shadow(color: .black.opacity(0.25), radius: 2)
-                                .position(x: splitX, y: geo.size.height / 2)
+                                Rectangle()
+                                    .fill(curtainLineColor.opacity(0.95))
+                                    .frame(width: 2.2)
+                                    .shadow(color: .black.opacity(0.22), radius: 2)
+                                    .position(x: splitX, y: geo.size.height / 2)
 
-                            Circle()
-                                .fill(.white)
-                                .frame(width: 30, height: 30)
-                                .overlay {
-                                    Image(systemName: "arrow.left.and.right")
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundStyle(.black.opacity(0.85))
-                                }
-                                .shadow(color: .black.opacity(0.25), radius: 4, y: 1)
-                                .position(x: splitX, y: geo.size.height / 2)
+                                Circle()
+                                    .fill(theme.cardColor)
+                                    .frame(width: 30, height: 30)
+                                    .overlay(Circle().strokeBorder(curtainLineColor, lineWidth: 2))
+                                    .overlay {
+                                        Image(systemName: "arrow.left.and.right")
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundStyle(curtainLineColor)
+                                    }
+                                    .shadow(color: .black.opacity(0.2), radius: 4, y: 1)
+                                    .position(x: splitX, y: geo.size.height / 2)
+                            }
+                            .contentShape(Rectangle())
+                            .gesture(
+                                DragGesture(minimumDistance: 0)
+                                    .onChanged { value in
+                                        guard geo.size.width > 0 else { return }
+                                        updateSplitRatio(Double(value.location.x / geo.size.width))
+                                    }
+                            )
                         }
-                        .contentShape(Rectangle())
-                        .gesture(
-                            DragGesture(minimumDistance: 0)
-                                .onChanged { value in
-                                    guard geo.size.width > 0 else { return }
-                                    splitRatio = MediaV5Math.clampSplitRatio(Double(value.location.x / geo.size.width))
-                                }
-                        )
                     }
-                }
-                .clipped()
-                .overlay(alignment: .top) {
-                    // Place corner badges on the outer unclipped container so right-side labels never clip (Visual-P1-2).
-                    GeometryReader { badgeGeo in
-                        let maxPillW = max(48, badgeGeo.size.width * 0.44)
-                        HStack(alignment: .top, spacing: 8) {
-                            pillTag(beforeLabel)
-                                .frame(maxWidth: maxPillW, alignment: .leading)
-                            Spacer(minLength: 8)
-                            pillTag(afterLabel)
-                                .frame(maxWidth: maxPillW, alignment: .trailing)
+                    .clipped()
+                    .overlay(alignment: .top) {
+                        // Place corner badges on the outer unclipped container so right-side labels never clip (Visual-P1-2).
+                        GeometryReader { badgeGeo in
+                            let maxPillW = max(48, badgeGeo.size.width * 0.44)
+                            HStack(alignment: .top, spacing: 8) {
+                                pillTag(beforeLabel)
+                                    .frame(maxWidth: maxPillW, alignment: .leading)
+                                Spacer(minLength: 8)
+                                pillTag(afterLabel)
+                                    .frame(maxWidth: maxPillW, alignment: .trailing)
+                            }
+                            .padding(10)
                         }
-                        .padding(10)
+                        .allowsHitTesting(false)
                     }
-                    .allowsHitTesting(false)
-                }
-                .clipShape(corner)
-                .overlay(corner.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(props.title ?? (HolmKitL10n.isEnglish() ? "Before and after slider" : "前后对比滑块"))
-                .accessibilityValue("\(Int((splitRatio * 100).rounded()))%")
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment: splitRatio = MediaV5Math.clampSplitRatio(splitRatio + 0.05)
-                    case .decrement: splitRatio = MediaV5Math.clampSplitRatio(splitRatio - 0.05)
-                    @unknown default: break
+                    .clipShape(corner)
+                    .overlay(corner.strokeBorder(theme.borderColor, lineWidth: 1))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(props.title ?? (isEnglish ? "Before and after slider" : "前后对比滑块"))
+                    .accessibilityValue("\(Int((splitRatio * 100).rounded()))%")
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: updateSplitRatio(splitRatio + 0.05)
+                        case .decrement: updateSplitRatio(splitRatio - 0.05)
+                        @unknown default: break
+                        }
                     }
-                }
+            }
 
             if let exportStatusText {
                 Text(exportStatusText)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(theme.textSecondaryColor)
             }
         }
         .padding(14)
         .holmThemedCard(theme: theme)
+    }
+
+    private func updateSplitRatio(_ raw: Double) {
+        let clamped = MediaV5Math.clampSplitRatio(raw)
+        splitRatio = clamped
+        let bucket = Int((clamped * 4.0).rounded())
+        if bucket != lastDetentBucket && (bucket == 1 || bucket == 2 || bucket == 3) {
+            lastDetentBucket = bucket
+            HolmSensoryEngine.shared.play(.tick)
+        }
+    }
+
+    private func textCurtainStage(
+        pair: ComparePairItemModel?,
+        beforeLabel: String,
+        afterLabel: String,
+        beforeText: String?,
+        afterText: String?,
+        corner: RoundedRectangle,
+        isEnglish: Bool
+    ) -> some View {
+        let resolvedBefore = (beforeText?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+            ?? (isEnglish ? "No initial thesis recorded yet." : "尚未写下当时的判断。")
+        let resolvedAfter = (afterText?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+            ?? (isEnglish ? "Outcome pending — revisit when ready." : "待回看补写实际结果。")
+
+        return VStack(alignment: .leading, spacing: 8) {
+            if let title = pair?.title, !title.isEmpty {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .font(.system(.subheadline, design: theme.headingFontDesign, weight: .semibold))
+                        .foregroundStyle(theme.textPrimaryColor)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if let dateLabel = pair?.dateLabel, !dateLabel.isEmpty {
+                        Text(dateLabel)
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(theme.textTertiaryColor)
+                    }
+                }
+            }
+
+            GeometryReader { geo in
+                textCurtainColumns(
+                    totalW: max(240, geo.size.width),
+                    beforeLabel: beforeLabel,
+                    afterLabel: afterLabel,
+                    resolvedBefore: resolvedBefore,
+                    resolvedAfter: resolvedAfter
+                )
+            }
+            .frame(minHeight: 168)
+            .clipShape(corner)
+            .overlay(corner.strokeBorder(theme.borderColor, lineWidth: 1))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(props.title ?? (isEnglish ? "Decision comparison curtain" : "选择对照拉帘"))
+            .accessibilityValue(
+                "\(Int((splitRatio * 100).rounded()))%, \(beforeLabel): \(resolvedBefore), \(afterLabel): \(resolvedAfter)"
+            )
+            .accessibilityHint(
+                isEnglish
+                    ? "Swipe up or down to slide between initial thesis and actual outcome"
+                    : "拖动红线或上下轻扫，对比当初想法与实际结果"
+            )
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: updateSplitRatio(splitRatio + 0.05)
+                case .decrement: updateSplitRatio(splitRatio - 0.05)
+                @unknown default: break
+                }
+            }
+        }
+    }
+
+    private func textCurtainColumns(
+        totalW: CGFloat,
+        beforeLabel: String,
+        afterLabel: String,
+        resolvedBefore: String,
+        resolvedAfter: String
+    ) -> some View {
+        let handleW: CGFloat = 20
+        let clampedRatio: Double = min(max(splitRatio, 0.22), 0.78)
+        let leftW: CGFloat = max(80, (totalW - handleW) * CGFloat(clampedRatio))
+        let rightW: CGFloat = max(80, totalW - handleW - leftW)
+
+        return HStack(spacing: 0) {
+            editorialTextPanel(
+                heading: beforeLabel,
+                bodyText: resolvedBefore,
+                backgroundColor: theme.cardColor,
+                badgeColor: curtainLineColor,
+                alignment: .leading
+            )
+            .frame(width: leftW)
+            .frame(maxHeight: .infinity, alignment: .topLeading)
+
+            ZStack {
+                Rectangle()
+                    .fill(curtainLineColor)
+                    .frame(width: 2.5)
+                Circle()
+                    .fill(theme.cardColor)
+                    .frame(width: 28, height: 28)
+                    .overlay(Circle().strokeBorder(curtainLineColor, lineWidth: 2))
+                    .overlay {
+                        Image(systemName: "arrow.left.and.right")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(curtainLineColor)
+                    }
+                    .shadow(color: .black.opacity(0.14), radius: 3, y: 1)
+            }
+            .frame(width: handleW)
+            .frame(maxHeight: .infinity)
+            .background(theme.cardColor.opacity(0.6))
+
+            editorialTextPanel(
+                heading: afterLabel,
+                bodyText: resolvedAfter,
+                backgroundColor: theme.subtleColor,
+                badgeColor: theme.accentColor,
+                alignment: .leading
+            )
+            .frame(width: rightW)
+            .frame(maxHeight: .infinity, alignment: .topLeading)
+        }
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { value in
+                    guard totalW > 0 else { return }
+                    let rawRatio = Double(value.location.x / totalW)
+                    updateSplitRatio(min(max(rawRatio, 0.22), 0.78))
+                }
+        )
+    }
+
+    private func editorialTextPanel(
+        heading: String,
+        bodyText: String,
+        backgroundColor: Color,
+        badgeColor: Color,
+        alignment: HorizontalAlignment
+    ) -> some View {
+        VStack(alignment: alignment, spacing: 8) {
+            Text(heading)
+                .font(.system(.caption2, design: theme.headingFontDesign, weight: .bold))
+                .foregroundStyle(badgeColor)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(badgeColor.opacity(0.10), in: Capsule())
+
+            Text(bodyText)
+                .font(.system(.callout, design: theme.headingFontDesign))
+                .foregroundStyle(theme.textPrimaryColor)
+                .multilineTextAlignment(alignment == .leading ? .leading : .trailing)
+                .lineLimit(6)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment == .leading ? .topLeading : .topTrailing)
+        .background(backgroundColor)
     }
 
     private func compareLayer(data: Data?, fallbackTitle: String) -> some View {
@@ -781,17 +1087,17 @@ public struct HolmCompareSliderView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ZStack {
-                    Color.primary.opacity(0.06)
+                    theme.subtleColor
                     VStack(spacing: 6) {
                         Image(systemName: "photo")
                             .font(.title3)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(theme.textSecondaryColor)
                         Text(missingDeviceOnlyLabel)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(theme.textSecondaryColor)
                         Text(fallbackTitle)
                             .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(theme.textTertiaryColor)
                     }
                 }
             }

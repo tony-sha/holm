@@ -36,6 +36,28 @@ public enum SketchPalette {
     public static func swatch(forId id: String) -> InkSwatch {
         inks.first(where: { $0.id == id }) ?? inks[0]
     }
+
+    public static func inkDisplayName(id: String, isEnglish: Bool) -> String {
+        switch id {
+        case "ink_charcoal": return isEnglish ? "Charcoal" : "炭黑"
+        case "ink_crimson": return isEnglish ? "Crimson" : "绯红"
+        case "ink_cobalt": return isEnglish ? "Cobalt" : "钴蓝"
+        case "ink_forest": return isEnglish ? "Forest" : "松绿"
+        case "ink_ochre": return isEnglish ? "Ochre" : "赭黄"
+        case "ink_plum": return isEnglish ? "Plum" : "梅紫"
+        default: return isEnglish ? "Ink" : "墨色"
+        }
+    }
+
+    public static func brushWidthDisplayName(width: CGFloat, isEnglish: Bool) -> String {
+        if width <= 3.5 {
+            return isEnglish ? "Fine" : "细"
+        } else if width <= 7.5 {
+            return isEnglish ? "Medium" : "中"
+        } else {
+            return isEnglish ? "Thick" : "粗"
+        }
+    }
 }
 
 /// Normalized freehand stroke stored inside `NativeSketchView`.
@@ -193,6 +215,8 @@ public struct NativeSketchView: View {
     public let baseImageData: Data?
     public let aspectRatio: CGFloat
     public let accentColor: Color
+    public let irNodeId: String?
+    public let renderContext: RenderContext?
     public let onSave: (@MainActor (NativeSketchExport) -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
@@ -209,12 +233,16 @@ public struct NativeSketchView: View {
         baseImageData: Data? = nil,
         aspectRatio: CGFloat = 4.0 / 3.0,
         accentColor: Color = .accentColor,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil,
         onSave: (@MainActor (NativeSketchExport) -> Void)? = nil
     ) {
         self.title = title
         self.baseImageData = baseImageData
         self.aspectRatio = max(0.8, min(2.2, aspectRatio))
         self.accentColor = accentColor
+        self.irNodeId = irNodeId
+        self.renderContext = renderContext
         self.onSave = onSave
     }
 
@@ -222,12 +250,16 @@ public struct NativeSketchView: View {
         props: CreativeCanvasProps,
         baseImageData: Data? = nil,
         accentColor: Color = .accentColor,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil,
         onSave: (@MainActor (NativeSketchExport) -> Void)? = nil
     ) {
         self.init(
             title: props.title,
             baseImageData: baseImageData,
             accentColor: accentColor,
+            irNodeId: irNodeId,
+            renderContext: renderContext,
             onSave: onSave
         )
     }
@@ -239,13 +271,17 @@ public struct NativeSketchView: View {
                     Text(title)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
+                        .holmAiHeaderLeadingCluster()
                     Spacer()
                     if let statusNotice {
                         Text(statusNotice)
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(.secondary)
+                            .holmAiHeaderTrailingCluster()
                     }
                 }
+                .contentShape(Rectangle())
+                .holmAiModifiableHeaderOnly(irNodeId: irNodeId, context: renderContext)
             }
 
             // Strict INV-11 box: Color.clear.aspectRatio().overlay().clipped().clipShape()
@@ -299,6 +335,14 @@ public struct NativeSketchView: View {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .strokeBorder(Color.secondary.opacity(0.22), lineWidth: 1)
                 )
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(title ?? (HolmKitL10n.isEnglish() ? "Sketch canvas" : "涂鸦画布"))
+                .accessibilityValue(canvasAccessibilityValue)
+                .accessibilityHint(
+                    HolmKitL10n.isEnglish()
+                        ? "Drag on the canvas to draw, or use the toolbar below to pick color, brush size, undo, or save"
+                        : "在画布上拖动即可绘制，使用下方工具栏切换颜色、粗细、撤销或保存"
+                )
 
             toolbar
         }
@@ -342,6 +386,8 @@ public struct NativeSketchView: View {
             // 6 ink swatches.
             HStack(spacing: 6) {
                 ForEach(SketchPalette.inks) { swatch in
+                    let isSelected = !isEraser && selectedInkId == swatch.id
+                    let inkName = SketchPalette.inkDisplayName(id: swatch.id, isEnglish: HolmKitL10n.isEnglish())
                     Button {
                         selectedInkId = swatch.id
                         isEraser = false
@@ -352,14 +398,21 @@ public struct NativeSketchView: View {
                             .overlay(
                                 Circle()
                                     .strokeBorder(
-                                        (!isEraser && selectedInkId == swatch.id) ? Color.primary : Color.clear,
+                                        isSelected ? Color.primary : Color.clear,
                                         lineWidth: 2
                                     )
                                     .padding(-2)
                             )
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(HolmKitL10n.isEnglish() ? "Ink color" : "笔刷颜色")
+                    .accessibilityLabel(HolmKitL10n.isEnglish() ? "Ink color: \(inkName)" : "笔刷颜色：\(inkName)")
+                    .accessibilityValue(
+                        isSelected
+                            ? (HolmKitL10n.isEnglish() ? "Selected" : "已选中")
+                            : (HolmKitL10n.isEnglish() ? "Not selected" : "未选中")
+                    )
+                    .accessibilityHint(HolmKitL10n.isEnglish() ? "Switches drawing ink to \(inkName)" : "将画笔切换为\(inkName)")
+                    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
                 }
             }
 
@@ -368,16 +421,25 @@ public struct NativeSketchView: View {
             // 3 brush widths.
             HStack(spacing: 6) {
                 ForEach(SketchPalette.brushWidths, id: \.self) { width in
+                    let isSelected = selectedWidth == width
+                    let sizeName = SketchPalette.brushWidthDisplayName(width: width, isEnglish: HolmKitL10n.isEnglish())
                     Button {
                         selectedWidth = width
                     } label: {
                         Circle()
-                            .fill(selectedWidth == width ? Color.primary : Color.secondary.opacity(0.45))
+                            .fill(isSelected ? Color.primary : Color.secondary.opacity(0.45))
                             .frame(width: max(6, width + 2), height: max(6, width + 2))
                             .frame(width: 18, height: 18)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(HolmKitL10n.isEnglish() ? "Brush size" : "笔刷粗细")
+                    .accessibilityLabel(HolmKitL10n.isEnglish() ? "Brush size: \(sizeName)" : "笔刷粗细：\(sizeName)")
+                    .accessibilityValue(
+                        isSelected
+                            ? (HolmKitL10n.isEnglish() ? "Selected" : "已选中")
+                            : (HolmKitL10n.isEnglish() ? "Not selected" : "未选中")
+                    )
+                    .accessibilityHint(HolmKitL10n.isEnglish() ? "Sets stroke thickness to \(sizeName)" : "将笔迹粗细设为\(sizeName)")
+                    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
                 }
             }
 
@@ -395,6 +457,13 @@ public struct NativeSketchView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(HolmKitL10n.isEnglish() ? "Eraser" : "橡皮擦")
+            .accessibilityValue(
+                isEraser
+                    ? (HolmKitL10n.isEnglish() ? "On" : "已开启")
+                    : (HolmKitL10n.isEnglish() ? "Off" : "未开启")
+            )
+            .accessibilityHint(HolmKitL10n.isEnglish() ? "Toggles eraser mode" : "切换橡皮擦模式")
+            .accessibilityAddTraits(isEraser ? [.isSelected] : [])
 
             Button {
                 if !strokes.isEmpty {
@@ -409,6 +478,7 @@ public struct NativeSketchView: View {
             .buttonStyle(.plain)
             .disabled(strokes.isEmpty)
             .accessibilityLabel(HolmKitL10n.isEnglish() ? "Undo" : "撤销")
+            .accessibilityHint(HolmKitL10n.isEnglish() ? "Removes the most recent stroke" : "撤回上一笔绘制")
 
             Button {
                 strokes.removeAll()
@@ -423,6 +493,7 @@ public struct NativeSketchView: View {
             .buttonStyle(.plain)
             .disabled(strokes.isEmpty)
             .accessibilityLabel(HolmKitL10n.isEnglish() ? "Clear" : "清空")
+            .accessibilityHint(HolmKitL10n.isEnglish() ? "Erases all strokes from the canvas" : "清空画布上的全部笔迹")
 
             Button {
                 saveSketch()
@@ -436,7 +507,25 @@ public struct NativeSketchView: View {
             }
             .buttonStyle(.plain)
             .disabled(strokes.isEmpty && baseImageData == nil)
+            .accessibilityLabel(HolmKitL10n.isEnglish() ? "Save sketch" : "保存涂鸦")
+            .accessibilityHint(HolmKitL10n.isEnglish() ? "Saves the current drawing cleanly" : "保存当前画布内容")
         }
+    }
+
+    private var canvasAccessibilityValue: String {
+        let isEn = HolmKitL10n.isEnglish()
+        let count = strokes.count
+        let toolText: String
+        if isEraser {
+            toolText = isEn ? "eraser active" : "当前为橡皮擦"
+        } else {
+            let ink = SketchPalette.inkDisplayName(id: selectedInkId, isEnglish: isEn)
+            let size = SketchPalette.brushWidthDisplayName(width: selectedWidth, isEnglish: isEn)
+            toolText = isEn ? "\(ink) ink, \(size) brush" : "\(ink)笔刷，\(size)号"
+        }
+        return isEn
+            ? "\(count) stroke\(count == 1 ? "" : "s"), \(toolText)"
+            : "共 \(count) 笔，\(toolText)"
     }
 
     private func draw(stroke: SketchStroke, in context: inout GraphicsContext, size: CGSize) {

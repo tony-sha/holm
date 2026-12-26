@@ -158,6 +158,7 @@ fn tc_v060_30_31_pin_widget_validates_builds_patch_and_supports_rollback() {
         }),
         preview_node: sample_metric_node("preview_kpi", "Total"),
         pin_node: sample_metric_node("pinned_kpi", "Pinned Total"),
+        provenance: vec![],
     };
 
     // Valid ui_meta_json < 65_536 B
@@ -370,6 +371,7 @@ fn pin_widget_recursively_deduplicates_nested_container_and_child_ids() {
         suggested_query: None,
         preview_node: sample_metric_node("preview_nested", "Preview"),
         pin_node: nested,
+        provenance: vec![],
     };
     let prepared = prepare_pin_mini_widget_checked(
         &storage,

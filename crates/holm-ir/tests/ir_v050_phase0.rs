@@ -1,8 +1,9 @@
 use holm_ir::{
-    apply_patch_bundle, PatchBundle, PatchErrorCode, PatchOp, ThemePackModePalette,
-    ThemePackPalette, ThemeSpec, ViewNode, ViewNodeKind, IR_VERSION_V0_5,
+    apply_patch_bundle, CustomThemeDesign, IslandIr, PatchBundle, PatchErrorCode, PatchOp,
+    ThemeAppearance, ThemePackModePalette, ThemePackPalette, ThemeSpec, ViewNode, ViewNodeKind,
+    IR_VERSION_V0_5,
 };
-use serde_json::json;
+use serde_json::{json, Map, Value};
 
 #[test]
 fn v050_new_primitives_roundtrip_and_exhaustive_methods() {
@@ -53,6 +54,8 @@ fn v050_new_primitives_roundtrip_and_exhaustive_methods() {
                 media_field: None,
                 before_media_field: Some("before_img".to_string()),
                 after_media_field: Some("after_img".to_string()),
+                before_text_field: None,
+                after_text_field: None,
                 before_label: Some("前".to_string()),
                 after_label: Some("后".to_string()),
                 date_field: None,
@@ -93,6 +96,7 @@ fn v050_new_primitives_roundtrip_and_exhaustive_methods() {
             toolbar: Vec::new(),
             children: nodes,
             archetype: None,
+            layout_explicit: false,
         },
         cross_filter: None,
         node_style: None,
@@ -199,6 +203,7 @@ fn patch_remove_node_forbids_removing_last_page_child() {
                 toolbar: vec![toolbar_btn],
                 children: vec![single_child],
                 archetype: None,
+                layout_explicit: false,
             },
             cross_filter: None,
             node_style: None,
@@ -226,4 +231,123 @@ fn patch_remove_node_forbids_removing_last_page_child() {
     };
     let diags = apply_patch_bundle(&after, &err_bundle).expect_err("must reject empty page");
     assert_eq!(diags[0].code, PatchErrorCode::CannotRemoveLastPageChild);
+}
+
+#[test]
+fn custom_theme_design_roundtrip_aliases_and_patch_merge() {
+    // `custom` and nested `name` aliases deserialize into canonical fields.
+    let via_alias: ThemeSpec = serde_json::from_value(json!({
+        "style": "washi_journal",
+        "typography": "serif",
+        "custom": {
+            "name": "京都抹茶手账风",
+            "appearance": "light",
+            "canvas_bg": "#F6F1E3",
+            "card_bg": "#FFFBF0",
+            "ink_primary": "#2B2A1F",
+            "ink_secondary": "#5A5740",
+            "accent": "#B23A2B",
+            "accent_fg": "#FFFFFF",
+            "accent_secondary": "#4F6F3A",
+            "border_color": "#D8CDB0",
+            "card_radius": 14,
+            "border_width": 1,
+            "shadow_style": "soft",
+            "surface_pattern": "paper_grain"
+        }
+    }))
+    .unwrap();
+    assert_eq!(
+        via_alias
+            .custom_design
+            .as_ref()
+            .and_then(|d| d.custom_theme_name.as_deref()),
+        Some("京都抹茶手账风")
+    );
+    assert_eq!(
+        via_alias.custom_design.as_ref().and_then(|d| d.appearance),
+        Some(ThemeAppearance::Light)
+    );
+    let rt: ThemeSpec = serde_json::from_value(serde_json::to_value(&via_alias).unwrap()).unwrap();
+    assert_eq!(rt, via_alias);
+
+    // Patch with `custom` alias + nested `name` merges onto existing baseline style.
+    let raw = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../seeds/caffeine_tracker.json"
+    ))
+    .expect("read seed");
+    let ir: IslandIr = serde_json::from_str(&raw).expect("parse seed");
+
+    let mut patch = Map::new();
+    patch.insert("style".to_string(), json!("washi_journal"));
+    patch.insert(
+        "custom".to_string(),
+        json!({
+            "name": "和纸手账",
+            "appearance": "dark",
+            "canvas_bg": "#1E1B16",
+            "card_bg": "#2A251E",
+            "ink_primary": "#F5EEDC",
+            "accent": "#D2694A",
+            "accent_fg": "#101010",
+            "card_radius": 18,
+            "border_width": 2
+        }),
+    );
+    let bundle = PatchBundle {
+        summary: "apply custom theme".to_string(),
+        ops: vec![PatchOp::ThemeUpdate { patch }],
+    };
+    let applied = apply_patch_bundle(&ir, &bundle).expect("apply custom theme patch");
+    let theme = applied.theme.as_ref().expect("theme present");
+    assert_eq!(theme.style, holm_ir::ThemeStyle::WashiJournal);
+    let custom = theme.custom_design.as_ref().expect("custom design present");
+    assert_eq!(custom.custom_theme_name.as_deref(), Some("和纸手账"));
+    assert_eq!(custom.appearance, Some(ThemeAppearance::Dark));
+    assert_eq!(custom.canvas_bg.as_deref(), Some("#1E1B16"));
+    assert_eq!(custom.card_radius, Some(18));
+    assert_eq!(custom.border_width, Some(2));
+
+    // Nested merge patch updates only accent while keeping previous custom fields.
+    let mut patch2 = Map::new();
+    patch2.insert("custom_design".to_string(), json!({ "accent": "#E08A5B" }));
+    let bundle2 = PatchBundle {
+        summary: "tweak custom accent".to_string(),
+        ops: vec![PatchOp::ThemeUpdate { patch: patch2 }],
+    };
+    let applied2 = apply_patch_bundle(&applied, &bundle2).expect("merge custom theme patch");
+    let custom2 = applied2
+        .theme
+        .as_ref()
+        .and_then(|t| t.custom_design.as_ref())
+        .expect("custom still present");
+    assert_eq!(custom2.accent.as_deref(), Some("#E08A5B"));
+    assert_eq!(custom2.canvas_bg.as_deref(), Some("#1E1B16"));
+    assert_eq!(custom2.custom_theme_name.as_deref(), Some("和纸手账"));
+
+    // Switching preset style without custom_design clears stale custom override.
+    let mut patch3 = Map::new();
+    patch3.insert("style".to_string(), json!("native"));
+    let bundle3 = PatchBundle {
+        summary: "switch to preset".to_string(),
+        ops: vec![PatchOp::ThemeUpdate { patch: patch3 }],
+    };
+    let applied3 = apply_patch_bundle(&applied2, &bundle3).expect("switch preset theme");
+    let theme3 = applied3.theme.as_ref().unwrap();
+    assert_eq!(theme3.style, holm_ir::ThemeStyle::Native);
+    assert!(theme3.custom_design.is_none());
+
+    // Direct struct construction with alias name round-trips.
+    let direct = ThemeSpec {
+        style: holm_ir::ThemeStyle::EditorialPaper,
+        custom_design: Some(CustomThemeDesign {
+            custom_theme_name: Some("纸本".to_string()),
+            canvas_bg: Some("#F6F1E3".to_string()),
+            ..CustomThemeDesign::default()
+        }),
+        ..ThemeSpec::default()
+    };
+    let value: Value = serde_json::to_value(&direct).unwrap();
+    assert_eq!(value["custom_design"]["custom_theme_name"], json!("纸本"));
 }

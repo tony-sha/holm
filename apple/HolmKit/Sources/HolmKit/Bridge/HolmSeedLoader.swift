@@ -1,12 +1,29 @@
 import Foundation
 
-/// Loads the three built-in benchmark seed IR JSON payloads bundled in `HolmKit`.
+/// Loads the built-in seed IR JSON payloads bundled in `HolmKit`.
 public enum HolmSeedLoader {
-    public static let builtInSeedNames: [String] = [
+    /// The 9 built-in starter islands in canonical default order (`sort_order` 0..8).
+    public static let starterSeedNames: [String] = [
+        "decision_journal",
+        "life_lab",
+        "temp_rule_lab",
+        "weekend_handoff",
+        "object_afterlife",
+        "user_manual",
         "caffeine_tracker",
         "daily_ledger",
         "habit_pulse",
     ]
+
+    /// The 3 classic benchmark starter islands retained for backward compatibility with existing tests.
+    public static let classicSeedNames: [String] = [
+        "caffeine_tracker",
+        "daily_ledger",
+        "habit_pulse",
+    ]
+
+    /// Complete ordered set of all 9 bundled built-in seeds.
+    public static let builtInSeedNames: [String] = starterSeedNames
 
     private final class BundleToken {}
 
@@ -49,7 +66,14 @@ public enum HolmSeedLoader {
         return try String(contentsOf: url, encoding: .utf8)
     }
 
+    /// Loads all 9 built-in starter seed JSON payloads in canonical order.
+    public static func loadStarterSeedJsons() throws -> [String] {
+        try starterSeedNames.map { try loadSeedJson(named: $0) }
+    }
+
+    /// Loads the 3 classic starter seed JSON payloads (permanently retained for backward compatibility
+    /// with `installBundledSeedsIfEmpty()` and existing integration tests).
     public static func loadAllSeedJsons() throws -> [String] {
-        try builtInSeedNames.map { try loadSeedJson(named: $0) }
+        try classicSeedNames.map { try loadSeedJson(named: $0) }
     }
 }

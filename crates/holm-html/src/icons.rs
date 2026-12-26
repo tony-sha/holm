@@ -71,6 +71,10 @@ fn icon_svg_body(name: &str) -> &'static str {
         "star" | "star.fill" => {
             "<path d=\"m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2Z\"/>"
         }
+        "seal" | "seal.fill" => {
+            // Scalloped wax seal with a check mark (stamp / 落印).
+            "<path d=\"M12 3 L13.92 4.85 L16.5 4.21 L17.23 6.77 L19.79 7.5 L19.15 10.08 L21 12 L19.15 13.92 L19.79 16.5 L17.23 17.23 L16.5 19.79 L13.92 19.15 L12 21 L10.08 19.15 L7.5 19.79 L6.77 17.23 L4.21 16.5 L4.85 13.92 L3 12 L4.85 10.08 L4.21 7.5 L6.77 6.77 L7.5 4.21 L10.08 4.85 Z\"/><path d=\"m8.8 12.2 2.2 2.2 4.2-4.4\"/>"
+        }
         "book" | "book.fill" => {
             "<path d=\"M4 19.5A2.5 2.5 0 0 1 6.5 17H20\"/><path d=\"M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z\"/>"
         }
@@ -96,5 +100,28 @@ fn icon_svg_body(name: &str) -> &'static str {
         _ => {
             "<rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"4\"/><path d=\"M9 12h6M12 9v6\"/>"
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::render_icon_svg;
+
+    #[test]
+    fn seal_icon_renders_distinct_from_generic_fallback() {
+        let seal = render_icon_svg("seal.fill", "holm-icon");
+        assert!(seal.contains("M12 3 L13.92 4.85"));
+        assert!(seal.contains("m8.8 12.2 2.2 2.2 4.2-4.4"));
+        // Must not be the generic placeholder (rounded rect + plus).
+        assert!(!seal.contains("M9 12h6M12 9v6"));
+
+        let outline = render_icon_svg("seal", "holm-icon");
+        assert_eq!(outline, seal);
+    }
+
+    #[test]
+    fn unknown_icon_still_uses_generic_fallback() {
+        let svg = render_icon_svg("not-a-real-icon", "holm-icon");
+        assert!(svg.contains("M9 12h6M12 9v6"));
     }
 }

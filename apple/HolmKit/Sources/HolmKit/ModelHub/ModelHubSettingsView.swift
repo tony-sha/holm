@@ -28,6 +28,8 @@ public struct ModelHubSettingsView: View {
     @State private var draftProbeResult: ConnectionProbeResult?
     @State private var feedbackMessage: String?
     @State private var feedbackIsError: Bool = false
+    @State private var webSearchApiKeyInput: String = ""
+    @State private var webSearchFeedback: String?
 
     public init(store: ModelHubStore) {
         self.store = store
@@ -111,6 +113,15 @@ public struct ModelHubSettingsView: View {
 
     static func hasSelectedModel(_ draft: ModelProfileDraft) -> Bool {
         !draft.modelId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    static func shouldAutoRefreshDiscoveryOnAppear(
+        discoveredAtMs: Int64,
+        activeReadiness: ReadinessState,
+        isDiscovering: Bool
+    ) -> Bool {
+        guard !isDiscovering else { return false }
+        return discoveredAtMs == 0 || activeReadiness == .offline
     }
 
     static func modelIdAfterApplyingPreset(
@@ -210,13 +221,52 @@ public struct ModelHubSettingsView: View {
         )
     }
 
+    private var currentDraftReasoningCapability: ModelReasoningCapability? {
+        store.reasoningCapability(
+            providerId: draft.providerId,
+            baseURL: draft.baseURL,
+            secretAccount: draft.secretAccount,
+            apiKeyInput: draft.requiresAPIKey ? apiKeyInput : nil,
+            modelId: draft.modelId
+        )
+    }
+
+    private var currentDraftReasoningBinding: Binding<String> {
+        Binding(
+            get: {
+                draft.currentModelReasoningEffort ?? ""
+            },
+            set: { nextValue in
+                let trimmed = nextValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                draft.currentModelReasoningEffort = trimmed.isEmpty ? nil : trimmed
+                if !trimmed.isEmpty {
+                    draft.manualReasoningEffortOverride = nil
+                }
+            }
+        )
+    }
+
+    private var manualReasoningOverrideBinding: Binding<String> {
+        Binding(
+            get: { draft.manualReasoningEffortOverride ?? "" },
+            set: { nextValue in
+                let trimmed = nextValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                draft.manualReasoningEffortOverride = trimmed.isEmpty ? nil : trimmed
+            }
+        )
+    }
+
+    private var isEnglish: Bool {
+        HolmKitL10n.isEnglish()
+    }
+
     public var body: some View {
         #if os(macOS)
         formContent
         #else
         NavigationStack {
             formContent
-                .navigationTitle("模型与渠道中心")
+                .navigationTitle(isEnglish ? "AI Settings" : "AI 设置")
         }
         #endif
     }
@@ -226,9 +276,15 @@ public struct ModelHubSettingsView: View {
             savedProfilesSection
             discoveredChannelsSection
             providerEditorSection
+            webSearchSection
+            voiceTranscriptionSection
             advancedGatewaySection
         }
         .formStyle(.grouped)
+        #if os(iOS)
+        .scrollDismissesKeyboard(.immediately)
+        .modelHubDismissKeyboardOnOutsideTap()
+        #endif
         .safeAreaInset(edge: .bottom, spacing: 0) {
             saveBar
         }
@@ -237,11 +293,20 @@ public struct ModelHubSettingsView: View {
                 isConfigNameFocused = false
             }
             syncDraftFromActiveProfile()
-            if store.discoverySnapshot.discoveredAtMs == 0 && !store.isDiscovering {
+            syncWebSearchKeyInput()
+            if Self.shouldAutoRefreshDiscoveryOnAppear(
+                discoveredAtMs: store.discoverySnapshot.discoveredAtMs,
+                activeReadiness: store.activeReadiness,
+                isDiscovering: store.isDiscovering
+            ) {
                 Task {
                     await store.refreshLocalDiscovery()
                 }
             }
+        }
+        .onChange(of: store.webSearchProvider) { _, _ in
+            syncWebSearchKeyInput()
+            webSearchFeedback = nil
         }
         .onChange(of: apiKeyInput) { _, newValue in
             if sniffController.isProgrammaticKeyUpdate {
@@ -260,6 +325,238 @@ public struct ModelHubSettingsView: View {
                let preset = store.preset(for: providerId) {
                 applyPresetToDraft(preset, clearKey: false)
             }
+        }
+    }
+
+    // MARK: - Privacy-First Web Search Settings
+
+    private var webSearchSection: some View {
+        Section {
+            Toggle(
+                isEnglish ? "Web Search" : "联网搜索",
+                isOn: Binding(
+                    get: { store.isWebSearchEnabled },
+                    set: { store.isWebSearchEnabled = $0 }
+                )
+            )
+            .accessibilityLabel(isEnglish ? "Enable web search" : "开启联网搜索")
+
+            Text(
+                isEnglish
+                    ? "Only sends short, scrubbed search terms — never your private island records or personal preferences."
+                    : "仅发送脱敏后的简短搜索词，绝不附带你的小岛私密记录或个人偏好。"
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            if store.isWebSearchEnabled {
+                Picker(
+                    isEnglish ? "Search Provider" : "搜索来源",
+                    selection: Binding(
+                        get: { store.webSearchProvider },
+                        set: { store.webSearchProvider = $0 }
+                    )
+                ) {
+                    ForEach(WebSearchProviderKind.allCases) { provider in
+                        Text(provider.displayName(isEnglish: isEnglish)).tag(provider)
+                    }
+                }
+
+                if store.webSearchProvider.requiresAPIKey {
+                    HStack(spacing: 8) {
+                        SecureField(
+                            isEnglish ? "Optional API Key" : "填写 API Key（留空则自动回退公开搜索）",
+                            text: $webSearchApiKeyInput
+                        )
+                        .textFieldStyle(.roundedBorder)
+
+                        Button(isEnglish ? "Save" : "保存") {
+                            saveWebSearchKey()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+
+                Toggle(
+                    isEnglish ? "Prefer model built-in search when supported" : "优先使用模型自带搜索（若通道支持）",
+                    isOn: Binding(
+                        get: { store.preferModelNativeWebSearch },
+                        set: { store.preferModelNativeWebSearch = $0 }
+                    )
+                )
+
+                if let webSearchFeedback, !webSearchFeedback.isEmpty {
+                    Text(webSearchFeedback)
+                        .font(.caption)
+                        .foregroundStyle(DesignTokens.toneColor(.positive))
+                }
+            }
+        } header: {
+            Text(isEnglish ? "Web Search" : "联网搜索")
+        }
+    }
+
+    private func syncWebSearchKeyInput() {
+        webSearchApiKeyInput = store.loadWebSearchApiKey(for: store.webSearchProvider) ?? ""
+    }
+
+    private func saveWebSearchKey() {
+        do {
+            try store.saveWebSearchApiKey(webSearchApiKeyInput, for: store.webSearchProvider)
+            let trimmed = webSearchApiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+            webSearchFeedback = trimmed.isEmpty
+                ? (isEnglish ? "Cleared API Key. Using public search." : "已清除密钥，将自动使用公开搜索。")
+                : (isEnglish ? "Saved search API Key locally." : "已安全保存搜索密钥。")
+        } catch {
+            webSearchFeedback = error.localizedDescription
+        }
+    }
+
+    // MARK: - Voice Transcription Settings
+
+    private var voiceTranscriptionSection: some View {
+        Section {
+            Picker(
+                isEnglish ? "Transcription Mode" : "转写方式",
+                selection: Binding(
+                    get: { store.voiceTranscriptionConfig.mode },
+                    set: { nextMode in
+                        var updated = store.voiceTranscriptionConfig
+                        updated.mode = nextMode
+                        store.voiceTranscriptionConfig = updated
+                    }
+                )
+            ) {
+                ForEach(VoiceInputMode.allCases) { mode in
+                    Text(mode.displayName(isEnglish: isEnglish)).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityLabel(isEnglish ? "Voice transcription mode" : "语音转写方式")
+
+            Text(
+                store.voiceTranscriptionConfig.mode == .cloudEndpoint
+                    ? (isEnglish
+                        ? "Recorded audio is kept in memory only and sent exclusively to your configured active AI endpoint for transcription."
+                        : "录音仅暂存内存并发送至你自行配置的当前活跃 AI 模型端点进行转写，绝不落盘。")
+                    : (isEnglish
+                        ? "Voice is transcribed locally using Apple on-device speech recognition. Requires system Dictation to be enabled."
+                        : "通过系统端侧语音识别在本地转写，需要在系统设置中开启「听写」。")
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            if store.voiceTranscriptionConfig.mode == .cloudEndpoint {
+                if let active = store.activeProfile {
+                    if active.protocolFamily == .anthropicMessages {
+                        Text(
+                            isEnglish
+                                ? "The active Anthropic profile does not provide an audio transcription endpoint. Switch profiles or choose On-Device Dictation."
+                                : "当前活跃的 Anthropic 配置不支持音频转写接口。请切换至 OpenAI 兼容 / 本机网关 / Gemini 配置，或改用系统端侧听写。"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(DesignTokens.toneColor(.warning))
+                    } else {
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(isEnglish ? "Active Endpoint Models" : "当前端点可用转写模型")
+                                    .font(.caption.weight(.medium))
+                                if store.discoveredTranscriptionModels.isEmpty {
+                                    Text(
+                                        active.protocolFamily == .geminiRest
+                                            ? active.modelId
+                                            : (isEnglish ? "Auto-discovered on first use" : "首次使用时自动发现")
+                                    )
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                } else {
+                                    Text(store.discoveredTranscriptionModels.joined(separator: ", "))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                            }
+                            Spacer(minLength: 4)
+                            if store.isRefreshingTranscriptionModels {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Button(isEnglish ? "Refresh" : "刷新") {
+                                    Task {
+                                        await store.refreshTranscriptionModels()
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+
+                        if !store.discoveredTranscriptionModels.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(store.discoveredTranscriptionModels, id: \.self) { modelId in
+                                        let isSelected = store.activePreferredTranscriptionModelId == modelId
+                                        Button {
+                                            store.activePreferredTranscriptionModelId = isSelected ? "" : modelId
+                                        } label: {
+                                            Text(modelId)
+                                                .font(.caption2.weight(isSelected ? .semibold : .regular))
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 4)
+                                                .background(
+                                                    isSelected
+                                                        ? Color.accentColor.opacity(0.16)
+                                                        : Color.secondary.opacity(0.10),
+                                                    in: Capsule()
+                                                )
+                                                .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            TextField(
+                                isEnglish
+                                    ? "Optional transcription model (blank = auto)"
+                                    : "可选：自定义转写模型（留空则自动发现）",
+                                text: Binding(
+                                    get: { store.activePreferredTranscriptionModelId },
+                                    set: { store.activePreferredTranscriptionModelId = $0 }
+                                )
+                            )
+                            .textFieldStyle(.roundedBorder)
+
+                            if !store.activePreferredTranscriptionModelId.isEmpty {
+                                Button(isEnglish ? "Auto" : "自动") {
+                                    store.activePreferredTranscriptionModelId = ""
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+
+                        if let err = store.transcriptionModelDiscoveryError, !err.isEmpty {
+                            Text(err)
+                                .font(.caption)
+                                .foregroundStyle(DesignTokens.toneColor(.warning))
+                        }
+                    }
+                } else {
+                    Text(
+                        isEnglish
+                            ? "Save and activate a model profile above to use cloud voice transcription."
+                            : "请先在上方保存并启用一个模型配置，或切换为系统端侧听写。"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text(isEnglish ? "Voice Transcription" : "语音转写")
         }
     }
 
@@ -629,6 +926,10 @@ public struct ModelHubSettingsView: View {
                 modelPickerPanel
             }
 
+            if Self.hasSelectedModel(draft) {
+                reasoningCapabilityRow
+            }
+
         } header: {
             Text(draft.id == nil ? "添加渠道" : "编辑渠道")
         } footer: {
@@ -788,7 +1089,7 @@ public struct ModelHubSettingsView: View {
             let options = currentMergedModels
             if options.isEmpty {
                 Text(
-                    draft.providerId == "magpie"
+                    draft.providerId == "local_gateway"
                         ? "未匹配到模型，可清空搜索词、点击「刷新列表」或在下方输入自定义 Model ID。"
                         : (draft.providerId == "ollama" || draft.providerId == "lm_studio" || draft.providerId == "mlx"
                             ? "本机未加载模型，请先启动 Ollama / LM Studio / MLX 服务并加载模型。"
@@ -812,6 +1113,9 @@ public struct ModelHubSettingsView: View {
                         }
                     }
                 }
+                #if os(iOS)
+                .scrollDismissesKeyboard(.immediately)
+                #endif
                 .frame(maxHeight: 220)
             }
 
@@ -866,7 +1170,7 @@ public struct ModelHubSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else if case .offline = currentReadiness {
-                Text("请先启动 Magpie、Ollama 或 LM Studio。")
+                Text("请先启动本机网关、Ollama 或 LM Studio。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -1086,9 +1390,131 @@ public struct ModelHubSettingsView: View {
                             .controlSize(.small)
                         }
                     }
+
+                    Divider()
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(
+                            isEnglish
+                                ? "Custom Reasoning Parameter (Optional)"
+                                : "自定义推理参数值（可选，留空跟随厂商）"
+                        )
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+
+                        TextField(
+                            isEnglish ? "Custom reasoning value" : "自定义推理参数值",
+                            text: manualReasoningOverrideBinding,
+                            prompt: Text(
+                                isEnglish
+                                    ? "Leave empty to follow provider default"
+                                    : "留空跟随厂商默认"
+                            )
+                        )
+                        .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                        .autocorrectionDisabled()
+
+                        Text(
+                            isEnglish
+                                ? "Only used when the provider catalog does not report reasoning levels. Automatically cleared on model switch or unsupported response."
+                                : "仅在渠道未声明推理等级时生效；切换模型或服务端不支持时会自动恢复默认。"
+                        )
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    }
                 }
                 .padding(.vertical, 4)
             }
+        }
+    }
+
+    // MARK: - Vendor Dynamic Reasoning Selector (Pillar B 3-State UX)
+
+    @ViewBuilder
+    private var reasoningCapabilityRow: some View {
+        let capability = currentDraftReasoningCapability
+        if let capability, capability.support == .explicitLevels, !capability.availableLevels.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                LabeledContent(isEnglish ? "Thinking Depth" : "思考深度") {
+                    Picker(
+                        isEnglish ? "Thinking Depth" : "思考深度",
+                        selection: currentDraftReasoningBinding
+                    ) {
+                        Text(isEnglish ? "Default (Provider)" : "默认（跟随厂商）").tag("")
+                        ForEach(capability.availableLevels, id: \.self) { level in
+                            Text(ModelReasoningCapability.localizedDisplayName(forLevel: level, isEnglish: isEnglish))
+                                .tag(level)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .frame(minWidth: 140, maxWidth: 260)
+                }
+
+                Text(
+                    isEnglish
+                        ? "Options reported live by this provider's model list."
+                        : "选项由当前渠道实时模型清单提供。"
+                )
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            }
+        } else if let capability, capability.support == .booleanToggle, capability.parameterStyle != .none {
+            VStack(alignment: .leading, spacing: 6) {
+                if capability.parameterStyle == .openAiReasoningEffort {
+                    LabeledContent(isEnglish ? "Thinking Depth" : "思考深度") {
+                        Picker(
+                            isEnglish ? "Thinking Depth" : "思考深度",
+                            selection: currentDraftReasoningBinding
+                        ) {
+                            Text(isEnglish ? "Default (Provider)" : "默认（跟随厂商）").tag("")
+                            Text(isEnglish ? "Enable Reasoning" : "开启推理")
+                                .tag(ModelReasoningCapability.booleanOnToken)
+                            ForEach(ModelReasoningCapability.providerDeclaredEffortFallbackLevels, id: \.self) { level in
+                                Text(ModelReasoningCapability.localizedDisplayName(forLevel: level, isEnglish: isEnglish))
+                                    .tag(level)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .frame(minWidth: 140, maxWidth: 260)
+                    }
+
+                    Text(
+                        isEnglish
+                            ? "Offered from this provider's declared reasoning parameter."
+                            : "按当前渠道声明的推理参数规范提供。"
+                    )
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                } else {
+                    LabeledContent(isEnglish ? "Thinking Mode" : "思考模式") {
+                        Picker(
+                            isEnglish ? "Thinking Mode" : "思考模式",
+                            selection: currentDraftReasoningBinding
+                        ) {
+                            Text(isEnglish ? "Default" : "默认（跟随厂商）").tag("")
+                            Text(isEnglish ? "On" : "开启思考").tag(ModelReasoningCapability.booleanOnToken)
+                            Text(isEnglish ? "Off" : "关闭思考").tag(ModelReasoningCapability.booleanOffToken)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .frame(minWidth: 180, maxWidth: 280)
+                    }
+                }
+            }
+        } else {
+            Text(
+                isEnglish
+                    ? "This provider's model catalog doesn't report reasoning levels; using provider default."
+                    : "当前渠道的模型清单未提供推理等级配置，将使用厂商默认设置"
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
         }
     }
 
@@ -1163,7 +1589,7 @@ public struct ModelHubSettingsView: View {
     ) -> [(title: String, items: [MergedModelOption])] {
         let groups: [(ModelSourceGroup, String)] = [
             (.localRunning, "本机已加载"),
-            (.curatedRecommended, "精选推荐"),
+            (.curatedRecommended, isEnglish ? "Popular" : "常用模型"),
             (.remoteAvailable, "全部可用模型"),
             (.customManual, "自定义模型"),
         ]
@@ -1246,6 +1672,7 @@ public struct ModelHubSettingsView: View {
         isAdvancedExpanded = nextDraft.providerId == "custom_gateway"
             || !nextDraft.customHeaders.isEmpty
             || !nextDraft.sensitiveHeaderAccounts.isEmpty
+            || !(nextDraft.manualReasoningEffortOverride?.isEmpty ?? true)
     }
 
     private func startNewProfileDraft() {
@@ -1283,11 +1710,15 @@ public struct ModelHubSettingsView: View {
 
     private func applyPresetToDraft(_ preset: ProviderPresetInfo, clearKey: Bool) {
         let previousPresetName = store.preset(for: draft.providerId)?.displayName
+        let previousModelId = draft.modelId
         draft.modelId = Self.modelIdAfterApplyingPreset(
             currentProviderId: draft.providerId,
             currentModelId: draft.modelId,
             presetProviderId: preset.providerId
         )
+        if draft.modelId != previousModelId {
+            draft.manualReasoningEffortOverride = nil
+        }
         draft.providerId = preset.providerId
         draft.protocolFamily = preset.protocolFamily
         draft.baseURL = preset.defaultBaseURL
@@ -1434,8 +1865,13 @@ public struct ModelHubSettingsView: View {
         }
     }
 
-    private func evaluateDraftReadiness() -> ReadinessState {
-        guard (try? store.core.normalizeBaseURL(draft.baseURL)) != nil else {
+    static func evaluateDraftReadiness(
+        draft: ModelProfileDraft,
+        apiKeyInput: String,
+        store: ModelHubStore,
+        isMacOS: Bool = ModelHubStore.isMacOSPlatform
+    ) -> ReadinessState {
+        guard let normalizedURL = try? store.core.normalizeBaseURL(draft.baseURL) else {
             return .unconfigured
         }
         if draft.modelId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1444,15 +1880,24 @@ public struct ModelHubSettingsView: View {
         if draft.requiresAPIKey && apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return .unconfigured
         }
-        if draft.providerId == "magpie" || draft.providerId == "ollama" || draft.providerId == "lm_studio" || draft.providerId == "mlx" {
+        let isLocal = ModelHubStore.isLocalProviderId(draft.providerId)
+        if ModelHubStore.requiresLocalDiscoveryLiveness(
+            isLocalProvider: isLocal,
+            normalizedBaseURL: normalizedURL,
+            isMacOS: isMacOS
+        ) {
             let online = store.discoverySnapshot.localServices.contains {
-                $0.providerId == draft.providerId || store.areEquivalentLocalEndpoints($0.baseURL, draft.baseURL)
+                $0.providerId == draft.providerId || store.areEquivalentLocalEndpoints($0.baseURL, normalizedURL)
             }
             if !online {
                 return .offline
             }
         }
         return .ready(latencyMs: nil)
+    }
+
+    private func evaluateDraftReadiness() -> ReadinessState {
+        Self.evaluateDraftReadiness(draft: draft, apiKeyInput: apiKeyInput, store: store)
     }
 
     private func readinessColor(_ readiness: ReadinessState) -> Color {
@@ -1484,7 +1929,32 @@ public struct ModelHubSettingsView: View {
     private func applyModelSelection(_ modelId: String) {
         let trimmed = modelId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        if draft.modelId != trimmed {
+            draft.manualReasoningEffortOverride = nil
+        }
         draft.modelId = trimmed
+        if let stored = draft.reasoningEffortByModel[trimmed] {
+            let cap = store.reasoningCapability(
+                providerId: draft.providerId,
+                baseURL: draft.baseURL,
+                secretAccount: draft.secretAccount,
+                apiKeyInput: draft.requiresAPIKey ? apiKeyInput : nil,
+                modelId: trimmed
+            )
+            let hasCatalog = store.hasFetchedModelCatalog(
+                providerId: draft.providerId,
+                baseURL: draft.baseURL,
+                secretAccount: draft.secretAccount,
+                apiKeyInput: draft.requiresAPIKey ? apiKeyInput : nil
+            )
+            if let cap {
+                if !cap.isValidSelection(stored) {
+                    draft.reasoningEffortByModel.removeValue(forKey: trimmed)
+                }
+            } else if hasCatalog {
+                draft.reasoningEffortByModel.removeValue(forKey: trimmed)
+            }
+        }
         draftProbeResult = nil
         isModelPickerExpanded = false
         modelSearchQuery = ""
@@ -1496,3 +1966,112 @@ public struct ModelHubSettingsView: View {
         feedbackIsError = isError
     }
 }
+
+// MARK: - A9 Non-Blocking Outside-Tap Keyboard Dismissal (Self-Contained for Stage 1 WS-3)
+
+#if os(iOS)
+import UIKit
+
+private extension View {
+    func modelHubDismissKeyboardOnOutsideTap() -> some View {
+        background(ModelHubKeyboardDismissOverlay().allowsHitTesting(false))
+    }
+}
+
+private struct ModelHubKeyboardDismissOverlay: UIViewRepresentable {
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView(frame: .zero)
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+        DispatchQueue.main.async { [weak view] in
+            context.coordinator.attachIfNeeded(from: view)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        DispatchQueue.main.async { [weak uiView] in
+            context.coordinator.attachIfNeeded(from: uiView)
+        }
+    }
+
+    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        private weak var installedHost: UIView?
+        private var tapRecognizer: UITapGestureRecognizer?
+        private var touchDownLocation: CGPoint?
+        private var touchDownTimestamp: TimeInterval = 0
+
+        @MainActor
+        func attachIfNeeded(from anchor: UIView?) {
+            guard let host = anchor?.window ?? anchor?.superview else { return }
+            if installedHost === host, tapRecognizer != nil { return }
+            detach()
+            let recognizer = UITapGestureRecognizer(target: self, action: #selector(handleOutsideTap(_:)))
+            recognizer.cancelsTouchesInView = false
+            recognizer.delaysTouchesBegan = false
+            recognizer.delaysTouchesEnded = false
+            recognizer.delegate = self
+            host.addGestureRecognizer(recognizer)
+            installedHost = host
+            tapRecognizer = recognizer
+        }
+
+        @MainActor
+        func detach() {
+            if let host = installedHost, let recognizer = tapRecognizer {
+                host.removeGestureRecognizer(recognizer)
+            }
+            installedHost = nil
+            tapRecognizer = nil
+        }
+
+        @objc
+        private func handleOutsideTap(_ recognizer: UITapGestureRecognizer) {
+            guard recognizer.state == .ended else { return }
+            let now = CACurrentMediaTime()
+            if let start = touchDownLocation {
+                let end = recognizer.location(in: recognizer.view)
+                let dist = hypot(end.x - start.x, end.y - start.y)
+                let duration = now - touchDownTimestamp
+                if dist >= 10 || duration >= 0.25 {
+                    return
+                }
+            }
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder),
+                to: nil,
+                from: nil,
+                for: nil
+            )
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            var current: UIView? = touch.view
+            while let node = current {
+                if node is UITextField || node is UITextView || node is UIControl {
+                    return false
+                }
+                current = node.superview
+            }
+            touchDownLocation = touch.location(in: gestureRecognizer.view)
+            touchDownTimestamp = CACurrentMediaTime()
+            return true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            true
+        }
+    }
+}
+#endif

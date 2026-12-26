@@ -4,17 +4,19 @@ use holm_agent_bridge::{ShapeMode, ShapeRequest, ShapeStep};
 use holm_expr::RefreshPolicy;
 use holm_ir::{
     ButtonStyle, ChangeScope, ChangeSummaryItem, ChartType, ConfirmSpec, DesktopColumn,
-    DesktopLayout, FieldType, FormMode, FrameTabSpec, HapticStyle, HolmValue, LiveVectorPreset,
-    NodeDiffKind, NodeEmphasis, NodeMotion, NodePattern, NodeShape, NodeSpan, NodeStyle,
-    NodeSurface, PageArchetype, PickerStyle, PresentationMode, StackAlignment, TextStyle,
-    ThresholdLine, TimerMode, Tone, ViewLensMode, ViewLensSpec,
+    DesktopLayout, FieldInputRole, FieldInputStyle, FieldType, FormMode, FormPresentation,
+    FrameTabSpec, HapticStyle, HolmValue, LiveVectorPreset, NodeDiffKind, NodeEmphasis, NodeMotion,
+    NodePattern, NodeShape, NodeSpan, NodeStyle, NodeSurface, PageArchetype, PickerStyle,
+    PresentationMode, StackAlignment, TextStyle, ThresholdLine, TimerMode, Tone, ViewLensMode,
+    ViewLensSpec,
 };
 use holm_runtime::arena::ResolvedSegmentedOption;
 use holm_runtime::{
     ActionOutcome, ChartPoint, ComparePairItem, CoverItem, FilmstripItem, FlatNodeKind,
     FlatResolvedNode, HeatmapCell, InsertedRecordRef, KanbanColumnMeta, KanbanItem,
     MediaGalleryItem, MenuBarSnapshot, NavigationInstruction, PickerCandidate, PinboardPin,
-    QuadrantPoint, ResolvedActionBinding, ResolvedArena, StampCell, TimelineEntry, ToastEffect,
+    QuadrantPoint, ResolvedActionBinding, ResolvedArena, ResolvedPromptStarterItem, StampCell,
+    TimelineEntry, ToastEffect,
 };
 use holm_storage::{McpAuditLogEntry, McpIslandPermission, RevisionRow, StoredThemePack};
 use holm_validator::DiagnosticError;
@@ -701,11 +703,95 @@ impl From<FilmstripItem> for FfiFilmstripItem {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiFormPresentation {
+    Compact,
+    InlineComposer,
+    NaturalDraft,
+}
+
+impl From<FormPresentation> for FfiFormPresentation {
+    fn from(v: FormPresentation) -> Self {
+        match v {
+            FormPresentation::Compact => Self::Compact,
+            FormPresentation::InlineComposer => Self::InlineComposer,
+            FormPresentation::NaturalDraft => Self::NaturalDraft,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiFieldInputStyle {
+    Auto,
+    Text,
+    Multiline,
+    Segmented,
+    Pills,
+    Dropdown,
+}
+
+impl From<FieldInputStyle> for FfiFieldInputStyle {
+    fn from(v: FieldInputStyle) -> Self {
+        match v {
+            FieldInputStyle::Auto => Self::Auto,
+            FieldInputStyle::Text => Self::Text,
+            FieldInputStyle::Multiline => Self::Multiline,
+            FieldInputStyle::Segmented => Self::Segmented,
+            FieldInputStyle::Pills => Self::Pills,
+            FieldInputStyle::Dropdown => Self::Dropdown,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiFieldInputRole {
+    Default,
+    Title,
+    Body,
+    Meta,
+}
+
+impl From<FieldInputRole> for FfiFieldInputRole {
+    fn from(v: FieldInputRole) -> Self {
+        match v {
+            FieldInputRole::Default => Self::Default,
+            FieldInputRole::Title => Self::Title,
+            FieldInputRole::Body => Self::Body,
+            FieldInputRole::Meta => Self::Meta,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiPromptStarterItem {
+    pub id: String,
+    pub badge: Option<String>,
+    pub title: String,
+    pub hint: Option<String>,
+    pub prefill_json: String,
+    pub target_form_id: Option<String>,
+}
+
+impl From<ResolvedPromptStarterItem> for FfiPromptStarterItem {
+    fn from(v: ResolvedPromptStarterItem) -> Self {
+        Self {
+            id: v.id,
+            badge: v.badge,
+            title: v.title,
+            hint: v.hint,
+            prefill_json: v.prefill_json,
+            target_form_id: v.target_form_id,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiComparePairItem {
     pub record_id: String,
     pub before_attachment_id: Option<String>,
     pub after_attachment_id: Option<String>,
+    pub before_text: Option<String>,
+    pub after_text: Option<String>,
     pub date_label: Option<String>,
     pub title: Option<String>,
 }
@@ -716,6 +802,8 @@ impl From<ComparePairItem> for FfiComparePairItem {
             record_id: v.record_id,
             before_attachment_id: v.before_attachment_id,
             after_attachment_id: v.after_attachment_id,
+            before_text: v.before_text,
+            after_text: v.after_text,
             date_label: v.date_label,
             title: v.title,
         }
@@ -968,6 +1056,40 @@ impl From<ViewLensSpec> for FfiViewLensSpec {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiPlotBandRange {
+    pub low: f64,
+    pub high: f64,
+}
+
+impl From<holm_runtime::PlotBandRange> for FfiPlotBandRange {
+    fn from(v: holm_runtime::PlotBandRange) -> Self {
+        Self {
+            low: v.low,
+            high: v.high,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiPlotReferenceLine {
+    pub value: f64,
+    pub label: Option<String>,
+    pub tone: Option<FfiTone>,
+    pub dashed: bool,
+}
+
+impl From<holm_ir::PlotReferenceLine> for FfiPlotReferenceLine {
+    fn from(v: holm_ir::PlotReferenceLine) -> Self {
+        Self {
+            value: v.value,
+            label: v.label,
+            tone: v.tone.map(Into::into),
+            dashed: v.dashed,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiResolvedPlotAnnotation {
     pub index: u32,
@@ -1030,6 +1152,8 @@ impl From<LiveVectorPreset> for FfiLiveVectorPreset {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiResolvedLiveVectorFrame {
     pub preset: FfiLiveVectorPreset,
+    pub value: f64,
+    pub max_value: f64,
     pub ratio: f64,
     pub stage: u8,
     pub tone: FfiTone,
@@ -1039,6 +1163,8 @@ impl From<holm_runtime::primitives_v10::ResolvedLiveVectorFrame> for FfiResolved
     fn from(v: holm_runtime::primitives_v10::ResolvedLiveVectorFrame) -> Self {
         Self {
             preset: v.preset.into(),
+            value: v.value,
+            max_value: v.max_value,
             ratio: v.ratio,
             stage: v.stage,
             tone: v.tone.into(),
@@ -1074,6 +1200,7 @@ pub enum FfiFlatNodeKind {
         desktop_layout: Option<FfiDesktopLayout>,
         toolbar_indices: Vec<u32>,
         archetype: Option<FfiPageArchetype>,
+        layout_explicit: bool,
     },
     Section {
         title: Option<String>,
@@ -1107,6 +1234,12 @@ pub enum FfiFlatNodeKind {
     List {
         is_empty: bool,
         on_delete_actions: Vec<Option<FfiActionBinding>>,
+        sortable: bool,
+        sort_entity: Option<String>,
+        sort_field: Option<String>,
+        row_record_ids: Vec<String>,
+        reorder_disabled_reason: Option<String>,
+        unfiltered_total_count: u32,
     },
     RecordRow {
         title: String,
@@ -1123,13 +1256,17 @@ pub enum FfiFlatNodeKind {
         subtitle: Option<String>,
         action: Option<FfiActionBinding>,
         action_label: Option<String>,
+        starter_prompts: Vec<FfiPromptStarterItem>,
     },
     Text {
         content: String,
         style: Option<FfiTextStyle>,
         tone: Option<FfiTone>,
     },
-    ActionChips,
+    ActionChips {
+        custom_label: Option<String>,
+        custom_form_node_index: Option<u32>,
+    },
     ChipItem {
         label: String,
         icon: Option<String>,
@@ -1180,6 +1317,12 @@ pub enum FfiFlatNodeKind {
         submit_label: Option<String>,
         initial_values: HashMap<String, FfiHolmValue>,
         field_defaults: HashMap<String, FfiHolmValue>,
+        presentation: FfiFormPresentation,
+        collapsible: bool,
+        trigger_label: Option<String>,
+        ai_assist_label: Option<String>,
+        sample_prompts: Vec<String>,
+        system_fields: Vec<String>,
     },
     FieldInput {
         field: String,
@@ -1190,6 +1333,9 @@ pub enum FfiFlatNodeKind {
         min: Option<f64>,
         max: Option<f64>,
         enum_values: Option<Vec<String>>,
+        enum_labels: HashMap<String, String>,
+        input_style: FfiFieldInputStyle,
+        role: FfiFieldInputRole,
     },
     HeatmapGrid {
         title: Option<String>,
@@ -1212,12 +1358,14 @@ pub enum FfiFlatNodeKind {
         tone: Option<FfiTone>,
         is_empty: bool,
         entries: Vec<FfiTimelineEntry>,
+        title: String,
     },
     CoverShelf {
         columns: u8,
         tone: Option<FfiTone>,
         is_empty: bool,
         items: Vec<FfiCoverItem>,
+        title: String,
     },
     KanbanBoard {
         group_field: String,
@@ -1303,6 +1451,8 @@ pub enum FfiFlatNodeKind {
         tone: Option<FfiTone>,
         cross_filter_key: Option<String>,
         points: Vec<FfiChartPoint>,
+        band_ranges: Vec<FfiPlotBandRange>,
+        reference_lines: Vec<FfiPlotReferenceLine>,
         annotations: Vec<FfiResolvedPlotAnnotation>,
         on_select: Option<FfiActionBinding>,
     },
@@ -1345,12 +1495,14 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 desktop_layout,
                 toolbar_indices,
                 archetype,
+                layout_explicit,
             } => Self::Page {
                 title,
                 subtitle,
                 desktop_layout: desktop_layout.map(Into::into),
                 toolbar_indices,
                 archetype: archetype.map(Into::into),
+                layout_explicit,
             },
             FlatNodeKind::Section { title, subtitle } => Self::Section { title, subtitle },
             FlatNodeKind::VStack { spacing, alignment } => Self::VStack {
@@ -1391,12 +1543,24 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
             FlatNodeKind::List {
                 is_empty,
                 on_delete_actions,
+                sortable,
+                sort_entity,
+                sort_field,
+                row_record_ids,
+                reorder_disabled_reason,
+                unfiltered_total_count,
             } => Self::List {
                 is_empty,
                 on_delete_actions: on_delete_actions
                     .into_iter()
                     .map(|opt| opt.map(Into::into))
                     .collect(),
+                sortable,
+                sort_entity,
+                sort_field,
+                row_record_ids,
+                reorder_disabled_reason,
+                unfiltered_total_count,
             },
             FlatNodeKind::RecordRow {
                 title,
@@ -1421,12 +1585,14 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 subtitle,
                 action,
                 action_label,
+                starter_prompts,
             } => Self::EmptyState {
                 icon,
                 title,
                 subtitle,
                 action: action.map(Into::into),
                 action_label,
+                starter_prompts: starter_prompts.into_iter().map(Into::into).collect(),
             },
             FlatNodeKind::Text {
                 content,
@@ -1437,7 +1603,13 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 style: style.map(Into::into),
                 tone: tone.map(Into::into),
             },
-            FlatNodeKind::ActionChips => Self::ActionChips,
+            FlatNodeKind::ActionChips {
+                custom_label,
+                custom_form_node_index,
+            } => Self::ActionChips {
+                custom_label,
+                custom_form_node_index,
+            },
             FlatNodeKind::ChipItem {
                 label,
                 icon,
@@ -1524,6 +1696,12 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 submit_label,
                 initial_values,
                 field_defaults,
+                presentation,
+                collapsible,
+                trigger_label,
+                ai_assist_label,
+                sample_prompts,
+                system_fields,
             } => Self::Form {
                 entity,
                 mode: mode.into(),
@@ -1532,6 +1710,12 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 submit_label,
                 initial_values: holm_btree_to_ffi_map(initial_values),
                 field_defaults: holm_btree_to_ffi_map(field_defaults),
+                presentation: presentation.into(),
+                collapsible,
+                trigger_label,
+                ai_assist_label,
+                sample_prompts,
+                system_fields,
             },
             FlatNodeKind::FieldInput {
                 field,
@@ -1542,6 +1726,9 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 min,
                 max,
                 enum_values,
+                enum_labels,
+                input_style,
+                role,
             } => Self::FieldInput {
                 field,
                 field_type: field_type.map(Into::into),
@@ -1551,6 +1738,9 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 min,
                 max,
                 enum_values,
+                enum_labels: enum_labels.into_iter().collect(),
+                input_style: input_style.into(),
+                role: role.into(),
             },
             FlatNodeKind::HeatmapGrid {
                 title,
@@ -1583,6 +1773,7 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 on_complete: on_complete.map(Into::into),
             },
             FlatNodeKind::Timeline {
+                title,
                 date_field,
                 tone,
                 is_empty,
@@ -1592,8 +1783,10 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 tone: tone.map(Into::into),
                 is_empty,
                 entries: entries.into_iter().map(Into::into).collect(),
+                title,
             },
             FlatNodeKind::CoverShelf {
+                title,
                 columns,
                 tone,
                 is_empty,
@@ -1603,6 +1796,7 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 tone: tone.map(Into::into),
                 is_empty,
                 items: items.into_iter().map(Into::into).collect(),
+                title,
             },
             FlatNodeKind::KanbanBoard {
                 group_field,
@@ -1757,6 +1951,8 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 tone,
                 cross_filter_key,
                 points,
+                band_ranges,
+                reference_lines,
                 annotations,
                 on_select,
             } => Self::VisualPlot {
@@ -1775,6 +1971,8 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 tone: tone.map(Into::into),
                 cross_filter_key,
                 points: points.into_iter().map(Into::into).collect(),
+                band_ranges: band_ranges.into_iter().map(Into::into).collect(),
+                reference_lines: reference_lines.into_iter().map(Into::into).collect(),
                 annotations: annotations.into_iter().map(Into::into).collect(),
                 on_select: on_select.map(Into::into),
             },
@@ -2180,6 +2378,7 @@ impl From<holm_ir::UnsupportedAlternative> for FfiUnsupportedAlternative {
     }
 }
 
+#[allow(clippy::large_enum_variant)] // FfiResolvedArena embeds v1.0.0 FfiThemeSpec records by value
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum FfiShapeStep {
     NeedLlm {

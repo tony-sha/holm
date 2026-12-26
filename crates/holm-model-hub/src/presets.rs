@@ -134,7 +134,7 @@ pub fn list_provider_presets() -> Vec<ProviderPresetSpec> {
                     "claude-opus-4-20250514",
                     "Claude Opus 4",
                     CapabilityTier::Reasoning,
-                    "旗舰级深度推理与复杂系统生成模型",
+                    "深度推理主力，适合复杂系统生成",
                     false,
                     false,
                 ),
@@ -237,7 +237,7 @@ pub fn list_provider_presets() -> Vec<ProviderPresetSpec> {
                     "qwen-max",
                     "Qwen Max",
                     CapabilityTier::Reasoning,
-                    "高复杂度任务旗舰通义模型",
+                    "高复杂度任务深度推理主力通义模型",
                     false,
                     false,
                 ),
@@ -289,8 +289,8 @@ pub fn list_provider_presets() -> Vec<ProviderPresetSpec> {
             ],
         },
         ProviderPresetSpec {
-            provider_id: "magpie".to_string(),
-            display_name: "Magpie 本机网关".to_string(),
+            provider_id: "local_gateway".to_string(),
+            display_name: "Local Gateway".to_string(),
             layer: ProviderLayer::LocalDiscovered,
             protocol_family: ProtocolFamily::OpenAiCompatible,
             default_base_url: "http://127.0.0.1:3425/v1".to_string(),
@@ -340,7 +340,7 @@ pub fn list_provider_presets() -> Vec<ProviderPresetSpec> {
 }
 
 /// Canonical discovery/probe priority order for local inference engines.
-pub const LOCAL_ENGINE_PROVIDER_IDS: &[&str] = &["magpie", "ollama", "lm_studio", "mlx"];
+pub const LOCAL_ENGINE_PROVIDER_IDS: &[&str] = &["local_gateway", "ollama", "lm_studio", "mlx"];
 
 /// Returns whether `provider_id` refers to a built-in local loopback engine.
 pub fn is_local_provider_id(provider_id: &str) -> bool {

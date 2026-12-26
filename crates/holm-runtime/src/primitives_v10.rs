@@ -12,6 +12,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ResolvedLiveVectorFrame {
     pub preset: LiveVectorPreset,
+    #[serde(default)]
+    pub value: f64,
+    #[serde(default)]
+    pub max_value: f64,
     pub ratio: f64,
     pub stage: u8,
     pub tone: Tone,
@@ -82,6 +86,8 @@ pub fn resolve_live_vector_frame(
     };
     ResolvedLiveVectorFrame {
         preset,
+        value: safe_val,
+        max_value: safe_max,
         ratio,
         stage,
         tone,
@@ -364,6 +370,15 @@ pub fn compute_plot_annotations(
         }
     }
     out
+}
+
+/// Maps a pebble label deterministically onto one of four chromatic mineral tones
+/// when no explicit `tone_field` is bound on the `PebbleJar`.
+#[must_use]
+pub fn deterministic_pebble_tone(label: &str) -> Tone {
+    const PALETTE: [Tone; 4] = [Tone::Positive, Tone::Accent, Tone::Warning, Tone::Danger];
+    let idx = (fnv1a_hash(label.trim()) as usize) % PALETTE.len();
+    PALETTE[idx]
 }
 
 /// Safely resolves a `tone_expr` evaluation string into [`Tone`], falling back to `fallback`.

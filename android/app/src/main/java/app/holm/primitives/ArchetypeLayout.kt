@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -52,6 +53,13 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -294,10 +302,15 @@ fun HolmMorphProgressBar(
     val trackColor = theme.border.copy(alpha = if (theme.isDark) 0.45f else 0.55f)
     val style = theme.progressStyle
 
+    val pct = (clamped * 100f).toInt()
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(height),
+            .height(height)
+            .semantics {
+                contentDescription = "Progress"
+                stateDescription = "$pct%"
+            },
     ) {
         val h = size.height
         val w = size.width
@@ -479,6 +492,7 @@ fun HolmArchetypeLayout(
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() },
                         )
                     }
                     if (!subtitle.isNullOrBlank()) {
@@ -596,6 +610,7 @@ fun HolmLayoutFrame(
                         val pill = RoundedCornerShape(999.dp)
                         Box(
                             modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                 .clip(pill)
                                 .background(if (selected) theme.accent else theme.bgCard)
                                 .border(
@@ -604,7 +619,14 @@ fun HolmLayoutFrame(
                                     shape = pill,
                                 )
                                 .clickable { activeIdx = i }
+                                .semantics {
+                                    role = Role.Tab
+                                    this.selected = selected
+                                    contentDescription = label
+                                    stateDescription = if (selected) "Selected tab" else "Tab ${i + 1} of $tabCount"
+                                }
                                 .padding(horizontal = 14.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = label,

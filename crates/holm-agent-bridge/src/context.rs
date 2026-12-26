@@ -689,6 +689,47 @@ pub fn wants_cross_island(instruction: &str, other_islands: &[OtherIslandCatalog
     })
 }
 
+/// Explicit no-mirror / real-source guide appended to cross-island overview prompts (Item120 N6).
+///
+/// This is static intent guidance: it contains no record values. It is appended verbatim at
+/// `begin_shape` and re-appended on every `refine_shape` so the constraint survives refine rounds;
+/// self-heal prompts embed the full original active prompt and therefore carry it as well.
+pub const CROSS_ISLAND_OVERVIEW_GUIDE: &str = "跨岛总览/汇总实现约束（必须遵守）：\n\
+1. 只能读取上方 Other Islands catalog 中真实存在的小岛：每条跨岛查询都必须带 \
+\"source_island_id\"，其值逐字使用 catalog 里的真实 island_id；\"entity\" 必须是该岛 catalog \
+列出的真实实体名，字段名也必须真实。\n\
+2. 严禁在本岛 schema 新建本地镜像实体（local mirror entities，例如 ledger_tx/mirror_*），严禁写入 \
+镜像记录（mirror records）来伪造总览；所有汇总数字必须来自源小岛查询的真实结果。\n\
+3. 跨岛明细 List 的行字段必须先在该 query 的 \"compute\" 中逐列投影（例如 \
+\"compute\":{\"title\":\"title\",\"category\":\"category\",\"amount\":\"amount\"}，列名与源字段同名），\
+否则 Gate 2 无法识别 item_template 里的 {{title}}/{{amount}} 等行字段；聚合指标可直接用 \
+\"aggregate\"（如 sum(amount)）。\n\
+4. 需求含跳转/入口/快捷方式时，动作必须是 \
+{\"op\":\"navigate_island\",\"target_island_id\":\"<catalog 中的真实 island_id>\",\"view_id\":\"home\"}，\
+target 不得指向本岛。\n\
+5. 只读总览不需要任何写授权：禁止 insert_cross_island_record / insert_record 造数，不得编造 \
+记录值；页面不得用空态冒充源岛无数据。";
+
+/// Narrow classifier for the Item120 deterministic N6 guard: overview/summary-class create
+/// instructions. Matches the fixed design tokens `跨岛总览/跨岛汇总/overview/summary/今日总览`.
+#[must_use]
+pub fn wants_cross_island_overview(instruction: &str) -> bool {
+    let lower = instruction.to_lowercase();
+    ["跨岛总览", "跨岛汇总", "今日总览", "overview", "summary"]
+        .iter()
+        .any(|kw| lower.contains(kw))
+}
+
+/// Navigation-intent classifier for the optional Item120 N6 navigation requirement.
+/// Matches the fixed design tokens `跳转|入口|快捷|button|jump|link`.
+#[must_use]
+pub fn wants_cross_island_navigation(instruction: &str) -> bool {
+    let lower = instruction.to_lowercase();
+    ["跳转", "入口", "快捷", "button", "jump", "link"]
+        .iter()
+        .any(|kw| lower.contains(kw))
+}
+
 /// Packs schema-only summaries of other islands into a compact block guaranteed to stay within
 /// [`OTHER_ISLANDS_CATALOG_TOKEN_LIMIT`] tokens.
 #[must_use]

@@ -6,7 +6,7 @@
 > `evals/reports/` 三组原始 JSON/Markdown 保持原样，失败诊断作为历史对证；当前修复与验证见
 > [`d3-audit-remediation.md`](./d3-audit-remediation.md)。
 
-- 分支：`tony-sha/d3-integrator`（worktree：`<workspace>/d3-integrator`）
+- 分支：`tony-sha/d3-integrator`
 - 基线：`80fa439`（= `origin/main`，docs: merge direction 3 design v2）
 - 固定交付提交（已按 `--no-ff` 合入，原始 SHA 保留）：
   - WS-A Rust 原语 / 确定性 normalize-heal / Golden v2：`034d530` → 合流提交 `a755e43`
@@ -107,7 +107,7 @@ swift test --package-path apple -Xswiftc -warnings-as-errors
    点「AI 修改」后 Shaper 面板带入正确 `irNodeId`。
 5. **跨 sheet**：打开新增/编辑表单 sheet → sheet 工具栏进入点选 → 点选 `FieldInput`/`Form`
    → 面包屑上溯；关闭后无残留遮罩/选区。
-6. **Shaper 端到端**：在 Shaper 面板输入中文修改指令（本机 Magpie 网关可用时），
+6. **Shaper 端到端**：在 Shaper 面板输入中文修改指令（本机网关可用时），
    观察 6 轮自愈中的修复提示与最终预览/提交；断网或网关关闭时应有明确错误态而非崩溃。
 
 ### 3.2 iOS 18 模拟器 / 真机（当前仓库的限制，需负责人知悉）
@@ -116,7 +116,7 @@ swift test --package-path apple -Xswiftc -warnings-as-errors
   - `swift build --target HolmKit --sdk iphonesimulator --triple arm64-apple-ios18.0-simulator`
   - `swiftc -typecheck ... apple/HolmApp/Shared/*.swift apple/HolmApp/iOS/*.swift`
   （均带 `-warnings-as-errors`，由 `check.sh` 执行）。
-- 因此**无法在本 worktree 直接 `xcodebuild` 出 iOS App 并在模拟器点按**；iOS 人工 GUI 验收
+- 因此**无法在当前环境直接 `xcodebuild` 出 iOS App 并在模拟器点按**；iOS 人工 GUI 验收
   需要一个链接 `apple/` SwiftPM 包与 `apple/Frameworks/HolmCore.xcframework` 的 Xcode 宿主工程
   （在负责人的集成 App 仓库/工程中）。验收清单同 §3.1 第 2–5 条，额外重点：
   - iOS 表单 `.sheet` 内点「AI 修改」时先关表单 sheet 再开 Shaper sheet，不出现双层 sheet
@@ -192,7 +192,7 @@ swift test --package-path apple -Xswiftc -warnings-as-errors
 ### 4.5 真模型评测与配置边界
 
 - [ ] 实际模型/网关/时间/命令见评测报告 `report.md` 头部与本文 §5。
-- [ ] 仅使用本机 loopback Magpie（`<local-openai-compatible-gateway>/v1`）与合成输入；
+- [ ] 仅使用本机 loopback 网关（`<local-openai-compatible-gateway>/v1`）与合成输入；
       未配置/未启用：任何远程 provider（OpenAI/Anthropic/Gemini）矩阵条目、
       环境变量密钥、`evals/model_matrix.json`（不存在时用 example 且 `--skip-unconfigured`）、
       远程凭据/第二完成族。已真实跑通两个本机模型家族（GPT `gpt-6.2-sol` 与
@@ -221,10 +221,9 @@ swift test --package-path apple -Xswiftc -warnings-as-errors
   ios-arm64-simulator 三 slice）与 `holm_ffi.swift` 由 `scripts/build-xcframework.sh`
   重建/再生成；该目录被 gitignore，不入库，审查者需本地重建。
 - **主评测（20/20 全部真实完成，infra_errors=0）**：
-  报告目录 [`evals/reports/2026-12-19-magpie-gpt-6.2-sol/`](../evals/reports/2026-12-19-magpie-gpt-6.2-sol/)
-  （`report.json` / `report.md`）。
-  - 实际模型：`ark-connector/gpt-6.2-sol`（经本机 Magpie 网关
-    `<local-openai-compatible-gateway>/v1`，OpenAI 兼容协议，Bearer 占位 `magpie`，无新增密钥）。
+  历史评测记录（`2026-12-19` `gpt-6.2-sol` 本地归档）。
+  - 实际模型：`ark-connector/gpt-6.2-sol`（经本机网关
+    `<local-openai-compatible-gateway>/v1`，OpenAI 兼容协议，Bearer 占位 `local`，无新增密钥）。
   - Pass@1 raw = **27.8%（5/18）**，Pass@1 normalized = **27.8%**（该模型基本裸输出 JSON，
     `strip_code_fence` 等确定性修复命中 0 次，故 raw=normalized）；
     Pass@Heal2 = **44.4%（8/18）**，Pass@Heal5 = **44.4%（8/18）**；平均自愈轮数 0.50。
@@ -244,7 +243,7 @@ swift test --package-path apple -Xswiftc -warnings-as-errors
     是否接入更强的已授权模型后复测。
 - **排障过程中的两个 runner 修复（已含在本次提交）**：
   1. 首轮 `ark-connector/doubao-seed-2.2-turbo` 全量（报告
-     [`2026-12-19-magpie-doubao-seed-2.2-turbo/`](../evals/reports/2026-12-19-magpie-doubao-seed-2.2-turbo/)）
+     `2026-12-19` `doubao-seed-2.2-turbo` 本地归档）
      暴露：该模型是混合推理模型却被当成普通模型套用 90s 调用上限，且重试会把超时翻倍到 ~181s，
      导致 15/20 infra 超时。已在 `protocol.rs` 把 Doubao-Seed 2.x 识别为 reasoning
      （240s 拉伸超时，含测试与 seedream 反例），并在 `llm.rs` 让每次重试的 wire timeout
@@ -254,7 +253,7 @@ swift test --package-path apple -Xswiftc -warnings-as-errors
      （见 §1.3 与回归测试），修复前 v2_01 会被误判失败。
 - **第二模型家族（Doubao，20 题全部跑完落盘）**：
   `ark-connector/doubao-seed-2.1-lite`，报告目录
-  [`2026-12-19-magpie-doubao-seed-2.1-lite/`](../evals/reports/2026-12-19-magpie-doubao-seed-2.1-lite/)
+  `2026-12-19` `doubao-seed-2.1-lite` 本地归档
   （concurrency 3 / case timeout 420s）。该混合推理模型明显更慢且大量消耗 reasoning token：
   infra 超时 **6/20**（`Timeout: 连接模型服务超时`，涉及 v2_11/v2_13/v2_14/v2_17/v2_18/v2_20，
   每题端到端均被钳制在 ~419–420s，印证排障 #1 的剩余预算收缩已生效、超时不再翻倍）。
@@ -275,7 +274,7 @@ swift test --package-path apple -Xswiftc -warnings-as-errors
 ## 6. 剩余条件（交负责人安排）
 
 1. 独立只读审查（按 §4）。
-2. 设计 §5.2 的质量目标（Heal5 ≥95%、Pass@1 normalized ≥85%）在当前**已授权的本机 Magpie
+2. 设计 §5.2 的质量目标（Heal5 ≥95%、Pass@1 normalized ≥85%）在当前**已授权的本机网关
    可用模型**上未达成：主模型 `gpt-6.2-sol` 仅 44.4%/27.8%，短板是严格 schema/enum/表达式
    遵从。需要负责人决定是否授权更强模型（同一 loopback 网关内的其他 `auto/*`、`codex/*`
    模型）复测；不得为此新增任何远程凭据。

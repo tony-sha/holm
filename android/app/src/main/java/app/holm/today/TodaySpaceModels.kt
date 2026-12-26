@@ -1,10 +1,16 @@
 package app.holm.today
 
 import app.holm.agent.AgentRoutineRunItem
+import app.holm.theme.HolmThemeSpec
 import app.holm.theme.ThemeStyle
 import uniffi.holm_ffi.FfiAgentTodo
+import uniffi.holm_ffi.FfiFlatNodeKind
 import uniffi.holm_ffi.FfiIslandSummary
+import uniffi.holm_ffi.FfiResolvedArena
 import uniffi.holm_ffi.FfiTodaySpacePin
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Local-only Today Space pin entry persisted in SQLite v8 (`today_space_pins`).
@@ -38,11 +44,15 @@ data class TodayIslandTileData(
     val summary: FfiIslandSummary,
     val pin: TodaySpacePinItem,
     val themeStyle: ThemeStyle = ThemeStyle.NATIVE,
+    val themeSpec: HolmThemeSpec = HolmThemeSpec(style = themeStyle),
     val accentHex: String? = null,
     val metricLabel: String? = null,
     val metricValue: String? = null,
     val progressRatio: Float? = null,
     val isRecommended: Boolean = false,
+    val latestExcerptTitle: String? = null,
+    val latestExcerptSubtitle: String? = null,
+    val lastUpdatedShortDate: String? = null,
 )
 
 /**
@@ -129,5 +139,53 @@ object TodaySpaceLayoutHelper {
             rows.add(listOf(pendingSingle))
         }
         return rows
+    }
+
+    /**
+     * Extracts the user's latest real record excerpt from a local `home` arena snapshot
+     * (0 network, 0 new FFI calls, Design v2 §3.3).
+     */
+    fun extractLatestExcerpt(arena: FfiResolvedArena?): Pair<String?, String?> {
+        if (arena == null) return null to null
+        var fallback: Pair<String?, String?>? = null
+        for (node in arena.nodes) {
+            when (val k = node.kind) {
+                is FfiFlatNodeKind.RecordRow -> {
+                    val t = k.title.trim()
+                    if (t.isNotEmpty()) {
+                        val sub = k.subtitle?.trim()?.takeIf { it.isNotEmpty() }
+                        val isAggregateShare = sub?.contains("占比") == true ||
+                            sub?.lowercase()?.contains("share") == true ||
+                            (k.trailing?.contains("%") == true && sub == null)
+                        if (isAggregateShare) {
+                            if (fallback == null) fallback = t to sub
+                        } else {
+                            return t to sub
+                        }
+                    }
+                }
+                is FfiFlatNodeKind.Timeline -> {
+                    val first = k.entries.firstOrNull { it.title.isNotBlank() }
+                    if (first != null) return first.title.trim() to first.subtitle?.trim()?.takeIf { it.isNotEmpty() }
+                }
+                is FfiFlatNodeKind.KanbanBoard -> {
+                    val first = k.items.firstOrNull { it.title.isNotBlank() }
+                    if (first != null) return first.title.trim() to first.subtitle?.trim()?.takeIf { it.isNotEmpty() }
+                }
+                is FfiFlatNodeKind.CoverShelf -> {
+                    val first = k.items.firstOrNull { it.title.isNotBlank() }
+                    if (first != null) return first.title.trim() to first.subtitle?.trim()?.takeIf { it.isNotEmpty() }
+                }
+                else -> Unit
+            }
+        }
+        return fallback ?: (null to null)
+    }
+
+    fun formatShortDate(epochMs: Long): String? {
+        if (epochMs <= 0L) return null
+        return runCatching {
+            SimpleDateFormat("MM/dd", Locale.getDefault()).format(Date(epochMs))
+        }.getOrNull()
     }
 }

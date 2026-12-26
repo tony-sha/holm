@@ -55,6 +55,8 @@ fn v060_phase0_readonly_routine_dispatcher_blocks_write_tools() {
         locale: "zh".to_string(),
         run_mutation_count: 0,
         platform_uses_file_picker: false,
+        user_turn_text: None,
+        user_turn_has_image: false,
     };
 
     for forbidden in [

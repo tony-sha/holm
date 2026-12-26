@@ -7,7 +7,7 @@
 //!   replays scripted model responses through the real production Step Loop and the real metrics /
 //!   reporting engine. Zero network, fast, CI-gating.
 //! * **Live** (`scripts/run-live-eval.sh` / `holm_eval` binary): [`transport::UreqHttpTransport`]
-//!   drives real gateways (local Magpie, OpenAI, Anthropic, Gemini, Ollama) over blocking HTTP.
+//!   drives real gateways (local OpenAI-compatible gateway, OpenAI, Anthropic, Gemini, Ollama) over blocking HTTP.
 //!   Zero `tokio`; concurrency uses `std::thread::scope`.
 //!
 //! This crate is **not** a dependency of `holm-ffi` and never ships in `HolmCore.xcframework`
@@ -39,8 +39,9 @@ pub use llm::{
     REASONING_CALL_TIMEOUT_SECS,
 };
 pub use matrix::{
-    resolve_magpie_base_url, resolve_model, ModelEntry, ModelMatrix, ResolveOptions,
-    ResolveOutcome, ResolvedModel, SecretString, MAGPIE_DEFAULT_ADDR, MAGPIE_DEFAULT_API_KEY,
+    resolve_local_gateway_base_url, resolve_model, ModelEntry, ModelMatrix, ResolveOptions,
+    ResolveOutcome, ResolvedModel, SecretString, LOCAL_GATEWAY_DEFAULT_ADDR,
+    LOCAL_GATEWAY_DEFAULT_API_KEY,
 };
 pub use metrics::{
     estimate_tokens, gate_failure_buckets, percentile, repair_hit_buckets, summarize_model,

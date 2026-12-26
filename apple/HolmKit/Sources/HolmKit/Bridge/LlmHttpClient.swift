@@ -54,7 +54,7 @@ public struct LlmHttpClient: LlmSessionProviding, Sendable {
         return stripped == "127.0.0.1" || stripped == "localhost" || stripped == "::1"
     }
 
-    public static func isDefaultMagpieEndpoint(_ baseURL: String) -> Bool {
+    public static func isDefaultLocalGatewayEndpoint(_ baseURL: String) -> Bool {
         guard let url = URL(string: baseURL),
               isLoopbackURL(url),
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
@@ -105,6 +105,9 @@ public struct LlmHttpClient: LlmSessionProviding, Sendable {
         )
     }
 
+    /// Single-turn completion used by legacy non-agent callers.
+    /// Per Pillar B §3.4.3, single-turn `complete` and `probeConnection` intentionally keep
+    /// reasoning effort at provider default (`nil`) and never inject reasoning overrides.
     public func complete(system: String, user: String) async throws -> String {
         try Task.checkCancellation()
         guard let snapshot = snapshotProvider() else {
@@ -171,6 +174,8 @@ public struct LlmHttpClient: LlmSessionProviding, Sendable {
     // MARK: - Connection Probe & Model Discovery
 
     /// Probes connectivity and measures round-trip latency using `ContinuousClock`.
+    /// Always uses provider default reasoning (`nil`) so liveness checks stay fast and unaffected
+    /// by reasoning parameter compatibility.
     ///
     /// - Parameter apiKeyOverride:
     ///   - `nil`: reads from `secretStore` via `secretAccount`.
@@ -307,6 +312,48 @@ public struct LlmHttpClient: LlmSessionProviding, Sendable {
         return try core.parseModelsResponse(protocolFamily: protocolFamily, rawBody: bodyString).get()
     }
 
+    /// Queries local loopback Ollama `POST /api/show` (`{"model": "<id>"}`) to dynamically inspect
+    /// vendor-reported thinking capabilities (`capabilities: ["thinking"]`).
+    /// Strictly restricted to loopback hosts; returns `nil` on any network or parse failure.
+    public func fetchOllamaShowCapability(
+        baseURL: String,
+        modelId: String,
+        overrideSession: URLSession? = nil
+    ) async -> ModelReasoningCapability? {
+        let trimmedModel = modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedModel.isEmpty else { return nil }
+        let normalized = (try? core.normalizeBaseURL(baseURL)) ?? baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rootBase = normalized.hasSuffix("/v1")
+            ? String(normalized.dropLast(3))
+            : normalized
+        guard let showURL = URL(string: "\(rootBase)/api/show"),
+              Self.isLoopbackURL(showURL) else {
+            return nil
+        }
+
+        var request = URLRequest(url: showURL)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 3.0
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        guard let payload = try? JSONSerialization.data(withJSONObject: ["model": trimmedModel]) else {
+            return nil
+        }
+        request.httpBody = payload
+
+        let targetSession = overrideSession ?? customSession ?? Self.defaultLoopbackSession
+        do {
+            let (data, response) = try await targetSession.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let body = String(data: data, encoding: .utf8) else {
+                return nil
+            }
+            return core.parseOllamaShowCapability(rawBody: body)
+        } catch {
+            return nil
+        }
+    }
+
     // MARK: - Header Validation & Request Construction
 
     public static func validateCustomHeader(name: String, value: String) throws {
@@ -344,6 +391,91 @@ public struct LlmHttpClient: LlmSessionProviding, Sendable {
                 )
             )
         }
+    }
+
+    public func buildAuthorizedURLRequest(
+        url: URL,
+        method: String,
+        body: Data? = nil,
+        contentType: String? = nil,
+        protocolFamily: ProtocolFamily,
+        normalizedBaseURL: String,
+        requiresAPIKey: Bool,
+        secretAccount: String?,
+        customHeaders: [String: String] = [:],
+        sensitiveHeaderAccounts: [String: String] = [:],
+        defaultBearerToken: String? = nil,
+        timeoutInterval: TimeInterval = 30
+    ) throws -> URLRequest {
+        guard let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty else {
+            throw LlmHubError(
+                LlmMappedError(
+                    category: .modelOrEndpointNotFound,
+                    httpStatus: nil,
+                    title: "请求 URL 无效",
+                    message: "仅支持 http 或 https 目标端点地址。",
+                    actionableHint: "请检查 Base URL 配置是否正确。",
+                    retryable: false
+                )
+            )
+        }
+
+        let resolvedKey = try resolveAPIKey(
+            requiresAPIKey: requiresAPIKey,
+            secretAccount: secretAccount,
+            apiKeyOverride: nil,
+            protocolFamily: protocolFamily,
+            baseURL: normalizedBaseURL,
+            providerId: nil,
+            defaultBearerToken: defaultBearerToken
+        )
+
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.timeoutInterval = timeoutInterval
+
+        if let contentType = contentType?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !contentType.isEmpty {
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        }
+        if protocolFamily == .anthropicMessages {
+            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        }
+
+        // Validate and apply non-sensitive custom headers first, then sensitive headers from SecretStore.
+        for (name, value) in customHeaders.sorted(by: { $0.key < $1.key }) {
+            try Self.validateCustomHeader(name: name, value: value)
+            request.setValue(value, forHTTPHeaderField: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+
+        for (name, account) in sensitiveHeaderAccounts.sorted(by: { $0.key < $1.key }) {
+            if let secretValue = try secretStore.loadSecret(for: account), !secretValue.isEmpty {
+                try Self.validateCustomHeader(name: name, value: secretValue)
+                request.setValue(secretValue, forHTTPHeaderField: name.trimmingCharacters(in: .whitespacesAndNewlines))
+            } else {
+                try Self.validateCustomHeader(name: name, value: "")
+            }
+        }
+
+        // Inject protocol-managed authentication last so it can never be overwritten.
+        if let key = resolvedKey, !key.isEmpty {
+            switch protocolFamily {
+            case .openAICompatible:
+                request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+            case .anthropicMessages:
+                request.setValue(key, forHTTPHeaderField: "x-api-key")
+            case .geminiRest:
+                request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+            }
+        }
+
+        if let body {
+            request.httpBody = body
+        }
+
+        return request
     }
 
     public func buildURLRequest(
@@ -440,12 +572,20 @@ public struct LlmHttpClient: LlmSessionProviding, Sendable {
         if candidate == nil,
            !requiresAPIKey,
            protocolFamily == .openAICompatible {
+            let normalized = (try? core.normalizeBaseURL(baseURL)) ?? baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            let isDefaultLocalGateway = Self.isDefaultLocalGatewayEndpoint(normalized)
             if let token = defaultBearerToken?.trimmingCharacters(in: .whitespacesAndNewlines),
                !token.isEmpty {
-                return token
+                if token.lowercased() == "local" {
+                    if isDefaultLocalGateway {
+                        return token
+                    }
+                } else {
+                    return token
+                }
             }
-            if providerId == "magpie" || Self.isDefaultMagpieEndpoint(baseURL) {
-                return "magpie"
+            if isDefaultLocalGateway {
+                return "local"
             }
         }
 
@@ -494,7 +634,7 @@ public struct LlmHttpClient: LlmSessionProviding, Sendable {
             httpStatus: nil,
             title: "尚未配置 API Key",
             message: "当前渠道需要提供 API Key 才能发起请求。",
-            actionableHint: "请填入对应服务商密钥或选择在线的本机 Magpie/Ollama/LM Studio 服务。",
+            actionableHint: "请填入对应服务商密钥或选择在线的本机网关 / Ollama / LM Studio 服务。",
             retryable: false
         )
     }
@@ -505,7 +645,7 @@ public struct LlmHttpClient: LlmSessionProviding, Sendable {
             httpStatus: nil,
             title: "尚未选择模型",
             message: "当前配置未指定模型，无法发起真实推理请求。",
-            actionableHint: "请先在模型与渠道中心选择或填写模型，再重试。",
+            actionableHint: "请先在 AI 设置中选择或填写模型，再重试。",
             retryable: false
         )
     }

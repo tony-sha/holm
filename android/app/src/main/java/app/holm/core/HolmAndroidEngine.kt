@@ -28,6 +28,8 @@ import uniffi.holm_ffi.FfiRevisionInfo
 import uniffi.holm_ffi.FfiScheduledReminder
 import uniffi.holm_ffi.FfiShapeMode
 import uniffi.holm_ffi.FfiShapeRequest
+import uniffi.holm_ffi.FfiSessionEntryMode
+import uniffi.holm_ffi.FfiSessionEntryRequest
 import uniffi.holm_ffi.FfiShapeStep
 import uniffi.holm_ffi.FfiSyncApplyReport
 import uniffi.holm_ffi.FfiSyncKeyBundle
@@ -132,6 +134,16 @@ class HolmAndroidEngine private constructor(
 
     fun installSeedIfEmpty(seedJson: String): String = engine.installSeedIfEmpty(seedJson)
 
+    fun seedMissingStarterIslandsOnce(seedJsons: List<String>): List<String> =
+        engine.seedMissingStarterIslandsOnce(seedJsons)
+
+    fun evaluateDueRoutines(
+        nowMs: Long,
+        tzOffsetSecs: Int,
+        locale: String,
+    ): List<uniffi.holm_ffi.FfiAgentRoutineRun> =
+        engine.evaluateDueRoutines(nowMs, tzOffsetSecs, locale)
+
     fun restoreSeeds(seedJsons: List<String>): List<String> {
         return seedJsons.map { json -> engine.installSeedIfEmpty(json) }
     }
@@ -146,6 +158,18 @@ class HolmAndroidEngine private constructor(
     fun reorderIslands(orderedIslandIds: List<String>) {
         engine.reorderIslands(orderedIslandIds)
     }
+
+    /**
+     * Atomically persists a full-set record order into [sortField] (`1.0, 2.0, ..., N.0`)
+     * for a sortable entity list (Item 99 A3 / A10 / A12).
+     */
+    fun reorderRecords(
+        islandId: String,
+        entity: String,
+        sortField: String,
+        orderedRecordIds: List<String>,
+        nowMs: Long = System.currentTimeMillis(),
+    ): FfiActionOutcome = engine.reorderRecords(islandId, entity, sortField, orderedRecordIds, nowMs)
 
     // --- v0.4.0 Quick Capture (WS-E) ---
 
@@ -274,6 +298,29 @@ class HolmAndroidEngine private constructor(
         nowMs: Long = System.currentTimeMillis(),
     ) {
         engine.bindMediaAttachment(islandId, entity, recordId, fieldName, attachmentId, nowMs)
+    }
+
+    /**
+     * Saves a resized [app.holm.agent.AgentPendingImage] into local content-addressed storage
+     * (`storageBaseDir()`) and returns its 64-hex `attachment_id`, or `null` when storage is `:memory:`.
+     */
+    fun savePendingAttachment(
+        image: app.holm.agent.AgentPendingImage,
+        nowMs: Long = System.currentTimeMillis(),
+    ): String? {
+        image.attachmentId?.takeIf { it.length == 64 }?.let { return it }
+        val root = storageBaseDir()
+        if (root.isBlank()) return null
+        return runCatching {
+            saveMediaAttachment(
+                attachmentsRoot = root,
+                mainBytes = image.mainJpegBytes,
+                thumbBytes = image.thumbJpegBytes,
+                width = image.width.toUInt(),
+                height = image.height.toUInt(),
+                nowMs = nowMs,
+            ).attachmentId
+        }.getOrNull()
     }
 
     fun gcExpiredAttachments(
@@ -705,6 +752,86 @@ class HolmAndroidEngine private constructor(
     fun agentCompactToolsMenu(profile: uniffi.holm_ffi.FfiAgentToolProfile): String =
         uniffi.holm_ffi.agentCompactToolsMenu(profile)
 
+    private fun app.holm.agent.SessionEntryMode.toFfi(): FfiSessionEntryMode = when (this) {
+        app.holm.agent.SessionEntryMode.TALK_BAR -> FfiSessionEntryMode.TALK_BAR
+        app.holm.agent.SessionEntryMode.CREATE_ISLAND -> FfiSessionEntryMode.CREATE_ISLAND
+        app.holm.agent.SessionEntryMode.SHAPE_ISLAND -> FfiSessionEntryMode.SHAPE_ISLAND
+        app.holm.agent.SessionEntryMode.SHAPE_NODE -> FfiSessionEntryMode.SHAPE_NODE
+        app.holm.agent.SessionEntryMode.RECORD_FOCUS -> FfiSessionEntryMode.RECORD_FOCUS
+    }
+
+    private fun FfiSessionEntryMode.toKotlin(): app.holm.agent.SessionEntryMode = when (this) {
+        FfiSessionEntryMode.TALK_BAR -> app.holm.agent.SessionEntryMode.TALK_BAR
+        FfiSessionEntryMode.CREATE_ISLAND -> app.holm.agent.SessionEntryMode.CREATE_ISLAND
+        FfiSessionEntryMode.SHAPE_ISLAND -> app.holm.agent.SessionEntryMode.SHAPE_ISLAND
+        FfiSessionEntryMode.SHAPE_NODE -> app.holm.agent.SessionEntryMode.SHAPE_NODE
+        FfiSessionEntryMode.RECORD_FOCUS -> app.holm.agent.SessionEntryMode.RECORD_FOCUS
+    }
+
+    /**
+     * Mode-narrowed tool schemas JSON (Design v2 §2.2.4).
+     */
+    fun agentToolSchemasJsonForMode(
+        profile: uniffi.holm_ffi.FfiAgentToolProfile,
+        mode: app.holm.agent.SessionEntryMode,
+    ): String = uniffi.holm_ffi.agentToolSchemasJsonForMode(profile, mode.toFfi())
+
+    /**
+     * Mode-narrowed compact tools menu (Design v2 §2.2.4).
+     */
+    fun agentCompactToolsMenuForMode(
+        profile: uniffi.holm_ffi.FfiAgentToolProfile,
+        mode: app.holm.agent.SessionEntryMode,
+    ): String = uniffi.holm_ffi.agentCompactToolsMenuForMode(profile, mode.toFfi())
+
+    /**
+     * Builds the token-budgeted Turn-1 context envelope for all 5 entry modes (Design v2 §2.2).
+     */
+    fun buildSessionEntryContext(
+        req: app.holm.agent.SessionEntryRequest,
+    ): app.holm.agent.SessionEntryContext {
+        val ctx = engine.buildSessionEntryContext(
+            FfiSessionEntryRequest(
+                mode = req.mode.toFfi(),
+                activeIslandId = req.activeIslandId,
+                focusedNodeId = req.focusedNodeId,
+                focusedRecordId = req.focusedRecordId,
+                focusedEntity = req.focusedEntity,
+                focusedDisplayLabel = req.focusedDisplayLabel,
+                includeMemories = req.includeMemories,
+                locale = req.locale,
+                nowMs = req.nowMs,
+                tzOffsetSecs = req.tzOffsetSecs,
+            ),
+        )
+        return app.holm.agent.SessionEntryContext(
+            mode = ctx.mode.toKotlin(),
+            contextEnvelope = ctx.contextEnvelope,
+            allowedToolNames = ctx.allowedToolNames,
+            injectedMemories = ctx.injectedMemories.map { mem ->
+                app.holm.agent.InjectedMemoryRef(
+                    memoryId = mem.memoryId,
+                    category = mem.category,
+                    content = mem.content,
+                )
+            },
+            activeIslandName = ctx.activeIslandName,
+            estimatedTokens = ctx.estimatedTokens.toInt(),
+        )
+    }
+
+    /**
+     * Renders a staged `HolmAgentSession` sandbox preview into a live `FfiResolvedArena` (Design v2 §2.3.3).
+     */
+    fun renderAgentSandboxPreview(
+        previewId: String,
+        nowMs: Long = System.currentTimeMillis(),
+        tzOffsetSecs: Int = currentTzOffsetSecs(),
+    ): uniffi.holm_ffi.FfiResolvedArena? {
+        if (previewId.isBlank()) return null
+        return runCatching { engine.renderAgentSandboxPreview(previewId, nowMs, tzOffsetSecs) }.getOrNull()
+    }
+
     fun dispatchAgentTool(
         ctx: uniffi.holm_ffi.FfiAgentToolContext,
         toolName: String,
@@ -1018,6 +1145,100 @@ class HolmAndroidEngine private constructor(
 
         override fun updateAgentRoutineRunStatus(runId: String, status: String): Boolean =
             this@HolmAndroidEngine.updateAgentRoutineRunStatus(runId, status)
+
+        override fun buildSessionEntryContext(
+            req: app.holm.agent.SessionEntryRequest,
+        ): app.holm.agent.SessionEntryContext =
+            this@HolmAndroidEngine.buildSessionEntryContext(req)
+
+        override fun agentToolSchemasJsonForMode(
+            profile: uniffi.holm_ffi.FfiAgentToolProfile,
+            mode: app.holm.agent.SessionEntryMode,
+        ): String = this@HolmAndroidEngine.agentToolSchemasJsonForMode(profile, mode)
+
+        override fun agentCompactToolsMenuForMode(
+            profile: uniffi.holm_ffi.FfiAgentToolProfile,
+            mode: app.holm.agent.SessionEntryMode,
+        ): String = this@HolmAndroidEngine.agentCompactToolsMenuForMode(profile, mode)
+
+        override fun renderAgentSandboxPreview(
+            previewId: String,
+            nowMs: Long,
+            tzOffsetSecs: Int,
+        ): uniffi.holm_ffi.FfiResolvedArena? =
+            this@HolmAndroidEngine.renderAgentSandboxPreview(previewId, nowMs, tzOffsetSecs)
+
+        override fun extractMemoryCandidatesFromPrompt(
+            prompt: String,
+        ): List<app.holm.agent.AgentMemorySuggestion> {
+            val isZh = java.util.Locale.getDefault().language.startsWith("zh")
+            return runCatching { this@HolmAndroidEngine.extractMemoryCandidatesFromPrompt(prompt) }
+                .getOrDefault(emptyList())
+                .map { cand ->
+                    app.holm.agent.AgentMemorySuggestion(
+                        keySlug = cand.keySlug,
+                        category = cand.category.name.lowercase(),
+                        content = if (isZh) cand.contentZh else cand.contentEn.ifBlank { cand.contentZh },
+                        reason = if (isZh) cand.reasonZh else cand.reasonEn.ifBlank { cand.reasonZh },
+                    )
+                }
+        }
+
+        override fun listActiveShaperMemorySlugs(): Set<String> =
+            runCatching { this@HolmAndroidEngine.listShaperMemories(includeDisabled = true).map { it.keySlug }.toSet() }
+                .getOrDefault(emptySet())
+
+        override fun saveOptInMemory(
+            suggestion: app.holm.agent.AgentMemorySuggestion,
+            nowMs: Long,
+        ): Boolean = runCatching {
+            val cat = when (suggestion.category.lowercase()) {
+                "unit_threshold" -> uniffi.holm_ffi.FfiMemoryCategory.UNIT_THRESHOLD
+                "favorite_instruction" -> uniffi.holm_ffi.FfiMemoryCategory.FAVORITE_INSTRUCTION
+                else -> uniffi.holm_ffi.FfiMemoryCategory.STYLE_LAYOUT
+            }
+            val offCat = when (cat) {
+                uniffi.holm_ffi.FfiMemoryCategory.UNIT_THRESHOLD -> uniffi.holm_ffi.FfiOfflineMemoryCategory.UNIT_THRESHOLD
+                uniffi.holm_ffi.FfiMemoryCategory.FAVORITE_INSTRUCTION -> uniffi.holm_ffi.FfiOfflineMemoryCategory.FAVORITE_INSTRUCTION
+                uniffi.holm_ffi.FfiMemoryCategory.STYLE_LAYOUT -> uniffi.holm_ffi.FfiOfflineMemoryCategory.STYLE_LAYOUT
+            }
+            val safeSlug = suggestion.keySlug.takeIf { it.isNotBlank() }
+                ?: this@HolmAndroidEngine.autoMemoryKeySlug(offCat, suggestion.content)
+            this@HolmAndroidEngine.upsertShaperMemory(
+                memoryId = null,
+                category = cat,
+                keySlug = safeSlug,
+                content = suggestion.content,
+                enabled = true,
+                nowMs = nowMs,
+            )
+            true
+        }.getOrDefault(false)
+
+        override fun setShaperMemoryEnabled(memoryId: String, enabled: Boolean): Boolean =
+            runCatching {
+                val nowMs = System.currentTimeMillis()
+                val existing = this@HolmAndroidEngine.listShaperMemories(includeDisabled = true)
+                    .firstOrNull { it.memoryId == memoryId || it.keySlug == memoryId }
+                    ?: return@runCatching false
+                this@HolmAndroidEngine.upsertShaperMemory(
+                    memoryId = existing.memoryId,
+                    category = existing.category,
+                    keySlug = existing.keySlug,
+                    content = existing.content,
+                    enabled = enabled,
+                    nowMs = nowMs,
+                )
+                true
+            }.getOrDefault(false)
+
+        override fun deleteShaperMemory(memoryId: String): Boolean = runCatching {
+            val resolvedId = this@HolmAndroidEngine.listShaperMemories(includeDisabled = true)
+                .firstOrNull { it.memoryId == memoryId || it.keySlug == memoryId }
+                ?.memoryId ?: memoryId
+            this@HolmAndroidEngine.deleteShaperMemory(resolvedId, System.currentTimeMillis())
+            true
+        }.getOrDefault(false)
     }
 
     fun asSmartFormEngineBridge(): app.holm.agent.SmartFormEngineBridge = object : app.holm.agent.SmartFormEngineBridge {
@@ -1174,6 +1395,8 @@ class HolmAndroidEngine private constructor(
             locale = java.util.Locale.getDefault().toLanguageTag(),
             runMutationCount = 0u,
             platformUsesFilePicker = true,
+            userTurnText = null,
+            userTurnHasImage = false,
         )
         val stagedArgs = org.json.JSONObject()
             .put("island_id", islandId)

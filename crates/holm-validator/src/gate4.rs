@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
-use holm_ir::{FormMode, IslandIr, ViewNode, ViewNodeKind};
+use holm_expr::{parse_expr, Expr, ExprValue};
+use holm_ir::{ActionStep, FormMode, IslandIr, ViewNode, ViewNodeKind};
 
 use crate::diagnostic::DiagnosticError;
 
@@ -142,6 +143,7 @@ fn walk_view_gate4(
         ViewNodeKind::Form {
             entity,
             mode,
+            submit_action,
             children,
             ..
         } => {
@@ -153,7 +155,14 @@ fn walk_view_gate4(
                     for (field_name, field_spec) in &entity_spec.fields {
                         if field_spec.required
                             && field_spec.default.is_none()
+                            && !field_spec.system
                             && !covered_fields.contains(field_name)
+                            && !submit_action_provides_non_null_value(
+                                ir,
+                                submit_action,
+                                entity,
+                                field_name,
+                            )
                         {
                             errors.push(DiagnosticError::sanitized(
                                 4,
@@ -249,5 +258,80 @@ fn collect_form_fields(node: &ViewNode, out: &mut BTreeSet<String>) {
     }
     for (_, child) in node.all_child_nodes() {
         collect_form_fields(child, out);
+    }
+}
+
+fn submit_action_provides_non_null_value(
+    ir: &IslandIr,
+    submit_action: &str,
+    entity: &str,
+    field_name: &str,
+) -> bool {
+    let Some(action_def) = ir.actions.get(submit_action) else {
+        return false;
+    };
+    steps_provide_non_null_insert_field(&action_def.steps, entity, field_name)
+}
+
+fn steps_provide_non_null_insert_field(
+    steps: &[ActionStep],
+    entity: &str,
+    field_name: &str,
+) -> bool {
+    for step in steps {
+        match step {
+            ActionStep::InsertRecord {
+                entity: step_entity,
+                data,
+            } if step_entity == entity => {
+                if let Some(expr_str) = data.get(field_name) {
+                    if expr_str_is_guaranteed_non_null(expr_str) {
+                        return true;
+                    }
+                }
+            }
+            ActionStep::Branch {
+                then, else_steps, ..
+            } if (steps_provide_non_null_insert_field(then, entity, field_name)
+                || steps_provide_non_null_insert_field(else_steps, entity, field_name)) =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn expr_str_is_guaranteed_non_null(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let inner = trimmed
+        .strip_prefix("{{")
+        .and_then(|s| s.strip_suffix("}}"))
+        .map(str::trim)
+        .unwrap_or(trimmed);
+    let Ok(expr) = parse_expr(inner) else {
+        return false;
+    };
+    expr_ast_is_guaranteed_non_null(&expr)
+}
+
+fn expr_ast_is_guaranteed_non_null(expr: &Expr) -> bool {
+    match expr {
+        Expr::Literal(v) => !matches!(v, ExprValue::Null),
+        Expr::Call { name, args } => match name.as_str() {
+            "now" | "today" => args.is_empty(),
+            "coalesce" => args.iter().any(expr_ast_is_guaranteed_non_null),
+            "if" => {
+                args.len() == 3
+                    && expr_ast_is_guaranteed_non_null(&args[1])
+                    && expr_ast_is_guaranteed_non_null(&args[2])
+            }
+            _ => false,
+        },
+        _ => false,
     }
 }

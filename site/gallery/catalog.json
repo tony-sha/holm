@@ -1,7 +1,148 @@
 {
   "templates": [
     {
+      "slug": "life_lab",
+      "tier": "starter",
+      "ir_version": "1.0",
+      "archetype": "journey_path",
+      "style": "blueprint_arch",
+      "accent": "blue",
+      "chart": "visual_plot_band",
+      "en": {
+        "name": "Life Lab",
+        "style_label": "Blueprint Arch",
+        "tagline": "A gentle 14-day experiment with a trend comfort band, target line, heatmap, stamp grid, and a read-only day-14 review.",
+        "highlight": "Band Plot · 14-Day Stamps",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "生活试验台",
+        "style_label": "建筑蓝图",
+        "tagline": "14 天温柔小实验：睡前放下手机缓冲趋势、警戒带与目标虚线、热力图与印章墙，第 14 天可发起只读回顾。",
+        "highlight": "警戒带曲线 · 14 天印章",
+        "preview_label": "打开只读预览"
+      }
+    },
+    {
+      "slug": "weekend_handoff",
+      "tier": "starter",
+      "ir_version": "1.0",
+      "archetype": "artifact_card",
+      "style": "bento_glass",
+      "accent": "indigo",
+      "chart": "kanban_board",
+      "en": {
+        "name": "Weekend Handoff",
+        "style_label": "Bento Glass",
+        "tagline": "Three-lane handoff board paired with preference, taboo, and emergency cards — exportable as one offline HTML card.",
+        "highlight": "Kanban · Offline Card",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "交接岛",
+        "style_label": "柔光玻璃",
+        "tagline": "三列任务看板（今日必处理 / 可等明天 / 已交接）搭配偏好与禁忌卡片，可导出单文件离线交接卡。",
+        "highlight": "三列看板 · 离线交接卡",
+        "preview_label": "打开只读预览"
+      }
+    },
+    {
+      "slug": "decision_journal",
+      "tier": "starter",
+      "ir_version": "1.0",
+      "archetype": "editorial_magazine",
+      "style": "editorial_paper",
+      "accent": "brown",
+      "chart": "quadrant_board",
+      "en": {
+        "name": "Decision Journal",
+        "style_label": "Editorial Paper",
+        "tagline": "Context organized; the call is yours. Certainty-by-impact quadrant, timeline, and side-by-side prediction vs. reality reviews.",
+        "highlight": "Quadrant · Side-by-Side",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "选择日志",
+        "style_label": "纸墨志",
+        "tagline": "整理材料，判断归你。确定性 × 影响度四象限、时间轴与到期并排复盘（当时判断 vs 实际结果）。",
+        "highlight": "四象限 · 并排复盘",
+        "preview_label": "打开只读预览"
+      }
+    },
+    {
+      "slug": "object_afterlife",
+      "tier": "starter",
+      "ir_version": "1.0",
+      "archetype": "editorial_magazine",
+      "style": "film_studio",
+      "accent": "red",
+      "chart": "cover_shelf",
+      "en": {
+        "name": "Object Afterlife",
+        "style_label": "Film Studio",
+        "tagline": "Typographic cover shelf, wear and care timeline, and a clean offline dossier card ready to pass on to the next owner.",
+        "highlight": "Cover Shelf · Dossier",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "物品余生",
+        "style_label": "胶片暗房",
+        "tagline": "纯矢量器物陈列架、磨损与保养时间轴，可导出随实物转赠下任主人的离线档案卡。",
+        "highlight": "器物陈列 · 转赠档案卡",
+        "preview_label": "打开只读预览"
+      }
+    },
+    {
+      "slug": "temp_rule_lab",
+      "tier": "starter",
+      "ir_version": "1.0",
+      "archetype": "artifact_card",
+      "style": "swiss_brutal",
+      "accent": "orange",
+      "chart": "stamp_grid",
+      "en": {
+        "name": "Temporary Rule Lab",
+        "style_label": "Swiss Brutal",
+        "tagline": "Test one small rule for 14 days with bold brutalist stamps, a friction timeline, and a Keep / Tweak / Drop verdict card.",
+        "highlight": "14-Day Trial · Verdict",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "小型规则试行",
+        "style_label": "波普野兽派",
+        "tagline": "不喊永远，只试 14 天：粗黑描边印章墙、摩擦时间轴与保留 / 调整 / 废止结论卡。",
+        "highlight": "14 天印章 · 裁决卡",
+        "preview_label": "打开只读预览"
+      }
+    },
+    {
+      "slug": "user_manual",
+      "tier": "starter",
+      "ir_version": "1.0",
+      "archetype": "editorial_magazine",
+      "style": "washi_journal",
+      "accent": "amber",
+      "chart": "timeline",
+      "en": {
+        "name": "User Manual of Me",
+        "style_label": "Washi Journal",
+        "tagline": "Warm chapter cards and a preference memory inbox where every draft waits for your explicit confirmation before saving.",
+        "highlight": "Chapters · Confirm Inbox",
+        "preview_label": "Open read-only preview"
+      },
+      "zh": {
+        "name": "个人说明书",
+        "style_label": "和纸手账",
+        "tagline": "温和的相处章节卡片与自然偏好记忆收件箱，每条草稿须经本人确认后才生效，默认静音不打扰。",
+        "highlight": "章节卡 · 待确认收件箱",
+        "preview_label": "打开只读预览"
+      }
+    },
+    {
       "slug": "reading_notes",
+      "tier": "classic",
+      "ir_version": "0.5",
+      "archetype": "hero_cockpit",
       "style": "editorial_paper",
       "accent": "brown",
       "chart": "line",
@@ -22,6 +163,9 @@
     },
     {
       "slug": "monthly_budget",
+      "tier": "classic",
+      "ir_version": "0.5",
+      "archetype": "hero_cockpit",
       "style": "swiss_brutal",
       "accent": "orange",
       "chart": "pie",
@@ -42,6 +186,9 @@
     },
     {
       "slug": "fitness_pr",
+      "tier": "classic",
+      "ir_version": "0.5",
+      "archetype": "hero_cockpit",
       "style": "cyber_telemetry",
       "accent": "teal",
       "chart": "area",
@@ -62,6 +209,9 @@
     },
     {
       "slug": "caffeine_rhythm",
+      "tier": "classic",
+      "ir_version": "0.5",
+      "archetype": "hero_cockpit",
       "style": "bento_glass",
       "accent": "indigo",
       "chart": "bar",
@@ -82,6 +232,9 @@
     },
     {
       "slug": "minimal_habits",
+      "tier": "classic",
+      "ir_version": "0.5",
+      "archetype": "hero_cockpit",
       "style": "eink_mono",
       "accent": "neutral",
       "chart": "bar",
@@ -102,6 +255,9 @@
     },
     {
       "slug": "sub_manager",
+      "tier": "classic",
+      "ir_version": "0.5",
+      "archetype": "hero_cockpit",
       "style": "native",
       "accent": "blue",
       "chart": "horizontal_bar",
@@ -122,6 +278,9 @@
     },
     {
       "slug": "mood_pixels",
+      "tier": "classic",
+      "ir_version": "0.5",
+      "archetype": "hero_cockpit",
       "style": "botanical_zen",
       "accent": "green",
       "chart": "heatmap_grid",
@@ -142,6 +301,9 @@
     },
     {
       "slug": "focus_pomodoro",
+      "tier": "classic",
+      "ir_version": "0.5",
+      "archetype": "hero_cockpit",
       "style": "warm_clay",
       "accent": "orange",
       "chart": "live_timer",
@@ -162,6 +324,9 @@
     },
     {
       "slug": "quarterly_board",
+      "tier": "classic",
+      "ir_version": "0.5",
+      "archetype": "hero_cockpit",
       "style": "blueprint_arch",
       "accent": "blue",
       "chart": "kanban_board",
@@ -182,6 +347,9 @@
     },
     {
       "slug": "dinner_wheel",
+      "tier": "classic",
+      "ir_version": "0.5",
+      "archetype": "hero_cockpit",
       "style": "washi_journal",
       "accent": "amber",
       "chart": "random_picker",
@@ -202,6 +370,9 @@
     },
     {
       "slug": "vinyl_shelf",
+      "tier": "classic",
+      "ir_version": "0.5",
+      "archetype": "hero_cockpit",
       "style": "film_studio",
       "accent": "red",
       "chart": "cover_shelf",
@@ -222,6 +393,9 @@
     },
     {
       "slug": "retro_photo_log",
+      "tier": "classic",
+      "ir_version": "0.5",
+      "archetype": "hero_cockpit",
       "style": "retro_arcade",
       "accent": "green",
       "chart": "media_gallery",

@@ -1,12 +1,12 @@
 {
   "models": [
     {
-      "label": "local-magpie-sonnet",
+      "label": "local-gateway-sonnet",
       "protocol": "open_ai_compatible",
       "base_url": "http://127.0.0.1:3425/v1",
-      "gateway": "magpie",
+      "gateway": "local_gateway",
       "model_id": "claude-sonnet-4",
-      "api_key_env": "MAGPIE_API_KEY",
+      "api_key_env": "HOLM_LOCAL_GATEWAY_API_KEY",
       "no_proxy_loopback": true,
       "temperature": 0.1,
       "max_tokens": 4096,

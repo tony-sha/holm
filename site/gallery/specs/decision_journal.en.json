@@ -1,0 +1,831 @@
+{
+  "ir_version": "1.0",
+  "meta": {
+    "island_id": "decision_journal",
+    "name": "Decision Journal",
+    "description": "Context organized; the call is yours. Capture your thesis and confidence when choosing, then compare prediction against reality 30 or 90 days later.",
+    "icon": "book.fill",
+    "accent": "brown",
+    "capabilities": [
+      "local_storage"
+    ]
+  },
+  "theme": {
+    "style": "editorial_paper",
+    "accent": "brown",
+    "surface": "textured",
+    "typography": "serif",
+    "density": "comfortable",
+    "banner": "dots",
+    "progress_style": "ink_brush",
+    "divider_style": "double_rule",
+    "chart_geometry": "smooth",
+    "elevation_model": "flat"
+  },
+  "reminders": [
+    {
+      "id": "decision_due_review",
+      "title": "Decision ready for review",
+      "body": "Place your original thesis beside what actually happened and capture one honest takeaway.",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "record_date_lead_time",
+        "entity": "decision_entry",
+        "date_field": "review_due_at",
+        "lead_days": 3,
+        "filter_expr": "status == 'pending'",
+        "hour": 20,
+        "minute": 0
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "decision_entry": {
+        "label": "Decisions",
+        "fields": {
+          "title": {
+            "field_type": "text",
+            "required": true
+          },
+          "decided_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          },
+          "review_due_at": {
+            "field_type": "timestamp",
+            "required": true
+          },
+          "certainty": {
+            "field_type": "number",
+            "required": true,
+            "min": 0.0,
+            "max": 100.0,
+            "index_slot": "num_1"
+          },
+          "impact": {
+            "field_type": "number",
+            "required": true,
+            "min": 0.0,
+            "max": 100.0
+          },
+          "status": {
+            "field_type": "enum",
+            "required": true,
+            "default": "pending",
+            "enum_values": [
+              "pending",
+              "reviewed"
+            ],
+            "enum_labels": {
+              "pending": "Pending",
+              "reviewed": "Reviewed"
+            }
+          },
+          "initial_thesis": {
+            "field_type": "text",
+            "required": true
+          },
+          "actual_outcome": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "reflection": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "status_filter": {
+      "field_type": "text",
+      "default": "all"
+    }
+  },
+  "queries": {
+    "all_decisions": {
+      "entity": "decision_entry",
+      "filter": "state.status_filter == 'all' || status == state.status_filter",
+      "order_by": {
+        "expr": "decided_at",
+        "direction": "desc"
+      },
+      "limit": 50
+    },
+    "reviewed_decisions": {
+      "entity": "decision_entry",
+      "filter": "status == 'reviewed'",
+      "order_by": {
+        "expr": "decided_at",
+        "direction": "desc"
+      },
+      "limit": 20
+    },
+    "decision_stats": {
+      "entity": "decision_entry",
+      "aggregate": {
+        "total": "count()",
+        "avg_certainty": "round(coalesce(avg(certainty), 0), 0)"
+      }
+    },
+    "pending_stats": {
+      "entity": "decision_entry",
+      "filter": "status == 'pending'",
+      "aggregate": {
+        "pending_count": "count()"
+      }
+    },
+    "latest_review": {
+      "entity": "decision_entry",
+      "filter": "status == 'reviewed'",
+      "order_by": {
+        "expr": "decided_at",
+        "direction": "desc"
+      },
+      "limit": 2
+    }
+  },
+  "views": {
+    "home": {
+      "id": "dj_home_page",
+      "type": "page",
+      "title": "Decision Journal",
+      "subtitle": "Context organized; the call is yours · Side-by-side hindsight",
+      "desktop_layout": "two_column",
+      "archetype": "editorial_magazine",
+      "toolbar": [
+        {
+          "id": "dj_tb_add",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "New Decision",
+          "shortcut": "cmd+n",
+          "action": {
+            "action": "open_create"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "dj_ethos_banner",
+          "type": "section",
+          "column": "full",
+          "variant": "notebook",
+          "node_style": {
+            "surface": "tinted",
+            "emphasis": "subtle",
+            "shape": "sharp",
+            "pattern": "paper_grain"
+          },
+          "children": [
+            {
+              "id": "dj_ethos_text",
+              "type": "text",
+              "content": "The assistant organizes background notes and timelines. Making the call — and owning it — always stays with you.",
+              "style": "subheadline",
+              "tone": "accent"
+            }
+          ]
+        },
+        {
+          "id": "decision_inline_composer",
+          "type": "form",
+          "column": "full",
+          "entity": "decision_entry",
+          "mode": "create",
+          "presentation": "inline_composer",
+          "collapsible": true,
+          "trigger_label": "+ Log New Decision",
+          "submit_action": "quick_create_decision",
+          "submit_label": "Archive Decision",
+          "children": [
+            {
+              "id": "dj_ic_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "Title",
+              "placeholder": "e.g. Decline a second side project this quarter",
+              "role": "title"
+            },
+            {
+              "id": "dj_ic_thesis",
+              "type": "field_input",
+              "field": "initial_thesis",
+              "label": "Initial Thesis",
+              "placeholder": "Write down your honest expectations and assumptions right now",
+              "input_style": "multiline",
+              "role": "body"
+            }
+          ]
+        },
+        {
+          "id": "dj_metrics",
+          "type": "metric_grid",
+          "column": "full",
+          "columns": 3,
+          "children": [
+            {
+              "id": "dj_card_total",
+              "type": "metric_card",
+              "label": "Logged",
+              "value": "{{queries.decision_stats.total}}",
+              "subtitle": "Every fork archived honestly",
+              "tone": "accent",
+              "variant": "tile"
+            },
+            {
+              "id": "dj_card_pending",
+              "type": "metric_card",
+              "label": "Awaiting Review",
+              "value": "{{queries.pending_stats.pending_count}}",
+              "subtitle": "Quiet ping 3 days prior",
+              "tone": "warning",
+              "variant": "tile"
+            },
+            {
+              "id": "dj_card_certainty",
+              "type": "metric_card",
+              "label": "Avg Confidence",
+              "value": "{{queries.decision_stats.avg_certainty}}%",
+              "subtitle": "Calibrate intuition over time",
+              "tone": "positive",
+              "variant": "gauge",
+              "target": "100"
+            }
+          ]
+        },
+        {
+          "id": "dj_sec_compare",
+          "type": "section",
+          "column": "full",
+          "title": "Side-by-Side Review",
+          "subtitle": "Slide the crimson curtain to compare your original words against what unfolded",
+          "children": [
+            {
+              "id": "dj_compare_slider",
+              "type": "compare_slider",
+              "data": "queries.latest_review",
+              "before_text_field": "initial_thesis",
+              "after_text_field": "actual_outcome",
+              "before_label": "Prediction",
+              "after_label": "Actual Outcome",
+              "date_field": "decided_at",
+              "title": "Then vs. Now"
+            },
+            {
+              "id": "dj_compare_pair",
+              "type": "h_stack",
+              "spacing": 12,
+              "children": [
+                {
+                  "id": "dj_thesis_col",
+                  "type": "section",
+                  "title": "Prediction",
+                  "variant": "notebook",
+                  "children": [
+                    {
+                      "id": "dj_thesis_list",
+                      "type": "list",
+                      "data": "queries.latest_review",
+                      "item_template": {
+                        "id": "dj_thesis_row",
+                        "type": "record_row",
+                        "title": "{{item.title}}",
+                        "subtitle": "{{item.initial_thesis}}",
+                        "badge": "{{item.certainty}}% conf.",
+                        "variant": "card",
+                        "tone": "neutral"
+                      },
+                      "empty_state": {
+                        "id": "dj_thesis_empty",
+                        "type": "empty_state",
+                        "icon": "book",
+                        "title": "No review completed yet",
+                        "subtitle": "Mark a decision as reviewed to see your original thesis here"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "dj_outcome_col",
+                  "type": "section",
+                  "title": "Actual Outcome",
+                  "variant": "card",
+                  "children": [
+                    {
+                      "id": "dj_outcome_list",
+                      "type": "list",
+                      "data": "queries.latest_review",
+                      "item_template": {
+                        "id": "dj_outcome_row",
+                        "type": "record_row",
+                        "title": "{{item.title}}",
+                        "subtitle": "{{item.actual_outcome}}",
+                        "badge": "Impact {{item.impact}}",
+                        "variant": "card",
+                        "tone": "positive"
+                      },
+                      "empty_state": {
+                        "id": "dj_outcome_empty",
+                        "type": "empty_state",
+                        "icon": "checkmark.circle",
+                        "title": "Outcome pending",
+                        "subtitle": "When the review date arrives, log what actually happened"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "dj_sec_quadrant",
+          "type": "section",
+          "column": "left",
+          "title": "Certainty × Impact",
+          "subtitle": "Spot high-stakes bets made in fog vs. low-risk choices worth deciding fast",
+          "children": [
+            {
+              "id": "dj_quadrant",
+              "type": "quadrant_board",
+              "cross_filter": {
+                "role": "source",
+                "channel": "decision_pick",
+                "value_field": "_id"
+              },
+              "data": "queries.all_decisions",
+              "x_field": "certainty",
+              "y_field": "impact",
+              "label": "{{item.title}}",
+              "x_min": 0.0,
+              "x_max": 100.0,
+              "y_min": 0.0,
+              "y_max": 100.0,
+              "quadrant_labels": [
+                "High Impact · Commit",
+                "High Impact · Test",
+                "Low Impact · Try",
+                "Low Impact · Let Go"
+              ],
+              "tone": "accent",
+              "on_tap": {
+                "action": "open_edit",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "dj_sec_timeline",
+          "type": "section",
+          "column": "right",
+          "title": "Decision Timeline",
+          "subtitle": "Walk back through turning points and follow-up notes",
+          "children": [
+            {
+              "id": "dj_status_chips",
+              "type": "action_chips",
+              "children": [
+                {
+                  "id": "dj_chip_all",
+                  "type": "chip_item",
+                  "label": "All",
+                  "active": "state.status_filter == 'all'",
+                  "action": {
+                    "action": "set_status_filter",
+                    "params": {
+                      "status": "'all'"
+                    }
+                  }
+                },
+                {
+                  "id": "dj_chip_pending",
+                  "type": "chip_item",
+                  "label": "Pending",
+                  "icon": "clock",
+                  "active": "state.status_filter == 'pending'",
+                  "action": {
+                    "action": "set_status_filter",
+                    "params": {
+                      "status": "'pending'"
+                    }
+                  }
+                },
+                {
+                  "id": "dj_chip_reviewed",
+                  "type": "chip_item",
+                  "label": "Reviewed",
+                  "icon": "checkmark.circle",
+                  "active": "state.status_filter == 'reviewed'",
+                  "action": {
+                    "action": "set_status_filter",
+                    "params": {
+                      "status": "'reviewed'"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "dj_timeline",
+              "type": "timeline",
+              "cross_filter": {
+                "role": "target",
+                "channel": "decision_pick",
+                "match_field": "_id"
+              },
+              "data": "queries.all_decisions",
+              "date_field": "decided_at",
+              "title": "{{item.title}}",
+              "subtitle": "Thesis: {{item.initial_thesis}}",
+              "badge": "{{item.status}} · {{item.certainty}}%",
+              "tone": "accent",
+              "on_tap": {
+                "action": "open_edit",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              },
+              "empty_state": {
+                "id": "dj_empty_timeline",
+                "type": "empty_state",
+                "icon": "book",
+                "title": "No decisions archived yet",
+                "subtitle": "Next time you face a fork, spend two minutes capturing your reasoning",
+                "action_label": "New Decision",
+                "action": {
+                  "action": "open_create"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_decision": {
+      "id": "dj_create_page",
+      "type": "page",
+      "title": "New Decision",
+      "children": [
+        {
+          "id": "dj_form_create",
+          "type": "form",
+          "entity": "decision_entry",
+          "mode": "create",
+          "submit_action": "create_decision",
+          "submit_label": "Archive Decision",
+          "children": [
+            {
+              "id": "dj_in_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "Title",
+              "placeholder": "e.g. Decline a second side project this quarter"
+            },
+            {
+              "id": "dj_in_decided",
+              "type": "field_input",
+              "field": "decided_at",
+              "label": "Decided On"
+            },
+            {
+              "id": "dj_in_due",
+              "type": "field_input",
+              "field": "review_due_at",
+              "label": "Review Due"
+            },
+            {
+              "id": "dj_in_cert",
+              "type": "field_input",
+              "field": "certainty",
+              "label": "Confidence (0-100)",
+              "placeholder": "e.g. 70"
+            },
+            {
+              "id": "dj_in_impact",
+              "type": "field_input",
+              "field": "impact",
+              "label": "Impact (0-100)",
+              "placeholder": "e.g. 80"
+            },
+            {
+              "id": "dj_in_status",
+              "type": "field_input",
+              "field": "status",
+              "label": "Status"
+            },
+            {
+              "id": "dj_in_thesis",
+              "type": "field_input",
+              "field": "initial_thesis",
+              "label": "Initial Thesis",
+              "placeholder": "Write down what you genuinely expect to happen",
+              "input_style": "multiline"
+            },
+            {
+              "id": "dj_in_outcome",
+              "type": "field_input",
+              "field": "actual_outcome",
+              "label": "Actual Outcome (fill at review)",
+              "input_style": "multiline"
+            },
+            {
+              "id": "dj_in_reflect",
+              "type": "field_input",
+              "field": "reflection",
+              "label": "Reflection",
+              "input_style": "multiline"
+            }
+          ]
+        }
+      ]
+    },
+    "edit_decision": {
+      "id": "dj_edit_page",
+      "type": "page",
+      "title": "Review Decision",
+      "children": [
+        {
+          "id": "dj_form_edit",
+          "type": "form",
+          "entity": "decision_entry",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_decision",
+          "submit_label": "Save Review",
+          "children": [
+            {
+              "id": "dj_ed_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "Title"
+            },
+            {
+              "id": "dj_ed_decided",
+              "type": "field_input",
+              "field": "decided_at",
+              "label": "Decided On"
+            },
+            {
+              "id": "dj_ed_due",
+              "type": "field_input",
+              "field": "review_due_at",
+              "label": "Review Due"
+            },
+            {
+              "id": "dj_ed_cert",
+              "type": "field_input",
+              "field": "certainty",
+              "label": "Confidence (0-100)"
+            },
+            {
+              "id": "dj_ed_impact",
+              "type": "field_input",
+              "field": "impact",
+              "label": "Impact (0-100)"
+            },
+            {
+              "id": "dj_ed_status",
+              "type": "field_input",
+              "field": "status",
+              "label": "Status"
+            },
+            {
+              "id": "dj_ed_thesis",
+              "type": "field_input",
+              "field": "initial_thesis",
+              "label": "Initial Thesis",
+              "input_style": "multiline"
+            },
+            {
+              "id": "dj_ed_outcome",
+              "type": "field_input",
+              "field": "actual_outcome",
+              "label": "Actual Outcome",
+              "input_style": "multiline"
+            },
+            {
+              "id": "dj_ed_reflect",
+              "type": "field_input",
+              "field": "reflection",
+              "label": "Reflection",
+              "input_style": "multiline"
+            }
+          ]
+        },
+        {
+          "id": "dj_btn_delete",
+          "type": "button",
+          "label": "Delete Decision",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_decision",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "set_status_filter": {
+      "steps": [
+        {
+          "op": "set_state",
+          "key": "status_filter",
+          "value": "args.status"
+        }
+      ]
+    },
+    "open_create": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_decision",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "open_edit": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_decision",
+          "presentation": "sheet",
+          "params": {
+            "record_id": "args.record_id"
+          }
+        }
+      ]
+    },
+    "create_decision": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "dj_in_title",
+          "message": "Please enter a decision title"
+        },
+        {
+          "op": "insert_record",
+          "entity": "decision_entry",
+          "data": {
+            "title": "form.title",
+            "decided_at": "coalesce(form.decided_at, now())",
+            "review_due_at": "coalesce(form.review_due_at, now())",
+            "certainty": "form.certainty",
+            "impact": "form.impact",
+            "status": "coalesce(form.status, 'pending')",
+            "initial_thesis": "form.initial_thesis",
+            "actual_outcome": "coalesce(form.actual_outcome, '')",
+            "reflection": "coalesce(form.reflection, '')"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "Decision archived",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "quick_create_decision": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(coalesce(form.title, '')) > 0",
+          "field_id": "dj_ic_title",
+          "message": "Please enter a decision title"
+        },
+        {
+          "op": "insert_record",
+          "entity": "decision_entry",
+          "data": {
+            "title": "form.title",
+            "decided_at": "now()",
+            "review_due_at": "coalesce(form.review_due_at, now())",
+            "certainty": "70",
+            "impact": "70",
+            "status": "'pending'",
+            "initial_thesis": "form.initial_thesis",
+            "actual_outcome": "''",
+            "reflection": "''"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "Decision archived",
+          "tone": "positive"
+        }
+      ]
+    },
+    "update_decision": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "dj_ed_title",
+          "message": "Please enter a decision title"
+        },
+        {
+          "op": "update_record",
+          "entity": "decision_entry",
+          "record_id": "params.record_id",
+          "data": {
+            "title": "form.title",
+            "decided_at": "form.decided_at",
+            "review_due_at": "form.review_due_at",
+            "certainty": "form.certainty",
+            "impact": "form.impact",
+            "status": "coalesce(form.status, 'pending')",
+            "initial_thesis": "form.initial_thesis",
+            "actual_outcome": "coalesce(form.actual_outcome, '')",
+            "reflection": "coalesce(form.reflection, '')"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Review saved",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "record_checkin_outcome": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(args.actual_outcome) > 0",
+          "field_id": "dj_ed_outcome",
+          "message": "Please write down what actually happened"
+        },
+        {
+          "op": "update_record",
+          "entity": "decision_entry",
+          "record_id": "args.record_id",
+          "data": {
+            "actual_outcome": "args.actual_outcome",
+            "reflection": "coalesce(args.reflection, '')",
+            "status": "'reviewed'"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "Saved to Decision Journal",
+          "tone": "positive"
+        }
+      ]
+    },
+    "delete_decision": {
+      "confirm": {
+        "title": "Delete this decision entry?",
+        "message": "The quadrant chart and timeline will update right away.",
+        "confirm_label": "Delete",
+        "cancel_label": "Keep",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "decision_entry",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "Entry deleted",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    }
+  }
+}

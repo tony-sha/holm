@@ -1,0 +1,810 @@
+{
+  "ir_version": "1.0",
+  "meta": {
+    "island_id": "object_afterlife",
+    "name": "Object Afterlife",
+    "description": "Catalog the wear, stories, and care history of objects that stay with you. Export an offline dossier card to pass along to the next owner.",
+    "icon": "tag.fill",
+    "accent": "red",
+    "capabilities": [
+      "local_storage"
+    ]
+  },
+  "theme": {
+    "style": "film_studio",
+    "accent": "red",
+    "surface": "textured",
+    "typography": "serif",
+    "density": "comfortable",
+    "banner": "wash",
+    "progress_style": "ticks",
+    "divider_style": "hairline",
+    "chart_geometry": "crisp",
+    "elevation_model": "flat"
+  },
+  "reminders": [
+    {
+      "id": "monthly_care_check",
+      "title": "Monthly object care check",
+      "body": "Pick one well-loved tool to dust, oil, or tighten, and add a line to its timeline.",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 10,
+        "minute": 30,
+        "weekdays": [
+          7
+        ]
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "object_item": {
+        "label": "Objects",
+        "fields": {
+          "name": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "acquired_year": {
+            "field_type": "number",
+            "required": true,
+            "min": 1950.0,
+            "max": 2030.0,
+            "index_slot": "num_1"
+          },
+          "condition": {
+            "field_type": "enum",
+            "required": true,
+            "default": "patina",
+            "enum_values": [
+              "mint",
+              "patina",
+              "mending",
+              "retired"
+            ],
+            "enum_labels": {
+              "mint": "Mint",
+              "patina": "Patina",
+              "mending": "Needs Care",
+              "retired": "Retired"
+            }
+          },
+          "care_cycle_days": {
+            "field_type": "number",
+            "required": false,
+            "default": 90.0,
+            "min": 7.0,
+            "max": 365.0
+          },
+          "story": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "cover_label": {
+            "field_type": "text",
+            "required": false,
+            "default": "Dossier"
+          }
+        }
+      },
+      "care_log": {
+        "label": "Care & Wear Logs",
+        "fields": {
+          "item_name": {
+            "field_type": "text",
+            "required": true
+          },
+          "logged_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          },
+          "action": {
+            "field_type": "enum",
+            "required": true,
+            "default": "clean",
+            "enum_values": [
+              "clean",
+              "oil",
+              "repair",
+              "tune"
+            ],
+            "enum_labels": {
+              "clean": "Clean",
+              "oil": "Oil / Wax",
+              "repair": "Repair",
+              "tune": "Calibrate"
+            }
+          },
+          "wear_note": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "condition_filter": {
+      "field_type": "text",
+      "default": "all"
+    }
+  },
+  "queries": {
+    "all_items": {
+      "entity": "object_item",
+      "filter": "state.condition_filter == 'all' || condition == state.condition_filter",
+      "order_by": {
+        "expr": "acquired_year",
+        "direction": "asc"
+      },
+      "limit": 40
+    },
+    "item_stats": {
+      "entity": "object_item",
+      "aggregate": {
+        "total_items": "count()"
+      }
+    },
+    "care_stats": {
+      "entity": "care_log",
+      "aggregate": {
+        "total_logs": "count()"
+      }
+    },
+    "recent_care": {
+      "entity": "care_log",
+      "order_by": {
+        "expr": "logged_at",
+        "direction": "desc"
+      },
+      "limit": 40
+    }
+  },
+  "views": {
+    "home": {
+      "id": "oa_home_page",
+      "type": "page",
+      "title": "Object Afterlife",
+      "subtitle": "Patina as memory · Offline dossier card ready to pass on",
+      "desktop_layout": "two_column",
+      "archetype": "editorial_magazine",
+      "toolbar": [
+        {
+          "id": "oa_tb_add_item",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "Add Object",
+          "shortcut": "cmd+n",
+          "action": {
+            "action": "open_create_item"
+          }
+        },
+        {
+          "id": "oa_tb_add_care",
+          "type": "icon_button",
+          "icon": "sparkles",
+          "label": "Log Care Entry",
+          "action": {
+            "action": "open_create_care"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "care_natural_draft",
+          "type": "form",
+          "entity": "care_log",
+          "mode": "create",
+          "presentation": "natural_draft",
+          "submit_action": "quick_create_care",
+          "submit_label": "Add to Timeline",
+          "sample_prompts": [
+            "Clean camera lens",
+            "Wax canvas backpack"
+          ],
+          "children": [
+            {
+              "id": "oa_nd_item_name",
+              "type": "field_input",
+              "field": "item_name",
+              "label": "Object Name",
+              "placeholder": "e.g. Camera / Canvas tote"
+            },
+            {
+              "id": "oa_nd_action",
+              "type": "field_input",
+              "field": "action",
+              "label": "Care Action",
+              "input_style": "pills"
+            },
+            {
+              "id": "oa_nd_wear_note",
+              "type": "field_input",
+              "field": "wear_note",
+              "label": "Wear & Repair Note",
+              "input_style": "multiline"
+            }
+          ]
+        },
+        {
+          "id": "oa_metrics",
+          "type": "metric_grid",
+          "columns": 2,
+          "children": [
+            {
+              "id": "oa_card_items",
+              "type": "metric_card",
+              "label": "Objects Cataloged",
+              "value": "{{queries.item_stats.total_items}}",
+              "subtitle": "Typographic covers, zero private photo metadata",
+              "tone": "accent",
+              "variant": "tile"
+            },
+            {
+              "id": "oa_card_care",
+              "type": "metric_card",
+              "label": "Care Entries",
+              "value": "{{queries.care_stats.total_logs}}",
+              "subtitle": "Travels cleanly with the next owner",
+              "tone": "positive",
+              "variant": "tile"
+            }
+          ]
+        },
+        {
+          "id": "oa_condition_chips",
+          "type": "action_chips",
+          "children": [
+            {
+              "id": "oa_chip_all",
+              "type": "chip_item",
+              "label": "All",
+              "active": "state.condition_filter == 'all'",
+              "action": {
+                "action": "set_condition_filter",
+                "params": {
+                  "condition": "'all'"
+                }
+              }
+            },
+            {
+              "id": "oa_chip_patina",
+              "type": "chip_item",
+              "label": "Patina",
+              "icon": "star",
+              "active": "state.condition_filter == 'patina'",
+              "action": {
+                "action": "set_condition_filter",
+                "params": {
+                  "condition": "'patina'"
+                }
+              }
+            },
+            {
+              "id": "oa_chip_mending",
+              "type": "chip_item",
+              "label": "Needs Care",
+              "icon": "pencil",
+              "active": "state.condition_filter == 'mending'",
+              "action": {
+                "action": "set_condition_filter",
+                "params": {
+                  "condition": "'mending'"
+                }
+              }
+            },
+            {
+              "id": "oa_chip_mint",
+              "type": "chip_item",
+              "label": "Mint",
+              "icon": "sparkles",
+              "active": "state.condition_filter == 'mint'",
+              "action": {
+                "action": "set_condition_filter",
+                "params": {
+                  "condition": "'mint'"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "oa_sec_shelf",
+          "type": "section",
+          "title": "Object Shelf",
+          "subtitle": "Each piece keeps an offline story without exposing your personal camera roll",
+          "node_style": {
+            "surface": "card",
+            "emphasis": "elevated",
+            "shape": "sharp"
+          },
+          "children": [
+            {
+              "id": "oa_cover_shelf",
+              "type": "cover_shelf",
+              "data": "queries.all_items",
+              "title": "{{item.name}}",
+              "subtitle": "{{item.acquired_year}} · {{item.story}}",
+              "badge": "{{item.condition}}",
+              "columns": 2,
+              "tone": "accent",
+              "on_tap": {
+                "action": "open_edit_item",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              },
+              "empty_state": {
+                "id": "oa_empty_shelf",
+                "type": "empty_state",
+                "icon": "tag",
+                "title": "No objects yet",
+                "subtitle": "Log a cast-iron skillet, hand grinder, or film camera worth keeping alive",
+                "action_label": "Add Object",
+                "action": {
+                  "action": "open_create_item"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "oa_sec_timeline",
+          "type": "section",
+          "title": "Care & Wear Timeline",
+          "subtitle": "Cleaning, oiling, tuning, and mending add years to well-made things",
+          "children": [
+            {
+              "id": "oa_care_timeline",
+              "type": "timeline",
+              "data": "queries.recent_care",
+              "date_field": "logged_at",
+              "title": "{{item.item_name}} · {{item.action}}",
+              "subtitle": "{{item.wear_note}}",
+              "badge": "{{item.action}}",
+              "tone": "accent",
+              "empty_state": {
+                "id": "oa_empty_timeline",
+                "type": "empty_state",
+                "icon": "sparkles",
+                "title": "No care logs yet",
+                "subtitle": "Jot down a note after oiling or repairing an item",
+                "action_label": "Log Care Entry",
+                "action": {
+                  "action": "open_create_care"
+                }
+              }
+            },
+            {
+              "id": "oa_care_list",
+              "type": "list",
+              "data": "queries.recent_care",
+              "item_template": {
+                "id": "oa_row_care",
+                "type": "record_row",
+                "title": "{{item.item_name}}",
+                "subtitle": "{{item.wear_note}}",
+                "badge": "{{item.action}}",
+                "variant": "ticket",
+                "tone_expr": "action == 'repair' ? 'warning' : (action == 'oil' ? 'positive' : 'accent')"
+              },
+              "empty_state": {
+                "id": "oa_empty_care_list",
+                "type": "empty_state",
+                "icon": "clock",
+                "title": "No wear notes yet",
+                "subtitle": "Small scuffs and repairs are part of the story",
+                "action_label": "Log Care Entry",
+                "action": {
+                  "action": "open_create_care"
+                }
+              },
+              "on_delete": {
+                "action": "delete_care",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "oa_sec_handoff_note",
+          "type": "section",
+          "variant": "notebook",
+          "children": [
+            {
+              "id": "oa_handoff_tip",
+              "type": "text",
+              "content": "Offline Dossier Card: export a self-contained static page to hand over with the object — care schedule and history intact, zero cloud accounts, zero private photos leaked.",
+              "style": "caption",
+              "tone": "neutral"
+            }
+          ]
+        }
+      ]
+    },
+    "create_item": {
+      "id": "oa_create_item_page",
+      "type": "page",
+      "title": "Add Object",
+      "children": [
+        {
+          "id": "oa_form_create_item",
+          "type": "form",
+          "entity": "object_item",
+          "mode": "create",
+          "submit_action": "create_item",
+          "submit_label": "Add to Shelf",
+          "children": [
+            {
+              "id": "oa_in_name",
+              "type": "field_input",
+              "field": "name",
+              "label": "Object Name",
+              "placeholder": "e.g. 24cm Cast-Iron Skillet"
+            },
+            {
+              "id": "oa_in_year",
+              "type": "field_input",
+              "field": "acquired_year",
+              "label": "Year Acquired",
+              "placeholder": "e.g. 2021"
+            },
+            {
+              "id": "oa_in_cond",
+              "type": "field_input",
+              "field": "condition",
+              "label": "Condition"
+            },
+            {
+              "id": "oa_in_cycle",
+              "type": "field_input",
+              "field": "care_cycle_days",
+              "label": "Care Cycle (days)",
+              "placeholder": "e.g. 90"
+            },
+            {
+              "id": "oa_in_cover",
+              "type": "field_input",
+              "field": "cover_label",
+              "label": "Cover Label",
+              "placeholder": "e.g. Kitchen"
+            },
+            {
+              "id": "oa_in_story",
+              "type": "field_input",
+              "field": "story",
+              "label": "Provenance & Story",
+              "placeholder": "A short note for the next owner",
+              "input_style": "multiline"
+            }
+          ]
+        }
+      ]
+    },
+    "edit_item": {
+      "id": "oa_edit_item_page",
+      "type": "page",
+      "title": "Edit Object Dossier",
+      "children": [
+        {
+          "id": "oa_form_edit_item",
+          "type": "form",
+          "entity": "object_item",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_item",
+          "submit_label": "Save Dossier",
+          "children": [
+            {
+              "id": "oa_ed_name",
+              "type": "field_input",
+              "field": "name",
+              "label": "Object Name"
+            },
+            {
+              "id": "oa_ed_year",
+              "type": "field_input",
+              "field": "acquired_year",
+              "label": "Year Acquired"
+            },
+            {
+              "id": "oa_ed_cond",
+              "type": "field_input",
+              "field": "condition",
+              "label": "Condition"
+            },
+            {
+              "id": "oa_ed_cycle",
+              "type": "field_input",
+              "field": "care_cycle_days",
+              "label": "Care Cycle (days)"
+            },
+            {
+              "id": "oa_ed_cover",
+              "type": "field_input",
+              "field": "cover_label",
+              "label": "Cover Label"
+            },
+            {
+              "id": "oa_ed_story",
+              "type": "field_input",
+              "field": "story",
+              "label": "Provenance & Story",
+              "input_style": "multiline"
+            }
+          ]
+        },
+        {
+          "id": "oa_btn_del_item",
+          "type": "button",
+          "label": "Remove from Shelf",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_item",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        }
+      ]
+    },
+    "create_care": {
+      "id": "oa_create_care_page",
+      "type": "page",
+      "title": "Log Care Entry",
+      "children": [
+        {
+          "id": "oa_form_create_care",
+          "type": "form",
+          "entity": "care_log",
+          "mode": "create",
+          "submit_action": "create_care",
+          "submit_label": "Add to Timeline",
+          "children": [
+            {
+              "id": "oa_care_name",
+              "type": "field_input",
+              "field": "item_name",
+              "label": "Object Name",
+              "placeholder": "e.g. Waxed Canvas Tote"
+            },
+            {
+              "id": "oa_care_time",
+              "type": "field_input",
+              "field": "logged_at",
+              "label": "Care Date"
+            },
+            {
+              "id": "oa_care_action",
+              "type": "field_input",
+              "field": "action",
+              "label": "Care Action"
+            },
+            {
+              "id": "oa_care_note",
+              "type": "field_input",
+              "field": "wear_note",
+              "label": "Wear & Repair Note",
+              "placeholder": "e.g. Re-waxed corners and oiled brass clasp",
+              "input_style": "multiline"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "actions": {
+    "set_condition_filter": {
+      "steps": [
+        {
+          "op": "set_state",
+          "key": "condition_filter",
+          "value": "args.condition"
+        }
+      ]
+    },
+    "open_create_item": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_item",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "open_edit_item": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_item",
+          "presentation": "sheet",
+          "params": {
+            "record_id": "args.record_id"
+          }
+        }
+      ]
+    },
+    "open_create_care": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_care",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "create_item": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.name) > 0",
+          "field_id": "oa_in_name",
+          "message": "Please enter an object name"
+        },
+        {
+          "op": "insert_record",
+          "entity": "object_item",
+          "data": {
+            "name": "form.name",
+            "acquired_year": "form.acquired_year",
+            "condition": "coalesce(form.condition, 'patina')",
+            "care_cycle_days": "coalesce(form.care_cycle_days, 90)",
+            "cover_label": "coalesce(form.cover_label, 'Dossier')",
+            "story": "coalesce(form.story, '')"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Object added to shelf",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "update_item": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.name) > 0",
+          "field_id": "oa_ed_name",
+          "message": "Please enter an object name"
+        },
+        {
+          "op": "update_record",
+          "entity": "object_item",
+          "record_id": "params.record_id",
+          "data": {
+            "name": "form.name",
+            "acquired_year": "form.acquired_year",
+            "condition": "coalesce(form.condition, 'patina')",
+            "care_cycle_days": "coalesce(form.care_cycle_days, 90)",
+            "cover_label": "coalesce(form.cover_label, 'Dossier')",
+            "story": "coalesce(form.story, '')"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Dossier updated",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "delete_item": {
+      "confirm": {
+        "title": "Remove this object?",
+        "message": "You can always catalog it again later.",
+        "confirm_label": "Remove",
+        "cancel_label": "Keep",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "object_item",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "Object removed",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "create_care": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.item_name) > 0",
+          "field_id": "oa_care_name",
+          "message": "Please enter an object name"
+        },
+        {
+          "op": "insert_record",
+          "entity": "care_log",
+          "data": {
+            "item_name": "form.item_name",
+            "logged_at": "coalesce(form.logged_at, now())",
+            "action": "coalesce(form.action, 'clean')",
+            "wear_note": "coalesce(form.wear_note, '')"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Care entry added",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "quick_create_care": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(coalesce(form.item_name, '')) > 0",
+          "field_id": "oa_nd_item_name",
+          "message": "Please enter an object name"
+        },
+        {
+          "op": "insert_record",
+          "entity": "care_log",
+          "data": {
+            "item_name": "form.item_name",
+            "logged_at": "coalesce(form.logged_at, now())",
+            "action": "coalesce(form.action, 'clean')",
+            "wear_note": "coalesce(form.wear_note, '')"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "Care entry added",
+          "tone": "positive"
+        }
+      ]
+    },
+    "delete_care": {
+      "confirm": {
+        "title": "Delete this care entry?",
+        "message": "The care timeline will refresh immediately.",
+        "confirm_label": "Delete",
+        "cancel_label": "Keep",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "care_log",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "Care entry deleted",
+          "tone": "neutral"
+        }
+      ]
+    }
+  }
+}

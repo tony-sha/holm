@@ -275,7 +275,7 @@ fn find_ascii_case_insensitive(haystack: &[u8], needle_lower: &[u8]) -> Option<u
 
 /// Parses an imported `.html` or `.holm.json` (or bare `IslandIr` JSON) payload into a validated-version `IslandIr`.
 ///
-/// Enforces `MAX_IMPORT_BYTES`, `package_version == 1`, and `ir_version == "0.5"`.
+/// Enforces `MAX_IMPORT_BYTES`, `package_version == 1`, and `ir_version == "0.5"` or `"1.0"` (expected 0.5 or 1.0).
 pub fn parse_import_payload(raw_input: &str) -> Result<IslandIr, HtmlError> {
     if raw_input.len() > MAX_IMPORT_BYTES {
         return Err(HtmlError::PayloadTooLarge {

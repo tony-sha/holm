@@ -346,8 +346,10 @@ fn synthetic_samples_respect_bounds_enums_and_cap_3() {
             min: Some(10.0),
             max: Some(20.0),
             enum_values: None,
+            enum_labels: None,
             index_slot: None,
             deprecated_at: None,
+            system: false,
         },
     );
     fields.insert(
@@ -359,8 +361,10 @@ fn synthetic_samples_respect_bounds_enums_and_cap_3() {
             min: None,
             max: None,
             enum_values: Some(vec!["happy".to_string(), "calm".to_string()]),
+            enum_labels: None,
             index_slot: None,
             deprecated_at: None,
+            system: false,
         },
     );
     let mut entities = BTreeMap::new();

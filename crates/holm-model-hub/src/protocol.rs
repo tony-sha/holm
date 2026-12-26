@@ -3,7 +3,10 @@ use serde_json::{json, Map, Value};
 use thiserror::Error;
 
 use crate::diagnostics::{invalid_response_error, LlmMappedError};
-use crate::models::DiscoveredModelRaw;
+use crate::models::{
+    DiscoveredModelRaw, ModelReasoningCapability, ReasoningCapabilitySupport,
+    ReasoningParameterStyle,
+};
 use crate::presets::ProtocolFamily;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -667,6 +670,350 @@ fn is_non_chat_utility_model(model_id: &str) -> bool {
     NON_CHAT_MODEL_KEYWORDS.iter().any(|kw| lower.contains(kw))
 }
 
+fn extract_string_array(val: Option<&Value>) -> Vec<String> {
+    let Some(arr) = val.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in arr {
+        if let Some(s) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            if !out.iter().any(|existing: &String| existing == s) {
+                out.push(s.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// Extracts vendor reasoning levels from either a string array (`["low", "high"]`) or an
+/// object array (`[{"effort": "low"}, ...]`, as returned by some OpenAI-compatible gateways).
+/// Preserves vendor order and de-duplicates without rewriting wire tokens.
+fn extract_reasoning_level_array(val: Option<&Value>) -> Vec<String> {
+    let Some(arr) = val.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in arr {
+        let candidate = item
+            .as_str()
+            .or_else(|| item.get("effort").and_then(Value::as_str))
+            .or_else(|| item.get("level").and_then(Value::as_str))
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if let Some(s) = candidate {
+            if !out.iter().any(|existing: &String| existing == s) {
+                out.push(s.to_string());
+            }
+        }
+    }
+    out
+}
+
+fn read_u32_field(val: Option<&Value>) -> Option<u32> {
+    let v = val?;
+    v.as_u64().and_then(|n| u32::try_from(n).ok()).or_else(|| {
+        v.as_f64()
+            .filter(|f| f.is_finite() && *f >= 0.0)
+            .map(|f| f as u32)
+    })
+}
+
+fn read_non_empty_str(val: Option<&Value>) -> Option<String> {
+    val.and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+}
+
+fn path_value<'a>(root: &'a Value, path: &[&str]) -> Option<&'a Value> {
+    let mut cur = root;
+    for seg in path {
+        cur = cur.get(*seg)?;
+    }
+    Some(cur)
+}
+
+/// Purely metadata-driven extractor for vendor-declared reasoning/thinking capabilities.
+///
+/// STRICT INVARIANT: NEVER inspects `id`, `name`, or any model-name substring!
+/// Returns `None` (`UnsupportedOrOmitted`) whenever the provider `/models` entry omits
+/// explicit reasoning/thinking capability metadata.
+#[must_use]
+pub fn extract_reasoning_capability(
+    protocol: ProtocolFamily,
+    item: &Value,
+) -> Option<ModelReasoningCapability> {
+    match protocol {
+        ProtocolFamily::OpenAiCompatible => {
+            const EXPLICIT_PATHS: &[&[&str]] = &[
+                &["supported_reasoning_efforts"],
+                &["reasoning_efforts"],
+                &["reasoning_effort_levels"],
+                &["reasoning_levels"],
+                &["supported_reasoning_levels"],
+                &["thinking_levels"],
+                &["effort_levels"],
+                &["supported_effort_levels"],
+                &["capabilities", "reasoning", "levels"],
+                &["capabilities", "effort", "levels"],
+                &["capabilities", "reasoning_efforts"],
+                &["thinking", "levels"],
+                &["reasoning", "levels"],
+            ];
+            let supported_params = extract_string_array(item.get("supported_parameters"));
+            let has_param_reasoning_effort = supported_params
+                .iter()
+                .any(|p| p.eq_ignore_ascii_case("reasoning_effort"));
+            let has_param_reasoning_nested = supported_params.iter().any(|p| {
+                p.eq_ignore_ascii_case("reasoning") || p.eq_ignore_ascii_case("include_reasoning")
+            });
+            let default_level = read_non_empty_str(item.get("default_reasoning_effort"))
+                .or_else(|| {
+                    read_non_empty_str(path_value(
+                        item,
+                        &["default_parameters", "reasoning_effort"],
+                    ))
+                })
+                .or_else(|| read_non_empty_str(path_value(item, &["reasoning", "default"])))
+                .or_else(|| {
+                    read_non_empty_str(path_value(item, &["capabilities", "effort", "default"]))
+                });
+
+            for path in EXPLICIT_PATHS {
+                let levels = extract_reasoning_level_array(path_value(item, path));
+                if !levels.is_empty() {
+                    let is_nested_path = *path == ["reasoning", "levels"]
+                        || (has_param_reasoning_nested && !has_param_reasoning_effort);
+                    let parameter_style = if is_nested_path {
+                        ReasoningParameterStyle::OpenAiNestedReasoning
+                    } else {
+                        ReasoningParameterStyle::OpenAiReasoningEffort
+                    };
+                    return Some(ModelReasoningCapability {
+                        support: ReasoningCapabilitySupport::ExplicitLevels,
+                        available_levels: levels,
+                        default_level,
+                        parameter_style,
+                        budget_min: None,
+                        budget_max: None,
+                    });
+                }
+            }
+
+            if has_param_reasoning_effort {
+                return Some(ModelReasoningCapability {
+                    support: ReasoningCapabilitySupport::BooleanToggle,
+                    available_levels: Vec::new(),
+                    default_level,
+                    parameter_style: ReasoningParameterStyle::OpenAiReasoningEffort,
+                    budget_min: None,
+                    budget_max: None,
+                });
+            }
+            if has_param_reasoning_nested {
+                return Some(ModelReasoningCapability {
+                    support: ReasoningCapabilitySupport::BooleanToggle,
+                    available_levels: Vec::new(),
+                    default_level,
+                    parameter_style: ReasoningParameterStyle::OpenAiNestedReasoning,
+                    budget_min: None,
+                    budget_max: None,
+                });
+            }
+            let has_bool_flag = [
+                item.get("supports_reasoning"),
+                path_value(item, &["capabilities", "reasoning", "supported"]),
+                path_value(item, &["capabilities", "thinking", "supported"]),
+                path_value(item, &["capabilities", "effort", "supported"]),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|v| v.as_bool().unwrap_or(false));
+            if has_bool_flag {
+                return Some(ModelReasoningCapability {
+                    support: ReasoningCapabilitySupport::BooleanToggle,
+                    available_levels: Vec::new(),
+                    default_level,
+                    parameter_style: ReasoningParameterStyle::OpenAiReasoningEffort,
+                    budget_min: None,
+                    budget_max: None,
+                });
+            }
+            None
+        }
+        ProtocolFamily::AnthropicMessages => {
+            let default_level =
+                read_non_empty_str(path_value(item, &["capabilities", "effort", "default"]))
+                    .or_else(|| {
+                        read_non_empty_str(path_value(
+                            item,
+                            &["capabilities", "thinking", "default"],
+                        ))
+                    });
+            let budget_min = read_u32_field(path_value(
+                item,
+                &["capabilities", "thinking", "budget_min"],
+            ))
+            .or_else(|| {
+                read_u32_field(path_value(
+                    item,
+                    &["capabilities", "thinking", "min_budget_tokens"],
+                ))
+            })
+            .or_else(|| read_u32_field(item.get("min_budget_tokens")));
+            let budget_max = read_u32_field(path_value(
+                item,
+                &["capabilities", "thinking", "budget_max"],
+            ))
+            .or_else(|| {
+                read_u32_field(path_value(
+                    item,
+                    &["capabilities", "thinking", "max_budget_tokens"],
+                ))
+            })
+            .or_else(|| read_u32_field(item.get("max_budget_tokens")));
+            for path in [
+                &["capabilities", "effort", "levels"][..],
+                &["capabilities", "thinking", "levels"][..],
+                &["supported_effort_levels"][..],
+                &["effort_levels"][..],
+            ] {
+                let levels = extract_reasoning_level_array(path_value(item, path));
+                if !levels.is_empty() {
+                    return Some(ModelReasoningCapability {
+                        support: ReasoningCapabilitySupport::ExplicitLevels,
+                        available_levels: levels,
+                        default_level,
+                        parameter_style: ReasoningParameterStyle::AnthropicOutputConfigEffort,
+                        budget_min,
+                        budget_max,
+                    });
+                }
+            }
+
+            let thinking_supported = path_value(item, &["capabilities", "thinking", "supported"])
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+                || item
+                    .get("thinking")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+            let effort_supported = path_value(item, &["capabilities", "effort", "supported"])
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if thinking_supported || effort_supported {
+                let parameter_style = if thinking_supported {
+                    ReasoningParameterStyle::AnthropicThinking
+                } else {
+                    ReasoningParameterStyle::AnthropicOutputConfigEffort
+                };
+                return Some(ModelReasoningCapability {
+                    support: ReasoningCapabilitySupport::BooleanToggle,
+                    available_levels: Vec::new(),
+                    default_level,
+                    parameter_style,
+                    budget_min,
+                    budget_max,
+                });
+            }
+            None
+        }
+        ProtocolFamily::GeminiGenerateContent => {
+            let default_level = read_non_empty_str(item.get("defaultThinkingLevel"))
+                .or_else(|| read_non_empty_str(path_value(item, &["thinking", "default"])))
+                .or_else(|| read_non_empty_str(path_value(item, &["thinking", "defaultLevel"])));
+            let budget_min = read_u32_field(path_value(item, &["thinkingBudget", "min"]))
+                .or_else(|| read_u32_field(path_value(item, &["thinking", "budget", "min"])))
+                .or_else(|| read_u32_field(path_value(item, &["thinking", "budget_min"])))
+                .or_else(|| read_u32_field(path_value(item, &["thinking", "minBudget"])))
+                .or_else(|| read_u32_field(path_value(item, &["thinking", "budgetMin"])));
+            let budget_max = read_u32_field(path_value(item, &["thinkingBudget", "max"]))
+                .or_else(|| read_u32_field(path_value(item, &["thinking", "budget", "max"])))
+                .or_else(|| read_u32_field(path_value(item, &["thinking", "budget_max"])))
+                .or_else(|| read_u32_field(path_value(item, &["thinking", "maxBudget"])))
+                .or_else(|| read_u32_field(path_value(item, &["thinking", "budgetMax"])));
+            for path in &[
+                &["supportedThinkingLevels"][..],
+                &["thinkingLevels"][..],
+                &["thinking", "levels"][..],
+            ] {
+                let levels = extract_reasoning_level_array(path_value(item, path));
+                if !levels.is_empty() {
+                    return Some(ModelReasoningCapability {
+                        support: ReasoningCapabilitySupport::ExplicitLevels,
+                        available_levels: levels,
+                        default_level,
+                        parameter_style: ReasoningParameterStyle::GeminiThinkingLevel,
+                        budget_min,
+                        budget_max,
+                    });
+                }
+            }
+
+            let thinking_val = item.get("thinking");
+            let thinking_bool = thinking_val.and_then(Value::as_bool).unwrap_or(false);
+            let thinking_obj = thinking_val.and_then(Value::as_object);
+            let thinking_obj_enabled = thinking_obj.is_some_and(|obj| {
+                obj.get("supported")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true)
+            });
+            let budget_val = item.get("thinkingBudget");
+            let has_budget_field = budget_val.is_some_and(|v| {
+                v.as_bool().unwrap_or(false) || v.is_object() || v.as_u64().is_some()
+            }) || budget_min.is_some()
+                || budget_max.is_some();
+
+            if thinking_bool || thinking_obj_enabled || has_budget_field {
+                return Some(ModelReasoningCapability {
+                    support: ReasoningCapabilitySupport::BooleanToggle,
+                    available_levels: Vec::new(),
+                    default_level,
+                    parameter_style: ReasoningParameterStyle::GeminiThinkingBudget,
+                    budget_min,
+                    budget_max,
+                });
+            }
+            None
+        }
+    }
+}
+
+/// Parses Ollama's local `POST /api/show` JSON response to detect vendor-declared thinking
+/// capability (`capabilities: ["thinking"]` or `thinking_levels: [...]`). Zero model-name guessing.
+#[must_use]
+pub fn parse_ollama_show_capability(raw_body: &str) -> Option<ModelReasoningCapability> {
+    let val: Value = serde_json::from_str(raw_body).ok()?;
+    let explicit_levels = extract_reasoning_level_array(val.get("thinking_levels"));
+    let explicit_levels = if explicit_levels.is_empty() {
+        extract_reasoning_level_array(val.get("supported_thinking_levels"))
+    } else {
+        explicit_levels
+    };
+    if !explicit_levels.is_empty() {
+        return Some(ModelReasoningCapability {
+            support: ReasoningCapabilitySupport::ExplicitLevels,
+            available_levels: explicit_levels,
+            default_level: read_non_empty_str(val.get("default_thinking_level")),
+            parameter_style: ReasoningParameterStyle::OllamaThink,
+            budget_min: None,
+            budget_max: None,
+        });
+    }
+    let caps = extract_string_array(val.get("capabilities"));
+    if caps.iter().any(|c| c.eq_ignore_ascii_case("thinking")) {
+        return Some(ModelReasoningCapability {
+            support: ReasoningCapabilitySupport::BooleanToggle,
+            available_levels: Vec::new(),
+            default_level: None,
+            parameter_style: ReasoningParameterStyle::OllamaThink,
+            budget_min: None,
+            budget_max: None,
+        });
+    }
+    None
+}
+
 /// Parses remote `/models` discovery payloads across OpenAI Compatible, Anthropic, and Gemini REST.
 pub fn parse_models_response(
     protocol: ProtocolFamily,
@@ -720,6 +1067,7 @@ pub fn parse_models_response(
                     display_hint,
                     owned_by,
                     parameter_size: None,
+                    reasoning_capability: extract_reasoning_capability(protocol, item),
                 });
             }
             Ok(out)
@@ -751,6 +1099,7 @@ pub fn parse_models_response(
                     display_hint,
                     owned_by: Some("anthropic".to_string()),
                     parameter_size: None,
+                    reasoning_capability: extract_reasoning_capability(protocol, item),
                 });
             }
             Ok(out)
@@ -797,6 +1146,7 @@ pub fn parse_models_response(
                     display_hint,
                     owned_by: Some("google".to_string()),
                     parameter_size: None,
+                    reasoning_capability: extract_reasoning_capability(protocol, item),
                 });
             }
             Ok(out)
@@ -863,6 +1213,7 @@ pub fn parse_ollama_tags_response(
             display_hint: None,
             owned_by: Some("ollama".to_string()),
             parameter_size: meta_size,
+            reasoning_capability: None,
         });
     }
     Ok(out)
@@ -1111,6 +1462,10 @@ pub struct AgentChatRequestParams {
     pub timeout_secs: u32,
     pub has_api_key: bool,
     pub is_reasoning_model: Option<bool>,
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
+    #[serde(default)]
+    pub reasoning_style: Option<ReasoningParameterStyle>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1238,6 +1593,56 @@ pub fn build_agent_chat_request(
                     }
                 }
             }
+            if let Some(raw_effort) = params
+                .reasoning_effort
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let style = params
+                    .reasoning_style
+                    .unwrap_or(ReasoningParameterStyle::OpenAiReasoningEffort);
+                match style {
+                    ReasoningParameterStyle::None => {}
+                    ReasoningParameterStyle::OllamaThink => match raw_effort {
+                        "__on__" => {
+                            body.insert("think".to_string(), json!(true));
+                        }
+                        "__off__" => {
+                            body.insert("think".to_string(), json!(false));
+                        }
+                        level => {
+                            body.insert("reasoning_effort".to_string(), json!(level));
+                        }
+                    },
+                    ReasoningParameterStyle::OpenAiNestedReasoning => match raw_effort {
+                        "__on__" => {
+                            body.insert("reasoning".to_string(), json!({ "enabled": true }));
+                        }
+                        "__off__" => {
+                            body.insert("reasoning".to_string(), json!({ "enabled": false }));
+                        }
+                        level => {
+                            body.insert("reasoning".to_string(), json!({ "effort": level }));
+                        }
+                    },
+                    _ => match raw_effort {
+                        "__on__" => {
+                            if params.reasoning_style
+                                == Some(ReasoningParameterStyle::OpenAiReasoningEffort)
+                            {
+                                body.insert("reasoning_effort".to_string(), json!("medium"));
+                            }
+                        }
+                        "__off__" => {
+                            body.insert("reasoning_effort".to_string(), json!("none"));
+                        }
+                        level => {
+                            body.insert("reasoning_effort".to_string(), json!(level));
+                        }
+                    },
+                }
+            }
             let auth = if params.has_api_key {
                 AuthInjection::BearerAuthorization
             } else {
@@ -1360,6 +1765,91 @@ pub fn build_agent_chat_request(
             if params.stream {
                 body.insert("stream".to_string(), json!(true));
             }
+            if let Some(raw_effort) = params
+                .reasoning_effort
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let style = params
+                    .reasoning_style
+                    .unwrap_or(ReasoningParameterStyle::AnthropicOutputConfigEffort);
+                match style {
+                    ReasoningParameterStyle::None => {}
+                    ReasoningParameterStyle::AnthropicThinking => match raw_effort {
+                        "__off__" => {
+                            body.insert("thinking".to_string(), json!({ "type": "disabled" }));
+                        }
+                        "__on__" => {
+                            let budget: u32 = 2048;
+                            body.remove("temperature");
+                            let cur_max = body
+                                .get("max_tokens")
+                                .and_then(Value::as_u64)
+                                .unwrap_or(4096) as u32;
+                            if cur_max <= budget {
+                                body.insert("max_tokens".to_string(), json!(budget + 2048));
+                            }
+                            body.insert(
+                                "thinking".to_string(),
+                                json!({ "type": "enabled", "budget_tokens": budget }),
+                            );
+                        }
+                        other => {
+                            if let Ok(budget) = other.parse::<u32>() {
+                                if budget == 0 {
+                                    body.insert(
+                                        "thinking".to_string(),
+                                        json!({ "type": "disabled" }),
+                                    );
+                                } else {
+                                    body.remove("temperature");
+                                    let cur_max = body
+                                        .get("max_tokens")
+                                        .and_then(Value::as_u64)
+                                        .unwrap_or(4096)
+                                        as u32;
+                                    if cur_max <= budget {
+                                        body.insert("max_tokens".to_string(), json!(budget + 2048));
+                                    }
+                                    body.insert(
+                                        "thinking".to_string(),
+                                        json!({ "type": "enabled", "budget_tokens": budget }),
+                                    );
+                                }
+                            } else {
+                                body.insert(
+                                    "output_config".to_string(),
+                                    json!({ "effort": other }),
+                                );
+                            }
+                        }
+                    },
+                    _ => match raw_effort {
+                        "__off__" => {
+                            body.insert("thinking".to_string(), json!({ "type": "disabled" }));
+                        }
+                        "__on__" => {
+                            let budget: u32 = 2048;
+                            body.remove("temperature");
+                            let cur_max = body
+                                .get("max_tokens")
+                                .and_then(Value::as_u64)
+                                .unwrap_or(4096) as u32;
+                            if cur_max <= budget {
+                                body.insert("max_tokens".to_string(), json!(budget + 2048));
+                            }
+                            body.insert(
+                                "thinking".to_string(),
+                                json!({ "type": "enabled", "budget_tokens": budget }),
+                            );
+                        }
+                        level => {
+                            body.insert("output_config".to_string(), json!({ "effort": level }));
+                        }
+                    },
+                }
+            }
             Ok(LlmHttpRequestSpec {
                 method: HttpMethod::Post,
                 url: format!("{base}/messages"),
@@ -1452,6 +1942,50 @@ pub fn build_agent_chat_request(
                     body.insert(
                         "tools".to_string(),
                         json!([{ "functionDeclarations": decls }]),
+                    );
+                }
+            }
+            if let Some(raw_effort) = params
+                .reasoning_effort
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let style = params
+                    .reasoning_style
+                    .unwrap_or(ReasoningParameterStyle::GeminiThinkingLevel);
+                // Strictly isolate Gemini `thinkingLevel` vs `thinkingBudget` (mutually exclusive).
+                let thinking_cfg: Option<Value> = match style {
+                    ReasoningParameterStyle::None => None,
+                    ReasoningParameterStyle::GeminiThinkingLevel => {
+                        if raw_effort == "__on__" || raw_effort == "__off__" {
+                            None
+                        } else {
+                            Some(json!({ "thinkingLevel": raw_effort }))
+                        }
+                    }
+                    ReasoningParameterStyle::GeminiThinkingBudget => match raw_effort {
+                        "__off__" => Some(json!({ "thinkingBudget": 0 })),
+                        "__on__" => None,
+                        other => other
+                            .parse::<u32>()
+                            .ok()
+                            .map(|n| json!({ "thinkingBudget": n })),
+                    },
+                    _ => {
+                        if raw_effort == "__off__" {
+                            Some(json!({ "thinkingBudget": 0 }))
+                        } else if raw_effort == "__on__" {
+                            None
+                        } else {
+                            Some(json!({ "thinkingLevel": raw_effort }))
+                        }
+                    }
+                };
+                if let Some(tc) = thinking_cfg {
+                    body.insert(
+                        "generationConfig".to_string(),
+                        json!({ "thinkingConfig": tc }),
                     );
                 }
             }
@@ -1869,6 +2403,31 @@ pub fn should_strip_images_on_error(http_status: Option<u16>, raw_body: &str) ->
         || lower.contains("image input")
 }
 
+/// Returns `true` when an HTTP 400/422 error indicates the provider/model rejected a reasoning or
+/// thinking parameter, so the transport layer should strip `reasoning_effort` and retry once
+/// losslessly (Pillar B §3.4.3).
+#[must_use]
+pub fn should_strip_reasoning_on_error(http_status: Option<u16>, raw_body: &str) -> bool {
+    if !matches!(http_status, Some(400 | 422)) {
+        return false;
+    }
+    let lower = raw_body.to_ascii_lowercase();
+    if lower.contains("reasoning_effort")
+        || lower.contains("reasoning")
+        || lower.contains("thinkingconfig")
+        || lower.contains("thinking_level")
+        || lower.contains("thinking_budget")
+        || lower.contains("output_config")
+        || lower.contains("budget_tokens")
+        || lower.contains("unsupported_parameter")
+        || lower.contains("unknown field")
+        || lower.contains("extra_forbidden")
+    {
+        return true;
+    }
+    lower.contains("invalid_request_error") && (lower.contains("effort") || lower.contains("think"))
+}
+
 #[cfg(test)]
 mod agent_protocol_regression_tests {
     use super::*;
@@ -1951,6 +2510,8 @@ mod agent_protocol_regression_tests {
             stream: false,
             has_api_key: true,
             timeout_secs: 30,
+            reasoning_effort: None,
+            reasoning_style: None,
         })
         .expect("build anthropic request");
         let body: Value = serde_json::from_str(req.body_json.as_deref().unwrap()).unwrap();
@@ -1985,6 +2546,8 @@ mod agent_protocol_regression_tests {
             stream: false,
             has_api_key: true,
             timeout_secs: 30,
+            reasoning_effort: None,
+            reasoning_style: None,
         })
         .expect("build gemini request");
         assert!(

@@ -32,6 +32,17 @@ public struct NewIslandDraft: Identifiable, Equatable, Sendable {
 
 /// Shared application state coordinating `HolmEngineService`, `IslandStore`, `ShaperCoordinator`,
 /// macOS Menu Bar micro-view state, `⌘K` Command Palette, and multi-profile Model Hub configuration.
+public struct UserManualMemoryConfirmation: Identifiable, Sendable, Equatable {
+    public var id: String { recordId }
+    public let recordId: String
+    public let summary: String
+
+    public init(recordId: String, summary: String) {
+        self.recordId = recordId
+        self.summary = summary
+    }
+}
+
 @Observable
 @MainActor
 public final class HolmAppModel {
@@ -56,6 +67,10 @@ public final class HolmAppModel {
     private let defaultNewIslandShaper: ShaperCoordinator
     /// Remembers a scope whose panel was closed while running/previewing so `⌘J` resumes it seamlessly.
     private var lastHiddenShaperScope: ShaperScopeKey?
+    /// Item102: binds the active agent `create_island` sandbox preview to the
+    /// new-island draft scope it was opened under, so Apply removes exactly that
+    /// draft even if the user focused another draft meanwhile.
+    private var agentCreatePreviewBinding: (previewId: String, draftId: String)?
     /// Active coordinator for `activeShaperScope`.
     public var shaper: ShaperCoordinator {
         coordinator(for: activeShaperScope)
@@ -74,6 +89,9 @@ public final class HolmAppModel {
     public let modelHub: ModelHubStore
     /// Shared native Pi-style conversation controller powering Talk Bar, `✨ 塑岛` drawer, `⌘⇧K`, and MenuBar.
     public let agentController: AgentTalkController
+    /// Shared Routines store powering decision follow-up scheduling and due routine evaluation.
+    public let routineInboxStore: RoutineInboxStore
+    public var isRoutineInboxPresented: Bool = false
     /// Shared Point-to-Edit state consumed by every `PointToEditHost` (Page / Push / Sheet).
     public let pointToEdit: PointToEditController
     /// E2EE cross-device sync coordinator; `nil` when running on a non-persistent / mock engine.
@@ -113,7 +131,12 @@ public final class HolmAppModel {
     public var isRemindersPresented: Bool = false
     public var isCrossIslandGrantsPresented: Bool = false
     public var crossIslandGrants: [CrossIslandGrantRecord] = []
+    /// Structural cross-island links recognized from every island's current head IR.
+    public var crossIslandLinks: [CrossIslandLinkRecord] = []
+    /// Non-nil when the latest grants/links refresh failed; stale caches are retained.
+    public var crossIslandLoadError: String?
     public var pendingCrossIslandGrantRequest: CrossIslandGrantRequest?
+    public var pendingUserManualMemoryConfirmation: UserManualMemoryConfirmation?
     public var pendingBlueprintPayload: String?
     public var pendingBlueprintPreview: BlueprintImportPreviewResult?
     public var isBlueprintClonePreviewPresented: Bool = false
@@ -211,6 +234,74 @@ public final class HolmAppModel {
         case let .island(id):
             return store.currentIslandId == id && (islandShapers[id]?.isPreviewReady ?? false)
         }
+    }
+
+    /// Draft id whose explicit blank creation page must own the main canvas.
+    ///
+    /// Opening or selecting a new-island draft intentionally leaves `store.currentIslandId`
+    /// bound to the previous island (zero-loss switch invariant; see
+    /// `selectIsland(_:)`), so `store.arena` still holds the previous island's content.
+    /// The detail container must render a blank draft state for this id instead of falling
+    /// through to that stale Arena. Returns `nil` while a preview is visible (the preview
+    /// branch takes over), when the Shaper is dismissed (the bound island returns), for
+    /// island scopes, or when the draft no longer exists.
+    var activeBlankNewIslandDraftId: String? {
+        guard isShaperPresented,
+              !isShaperPreviewVisible,
+              case let .newIsland(draftId) = activeShaperScope,
+              newIslandDrafts.contains(where: { $0.id == draftId }) else {
+            return nil
+        }
+        return draftId
+    }
+
+    /// Item102: true for agent `create_island` sandbox proposals (the kind enum is
+    /// the primary discriminator; the tool name covers any mapping edge).
+    static func isCreateIslandProposal(_ proposal: AgentPreviewProposal) -> Bool {
+        proposal.kind == .createIsland || proposal.toolName == "create_island"
+    }
+
+    /// Cross-island safety gate for an agent sandbox preview on the main canvas.
+    ///
+    /// - `create_island`: allowed only while the active Shaper scope is a live
+    ///   `.newIsland(draftId)` draft and the candidate island id is not the
+    ///   currently selected island. The candidate is parked in the engine and does
+    ///   not exist until Apply, so its id naturally differs from the old island;
+    ///   the explicit equality check also blocks a mis-authored id that collides
+    ///   with the selected island. This prevents other islands' update previews
+    ///   (or a create preview bound to another scope) from leaking onto the canvas.
+    /// - All other kinds keep the historical rule: the proposal's island must be
+    ///   the current island (or the proposal carries no island id).
+    func gatedCanvasAgentPreview(_ proposal: AgentPreviewProposal?) -> AgentPreviewProposal? {
+        guard let proposal else { return nil }
+        if Self.isCreateIslandProposal(proposal) {
+            guard case let .newIsland(draftId) = activeShaperScope,
+                  newIslandDrafts.contains(where: { $0.id == draftId }) else {
+                return nil
+            }
+            if let proposalIslandId = proposal.islandId,
+               let currentIslandId = store.currentIslandId,
+               proposalIslandId == currentIslandId {
+                return nil
+            }
+            return proposal
+        }
+        if let proposalIslandId = proposal.islandId,
+           let currentIslandId = store.currentIslandId,
+           proposalIslandId != currentIslandId {
+            return nil
+        }
+        return proposal
+    }
+
+    /// The gated agent `create_island` preview that must own the main canvas ahead
+    /// of the blank-draft page and the previous island's Arena.
+    var activeCreateIslandCanvasPreview: AgentPreviewProposal? {
+        guard let proposal = agentController.activePreviewProposal,
+              Self.isCreateIslandProposal(proposal) else {
+            return nil
+        }
+        return gatedCanvasAgentPreview(proposal)
     }
 
     public func coordinator(for scope: ShaperScopeKey) -> ShaperCoordinator {
@@ -365,7 +456,8 @@ public final class HolmAppModel {
 
     public init(
         engineClient: (any HolmEngineClient)? = nil,
-        shaperLlmClient: (any LlmCompleting)? = nil
+        shaperLlmClient: (any LlmCompleting)? = nil,
+        agentTransport: (any AgentTransporting)? = nil
     ) {
         // 1. Secret store + stable per-install sync device id MUST exist before the engine opens, so the
         //    HLC `node_id` of every oplog entry is stable across launches.
@@ -419,19 +511,38 @@ public final class HolmAppModel {
         self.reminderScheduler = scheduler
         let islandStore = IslandStore(engine: service)
         self.store = islandStore
-        let agentTransport = LiveAgentSseTransport(
+        let resolvedAgentTransport = agentTransport ?? LiveAgentSseTransport(
             snapshotProvider: { [snapshotBox] in snapshotBox.current() },
-            secretStore: resolvedSecretStore
+            secretStore: resolvedSecretStore,
+            onReasoningFallbackReset: { [weak hub] profileId, modelId in
+                await hub?.resetActiveReasoningEffortToDefault(profileId: profileId, modelId: modelId)
+            },
+            onReasoningFallbackNotice: { [weak islandStore] message in
+                await islandStore?.showToast(
+                    ToastMessage(message: message, tone: .neutral),
+                    duration: .seconds(5)
+                )
+            }
         )
         let agentSession = HolmAgentSession(
             engine: resolvedClient,
-            transport: agentTransport
+            transport: resolvedAgentTransport,
+            webSearchClient: hub.makeWebSearchClient()
+        )
+        let voiceInput = OnDeviceVoiceInput(
+            voiceModeProvider: { [weak hub] in hub?.voiceTranscriptionConfig.mode ?? .cloudEndpoint },
+            cloudTranscriber: hub.makeVoiceTranscriber()
         )
         let talkController = AgentTalkController(
             session: agentSession,
-            engine: resolvedClient
+            engine: resolvedClient,
+            voiceInput: voiceInput
         )
         self.agentController = talkController
+        self.routineInboxStore = RoutineInboxStore(
+            engine: service.client,
+            reminderScheduler: scheduler
+        )
         #if os(macOS)
         self.globalHotkey = GlobalHotkeyManager {
             NSApplication.shared.activate()
@@ -506,6 +617,16 @@ public final class HolmAppModel {
         self.store.onCrossIslandGrantRequired = { [weak self] request in
             self?.pendingCrossIslandGrantRequest = request
         }
+        self.store.onActionSucceeded = { [weak self] islandId, actionId, args in
+            guard let self,
+                  islandId == "user_manual",
+                  actionId == "confirm_candidate",
+                  let recordId = args["record_id"]?.stringValue,
+                  !recordId.isEmpty else { return }
+            Task { @MainActor [weak self] in
+                await self?.stageUserManualMemoryConfirmation(recordId: recordId)
+            }
+        }
         self.reminderScheduler.onNavigate = { [weak self] deepLink in
             guard let self else { return }
             Task { @MainActor [weak self] in
@@ -513,6 +634,28 @@ public final class HolmAppModel {
                 if deepLink.viewId != "home" {
                     await self?.store.pushDestination(RouteDestination(viewId: deepLink.viewId, params: [:]))
                 }
+            }
+        }
+        self.routineInboxStore.onDecisionOutcomeWritten = { [weak self] changedIslandId in
+            guard let self else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                await self.store.refreshIslandsSummaryOnly()
+                if self.store.currentIslandId == changedIslandId {
+                    await self.store.reloadCurrentIsland()
+                }
+                self.syncCoordinator?.notifyLocalChange()
+            }
+        }
+        self.store.onFormRecordInserted = { [weak self] islandId, entity, recordId, formDraft in
+            guard let self else { return }
+            Task { @MainActor [weak self] in
+                await self?.handleFormRecordInserted(
+                    islandId: islandId,
+                    entity: entity,
+                    recordId: recordId,
+                    formDraft: formDraft
+                )
             }
         }
         self.configureAgentController()
@@ -606,9 +749,17 @@ public final class HolmAppModel {
             }
             #endif
         }
-        agentController.onOpenShaperDrawer = { [weak self] _ in
+        agentController.onOpenShaperDrawer = { [weak self] proposal in
             guard let self else { return }
-            if let islandId = self.store.currentIslandId {
+            if let proposal, Self.isCreateIslandProposal(proposal) {
+                // Item102: a new-island agent preview must stay bound to a
+                // `.newIsland(draftId)` scope. Never rewrite the scope to
+                // `store.currentIslandId` here (that is the old island under the
+                // zero-loss invariant); `currentIslandId` itself is untouched.
+                self.bindCreateIslandPreview(proposal)
+            } else if let islandId = self.store.currentIslandId {
+                // Current-island update proposals and legacy nil launches keep
+                // the original current-island scope behavior.
                 self.activeShaperScope = .island(islandId)
             }
             self.isShaperPresented = true
@@ -676,9 +827,162 @@ public final class HolmAppModel {
                 await self?.refreshActiveTheme(for: islandId)
             }
         }
+        agentController.onAgentSandboxPreviewCommitted = { [weak self] previewId, islandId, isCreate in
+            await self?.handleAgentSandboxPreviewCommitted(
+                previewId: previewId,
+                islandId: islandId,
+                isCreate: isCreate
+            )
+        }
         agentController.onOpenModelSettings = { [weak self] in
             self?.isSettingsPresented = true
         }
+        agentController.onNavigateToRecord = { [weak self] islandId, recordId in
+            guard let self else { return }
+            Task { @MainActor [weak self] in
+                await self?.navigateToAgentRecord(islandId: islandId, recordId: recordId)
+            }
+        }
+        agentController.onPinIslandToTodaySpace = { [weak self] islandId in
+            guard let self else { return }
+            await self.pinIslandToTodaySpace(islandId: islandId)
+        }
+        agentController.onMemoriesChanged = { [weak self] in
+            guard let self else { return }
+            await self.shaper.refreshMemories()
+        }
+    }
+
+    /// Navigates from an Agent write-action card to the affected record (or back to the island home
+    /// after a delete), switching islands when needed and focusing the record in `record_focus` mode.
+    public func navigateToAgentRecord(islandId: String, recordId: String?) async {
+        guard !islandId.isEmpty else { return }
+        if store.currentIslandId != islandId {
+            await selectIsland(islandId)
+        } else {
+            pointToEdit.exitSelectionMode(clearSelection: true)
+            pointToEdit.releaseCommitted()
+        }
+        guard store.currentIslandId == islandId else { return }
+        guard let recordId, !recordId.isEmpty else {
+            await store.selectIsland(islandId)
+            await refreshCreateFormViewId(for: islandId)
+            await refreshActiveTheme(for: islandId)
+            await agentController.switchIsland(islandId)
+            agentController.clearFocus()
+            return
+        }
+        guard let editViewId = await resolveEditFormViewId(for: islandId) else {
+            await store.selectIsland(islandId)
+            await refreshCreateFormViewId(for: islandId)
+            await refreshActiveTheme(for: islandId)
+            agentController.clearFocus()
+            store.showToast(
+                ToastMessage(
+                    message: HolmAppL10n.string(
+                        "agent.record.no_edit_form",
+                        defaultValue: "Opened the island; this record has no edit form."
+                    ),
+                    tone: .neutral
+                ),
+                duration: .seconds(3)
+            )
+            return
+        }
+        let params: [String: HolmValue] = ["record_id": .text(recordId)]
+        await store.loadSheetView(RouteDestination(viewId: editViewId, params: params))
+        guard store.currentIslandId == islandId,
+              store.presentedSheet?.viewId == editViewId else { return }
+        var formNodeId = ""
+        var formEntity: String?
+        if let sheetArena = store.sheetArena {
+            for node in sheetArena.nodes {
+                if case let .form(form) = node.kind, form.mode == .edit {
+                    formNodeId = node.irNodeId
+                    formEntity = form.entity
+                    break
+                }
+            }
+        }
+        let label = appLanguage.isEnglish() ? "Record" : "记录"
+        agentController.setFocus(
+            nodeId: formNodeId,
+            recordId: recordId,
+            entity: formEntity,
+            displayLabel: label,
+            mode: .recordFocus
+        )
+    }
+
+    /// Persists a pin for the target island into Today Space, preserving existing pins.
+    public func pinIslandToTodaySpace(islandId: String) async {
+        guard !islandId.isEmpty else { return }
+        do {
+            let existing = try await engineService.listTodaySpacePins()
+            if !existing.contains(where: { $0.islandId == islandId }) {
+                _ = try await engineService.upsertTodaySpacePin(
+                    islandId: islandId,
+                    sortOrder: Int64(existing.count),
+                    tileSpan: existing.isEmpty ? "2" : "1",
+                    showLiveVector: true
+                )
+                syncCoordinator?.notifyLocalChange()
+            }
+            await store.refreshIslandsSummaryOnly()
+        } catch {
+            store.showToast(
+                ToastMessage(message: error.localizedDescription, tone: .critical),
+                duration: .seconds(4)
+            )
+        }
+    }
+
+    /// Locates the first view containing an edit-mode form in the exported island package.
+    private func resolveEditFormViewId(for islandId: String) async -> String? {
+        guard let pkgJson = try? await engineService.exportIslandPackageJson(islandId: islandId) else {
+            return nil
+        }
+        return Self.resolveFormViewId(fromPackageJson: pkgJson, mode: "edit")
+    }
+
+    private static func resolveFormViewId(fromPackageJson json: String, mode: String) -> String? {
+        guard let data = json.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let ir = (root["ir"] as? [String: Any]) ?? Optional(root),
+              let views = ir["views"] as? [String: Any] else {
+            return nil
+        }
+        let orderedIds = views.keys.sorted { lhs, rhs in
+            if lhs == "home" { return false }
+            if rhs == "home" { return true }
+            return lhs < rhs
+        }
+        for viewId in orderedIds {
+            guard let viewNode = views[viewId] else { continue }
+            if containsFormMode(viewNode, mode: mode) {
+                return viewId
+            }
+        }
+        return nil
+    }
+
+    private static func containsFormMode(_ node: Any, mode: String) -> Bool {
+        guard let dict = node as? [String: Any] else { return false }
+        if (dict["type"] as? String) == "form",
+           (dict["mode"] as? String) == mode {
+            return true
+        }
+        for slot in ["children", "toolbar"] {
+            if let list = dict[slot] as? [Any], list.contains(where: { containsFormMode($0, mode: mode) }) {
+                return true
+            }
+        }
+        for slot in ["item_template", "empty_state"] {
+            if let child = dict[slot], containsFormMode(child, mode: mode) {
+                return true
+            }
+        }
+        return false
     }
 
     public func bootstrapAndLoad() async {
@@ -696,11 +1000,16 @@ public final class HolmAppModel {
                 await modelHub.bootstrapAndDiscover()
             }
             if let liveClient = self.liveClient {
+                if let dbPath = try? Self.defaultDatabasePath() {
+                    await liveClient.configureStarterSeedScope(dbPath: dbPath)
+                }
                 do {
-                    _ = try await liveClient.installBundledSeedsIfEmpty()
+                    _ = try await liveClient.seedMissingStarterIslandsOnce()
                 } catch {
                     self.store.activeToast = ToastMessage(
-                        message: "内置种子初始化失败：\(error.localizedDescription)",
+                        message: self.appLanguage.isEnglish()
+                            ? "Couldn't prepare starter islands right now. You can restore them anytime from the empty screen."
+                            : "准备初始小岛时出了点问题，稍后可在空页面重新恢复。",
                         tone: .critical
                     )
                 }
@@ -712,6 +1021,7 @@ public final class HolmAppModel {
             self.reminderScheduler.startTimeZoneObserver()
             await self.reminderScheduler.refreshPermissionStatus()
             await self.reminderScheduler.reconcile(reason: .appLaunch)
+            await self.evaluateDueRoutinesNow()
             if let syncCoordinator = self.syncCoordinator {
                 await syncCoordinator.refreshForkState(islandIds: self.store.islands.map(\.islandId))
                 await syncCoordinator.start()
@@ -922,6 +1232,18 @@ public final class HolmAppModel {
             coord.setDraftText(trimmedPrefill, for: "\(scope.draftPrefix)#__root__")
         }
 
+        // Item 129 / R4-F10: entering "new island" from another scope must start an isolated, clean
+        // creation conversation instead of carrying the previous island's shaping transcript, steps,
+        // preview or unsent draft. Re-opening the draft that is already the live creation context
+        // keeps its in-progress conversation.
+        let isAlreadyLiveCreationContext = isShaperPresented
+            && activeShaperScope == .newIsland(targetDraftId)
+            && agentController.activeIslandId == nil
+        if !isAlreadyLiveCreationContext {
+            await agentController.switchIsland(nil)
+            await agentController.startNewConversation(for: nil)
+        }
+
         activeNewIslandDraftId = targetDraftId
         activeShaperScope = scope
         shaperRequest = ShaperLaunchRequest(
@@ -931,6 +1253,66 @@ public final class HolmAppModel {
             draftScopePrefix: scope.draftPrefix
         )
         isShaperPresented = true
+    }
+
+    /// Item102: binds an incoming agent `create_island` sandbox preview to a live
+    /// new-island draft through the same pool/cap rules as
+    /// `openShaperForNewIsland`. It never changes `store.currentIslandId`.
+    @discardableResult
+    func bindCreateIslandPreview(_ proposal: AgentPreviewProposal) -> String {
+        // 1. The active scope is already a live new-island draft: retain it.
+        if case let .newIsland(activeDraftId) = activeShaperScope,
+           newIslandDrafts.contains(where: { $0.id == activeDraftId }) {
+            agentCreatePreviewBinding = (previewId: proposal.previewId, draftId: activeDraftId)
+            return activeDraftId
+        }
+        // 2. Otherwise honor the focused draft if one exists.
+        if let activeId = activeNewIslandDraftId,
+           newIslandDrafts.contains(where: { $0.id == activeId }) {
+            activeShaperScope = .newIsland(activeId)
+            agentCreatePreviewBinding = (previewId: proposal.previewId, draftId: activeId)
+            return activeId
+        }
+        // 3. Reuse a blank untouched draft.
+        if let reusable = newIslandDrafts.first(where: { isDraftBlank($0.id) }) {
+            activeNewIslandDraftId = reusable.id
+            activeShaperScope = .newIsland(reusable.id)
+            agentCreatePreviewBinding = (previewId: proposal.previewId, draftId: reusable.id)
+            return reusable.id
+        }
+        // 4. Allocate a new slot under the soft cap.
+        if newIslandDrafts.count < Self.maxConcurrentNewIslandDrafts {
+            let created = NewIslandDraft(seedPrompt: "")
+            newIslandDrafts.append(created)
+            activeNewIslandDraftId = created.id
+            activeShaperScope = .newIsland(created.id)
+            agentCreatePreviewBinding = (previewId: proposal.previewId, draftId: created.id)
+            return created.id
+        }
+        // 5. Cap full: mirror `openShaperForNewIsland` and focus the latest draft
+        //    with the same explanatory toast instead of dropping the preview.
+        if let latest = newIslandDrafts.last {
+            activeNewIslandDraftId = latest.id
+            activeShaperScope = .newIsland(latest.id)
+            agentCreatePreviewBinding = (previewId: proposal.previewId, draftId: latest.id)
+            store.showToast(
+                ToastMessage(
+                    message: appLanguage.isEnglish()
+                        ? "Up to \(Self.maxConcurrentNewIslandDrafts) new island drafts can run at once. Apply or close one first."
+                        : "最多同时新建 \(Self.maxConcurrentNewIslandDrafts) 座小岛，请先应用或关闭一个草稿。",
+                    tone: .neutral
+                ),
+                duration: .seconds(4)
+            )
+            return latest.id
+        }
+        // Defensive: pool is empty yet the cap check failed; allocate anyway.
+        let created = NewIslandDraft(seedPrompt: "")
+        newIslandDrafts.append(created)
+        activeNewIslandDraftId = created.id
+        activeShaperScope = .newIsland(created.id)
+        agentCreatePreviewBinding = (previewId: proposal.previewId, draftId: created.id)
+        return created.id
     }
 
     public func selectNewIslandDraft(_ draftId: String) async {
@@ -964,6 +1346,10 @@ public final class HolmAppModel {
             activeNewIslandDraftId = newIslandDrafts.last?.id
         }
         if wasActive {
+            // Item115: cancelling/discarding the active creation draft must not
+            // leave its stale bubbles/failure banner or unsent composer
+            // sentence/media in the shared talk bar. Sent history is retained.
+            agentController.resetForAbandon()
             if let nextDraft = newIslandDrafts.last {
                 await selectNewIslandDraft(nextDraft.id)
             } else if let currentId = store.currentIslandId {
@@ -1099,6 +1485,80 @@ public final class HolmAppModel {
         return rev
     }
 
+    /// Item102: explicit app-side follow-up after `AgentTalkController` confirms a
+    /// sandbox proposal. The controller has already cleared the proposal; this
+    /// owns island-list refresh, the mandatory explicit selection of the
+    /// committed island, draft cleanup and panel dismissal.
+    ///
+    /// Selection is always explicit here (never left to `loadIslands`
+    /// reconciliation), so async `ExternalDbChangeWatcher` / `onDataMutated`
+    /// refreshes cannot snap the canvas back to the old island.
+    func handleAgentSandboxPreviewCommitted(
+        previewId: String,
+        islandId: String,
+        isCreate: Bool
+    ) async {
+        await store.loadIslands(selectFirstIfNeeded: false)
+
+        if isCreate {
+            // Remove the draft the preview was bound to; fall back to the active
+            // new-island scope if the binding was lost.
+            let boundDraftId = agentCreatePreviewBinding?.previewId == previewId
+                ? agentCreatePreviewBinding?.draftId
+                : nil
+            let draftIdToRemove: String? = boundDraftId ?? {
+                if case let .newIsland(draftId) = activeShaperScope { return draftId }
+                return nil
+            }()
+            // Explicit selection: updates `currentIslandId`, reloads the new
+            // island Arena and switches the agent session island.
+            await selectIsland(islandId)
+
+            // Only after the new island is selected, retire the creation draft so
+            // the zero-loss pool never loses a draft still on screen.
+            if let draftId = draftIdToRemove {
+                // Item102 P1: the bound draft may own a live native coordinator
+                // (.running/.preview with an active Rust session and task). A bare
+                // removeValue would orphan that session (ShaperSessionStore has no
+                // TTL) and silently drop the in-flight shaping task. Cancel and
+                // fully discard it before retiring the pool entry.
+                let doomedShaper = newIslandShapers[draftId]
+                if let doomedShaper {
+                    await doomedShaper.discardOrCancel(forceFullDiscard: true)
+                }
+                newIslandShapers.removeValue(forKey: draftId)
+                newIslandDrafts.removeAll { $0.id == draftId }
+                if activeNewIslandDraftId == draftId {
+                    activeNewIslandDraftId = newIslandDrafts.last?.id
+                }
+            }
+            agentCreatePreviewBinding = nil
+            lastHiddenShaperScope = nil
+            isShaperPresented = false
+
+            let name = store.islands.first(where: { $0.islandId == islandId })?.name ?? islandId
+            store.showToast(
+                ToastMessage(
+                    message: appLanguage.isEnglish()
+                        ? "Created island \"\(name)\""
+                        : "已创建新小岛「\(name)」",
+                    tone: .positive
+                ),
+                duration: .seconds(3)
+            )
+        } else {
+            // Update proposals keep the current island focused; just refresh it.
+            if store.currentIslandId == islandId {
+                await store.reloadCurrentIsland()
+                await refreshActiveTheme(for: islandId)
+            }
+        }
+
+        if isMenuBarEnabled {
+            await refreshMenuBarSnapshot()
+        }
+    }
+
     // MARK: - Island Deletion & Seed Recovery
 
     public func requestDeleteIsland(_ island: IslandSummary) {
@@ -1225,8 +1685,8 @@ public final class HolmAppModel {
             store.showToast(
                 ToastMessage(
                     message: appLanguage.isEnglish()
-                        ? "Restored \(max(restored.count, store.islands.count)) built-in islands"
-                        : "已恢复内置小岛",
+                        ? "Restored \(max(restored.count, store.islands.count)) starter islands"
+                        : "已恢复初始小岛",
                     tone: .positive
                 ),
                 duration: .seconds(3)
@@ -1234,6 +1694,62 @@ public final class HolmAppModel {
         } catch {
             store.showToast(ToastMessage(message: error.localizedDescription, tone: .critical))
         }
+    }
+
+    /// Evaluates due one-shot routines locally (including decision check-ins) on launch or foreground.
+    public func evaluateDueRoutinesNow() async {
+        let locale = appLanguage.isEnglish() ? "en" : "zh-Hans"
+        _ = try? await engineService.evaluateDueRoutines(locale: locale)
+        await routineInboxStore.refresh(evaluateDue: false)
+    }
+
+    /// Handles newly inserted form records (wired to `IslandStore.onFormRecordInserted`), scheduling
+    /// a one-shot follow-up check-in in Routines when the user selects a follow-up horizon in Decision Journal.
+    public func handleFormRecordInserted(
+        islandId: String,
+        entity: String,
+        recordId: String,
+        formDraft: [String: HolmValue]
+    ) async {
+        guard islandId == "decision_journal", entity == "decision_entry" else { return }
+        let followupDays: Int = switch formDraft["_followup_days"] {
+        case let .int(v): Int(v)
+        case let .float(v): Int(v)
+        case let .text(s): Int(s.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        default: 0
+        }
+        guard followupDays > 0 else { return }
+
+        let title = formDraft["title"]?.stringValue ?? ""
+        let thesis = formDraft["initial_thesis"]?.stringValue ?? ""
+        let decidedAtMs: Int64? = switch formDraft["decided_at"] {
+        case let .timestampMs(ms): ms
+        case let .int(ms): ms
+        default: nil
+        }
+
+        guard await routineInboxStore.scheduleDecisionCheckin(
+            recordId: recordId,
+            decisionTitle: title,
+            originalThesis: thesis,
+            horizonDays: followupDays,
+            decidedAtMs: decidedAtMs
+        ) != nil else {
+            return
+        }
+
+        let isEn = appLanguage.isEnglish()
+        let toastText: String
+        if followupDays == 14 {
+            toastText = isEn
+                ? "Saved — I'll check in via Routines in two weeks"
+                : "已记下，两周后在「自动任务」轻声问你"
+        } else {
+            toastText = isEn
+                ? "Saved — I'll check in via Routines in \(followupDays) days"
+                : "已记下，\(followupDays) 天后在「自动任务」轻声问你"
+        }
+        store.showToast(ToastMessage(message: toastText, tone: .positive), duration: .seconds(3.5))
     }
 
     public func openExport(for islandId: String) async {
@@ -1569,6 +2085,29 @@ public final class HolmAppModel {
         entity: String,
         toastRequest: QuickCaptureUndoToastRequest
     ) async -> Bool {
+        // Strict daily_ledger amount guard: never commit missing or non-numeric amount values.
+        if islandId == "daily_ledger" || entity == "transaction" {
+            let validAmount: Double? = switch fields["amount"] {
+            case let .float(d) where d.isFinite && d > 0: d
+            case let .int(i) where i > 0: Double(i)
+            case let .text(s):
+                Double(s.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { ($0.isFinite && $0 > 0) ? $0 : nil }
+            default: nil
+            }
+            if validAmount == nil {
+                store.showToast(
+                    ToastMessage(
+                        message: appLanguage.isEnglish()
+                            ? "Enter a valid amount, e.g. 28.5"
+                            : "请输入有效数字金额，例如 28.5",
+                        tone: .critical
+                    ),
+                    duration: .seconds(4.0)
+                )
+                return false
+            }
+        }
+
         let resolvedFormViewId = await resolveCreateFormViewId(for: islandId)
         if store.currentIslandId == islandId {
             currentIslandCreateFormViewId = resolvedFormViewId
@@ -1918,35 +2457,89 @@ public final class HolmAppModel {
         if !names.isEmpty {
             let joined = names.joined(separator: isEnglish ? ", " : "、")
             prompt = isEnglish
-                ? "Create a \"Today Overview\" island that summarizes key metrics from \(joined), with quick buttons to jump into each island."
-                : "创建一个「今日总览」小岛，只读汇总\(joined)的关键指标，并提供一键跳转到各个小岛的快捷入口。"
+                ? "Create a \"Today Overview\" island that directly reads the existing islands' real data (\(joined)); do not create local mirror entities or mirror records. Summarize key metrics from \(joined) via source_island_id queries, with quick buttons to jump into each island."
+                : "创建一个「今日总览」小岛，直接读取\(joined)等现有小岛的真实数据，不创建本地镜像实体或镜像记录；跨岛查询必须带 source_island_id 读取\(joined)的关键指标，并提供一键跳转到各个小岛的快捷入口。"
         } else {
             prompt = isEnglish
-                ? "Create a \"Today Overview\" island designed to summarize metrics across my other islands."
-                : "创建一个「今日总览」小岛，用于集中展示其他小岛的今日关键数据与快捷入口。"
+                ? "Create a \"Today Overview\" island that directly reads my other islands' existing data; do not create local mirror entities or mirror records. Use source_island_id queries to summarize today's key metrics across them, with quick entries."
+                : "创建一个「今日总览」小岛，直接读取其他小岛的现有数据，不创建本地镜像实体或镜像记录；通过带 source_island_id 的跨岛查询集中展示其他小岛的今日关键数据与快捷入口。"
         }
         await openShaperForNewIsland(prefillPrompt: prompt)
     }
 
+    /// Loads local grants plus the cross-island links detected in every known
+    /// island's current head IR. Both lists are published atomically only when
+    /// every read succeeds; a failure keeps the previous cache and surfaces a
+    /// readable error so the UI never mistakes a failed load for an empty state.
     public func refreshCrossIslandGrants() async {
-        if let list = try? await engineService.listCrossIslandGrants(sourceIslandId: nil) {
-            crossIslandGrants = list
+        do {
+            let grants = try await engineService.listCrossIslandGrants(sourceIslandId: nil)
+
+            var links: [CrossIslandLinkRecord] = []
+            for island in store.islands {
+                let brief = try await engineService.listIslandSchemaSummary(islandId: island.islandId)
+                links.append(contentsOf: brief.crossIslandLinks)
+            }
+            links.sort { lhs, rhs in
+                if lhs.targetIslandId != rhs.targetIslandId {
+                    return lhs.targetIslandId < rhs.targetIslandId
+                }
+                let lhsRank = Self.linkKindOrder(lhs.kind)
+                let rhsRank = Self.linkKindOrder(rhs.kind)
+                if lhsRank != rhsRank { return lhsRank < rhsRank }
+                return lhs.sourceIslandId < rhs.sourceIslandId
+            }
+
+            crossIslandGrants = grants
+            crossIslandLinks = links
+            crossIslandLoadError = nil
+        } catch {
+            crossIslandLoadError = appLanguage.isEnglish()
+                ? "Could not read cross-island links or permissions. Showing the last cached list."
+                : "无法读取跨岛联动或权限，当前显示上次缓存的内容。"
         }
     }
 
-    public func toggleCrossIslandGrant(_ grant: CrossIslandGrantRecord, enabled: Bool) async {
+    private static func linkKindOrder(_ kind: CrossIslandLinkKind) -> Int {
+        switch kind {
+        case .readQuery: return 0
+        case .navigate: return 1
+        case .writeRecord: return 2
+        case .dispatchAction: return 3
+        }
+    }
+
+    /// Creates, revokes, or restores a device-local cross-island capability grant
+    /// and refreshes both grants and recognized links. Failures are toasted.
+    public func setCrossIslandGrant(
+        sourceIslandId: String,
+        targetIslandId: String,
+        capability: CrossIslandCapability,
+        enabled: Bool,
+        note: String?
+    ) async {
         do {
             try await engineService.setCrossIslandGrant(
-                sourceIslandId: grant.sourceIslandId,
-                targetIslandId: grant.targetIslandId,
-                capability: grant.capability,
+                sourceIslandId: sourceIslandId,
+                targetIslandId: targetIslandId,
+                capability: capability,
                 enabled: enabled,
-                note: grant.note
+                note: note
             )
             await refreshCrossIslandGrants()
         } catch {
             store.activeToast = ToastMessage(message: error.localizedDescription, tone: .critical)
         }
+    }
+
+    public func toggleCrossIslandGrant(_ grant: CrossIslandGrantRecord, enabled: Bool) async {
+        await setCrossIslandGrant(
+            sourceIslandId: grant.sourceIslandId,
+            targetIslandId: grant.targetIslandId,
+            capability: grant.capability,
+            enabled: enabled,
+            note: grant.note
+        )
     }
 
     public func allowPendingCrossIslandGrant() async {
@@ -1968,6 +2561,67 @@ public final class HolmAppModel {
         } catch {
             store.activeToast = ToastMessage(message: error.localizedDescription, tone: .critical)
         }
+    }
+
+    public func stageUserManualMemoryConfirmation(recordId: String) async {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let tzOffsetSecs = Int32(TimeZone.current.secondsFromGMT())
+        guard let homeArena = try? await engineService.loadIslandSnapshot(
+            islandId: "user_manual",
+            viewId: "home",
+            params: [:],
+            viewState: ["inbox_filter": .text("all")],
+            nowMs: nowMs,
+            tzOffsetSecs: tzOffsetSecs
+        ) else {
+            return
+        }
+        guard let summary = homeArena.nodes.compactMap({ node -> String? in
+            guard case let .recordRow(props) = node.kind else { return nil }
+            let rowRecordId = props.onTapAction?.args["record_id"]?.stringValue ?? props.recordKey
+            guard rowRecordId == recordId else { return nil }
+            let trimmed = props.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }).first else {
+            return
+        }
+        pendingUserManualMemoryConfirmation = UserManualMemoryConfirmation(
+            recordId: recordId,
+            summary: summary
+        )
+    }
+
+    public func confirmPendingUserManualMemory() async {
+        guard let pending = pendingUserManualMemoryConfirmation else { return }
+        pendingUserManualMemoryConfirmation = nil
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let sanitizedId = pending.recordId
+            .lowercased()
+            .filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
+        let rawSlug = sanitizedId.isEmpty ? "user_manual_pref" : "user_manual_\(sanitizedId)"
+        let keySlug = String(rawSlug.prefix(64))
+        do {
+            _ = try await engineService.upsertShaperMemory(
+                memoryId: nil,
+                category: .favoriteInstruction,
+                keySlug: keySlug,
+                content: pending.summary,
+                enabled: true,
+                nowMs: nowMs
+            )
+            store.activeToast = ToastMessage(
+                message: appLanguage.isEnglish()
+                    ? "Saved to your preference memory"
+                    : "已写入全局偏好记忆",
+                tone: .positive
+            )
+        } catch {
+            store.activeToast = ToastMessage(message: error.localizedDescription, tone: .critical)
+        }
+    }
+
+    public func dismissPendingUserManualMemory() {
+        pendingUserManualMemoryConfirmation = nil
     }
 
     public func handleCrossIslandNavigate(_ target: CrossIslandNavigationTarget) async {
@@ -2042,6 +2696,11 @@ public final class HolmAppModel {
                     await store.pushDestination(RouteDestination(viewId: deepLink.viewId, params: [:]))
                 }
             }
+            return
+        }
+        if host == "routines" {
+            await evaluateDueRoutinesNow()
+            isRoutineInboxPresented = true
             return
         }
         if host == "blueprint" || host == "gallery" {
@@ -2446,7 +3105,10 @@ public struct HolmApp: App {
                     if phase == .active {
                         appModel.syncCoordinator?.handleAppBecameActive()
                         appModel.checkExternalDatabaseChangesNow()
-                        Task { await appModel.replayPendingWidgetActions() }
+                        Task {
+                            await appModel.replayPendingWidgetActions()
+                            await appModel.evaluateDueRoutinesNow()
+                        }
                     }
                 }
         }
@@ -2512,7 +3174,7 @@ public struct HolmApp: App {
                 PreferencesSettingsView(appModel: appModel)
                     .tabItem { Label(isEnglish ? "Preferences" : "偏好设置", systemImage: "gearshape") }
                 ModelHubSettingsView(store: appModel.modelHub)
-                    .tabItem { Label(isEnglish ? "Models" : "模型与渠道", systemImage: "cpu") }
+                    .tabItem { Label(isEnglish ? "AI Settings" : "AI 设置", systemImage: "cpu") }
                 if let syncCoordinator = appModel.syncCoordinator {
                     SyncSettingsView(coordinator: syncCoordinator)
                         .tabItem { Label(isEnglish ? "Sync" : "跨端同步", systemImage: "arrow.triangle.2.circlepath.icloud") }
@@ -2548,7 +3210,10 @@ public struct HolmApp: App {
                     if phase == .active {
                         appModel.syncCoordinator?.handleAppBecameActive()
                         appModel.checkExternalDatabaseChangesNow()
-                        Task { await appModel.replayPendingWidgetActions() }
+                        Task {
+                            await appModel.replayPendingWidgetActions()
+                            await appModel.evaluateDueRoutinesNow()
+                        }
                     }
                 }
         }

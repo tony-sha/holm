@@ -31,7 +31,7 @@ pub enum HtmlError {
     #[error("unsupported package version: {0}")]
     UnsupportedPackageVersion(u32),
 
-    #[error("unsupported IR version: {0} (expected 0.5)")]
+    #[error("unsupported IR version: {0} (expected 0.5 or 1.0)")]
     UnsupportedIrVersion(String),
 
     #[error("invalid theme pack color in {slot}: {value} (expected #RRGGBB)")]

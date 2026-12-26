@@ -1,0 +1,584 @@
+{
+  "ir_version": "1.0",
+  "meta": {
+    "island_id": "life_lab",
+    "name": "生活试验台",
+    "description": "用 14 天做一场温柔的小实验：23:00 前放下手机，记录缓冲分钟数、起伏轨迹与第 14 天只读回顾。",
+    "icon": "chart.line.uptrend.xyaxis",
+    "accent": "blue",
+    "capabilities": ["local_storage"]
+  },
+  "theme": {
+    "style": "blueprint_arch",
+    "accent": "blue",
+    "surface": "flat",
+    "typography": "mono",
+    "density": "compact",
+    "banner": "grid",
+    "progress_style": "ticks",
+    "divider_style": "dotted",
+    "chart_geometry": "crisp",
+    "elevation_model": "flat"
+  },
+  "reminders": [
+    {
+      "id": "nightly_checkin",
+      "title": "晚间实验打卡",
+      "body": "记录今天比 23:00 提前几分钟放下手机，第 14 天可发起一次只读回顾。",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 22,
+        "minute": 30
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "experiment_log": {
+        "label": "实验日志",
+        "fields": {
+          "day_num": {
+            "field_type": "number",
+            "required": true,
+            "min": 1.0,
+            "max": 14.0
+          },
+          "logged_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1"
+          },
+          "metric_val": {
+            "field_type": "number",
+            "required": true,
+            "default": 45,
+            "min": 0.0,
+            "max": 120.0,
+            "index_slot": "num_1"
+          },
+          "adhered": {
+            "field_type": "bool",
+            "required": false,
+            "default": true
+          },
+          "note": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "feeling": {
+            "field_type": "enum",
+            "required": false,
+            "default": "steady",
+            "enum_values": ["steady", "energized", "tired"],
+            "enum_labels": {
+              "steady": "平稳",
+              "energized": "精力充沛",
+              "tired": "偏累"
+            }
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "target_min": {
+      "field_type": "number",
+      "default": 45
+    },
+    "feeling_filter": {
+      "field_type": "text",
+      "default": "all"
+    }
+  },
+  "queries": {
+    "experiment_summary": {
+      "entity": "experiment_log",
+      "aggregate": {
+        "logged_days": "count()",
+        "avg_buffer": "round(coalesce(avg(metric_val), 0), 0)",
+        "max_buffer": "round(coalesce(max(metric_val), 0), 0)"
+      }
+    },
+    "adhered_summary": {
+      "entity": "experiment_log",
+      "filter": "adhered == true",
+      "aggregate": {
+        "kept_days": "count()"
+      }
+    },
+    "experiment_band": {
+      "entity": "experiment_log",
+      "compute": {
+        "band_lo": "max(0, metric_val - 12)",
+        "band_hi": "min(120, metric_val + 12)"
+      },
+      "order_by": {
+        "expr": "day_num",
+        "direction": "asc"
+      },
+      "limit": 14
+    },
+    "filtered_logs": {
+      "entity": "experiment_log",
+      "filter": "state.feeling_filter == 'all' || feeling == state.feeling_filter",
+      "order_by": {
+        "expr": "logged_at",
+        "direction": "desc"
+      },
+      "limit": 30
+    }
+  },
+  "views": {
+    "home": {
+      "id": "life_lab_home_page",
+      "type": "page",
+      "title": "生活试验台",
+      "subtitle": "23:00 前放下手机 · 14 天小实验（目标缓冲 {{state.target_min}} 分钟）",
+      "desktop_layout": "two_column",
+      "archetype": "journey_path",
+      "toolbar": [
+        {
+          "id": "ll_tb_add",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "记录今天",
+          "shortcut": "cmd+n",
+          "action": {
+            "action": "open_create"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "ll_metrics",
+          "type": "metric_grid",
+          "columns": 3,
+          "children": [
+            {
+              "id": "ll_card_days",
+              "type": "metric_card",
+              "label": "已完成天数",
+              "value": "{{queries.experiment_summary.logged_days}} / 14",
+              "subtitle": "累计守住 {{queries.adhered_summary.kept_days}} 天",
+              "tone": "accent",
+              "variant": "hero",
+              "target": "14",
+              "node_style": {
+                "surface": "tinted",
+                "emphasis": "hero",
+                "shape": "sharp",
+                "pattern": "grid"
+              }
+            },
+            {
+              "id": "ll_card_avg",
+              "type": "metric_card",
+              "label": "平均睡前缓冲",
+              "value": "{{queries.experiment_summary.avg_buffer}} 分钟",
+              "subtitle": "理想目标 {{state.target_min}} 分钟",
+              "tone": "positive",
+              "variant": "gauge"
+            },
+            {
+              "id": "ll_card_peak",
+              "type": "metric_card",
+              "label": "最佳缓冲",
+              "value": "{{queries.experiment_summary.max_buffer}} 分钟",
+              "subtitle": "允许波动，不求完美",
+              "tone": "neutral",
+              "variant": "tile"
+            }
+          ]
+        },
+        {
+          "id": "ll_sec_band",
+          "type": "section",
+          "title": "趋势曲线与舒适警戒带",
+          "subtitle": "第 14 天可发起一次只读回顾，整理波动原因而不改写原始记录",
+          "node_style": {
+            "surface": "card",
+            "emphasis": "elevated",
+            "shape": "sharp",
+            "pattern": "grid"
+          },
+          "children": [
+            {
+              "id": "ll_visual_band",
+              "type": "visual_plot",
+              "cross_filter": {
+                "role": "source",
+                "channel": "day_pick",
+                "value_field": "day_num"
+              },
+              "mark": "band",
+              "data": "queries.experiment_band",
+              "x": "day_num",
+              "y": "metric_val",
+              "band_low": "band_lo",
+              "band_high": "band_hi",
+              "title": "睡前放下手机缓冲（分钟）",
+              "y_label": "分钟",
+              "tone": "accent",
+              "reference_lines": [
+                {
+                  "value": 45.0,
+                  "label": "目标线 45 分钟",
+                  "tone": "positive",
+                  "dashed": true
+                },
+                {
+                  "value": 20.0,
+                  "label": "轻度警戒线",
+                  "tone": "warning",
+                  "dashed": true
+                }
+              ],
+              "annotations": [
+                {
+                  "rule": "peak",
+                  "label": "最佳状态",
+                  "tone": "positive"
+                },
+                {
+                  "rule": "point_index",
+                  "index": 0,
+                  "label": "实验起点",
+                  "tone": "accent"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "ll_sec_rhythm",
+          "type": "section",
+          "title": "14 天节奏印章与热力",
+          "subtitle": "偶尔偏离也没关系，第二天回到轨道就算延续",
+          "children": [
+            {
+              "id": "ll_stamp_14d",
+              "type": "stamp_grid",
+              "data": "queries.experiment_band",
+              "date_field": "logged_at",
+              "title": "14 天实验印章",
+              "target_count": 14,
+              "stamp_icon": "checkmark.circle.fill",
+              "tone": "accent",
+              "on_stamp": {
+                "action": "open_create"
+              }
+            },
+            {
+              "id": "ll_heatmap",
+              "type": "heatmap_grid",
+              "data": "queries.experiment_band",
+              "date_field": "logged_at",
+              "value_field": "metric_val",
+              "scale_max": 90.0,
+              "days": 28,
+              "title": "近 4 周睡前缓冲热力",
+              "tone": "accent"
+            }
+          ]
+        },
+        {
+          "id": "ll_sec_logs",
+          "type": "section",
+          "title": "实验记录与体感",
+          "subtitle": "每天一句简短备注，留给第 14 天的自己",
+          "children": [
+            {
+              "id": "ll_feeling_chips",
+              "type": "action_chips",
+              "children": [
+                {
+                  "id": "ll_chip_all",
+                  "type": "chip_item",
+                  "label": "全部体感",
+                  "active": "state.feeling_filter == 'all'",
+                  "action": {
+                    "action": "set_feeling_filter",
+                    "params": { "feeling": "'all'" }
+                  }
+                },
+                {
+                  "id": "ll_chip_steady",
+                  "type": "chip_item",
+                  "label": "平稳",
+                  "icon": "sun.max",
+                  "active": "state.feeling_filter == 'steady'",
+                  "action": {
+                    "action": "set_feeling_filter",
+                    "params": { "feeling": "'steady'" }
+                  }
+                },
+                {
+                  "id": "ll_chip_energized",
+                  "type": "chip_item",
+                  "label": "精力充沛",
+                  "icon": "sparkles",
+                  "active": "state.feeling_filter == 'energized'",
+                  "action": {
+                    "action": "set_feeling_filter",
+                    "params": { "feeling": "'energized'" }
+                  }
+                },
+                {
+                  "id": "ll_chip_tired",
+                  "type": "chip_item",
+                  "label": "疲惫",
+                  "icon": "moon.fill",
+                  "active": "state.feeling_filter == 'tired'",
+                  "action": {
+                    "action": "set_feeling_filter",
+                    "params": { "feeling": "'tired'" }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "ll_list_logs",
+              "type": "list",
+              "cross_filter": {
+                "role": "target",
+                "channel": "day_pick",
+                "match_field": "day_num"
+              },
+              "data": "queries.filtered_logs",
+              "item_template": {
+                "id": "ll_row_log",
+                "type": "record_row",
+                "title": "第 {{item.day_num}} 天 · {{item.feeling}}",
+                "subtitle": "{{item.note}}",
+                "trailing": "{{item.metric_val}} 分钟",
+                "variant": "card",
+                "tone_expr": "metric_val >= 45 ? 'positive' : (metric_val >= 20 ? 'accent' : 'warning')",
+                "on_tap": {
+                  "action": "open_edit",
+                  "params": {
+                    "record_id": "{{item._id}}"
+                  }
+                }
+              },
+              "empty_state": {
+                "id": "ll_empty_logs",
+                "type": "empty_state",
+                "icon": "chart.line.uptrend.xyaxis",
+                "title": "还没有实验记录",
+                "subtitle": "记下第 1 天的睡前缓冲分钟数，试验就开始了",
+                "action_label": "记录今天",
+                "action": {
+                  "action": "open_create"
+                }
+              },
+              "on_delete": {
+                "action": "delete_log",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_log": {
+      "id": "ll_create_page",
+      "type": "page",
+      "title": "新增实验记录",
+      "children": [
+        {
+          "id": "ll_form_create",
+          "type": "form",
+          "entity": "experiment_log",
+          "mode": "create",
+          "submit_action": "create_log",
+          "submit_label": "保存这一天",
+          "children": [
+            {
+              "id": "ll_in_day",
+              "type": "field_input",
+              "field": "day_num",
+              "label": "第几天 (1-14)",
+              "placeholder": "如 1"
+            },
+            {
+              "id": "ll_in_logged_at",
+              "type": "field_input",
+              "field": "logged_at",
+              "label": "记录时间"
+            },
+            {
+              "id": "ll_in_metric",
+              "type": "tactile_dial",
+              "field": "metric_val",
+              "label": "睡前缓冲",
+              "min": 0.0,
+              "max": 120.0,
+              "step": 5.0,
+              "unit": "分钟",
+              "tone": "accent"
+            },
+            {
+              "id": "ll_in_adhered",
+              "type": "field_input",
+              "field": "adhered",
+              "label": "是否守住约定"
+            },
+            {
+              "id": "ll_in_feeling",
+              "type": "field_input",
+              "field": "feeling",
+              "label": "次日体感"
+            },
+            {
+              "id": "ll_in_note",
+              "type": "field_input",
+              "field": "note",
+              "label": "一句话观察",
+              "placeholder": "比如改看纸质书，入睡更快了",
+              "input_style": "multiline"
+            }
+          ]
+        }
+      ]
+    },
+    "edit_log": {
+      "id": "ll_edit_page",
+      "type": "page",
+      "title": "编辑实验记录",
+      "children": [
+        {
+          "id": "ll_form_edit",
+          "type": "form",
+          "entity": "experiment_log",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_log",
+          "submit_label": "保存修改",
+          "children": [
+            { "id": "ll_ed_day", "type": "field_input", "field": "day_num", "label": "第几天 (1-14)" },
+            { "id": "ll_ed_logged_at", "type": "field_input", "field": "logged_at", "label": "记录时间" },
+            {
+              "id": "ll_ed_metric",
+              "type": "tactile_dial",
+              "field": "metric_val",
+              "label": "睡前缓冲",
+              "min": 0.0,
+              "max": 120.0,
+              "step": 5.0,
+              "unit": "分钟",
+              "tone": "accent"
+            },
+            { "id": "ll_ed_adhered", "type": "field_input", "field": "adhered", "label": "是否守住约定" },
+            { "id": "ll_ed_feeling", "type": "field_input", "field": "feeling", "label": "次日体感" },
+            { "id": "ll_ed_note", "type": "field_input", "field": "note", "label": "一句话观察", "input_style": "multiline" }
+          ]
+        },
+        {
+          "id": "ll_btn_delete",
+          "type": "button",
+          "label": "删除这条记录",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_log",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "actions": {
+    "set_feeling_filter": {
+      "steps": [
+        { "op": "set_state", "key": "feeling_filter", "value": "args.feeling" }
+      ]
+    },
+    "open_create": {
+      "steps": [
+        { "op": "navigate", "view_id": "create_log", "presentation": "sheet" }
+      ]
+    },
+    "open_edit": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_log",
+          "presentation": "sheet",
+          "params": { "record_id": "args.record_id" }
+        }
+      ]
+    },
+    "create_log": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "form.day_num >= 1 && form.day_num <= 14",
+          "field_id": "ll_in_day",
+          "message": "请填写 1 到 14 之间的天数"
+        },
+        {
+          "op": "insert_record",
+          "entity": "experiment_log",
+          "data": {
+            "day_num": "form.day_num",
+            "logged_at": "coalesce(form.logged_at, now())",
+            "metric_val": "form.metric_val",
+            "adhered": "coalesce(form.adhered, true)",
+            "feeling": "coalesce(form.feeling, 'steady')",
+            "note": "coalesce(form.note, '')"
+          }
+        },
+        { "op": "haptic", "style": "success" },
+        { "op": "toast", "message": "已记下这一天的观察", "tone": "positive" },
+        { "op": "dismiss" }
+      ]
+    },
+    "update_log": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "form.day_num >= 1 && form.day_num <= 14",
+          "field_id": "ll_ed_day",
+          "message": "请填写 1 到 14 之间的天数"
+        },
+        {
+          "op": "update_record",
+          "entity": "experiment_log",
+          "record_id": "params.record_id",
+          "data": {
+            "day_num": "form.day_num",
+            "logged_at": "form.logged_at",
+            "metric_val": "form.metric_val",
+            "adhered": "coalesce(form.adhered, true)",
+            "feeling": "coalesce(form.feeling, 'steady')",
+            "note": "coalesce(form.note, '')"
+          }
+        },
+        { "op": "haptic", "style": "success" },
+        { "op": "toast", "message": "已更新实验记录", "tone": "positive" },
+        { "op": "dismiss" }
+      ]
+    },
+    "delete_log": {
+      "confirm": {
+        "title": "删除这条实验记录？",
+        "message": "趋势曲线和印章进度会同步刷新。",
+        "confirm_label": "删除",
+        "cancel_label": "保留",
+        "destructive": true
+      },
+      "steps": [
+        { "op": "delete_record", "entity": "experiment_log", "record_id": "args.record_id" },
+        { "op": "toast", "message": "已删除记录", "tone": "neutral" },
+        { "op": "dismiss" }
+      ]
+    }
+  }
+}

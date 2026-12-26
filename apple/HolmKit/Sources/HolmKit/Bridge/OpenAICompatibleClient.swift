@@ -86,7 +86,7 @@ public enum OpenAIClientError: Error, LocalizedError, Sendable, Equatable {
     public var errorDescription: String? {
         switch self {
         case .missingModel:
-            return "尚未选择模型，请先在模型与渠道中心选择或填写模型。"
+            return "尚未选择模型，请先在 AI 设置中选择或填写模型。"
         case .missingAPIKey:
             return "尚未配置 API Key，请先在设置中填写 BYOK 密钥。"
         case let .invalidEndpoint(raw):

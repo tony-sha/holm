@@ -1,18 +1,22 @@
 use holm_ffi::{
-    hub_build_chat_request, hub_build_models_request, hub_build_probe_request,
-    hub_clean_model_name, hub_list_presets, hub_map_llm_error, hub_mask_api_key,
-    hub_merge_and_filter_models, hub_normalize_base_url, hub_parse_chat_response,
-    hub_parse_models_response, hub_parse_ollama_tags, hub_sniff_api_key, FfiAuthInjection,
-    FfiCapabilityTier, FfiChatParseOutcome, FfiChatRequestParams, FfiDiscoveredModelRaw,
-    FfiHttpMethod, FfiKeySniffMatch, FfiLlmErrorCategory, FfiModelSourceGroup,
-    FfiModelsParseOutcome, FfiProtocolFamily, FfiTransportErrorKind, HolmFfiError,
+    hub_build_agent_chat_request, hub_build_chat_request, hub_build_models_request,
+    hub_build_probe_request, hub_clean_model_name, hub_list_presets, hub_map_llm_error,
+    hub_mask_api_key, hub_merge_and_filter_models, hub_normalize_base_url, hub_parse_chat_response,
+    hub_parse_models_response, hub_parse_ollama_show_capability, hub_parse_ollama_tags,
+    hub_should_strip_reasoning_on_error, hub_sniff_api_key, FfiAgentChatMessage,
+    FfiAgentChatRequestParams, FfiAgentMessageRole, FfiAuthInjection, FfiCapabilityTier,
+    FfiChatParseOutcome, FfiChatRequestParams, FfiDiscoveredModelRaw, FfiHttpMethod,
+    FfiKeySniffMatch, FfiLlmErrorCategory, FfiModelReasoningCapability, FfiModelSourceGroup,
+    FfiModelsParseOutcome, FfiProtocolFamily, FfiReasoningCapabilitySupport,
+    FfiReasoningParameterStyle, FfiTransportErrorKind, HolmFfiError,
 };
+use serde_json::Value;
 
 #[test]
 fn ffi_hub_presets_and_sniff_and_mask() {
     let presets = hub_list_presets();
     assert_eq!(presets.len(), 10);
-    assert!(presets.iter().any(|p| p.provider_id == "magpie"));
+    assert!(presets.iter().any(|p| p.provider_id == "local_gateway"));
     assert!(presets.iter().any(|p| p.provider_id == "mlx"));
     assert!(presets.iter().all(|p| p.default_model_id.is_empty()));
     assert!(presets
@@ -127,6 +131,7 @@ fn ffi_hub_normalize_and_build_and_parse_roundtrip() {
                 display_hint: None,
                 owned_by: Some("openai".to_string()),
                 parameter_size: None,
+                reasoning_capability: None,
             }]
         }
     );
@@ -148,6 +153,7 @@ fn ffi_hub_clean_merge_and_error_mapping() {
             display_hint: None,
             owned_by: Some("openai".to_string()),
             parameter_size: None,
+            reasoning_capability: None,
         }]),
         None,
         "".to_string(),
@@ -167,4 +173,160 @@ fn ffi_hub_clean_merge_and_error_mapping() {
     );
     assert_eq!(err.category, FfiLlmErrorCategory::TlsError);
     assert!(!err.retryable);
+}
+
+#[test]
+fn ffi_hub_reasoning_metadata_and_request_serialization() {
+    let levels = hub_parse_ollama_show_capability(
+        r#"{"thinking_levels":["low","high"],"default_thinking_level":"low"}"#.to_string(),
+    )
+    .expect("ollama levels");
+    assert_eq!(
+        levels.support,
+        FfiReasoningCapabilitySupport::ExplicitLevels
+    );
+    assert_eq!(levels.available_levels, vec!["low", "high"]);
+    assert_eq!(levels.default_level.as_deref(), Some("low"));
+    assert_eq!(
+        levels.parameter_style,
+        FfiReasoningParameterStyle::OllamaThink
+    );
+
+    let toggle = hub_parse_ollama_show_capability(r#"{"capabilities":["thinking"]}"#.to_string())
+        .expect("ollama toggle");
+    assert_eq!(toggle.support, FfiReasoningCapabilitySupport::BooleanToggle);
+    assert_eq!(
+        toggle.parameter_style,
+        FfiReasoningParameterStyle::OllamaThink
+    );
+    assert!(
+        hub_parse_ollama_show_capability(r#"{"capabilities":["completion"]}"#.to_string())
+            .is_none()
+    );
+
+    let parsed = hub_parse_models_response(
+        FfiProtocolFamily::OpenAiCompatible,
+        r#"{"data":[{"id":"vendor-x","supported_reasoning_efforts":["low","high"],"default_reasoning_effort":"high"},{"id":"o3-mini"}]}"#.to_string(),
+    );
+    let FfiModelsParseOutcome::Parsed { models } = parsed else {
+        panic!("expected parsed models");
+    };
+    let explicit = models.iter().find(|m| m.raw_id == "vendor-x").unwrap();
+    assert_eq!(
+        explicit.reasoning_capability,
+        Some(FfiModelReasoningCapability {
+            support: FfiReasoningCapabilitySupport::ExplicitLevels,
+            available_levels: vec!["low".to_string(), "high".to_string()],
+            default_level: Some("high".to_string()),
+            parameter_style: FfiReasoningParameterStyle::OpenAiReasoningEffort,
+            budget_min: None,
+            budget_max: None,
+        })
+    );
+    assert!(models
+        .iter()
+        .find(|m| m.raw_id == "o3-mini")
+        .unwrap()
+        .reasoning_capability
+        .is_none());
+
+    let build = |protocol: FfiProtocolFamily,
+                 effort: Option<&str>,
+                 style: Option<FfiReasoningParameterStyle>| {
+        let spec = hub_build_agent_chat_request(FfiAgentChatRequestParams {
+            protocol,
+            base_url: "https://api.example.invalid/v1".to_string(),
+            model_id: "vendor-model".to_string(),
+            system_prompt: "sys".to_string(),
+            messages: vec![FfiAgentChatMessage {
+                role: FfiAgentMessageRole::User,
+                content_text: "hello".to_string(),
+                tool_calls: vec![],
+                tool_call_id: None,
+                tool_name: None,
+                image_data_url: None,
+            }],
+            tools_json: None,
+            stream: false,
+            temperature: 0.2,
+            max_tokens: Some(1024),
+            timeout_secs: 30,
+            has_api_key: true,
+            is_reasoning_model: Some(false),
+            reasoning_effort: effort.map(str::to_string),
+            reasoning_style: style,
+        })
+        .expect("request built");
+        serde_json::from_str::<Value>(&spec.body_json.expect("body")).unwrap()
+    };
+
+    let body = build(
+        FfiProtocolFamily::OpenAiCompatible,
+        Some("high"),
+        Some(FfiReasoningParameterStyle::OpenAiReasoningEffort),
+    );
+    assert_eq!(body["reasoning_effort"], "high");
+
+    let body = build(
+        FfiProtocolFamily::OpenAiCompatible,
+        Some("__on__"),
+        Some(FfiReasoningParameterStyle::OllamaThink),
+    );
+    assert_eq!(body["think"], true);
+
+    let body = build(
+        FfiProtocolFamily::AnthropicMessages,
+        Some("__on__"),
+        Some(FfiReasoningParameterStyle::AnthropicThinking),
+    );
+    assert_eq!(body["thinking"]["type"], "enabled");
+    assert!(body.get("temperature").is_none());
+    assert_eq!(body["max_tokens"], 4096);
+
+    let body = build(
+        FfiProtocolFamily::AnthropicMessages,
+        Some("high"),
+        Some(FfiReasoningParameterStyle::AnthropicOutputConfigEffort),
+    );
+    assert_eq!(body["output_config"]["effort"], "high");
+
+    let body = build(
+        FfiProtocolFamily::GeminiGenerateContent,
+        Some("high"),
+        Some(FfiReasoningParameterStyle::GeminiThinkingLevel),
+    );
+    assert_eq!(
+        body["generationConfig"]["thinkingConfig"]["thinkingLevel"],
+        "high"
+    );
+    assert!(body["generationConfig"]["thinkingConfig"]
+        .get("thinkingBudget")
+        .is_none());
+
+    let body = build(
+        FfiProtocolFamily::GeminiGenerateContent,
+        Some("__off__"),
+        Some(FfiReasoningParameterStyle::GeminiThinkingBudget),
+    );
+    assert_eq!(
+        body["generationConfig"]["thinkingConfig"]["thinkingBudget"],
+        0
+    );
+
+    assert!(hub_should_strip_reasoning_on_error(
+        Some(400),
+        r#"{"error":{"message":"Unsupported parameter: reasoning_effort"}}"#.to_string(),
+    ));
+    assert!(hub_should_strip_reasoning_on_error(
+        Some(422),
+        r#"{"error":{"message":"thinkingConfig unsupported"}}"#.to_string(),
+    ));
+    assert!(!hub_should_strip_reasoning_on_error(
+        Some(500),
+        "unsupported_parameter reasoning_effort".to_string(),
+    ));
+    assert!(!hub_should_strip_reasoning_on_error(
+        Some(400),
+        r#"{"error":{"message":"invalid model"}}"#.to_string(),
+    ));
 }

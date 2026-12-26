@@ -155,9 +155,15 @@ pub struct FieldSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enum_values: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enum_labels: Option<BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index_slot: Option<IndexSlot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deprecated_at: Option<i64>,
+    /// Engine-managed system field (e.g. `order_idx`, `sort_order`, `created_at`, `updated_at`).
+    /// Never rendered as a visible `FieldInput`; auto-filled on insert and protected on update.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub system: bool,
 }
 
 /// Transient UI view-state field declaration.
@@ -427,6 +433,50 @@ const fn is_default_theme_elevation_model(v: &ThemeElevationModel) -> bool {
     matches!(v, ThemeElevationModel::Auto)
 }
 
+/// Appearance polarity preference for a [`CustomThemeDesign`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeAppearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// Agent-authored custom design overrides layered atop `ThemeSpec::style` baseline.
+/// Strictly closed tokens + strict `#RRGGBB` hex colors (zero arbitrary CSS/URLs/fonts).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomThemeDesign {
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "name")]
+    pub custom_theme_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<ThemeAppearance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas_bg: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_bg: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ink_primary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ink_secondary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_fg: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_secondary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_radius: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_width: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow_style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface_pattern: Option<String>,
+}
+
 /// Declarative visual theme specification attached to [`IslandIr::theme`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThemeSpec {
@@ -452,6 +502,8 @@ pub struct ThemeSpec {
     pub chart_geometry: ThemeChartGeometry,
     #[serde(default, skip_serializing_if = "is_default_theme_elevation_model")]
     pub elevation_model: ThemeElevationModel,
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "custom")]
+    pub custom_design: Option<CustomThemeDesign>,
 }
 
 impl ThemeSpec {
@@ -1127,6 +1179,71 @@ pub enum ButtonStyle {
     Plain,
 }
 
+const fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+const fn is_default_form_presentation(v: &FormPresentation) -> bool {
+    matches!(v, FormPresentation::Compact)
+}
+
+const fn is_default_field_input_style(v: &FieldInputStyle) -> bool {
+    matches!(v, FieldInputStyle::Auto)
+}
+
+const fn is_default_field_input_role(v: &FieldInputRole) -> bool {
+    matches!(v, FieldInputRole::Default)
+}
+
+/// Form presentation variant for [`ViewNodeKind::Form`] (Item 99 capture_pack P0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FormPresentation {
+    #[default]
+    Compact,
+    InlineComposer,
+    NaturalDraft,
+}
+
+/// Control rendering hint for [`ViewNodeKind::FieldInput`] (Item 99 capture_pack P0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldInputStyle {
+    #[default]
+    Auto,
+    Text,
+    Multiline,
+    Segmented,
+    Pills,
+    Dropdown,
+}
+
+/// Semantic layout role for [`ViewNodeKind::FieldInput`] inside `InlineComposer` / `NaturalDraft`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldInputRole {
+    #[default]
+    Default,
+    Title,
+    Body,
+    Meta,
+}
+
+/// Contextual cold-start prompt card item attached to [`ViewNodeKind::EmptyState`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PromptStarterItem {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub prefill: BTreeMap<String, HolmValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_form_id: Option<String>,
+}
+
 /// Form mode for [`ViewNodeKind::Form`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1189,6 +1306,14 @@ pub enum ViewNodeKind {
         desktop_layout: Option<DesktopLayout>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         archetype: Option<PageArchetype>,
+        /// Whether the user explicitly chose a desktop layout in the layout
+        /// editor. `false` (the default, and the value for every legacy/seed
+        /// document) means `desktop_layout` is merely the authored default and
+        /// the archetype composition may still own the page form. Set `true`
+        /// by `set_page_layout` so an explicit single-column choice forces the
+        /// plain vertical stack.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        layout_explicit: bool,
         #[serde(default)]
         toolbar: Vec<ViewNode>,
         #[serde(default)]
@@ -1264,6 +1389,12 @@ pub enum ViewNodeKind {
         on_delete: Option<ActionBinding>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         card_layout: Option<MicroAtomNode>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        sortable: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sort_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sortable_filter_state_key: Option<String>,
     },
     RecordRow {
         title: String,
@@ -1294,6 +1425,8 @@ pub enum ViewNodeKind {
         action: Option<ActionBinding>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         action_label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        starter_prompts: Option<Vec<PromptStarterItem>>,
     },
     Text {
         content: String,
@@ -1305,6 +1438,10 @@ pub enum ViewNodeKind {
     ActionChips {
         #[serde(default)]
         children: Vec<ViewNode>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        custom_label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        custom_form: Option<Box<ViewNode>>,
     },
     ChipItem {
         label: String,
@@ -1370,12 +1507,26 @@ pub enum ViewNodeKind {
         submit_label: Option<String>,
         #[serde(default)]
         children: Vec<ViewNode>,
+        #[serde(default, skip_serializing_if = "is_default_form_presentation")]
+        presentation: FormPresentation,
+        #[serde(default, skip_serializing_if = "is_false")]
+        collapsible: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trigger_label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ai_assist_label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sample_prompts: Option<Vec<String>>,
     },
     FieldInput {
         field: String,
         label: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         placeholder: Option<String>,
+        #[serde(default, skip_serializing_if = "is_default_field_input_style")]
+        input_style: FieldInputStyle,
+        #[serde(default, skip_serializing_if = "is_default_field_input_role")]
+        role: FieldInputRole,
     },
     // --- v0.4.0 WS-B: Time & Rhythm primitives ---
     HeatmapGrid {
@@ -1578,6 +1729,10 @@ pub enum ViewNodeKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after_media_field: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        before_text_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after_text_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         before_label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after_label: Option<String>,
@@ -1736,12 +1891,25 @@ impl ViewNode {
             | ViewNodeKind::VStack { children, .. }
             | ViewNodeKind::HStack { children, .. }
             | ViewNodeKind::MetricGrid { children, .. }
-            | ViewNodeKind::ActionChips { children }
             | ViewNodeKind::Form { children, .. }
             | ViewNodeKind::LayoutFrame { children, .. } => children
                 .iter()
                 .map(|node| (ContainerSlot::Children, node))
                 .collect(),
+            ViewNodeKind::ActionChips {
+                children,
+                custom_form,
+                ..
+            } => {
+                let mut out: Vec<(ContainerSlot, &ViewNode)> = children
+                    .iter()
+                    .map(|node| (ContainerSlot::Children, node))
+                    .collect();
+                if let Some(form) = custom_form.as_deref() {
+                    out.push((ContainerSlot::Children, form));
+                }
+                out
+            }
             ViewNodeKind::List {
                 item_template,
                 empty_state,
@@ -1810,7 +1978,7 @@ impl ViewNode {
             | (ViewNodeKind::VStack { children, .. }, ContainerSlot::Children)
             | (ViewNodeKind::HStack { children, .. }, ContainerSlot::Children)
             | (ViewNodeKind::MetricGrid { children, .. }, ContainerSlot::Children)
-            | (ViewNodeKind::ActionChips { children }, ContainerSlot::Children)
+            | (ViewNodeKind::ActionChips { children, .. }, ContainerSlot::Children)
             | (ViewNodeKind::Form { children, .. }, ContainerSlot::Children)
             | (ViewNodeKind::LayoutFrame { children, .. }, ContainerSlot::Children) => {
                 Some(children)
@@ -1828,7 +1996,7 @@ impl ViewNode {
             | (ViewNodeKind::VStack { children, .. }, ContainerSlot::Children)
             | (ViewNodeKind::HStack { children, .. }, ContainerSlot::Children)
             | (ViewNodeKind::MetricGrid { children, .. }, ContainerSlot::Children)
-            | (ViewNodeKind::ActionChips { children }, ContainerSlot::Children)
+            | (ViewNodeKind::ActionChips { children, .. }, ContainerSlot::Children)
             | (ViewNodeKind::Form { children, .. }, ContainerSlot::Children)
             | (ViewNodeKind::LayoutFrame { children, .. }, ContainerSlot::Children) => {
                 Some(children)
@@ -1886,13 +2054,27 @@ impl ViewNode {
             | ViewNodeKind::VStack { children, .. }
             | ViewNodeKind::HStack { children, .. }
             | ViewNodeKind::MetricGrid { children, .. }
-            | ViewNodeKind::ActionChips { children }
             | ViewNodeKind::Form { children, .. }
             | ViewNodeKind::LayoutFrame { children, .. } => {
                 for child in children {
                     if let Some(found) = child.find_node_mut(id) {
                         return Some(found);
                     }
+                }
+                None
+            }
+            ViewNodeKind::ActionChips {
+                children,
+                custom_form,
+                ..
+            } => {
+                for child in children {
+                    if let Some(found) = child.find_node_mut(id) {
+                        return Some(found);
+                    }
+                }
+                if let Some(form) = custom_form.as_deref_mut() {
+                    return form.find_node_mut(id);
                 }
                 None
             }
@@ -2095,7 +2277,13 @@ impl ViewNodeKind {
     #[must_use]
     pub const fn allowed_patch_fields(&self) -> &'static [&'static str] {
         match self {
-            Self::Page { .. } => &["title", "subtitle", "desktop_layout", "archetype"],
+            Self::Page { .. } => &[
+                "title",
+                "subtitle",
+                "desktop_layout",
+                "archetype",
+                "layout_explicit",
+            ],
             Self::Section { .. } => &["title", "subtitle", "variant"],
             Self::VStack { .. } | Self::HStack { .. } => &["spacing", "alignment"],
             Self::MetricGrid { .. } => &["columns"],
@@ -2118,7 +2306,14 @@ impl ViewNodeKind {
                 "threshold_line",
                 "tone",
             ],
-            Self::List { .. } => &["data", "on_delete", "card_layout"],
+            Self::List { .. } => &[
+                "data",
+                "on_delete",
+                "card_layout",
+                "sortable",
+                "sort_field",
+                "sortable_filter_state_key",
+            ],
             Self::RecordRow { .. } => &[
                 "title",
                 "subtitle",
@@ -2132,7 +2327,7 @@ impl ViewNodeKind {
             ],
             Self::EmptyState { .. } => &["icon", "title", "subtitle", "action", "action_label"],
             Self::Text { .. } => &["content", "style", "tone"],
-            Self::ActionChips { .. } => &[],
+            Self::ActionChips { .. } => &["custom_label"],
             Self::ChipItem { .. } => &["label", "icon", "active", "tone", "action"],
             Self::Button { .. } => &["label", "icon", "style", "shortcut", "disabled", "action"],
             Self::IconButton { .. } => &["icon", "label", "shortcut", "disabled", "action"],
@@ -2152,8 +2347,13 @@ impl ViewNodeKind {
                 "record_id",
                 "submit_action",
                 "submit_label",
+                "presentation",
+                "collapsible",
+                "trigger_label",
+                "ai_assist_label",
+                "sample_prompts",
             ],
-            Self::FieldInput { .. } => &["field", "label", "placeholder"],
+            Self::FieldInput { .. } => &["field", "label", "placeholder", "input_style", "role"],
             Self::HeatmapGrid { .. } => &[
                 "data",
                 "date_field",
@@ -2274,6 +2474,8 @@ impl ViewNodeKind {
                 "media_field",
                 "before_media_field",
                 "after_media_field",
+                "before_text_field",
+                "after_text_field",
                 "before_label",
                 "after_label",
                 "date_field",

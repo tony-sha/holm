@@ -1,7 +1,7 @@
 import HolmKit
 import SwiftUI
 
-/// Pure Model & Provider Hub container presented from model entry points.
+/// AI Settings container presented from model & AI entry points.
 /// General desktop/menu-bar/language preferences live separately in `PreferencesSettingsView`.
 public struct ByokSettingsView: View {
     @Bindable public var appModel: HolmAppModel

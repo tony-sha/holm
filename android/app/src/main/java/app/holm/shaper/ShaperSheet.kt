@@ -45,16 +45,30 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.holm.R
+import app.holm.agent.AgentHumanCopy
+import app.holm.agent.AgentSandboxPreview
+import app.holm.agent.HolmAgentSession
+import app.holm.agent.SessionEntryMode
+import app.holm.agent.dismissKeyboardOnOutsideTap
+import app.holm.agent.rememberDismissKeyboardOnScrollConnection
+import app.holm.modelhub.ReasoningEffortPill
+import app.holm.network.ModelReasoningCapability
 import app.holm.primitives.ArenaCallbacks
 import app.holm.primitives.ArenaRenderer
 import app.holm.theme.HolmThemeTokens
 import app.holm.theme.LocalHolmTheme
 import app.holm.ui.localizedChangeScopeLabel
 import app.holm.ui.toKotlin
+import uniffi.holm_ffi.FfiResolvedArena
 import uniffi.holm_ffi.FfiShapeMode
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -64,7 +78,7 @@ fun ShaperSheet(
     activeIslandId: String?,
     initialPrompt: String = "",
     engine: app.holm.core.HolmAndroidEngine? = null,
-    agentPreview: app.holm.agent.AgentSandboxPreview? = null,
+    agentPreview: AgentSandboxPreview? = null,
     onOpenHistory: (() -> Unit)? = null,
     onNewConversation: (() -> Unit)? = null,
     onOpenModelSettings: () -> Unit,
@@ -73,14 +87,57 @@ fun ShaperSheet(
     onCommitApplied: (newIslandId: String) -> Unit,
     onDismiss: () -> Unit,
     onCommitClick: () -> Unit,
+    agentSession: HolmAgentSession? = null,
+    reasoningCapability: ModelReasoningCapability? = null,
+    currentReasoningEffort: String? = null,
+    onSelectReasoningEffort: ((String?) -> Unit)? = null,
+    initialShowMemoryManager: Boolean = false,
 ) {
     val uiState by controller.state.collectAsState()
+    val sessionState = if (agentSession != null) agentSession.state.collectAsState().value else null
+    val effectivePreview = agentPreview ?: sessionState?.pendingSandboxPreview
     val theme = LocalHolmTheme.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val isChinese = remember { java.util.Locale.getDefault().language.startsWith("zh") }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val scrollDismissConnection = rememberDismissKeyboardOnScrollConnection(focusManager, keyboardController)
+    val promptFocusRequester = remember { FocusRequester() }
+    val injectedMemories = sessionState?.lastInjectedMemories ?: emptyList()
+    val memorySuggestion = sessionState?.pendingMemorySuggestion
+    val focusedNodeId = sessionState?.focusedBlock?.nodeId?.takeIf { it.isNotBlank() }
 
     var createMode by remember(activeIslandId) { mutableStateOf(activeIslandId == null) }
+    var nodeOnly by remember(activeIslandId, focusedNodeId) { mutableStateOf(focusedNodeId != null) }
     var prompt by remember(initialPrompt) { mutableStateOf(initialPrompt) }
+    var showMemoryManager by remember(initialShowMemoryManager) {
+        mutableStateOf(initialShowMemoryManager)
+    }
+
+    val entryMode = when {
+        createMode || activeIslandId == null -> SessionEntryMode.CREATE_ISLAND
+        nodeOnly && focusedNodeId != null -> SessionEntryMode.SHAPE_NODE
+        else -> SessionEntryMode.SHAPE_ISLAND
+    }
+    val sessionRunning = sessionState?.isRunning == true
+    val legacyRunning = uiState is ShaperUiState.Running
+    val isBusy = sessionRunning || legacyRunning
+
+    fun submitShape(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isBlank()) return
+        if (agentSession != null) {
+            agentSession.sendMessage(trimmed, entryModeOverride = entryMode)
+            prompt = ""
+        } else {
+            val legacyMode = if (entryMode == SessionEntryMode.CREATE_ISLAND) {
+                FfiShapeMode.CreateIsland
+            } else {
+                FfiShapeMode.PatchIsland(activeIslandId ?: "", null)
+            }
+            controller.startShape(legacyMode, trimmed)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -89,6 +146,8 @@ fun ShaperSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .dismissKeyboardOnOutsideTap(focusManager, keyboardController)
+                .nestedScroll(scrollDismissConnection)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
@@ -122,13 +181,80 @@ fun ShaperSheet(
                             prompt = ""
                             onNewConversation()
                         }) {
-                            Text(if (isChinese) "新对话" else "New Chat")
+                            Text(stringResource(R.string.shaper_new_conversation))
                         }
                     }
                 }
             }
 
-            if (agentPreview != null) {
+            ReasoningEffortPill(
+                capability = reasoningCapability,
+                currentEffort = currentReasoningEffort,
+                onSelectEffort = { onSelectReasoningEffort?.invoke(it) },
+                isChinese = isChinese,
+            )
+
+            if (injectedMemories.isNotEmpty() || memorySuggestion != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (injectedMemories.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(theme.cornerRadius))
+                                .background(theme.accent.copy(alpha = 0.08f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.shaper_memory_using, injectedMemories.size),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = theme.textSecondary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { showMemoryManager = !showMemoryManager }) {
+                                Text(stringResource(R.string.shaper_memory_manage))
+                            }
+                        }
+                    }
+                    if (memorySuggestion != null && agentSession != null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(theme.cornerRadius))
+                                .background(theme.accent.copy(alpha = 0.08f))
+                                .border(1.dp, theme.accent.copy(alpha = 0.3f), RoundedCornerShape(theme.cornerRadius))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = if (isChinese) "记住这个习惯？" else "Remember this habit?",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = theme.accent,
+                            )
+                            Text(
+                                text = memorySuggestion.content,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = theme.textPrimary,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                TextButton(onClick = { agentSession.dismissMemorySuggestion() }) {
+                                    Text(if (isChinese) "不用了" else "Not now")
+                                }
+                                Button(onClick = { agentSession.acceptMemorySuggestion() }) {
+                                    Text(if (isChinese) "记住" else "Remember")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (effectivePreview != null) {
+                val changeLines = effectivePreview.changeLines
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -139,13 +265,13 @@ fun ShaperSheet(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = "[${agentPreview.scopeLabel}] ${agentPreview.summary}",
+                        text = "[${effectivePreview.scopeLabel}] ${effectivePreview.summary}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = theme.textPrimary,
                     )
                     Text(
-                        text = if (agentPreview.dryRunPassed) {
+                        text = if (effectivePreview.dryRunPassed) {
                             if (isChinese) "检查完成，确认后即可应用。" else "Checks passed — ready to apply."
                         } else {
                             if (isChinese) "建议核对预览后再应用。" else "Please review preview before applying."
@@ -153,19 +279,61 @@ fun ShaperSheet(
                         style = MaterialTheme.typography.labelSmall,
                         color = theme.textSecondary,
                     )
+                    if (changeLines.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.shaper_changes_title),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = theme.accent,
+                        )
+                        changeLines.take(8).forEach { line ->
+                            Text(
+                                text = "• $line",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = theme.textPrimary,
+                            )
+                        }
+                    }
+                    if (effectivePreview.preservedRecordCount > 0) {
+                        Text(
+                            text = stringResource(R.string.shaper_preserved_records, effectivePreview.preservedRecordCount),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textSecondary,
+                        )
+                    }
+                    if (effectivePreview.previewArena != null) {
+                        Text(
+                            text = stringResource(R.string.shaper_live_preview),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = theme.accent,
+                        )
+                        ShaperPreviewArenaCard(arena = effectivePreview.previewArena)
+                    }
                     if (onConfirmAgentPreview != null || onDiscardAgentPreview != null) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (onDiscardAgentPreview != null) {
                                 OutlinedButton(
-                                    onClick = { onDiscardAgentPreview(agentPreview.previewId) },
+                                    onClick = {
+                                        // Item115 (B-ABANDON-RESIDUE-01): clear the
+                                        // sheet's own draft alongside the preview.
+                                        prompt = ""
+                                        onDiscardAgentPreview(effectivePreview.previewId)
+                                    },
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Text(stringResource(R.string.shaper_discard))
                                 }
                             }
+                            if (agentSession != null) {
+                                OutlinedButton(
+                                    onClick = { promptFocusRequester.requestFocus() },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(stringResource(R.string.shaper_continue_refine))
+                                }
+                            }
                             if (onConfirmAgentPreview != null) {
                                 Button(
-                                    onClick = { onConfirmAgentPreview(agentPreview.previewId) },
+                                    onClick = { onConfirmAgentPreview(effectivePreview.previewId) },
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Text(stringResource(R.string.shaper_apply_changes))
@@ -179,10 +347,23 @@ fun ShaperSheet(
             if (activeIslandId != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
-                        selected = !createMode,
-                        onClick = { createMode = false },
+                        selected = !createMode && !(nodeOnly && focusedNodeId != null),
+                        onClick = {
+                            createMode = false
+                            nodeOnly = false
+                        },
                         label = { Text(stringResource(R.string.shaper_mode_patch)) },
                     )
+                    if (focusedNodeId != null) {
+                        FilterChip(
+                            selected = !createMode && nodeOnly,
+                            onClick = {
+                                createMode = false
+                                nodeOnly = true
+                            },
+                            label = { Text(stringResource(R.string.shaper_mode_node)) },
+                        )
+                    }
                     FilterChip(
                         selected = createMode,
                         onClick = { createMode = true },
@@ -197,20 +378,15 @@ fun ShaperSheet(
                 placeholder = { Text(stringResource(R.string.shaper_prompt_hint)) },
                 minLines = 3,
                 maxLines = 6,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(promptFocusRequester),
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
-                    onClick = {
-                        val mode = if (createMode || activeIslandId == null) {
-                            FfiShapeMode.CreateIsland
-                        } else {
-                            FfiShapeMode.PatchIsland(activeIslandId, null)
-                        }
-                        controller.startShape(mode, prompt)
-                    },
-                    enabled = prompt.isNotBlank() && uiState !is ShaperUiState.Running,
+                    onClick = { submitShape(prompt) },
+                    enabled = prompt.isNotBlank() && !isBusy,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(stringResource(R.string.shaper_run))
@@ -220,7 +396,20 @@ fun ShaperSheet(
                 }
             }
 
-            when (val s = uiState) {
+            if (sessionRunning) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(vertical = 8.dp),
+                ) {
+                    CircularProgressIndicator()
+                    Text(
+                        text = sessionState?.statusLabel ?: stringResource(R.string.shaper_running, 1),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = theme.textPrimary,
+                    )
+                }
+            } else when (val s = uiState) {
                 ShaperUiState.Idle -> Unit
 
                 ShaperUiState.MissingModel -> {
@@ -275,12 +464,7 @@ fun ShaperSheet(
                                 OutlinedButton(
                                     onClick = {
                                         prompt = alt.prompt
-                                        val mode = if (createMode || activeIslandId == null) {
-                                            FfiShapeMode.CreateIsland
-                                        } else {
-                                            FfiShapeMode.PatchIsland(activeIslandId, null)
-                                        }
-                                        controller.startShape(mode, alt.prompt)
+                                        submitShape(alt.prompt)
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
@@ -343,32 +527,12 @@ fun ShaperSheet(
                                 color = theme.textSecondary,
                             )
                         }
-                        val systemDark = isSystemInDarkTheme()
-                        val previewTokens = remember(s.previewArena.theme, systemDark, theme) {
-                            val candidateTheme = s.previewArena.theme?.toKotlin()
-                            if (candidateTheme != null) {
-                                HolmThemeTokens.resolve(candidateTheme, systemDark)
-                            } else {
-                                theme
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(previewTokens.bgCard)
-                                .padding(8.dp),
-                        ) {
-                            CompositionLocalProvider(LocalHolmTheme provides previewTokens) {
-                                ArenaRenderer(
-                                    arena = s.previewArena,
-                                    callbacks = ArenaCallbacks(
-                                        onAction = { _, _ -> },
-                                        onStateChange = { _, _ -> },
-                                    ),
-                                )
-                            }
-                        }
+                        Text(
+                            text = stringResource(R.string.shaper_live_preview),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = theme.accent,
+                        )
+                        ShaperPreviewArenaCard(arena = s.previewArena)
                         Spacer(Modifier.height(4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
@@ -388,9 +552,40 @@ fun ShaperSheet(
                 }
             }
 
-            if (engine != null) {
+            if (engine != null && (showMemoryManager || injectedMemories.isEmpty())) {
                 ShaperNaturalMemorySection(engine = engine, latestPrompt = prompt)
             }
+        }
+    }
+}
+
+@Composable
+private fun ShaperPreviewArenaCard(arena: FfiResolvedArena) {
+    val theme = LocalHolmTheme.current
+    val systemDark = isSystemInDarkTheme()
+    val previewTokens = remember(arena.theme, systemDark, theme) {
+        val candidateTheme = arena.theme?.toKotlin()
+        if (candidateTheme != null) {
+            HolmThemeTokens.resolve(candidateTheme, systemDark)
+        } else {
+            theme
+        }
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(previewTokens.bgCard)
+            .padding(8.dp),
+    ) {
+        CompositionLocalProvider(LocalHolmTheme provides previewTokens) {
+            ArenaRenderer(
+                arena = arena,
+                callbacks = ArenaCallbacks(
+                    onAction = { _, _ -> },
+                    onStateChange = { _, _ -> },
+                ),
+            )
         }
     }
 }

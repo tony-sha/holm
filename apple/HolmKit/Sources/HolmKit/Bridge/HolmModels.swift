@@ -145,6 +145,87 @@ public enum FormMode: String, Sendable, Equatable, Hashable, Codable {
     case edit
 }
 
+/// Visual presentation mode for `Form` nodes (Item 99 capture pack).
+public enum FormPresentation: String, Sendable, Equatable, Hashable, Codable {
+    case compact
+    case inlineComposer = "inline_composer"
+    case naturalDraft = "natural_draft"
+}
+
+/// Explicit control style hint for `FieldInput` nodes.
+public enum FieldInputStyle: String, Sendable, Equatable, Hashable, Codable {
+    case auto
+    case text
+    case multiline
+    case segmented
+    case pills
+    case dropdown
+}
+
+/// Semantic layout role for `FieldInput` inside `InlineComposer` / `Form`.
+public enum FieldInputRole: String, Sendable, Equatable, Hashable, Codable {
+    case `default`
+    case title
+    case body
+    case meta
+}
+
+/// Interactive cold-start prompt starter card rendered inside `EmptyState` when `unfilteredTotalCount == 0`.
+public struct PromptStarterItem: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let badge: String?
+    public let title: String
+    public let hint: String?
+    public let prefillJson: String
+    public let targetFormId: String?
+
+    public init(
+        id: String,
+        badge: String? = nil,
+        title: String,
+        hint: String? = nil,
+        prefillJson: String = "{}",
+        targetFormId: String? = nil
+    ) {
+        self.id = id
+        self.badge = badge
+        self.title = title
+        self.hint = hint
+        self.prefillJson = prefillJson
+        self.targetFormId = targetFormId
+    }
+
+    /// Parses `prefillJson` into typed `HolmValue` pairs (`String`, `Bool`, `Int64`, `Double`).
+    public func parsedPrefillValues() -> [String: HolmValue] {
+        guard let data = prefillJson.data(using: .utf8),
+              let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else {
+            return [:]
+        }
+        var result: [String: HolmValue] = [:]
+        for (key, value) in raw {
+            if let str = value as? String {
+                result[key] = .text(str)
+            } else if let num = value as? NSNumber {
+                if CFGetTypeID(num) == CFBooleanGetTypeID() {
+                    result[key] = .bool(num.boolValue)
+                } else {
+                    let d = num.doubleValue
+                    if d.isFinite {
+                        let rounded = d.rounded()
+                        if rounded == d, abs(d) <= Double(Int64.max) {
+                            result[key] = .int(Int64(rounded))
+                        } else {
+                            result[key] = .float(d)
+                        }
+                    }
+                }
+            }
+        }
+        return result
+    }
+}
+
 public struct EnumOption: Sendable, Equatable, Hashable, Codable {
     public let value: String
     public let label: String
@@ -329,19 +410,24 @@ public struct PageProps: Sendable, Equatable, Hashable, Codable {
     public let desktopLayout: String?
     public let toolbarIndices: [UInt32]
     public let archetype: PageArchetype?
+    /// Whether the user explicitly chose `desktopLayout` in the layout editor.
+    /// `false` for legacy/seed pages so the archetype default still owns form.
+    public let layoutExplicit: Bool
 
     public init(
         title: String,
         subtitle: String? = nil,
         desktopLayout: String? = nil,
         toolbarIndices: [UInt32] = [],
-        archetype: PageArchetype? = nil
+        archetype: PageArchetype? = nil,
+        layoutExplicit: Bool = false
     ) {
         self.title = title
         self.subtitle = subtitle
         self.desktopLayout = desktopLayout
         self.toolbarIndices = toolbarIndices
         self.archetype = archetype
+        self.layoutExplicit = layoutExplicit
     }
 }
 
@@ -514,10 +600,31 @@ public struct SegmentedControlProps: Sendable, Equatable, Hashable, Codable {
 public struct ListProps: Sendable, Equatable, Hashable, Codable {
     public let emptyStateIndex: UInt32?
     public let onDeleteActionId: String?
+    public let sortable: Bool
+    public let sortEntity: String?
+    public let sortField: String?
+    public let rowRecordIds: [String]
+    public let reorderDisabledReason: String?
+    public let unfilteredTotalCount: UInt32
 
-    public init(emptyStateIndex: UInt32? = nil, onDeleteActionId: String? = nil) {
+    public init(
+        emptyStateIndex: UInt32? = nil,
+        onDeleteActionId: String? = nil,
+        sortable: Bool = false,
+        sortEntity: String? = nil,
+        sortField: String? = nil,
+        rowRecordIds: [String] = [],
+        reorderDisabledReason: String? = nil,
+        unfilteredTotalCount: UInt32 = 0
+    ) {
         self.emptyStateIndex = emptyStateIndex
         self.onDeleteActionId = onDeleteActionId
+        self.sortable = sortable
+        self.sortEntity = sortEntity
+        self.sortField = sortField
+        self.rowRecordIds = rowRecordIds
+        self.reorderDisabledReason = reorderDisabledReason
+        self.unfilteredTotalCount = unfilteredTotalCount
     }
 }
 
@@ -573,19 +680,22 @@ public struct EmptyStateProps: Sendable, Equatable, Hashable, Codable {
     public let message: String
     public let actionLabel: String?
     public let action: ActionInvocation?
+    public let starterPrompts: [PromptStarterItem]
 
     public init(
         icon: String? = nil,
         title: String,
         message: String,
         actionLabel: String? = nil,
-        action: ActionInvocation? = nil
+        action: ActionInvocation? = nil,
+        starterPrompts: [PromptStarterItem] = []
     ) {
         self.icon = icon
         self.title = title
         self.message = message
         self.actionLabel = actionLabel
         self.action = action
+        self.starterPrompts = starterPrompts
     }
 }
 
@@ -607,9 +717,17 @@ public struct TextProps: Sendable, Equatable, Hashable, Codable {
 
 public struct ActionChipsProps: Sendable, Equatable, Hashable, Codable {
     public let scrollable: Bool
+    public let customLabel: String?
+    public let customFormNodeIndex: UInt32?
 
-    public init(scrollable: Bool = true) {
+    public init(
+        scrollable: Bool = true,
+        customLabel: String? = nil,
+        customFormNodeIndex: UInt32? = nil
+    ) {
         self.scrollable = scrollable
+        self.customLabel = customLabel
+        self.customFormNodeIndex = customFormNodeIndex
     }
 }
 
@@ -705,6 +823,12 @@ public struct FormProps: Sendable, Equatable, Hashable, Codable {
     public let submitLabel: String
     public let initialValues: [String: HolmValue]
     public let fieldDefaults: [String: HolmValue]
+    public let presentation: FormPresentation
+    public let collapsible: Bool
+    public let triggerLabel: String?
+    public let aiAssistLabel: String?
+    public let samplePrompts: [String]
+    public let systemFields: [String]
 
     public init(
         entity: String,
@@ -713,7 +837,13 @@ public struct FormProps: Sendable, Equatable, Hashable, Codable {
         submitActionId: String,
         submitLabel: String = "保存",
         initialValues: [String: HolmValue] = [:],
-        fieldDefaults: [String: HolmValue] = [:]
+        fieldDefaults: [String: HolmValue] = [:],
+        presentation: FormPresentation = .compact,
+        collapsible: Bool = false,
+        triggerLabel: String? = nil,
+        aiAssistLabel: String? = nil,
+        samplePrompts: [String] = [],
+        systemFields: [String] = []
     ) {
         self.entity = entity
         self.mode = mode
@@ -722,6 +852,12 @@ public struct FormProps: Sendable, Equatable, Hashable, Codable {
         self.submitLabel = submitLabel
         self.initialValues = initialValues
         self.fieldDefaults = fieldDefaults
+        self.presentation = presentation
+        self.collapsible = collapsible
+        self.triggerLabel = triggerLabel
+        self.aiAssistLabel = aiAssistLabel
+        self.samplePrompts = samplePrompts
+        self.systemFields = systemFields
     }
 }
 
@@ -734,6 +870,9 @@ public struct FieldInputProps: Sendable, Equatable, Hashable, Codable {
     public let defaultValue: HolmValue?
     public let min: Double?
     public let max: Double?
+    public let enumLabels: [String: String]
+    public let inputStyle: FieldInputStyle
+    public let role: FieldInputRole
 
     public init(
         field: String,
@@ -743,7 +882,10 @@ public struct FieldInputProps: Sendable, Equatable, Hashable, Codable {
         required: Bool = false,
         defaultValue: HolmValue? = nil,
         min: Double? = nil,
-        max: Double? = nil
+        max: Double? = nil,
+        enumLabels: [String: String] = [:],
+        inputStyle: FieldInputStyle = .auto,
+        role: FieldInputRole = .default
     ) {
         self.field = field
         self.label = label
@@ -753,6 +895,34 @@ public struct FieldInputProps: Sendable, Equatable, Hashable, Codable {
         self.defaultValue = defaultValue
         self.min = min
         self.max = max
+        self.enumLabels = enumLabels
+        self.inputStyle = inputStyle
+        self.role = role
+    }
+
+    /// Effective enum rendering style per Item 99 Auto rules:
+    /// 2–3 options → `.segmented`, 4–7 options → `.pills`, >= 8 options → `.dropdown`.
+    public var effectiveEnumStyle: FieldInputStyle {
+        switch inputStyle {
+        case .segmented, .pills, .dropdown:
+            return inputStyle
+        case .auto, .text, .multiline:
+            guard case let .enumOptions(options) = fieldType else { return .dropdown }
+            switch options.count {
+            case 2...3:
+                return .segmented
+            case 4...7, 1:
+                return .pills
+            default:
+                return .dropdown
+            }
+        }
+    }
+
+    /// Whether a text field should render as an auto-growing multiline editor.
+    public var isMultilineText: Bool {
+        guard fieldType == .text else { return false }
+        return inputStyle == .multiline || role == .body
     }
 }
 
@@ -769,12 +939,16 @@ public struct ErrorPlaceholderProps: Sendable, Equatable, Hashable, Codable {
 }
 
 public struct CoverShelfProps: Sendable, Equatable, Hashable, Codable {
+    /// Raw IR block title (often a row-title template such as `{{item.name}}`).
+    /// Projected so the rename dialog prefills the exact current value.
+    public let title: String
     public let columns: Int
     public let tone: SemanticTone
     public let isEmpty: Bool
     public let items: [CoverItemModel]
 
-    public init(columns: Int = 3, tone: SemanticTone = .neutral, isEmpty: Bool = false, items: [CoverItemModel]) {
+    public init(title: String = "", columns: Int = 3, tone: SemanticTone = .neutral, isEmpty: Bool = false, items: [CoverItemModel]) {
+        self.title = title
         self.columns = max(2, min(5, columns))
         self.tone = tone
         self.isEmpty = isEmpty
@@ -1483,32 +1657,123 @@ public struct VisualPlotProps: Sendable, Equatable, Hashable, Codable {
 }
 
 /// Full props for IR v1.0 `PebbleJar` (WS-C delegates rendering; WS-B ships default placeholder).
+public struct SettledPebbleModel: Sendable, Equatable, Hashable, Codable {
+    public let recordId: String
+    public let label: String
+    public let x: Double
+    public let y: Double
+    public let radius: Double
+    public let rotation: Double
+    public let tone: SemanticTone
+
+    public init(
+        recordId: String,
+        label: String,
+        x: Double,
+        y: Double,
+        radius: Double,
+        rotation: Double,
+        tone: SemanticTone
+    ) {
+        self.recordId = recordId
+        self.label = label
+        self.x = x
+        self.y = y
+        self.radius = radius
+        self.rotation = rotation
+        self.tone = tone
+    }
+}
+
+public struct ResolvedLiveVectorFrameModel: Sendable, Equatable, Hashable, Codable {
+    public let preset: String
+    public let value: Double
+    public let maxValue: Double
+    public let ratio: Double
+    public let stage: Int
+    public let tone: SemanticTone
+
+    public init(
+        preset: String,
+        value: Double,
+        maxValue: Double,
+        ratio: Double,
+        stage: Int,
+        tone: SemanticTone
+    ) {
+        self.preset = preset
+        self.value = value
+        self.maxValue = maxValue
+        self.ratio = ratio
+        self.stage = stage
+        self.tone = tone
+    }
+}
+
+public struct ResolvedDioramaStateModel: Sendable, Equatable, Hashable, Codable {
+    public let dayPhase: String
+    public let weather: String
+    public let flourishLevel: Int
+    public let beaconLit: Bool
+
+    public init(
+        dayPhase: String,
+        weather: String,
+        flourishLevel: Int,
+        beaconLit: Bool
+    ) {
+        self.dayPhase = dayPhase
+        self.weather = weather
+        self.flourishLevel = flourishLevel
+        self.beaconLit = beaconLit
+    }
+}
+
 public struct PebbleJarProps: Sendable, Equatable, Hashable, Codable {
     public let title: String?
     public let jarShape: String
     public let shakeEnabled: Bool
     public let overflowCount: UInt32
+    public let pebbles: [SettledPebbleModel]
 
-    public init(title: String?, jarShape: String, shakeEnabled: Bool, overflowCount: UInt32) {
+    public init(
+        title: String?,
+        jarShape: String,
+        shakeEnabled: Bool,
+        overflowCount: UInt32,
+        pebbles: [SettledPebbleModel] = []
+    ) {
         self.title = title
         self.jarShape = jarShape
         self.shakeEnabled = shakeEnabled
         self.overflowCount = overflowCount
+        self.pebbles = pebbles
     }
 }
 
-/// Full props for IR v1.0 `LivingScene` (WS-C delegates rendering; WS-B ships default placeholder).
+/// Full props for IR v1.0 `LivingScene` (carries real resolved vector/diorama state).
 public struct LivingSceneProps: Sendable, Equatable, Hashable, Codable {
     public let sceneKind: String
     public let title: String?
     public let caption: String?
     public let tone: SemanticTone?
+    public let vectorFrame: ResolvedLiveVectorFrameModel?
+    public let dioramaState: ResolvedDioramaStateModel?
 
-    public init(sceneKind: String, title: String?, caption: String?, tone: SemanticTone?) {
+    public init(
+        sceneKind: String,
+        title: String?,
+        caption: String?,
+        tone: SemanticTone?,
+        vectorFrame: ResolvedLiveVectorFrameModel? = nil,
+        dioramaState: ResolvedDioramaStateModel? = nil
+    ) {
         self.sceneKind = sceneKind
         self.title = title
         self.caption = caption
         self.tone = tone
+        self.vectorFrame = vectorFrame
+        self.dioramaState = dioramaState
     }
 }
 

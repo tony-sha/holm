@@ -50,9 +50,9 @@ private final class PebbleMotionMonitor {
 ///
 /// Platform & accessibility guarantees:
 /// - Renders at most `60` labeled pebbles (excess displayed in a `+N` badge).
-/// - On iOS (with Reduce Motion off), drives `TimelineView(.animation(paused:))` until all pebbles settle
-///   and automatically halts frame callbacks (0% idle CPU). Supports gentle CoreMotion shake when available.
-/// - On macOS and whenever Reduce Motion is enabled, displays a deterministic pre-settled static stack
+/// - On both macOS and iOS (when Reduce Motion is off), supports direct dragging/flinging of pebbles
+///   plus a "Shake" impulse button, automatically halting frame callbacks once all pebbles settle (0% idle CPU).
+/// - Whenever Reduce Motion is enabled, displays a deterministic pre-settled static stack
 ///   with **zero** animation frame callbacks.
 /// - Strictly bounded with INV-11 `.clipped()`.
 public struct PebbleJarView: View {
@@ -62,17 +62,42 @@ public struct PebbleJarView: View {
     public let capacity: Int
     public let shakeEnabled: Bool
     public let accentColor: Color
+    public let irNodeId: String?
+    public let renderContext: RenderContext?
     public let onPebbleTap: (@MainActor (PebbleItemModel) -> Void)?
+    /// Optional deterministic observability seam for the shake action (Item 100 hit tests).
+    /// Production callers may leave it nil; it does not alter the physics impulse.
+    public let onShake: (@MainActor () -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Item 100 hosted-test seam: deterministic override for Reduce Motion because the public
+    /// `\.accessibilityReduceMotion` key path is read-only in the Xcode 26 SDK.
+    @Environment(\.holmPebbleJarReduceMotionOverride) private var reduceMotionOverride
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.holmThemeSpec) private var themeSpec
 
     @State private var engine: PebblePhysicsEngine
     @State private var lastFrameDate: Date?
     @State private var highlightedId: String?
+    @State private var inspectedPebble: PebbleBody?
+    @State private var selectedHabitFilter: String?
+    @State private var dragStartLocation: CGPoint?
+    @State private var dragLastLocation: CGPoint?
+    @State private var dragLastTime: Date?
+    @State private var dragVelocity: CGSize = .zero
+    @State private var isDraggingPebble: Bool = false
     #if os(iOS) && canImport(CoreMotion)
     @State private var motionMonitor = PebbleMotionMonitor()
     #endif
+
+    private static let mineralJadePalette: [Color] = [
+        HolmRGB(hex: "#2B6244").color, // Copperplate pine green
+        HolmRGB(hex: "#3E6B4F").color, // Mineral jade
+        HolmRGB(hex: "#58866B").color, // Moss celadon
+        HolmRGB(hex: "#9C6B3B").color, // Warm amber ochre
+        HolmRGB(hex: "#3E6478").color, // Slate teal
+        HolmRGB(hex: "#B55742").color, // Terracotta cinnabar
+    ]
 
     public init(
         title: String? = nil,
@@ -81,7 +106,10 @@ public struct PebbleJarView: View {
         capacity: Int = PebblePhysicsEngine.maxPebbles,
         shakeEnabled: Bool = true,
         accentColor: Color = .accentColor,
-        onPebbleTap: (@MainActor (PebbleItemModel) -> Void)? = nil
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil,
+        onPebbleTap: (@MainActor (PebbleItemModel) -> Void)? = nil,
+        onShake: (@MainActor () -> Void)? = nil
     ) {
         self.title = title
         self.jarShape = jarShape
@@ -89,13 +117,11 @@ public struct PebbleJarView: View {
         self.capacity = max(1, min(PebblePhysicsEngine.maxPebbles, capacity))
         self.shakeEnabled = shakeEnabled
         self.accentColor = accentColor
+        self.irNodeId = irNodeId
+        self.renderContext = renderContext
         self.onPebbleTap = onPebbleTap
+        self.onShake = onShake
 
-        #if os(iOS)
-        let startStatic = false
-        #else
-        let startStatic = true
-        #endif
         _engine = State(
             initialValue: PebblePhysicsEngine(
                 items: items,
@@ -103,7 +129,7 @@ public struct PebbleJarView: View {
                 width: 280,
                 height: 320,
                 jarShape: jarShape,
-                preSettle: startStatic
+                preSettle: true
             )
         )
     }
@@ -112,6 +138,8 @@ public struct PebbleJarView: View {
         props: PebbleJarProps,
         items: [PebbleItemModel] = [],
         accentColor: Color = .accentColor,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil,
         onPebbleTap: (@MainActor (PebbleItemModel) -> Void)? = nil
     ) {
         self.init(
@@ -121,27 +149,81 @@ public struct PebbleJarView: View {
             capacity: PebblePhysicsEngine.maxPebbles,
             shakeEnabled: props.shakeEnabled,
             accentColor: accentColor,
+            irNodeId: irNodeId,
+            renderContext: renderContext,
             onPebbleTap: onPebbleTap
         )
     }
 
+    private var theme: HolmResolvedTheme {
+        DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
+    }
+
     private var usesStaticMode: Bool {
-        #if os(iOS)
-        return reduceMotion
-        #else
-        return true
-        #endif
+        reduceMotionOverride ?? reduceMotion
+    }
+
+    private var habitLegendItems: [(label: String, count: Int, color: Color)] {
+        var counts: [String: Int] = [:]
+        var order: [String] = []
+        for body in engine.bodies {
+            let trimmed = body.label.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            if counts[trimmed] == nil {
+                order.append(trimmed)
+            }
+            counts[trimmed, default: 0] += 1
+        }
+        return order.prefix(6).map { label in
+            let color = pebbleColor(for: .neutral, label: label, seed: label)
+            return (label: label, count: counts[label] ?? 1, color: color)
+        }
     }
 
     public var body: some View {
+        let isEnglish = HolmKitL10n.isEnglish()
         VStack(alignment: .leading, spacing: 10) {
             headerRow
+                .contentShape(Rectangle())
+                .holmAiModifiableHeaderOnly(irNodeId: irNodeId, context: renderContext)
+
+            if let inspected = inspectedPebble {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(pebbleColor(for: inspected.tone, label: inspected.label, seed: inspected.recordId))
+                        .frame(width: 8, height: 8)
+                    Text(inspected.label)
+                        .font(.system(.caption, design: theme.bodyFontDesign, weight: .semibold))
+                        .foregroundStyle(theme.textPrimaryColor)
+                        .lineLimit(1)
+                    if let dateLabel = inspected.dateLabel, !dateLabel.isEmpty {
+                        Text("· \(dateLabel)")
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(theme.textSecondaryColor)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Button {
+                        inspectedPebble = nil
+                        highlightedId = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(theme.textTertiaryColor)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isEnglish ? "Dismiss pebble detail" : "关闭彩珠详情")
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(theme.subtleColor, in: Capsule())
+                .overlay(Capsule().strokeBorder(theme.borderColor, lineWidth: 0.8))
+            }
 
             Color.clear
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: 340)
                 .aspectRatio(0.88, contentMode: .fit)
-                .frame(minHeight: 220, maxHeight: 380)
-                .frame(maxWidth: .infinity, alignment: .center)
+                .frame(minHeight: 240, maxHeight: 380)
                 .overlay {
                     GeometryReader { proxy in
                         let size = proxy.size
@@ -165,15 +247,61 @@ public struct PebbleJarView: View {
                     }
                 }
                 .clipped()
+                .frame(maxWidth: .infinity, alignment: .center)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(title ?? (HolmKitL10n.isEnglish() ? "Pebble jar" : "彩珠玻璃罐"))
+                .accessibilityLabel(title ?? (isEnglish ? "Pebble jar" : "彩珠玻璃罐"))
                 .accessibilityValue(accessibilitySummary)
+                .accessibilityHint(
+                    usesStaticMode
+                        ? (isEnglish
+                            ? "Static summary view; tap a pebble to inspect details"
+                            : "静止汇总视图，轻点彩珠可查看详情")
+                        : (isEnglish
+                            ? "Drag pebbles to toss them, tap to inspect, or shake the jar"
+                            : "可拖拽甩动石子、轻点查看来源日期，或点击摇一摇罐子")
+                )
+
+            if !habitLegendItems.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(habitLegendItems, id: \.label) { entry in
+                            let isSelected = selectedHabitFilter == entry.label
+                            Button {
+                                selectedHabitFilter = isSelected ? nil : entry.label
+                                HolmSensoryEngine.shared.play(.tick)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Circle()
+                                        .fill(entry.color)
+                                        .frame(width: 8, height: 8)
+                                    Text(entry.label)
+                                        .font(.system(.caption2, design: theme.bodyFontDesign, weight: isSelected ? .semibold : .regular))
+                                        .foregroundStyle(isSelected ? theme.accentForegroundColor : theme.textPrimaryColor)
+                                        .lineLimit(1)
+                                    Text("\(entry.count)")
+                                        .font(.system(.caption2, design: .monospaced))
+                                        .foregroundStyle(isSelected ? theme.accentForegroundColor.opacity(0.85) : theme.textTertiaryColor)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(
+                                    isSelected ? theme.accentColor : theme.subtleColor,
+                                    in: Capsule()
+                                )
+                                .overlay(
+                                    Capsule().strokeBorder(theme.borderColor.opacity(isSelected ? 0 : 0.7), lineWidth: 0.8)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(entry.label), \(entry.count)")
+                            .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                        }
+                    }
+                }
+            }
         }
         .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.03))
-        )
+        .holmThemedCard(theme: theme, radius: theme.radiusLG)
         .onChange(of: items) { _, nextItems in
             lastFrameDate = nil
             engine.updateItems(nextItems, capacity: capacity, preSettle: usesStaticMode)
@@ -207,37 +335,56 @@ public struct PebbleJarView: View {
     @ViewBuilder
     private var headerRow: some View {
         HStack(spacing: 8) {
-            if let title, !title.isEmpty {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-            } else {
-                Text(HolmKitL10n.isEnglish() ? "Collection Jar" : "收集瓶")
-                    .font(.subheadline.weight(.semibold))
-            }
-            Spacer()
-            if engine.overflowCount > 0 {
-                Text("+\(engine.overflowCount)")
-                    .font(.caption.monospacedDigit().weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(accentColor.opacity(0.16)))
-                    .foregroundStyle(accentColor)
-            }
-            #if os(iOS)
-            if shakeEnabled && !usesStaticMode && !items.isEmpty {
-                Button {
-                    triggerShake(ax: 0.45, ay: -1.1)
-                } label: {
-                    Image(systemName: "sparkles")
-                        .font(.caption.weight(.semibold))
-                        .padding(6)
-                        .background(Circle().fill(Color.secondary.opacity(0.12)))
+            Group {
+                if let title, !title.isEmpty {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                } else {
+                    Text(HolmKitL10n.isEnglish() ? "Collection Jar" : "收集瓶")
+                        .font(.subheadline.weight(.semibold))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(HolmKitL10n.isEnglish() ? "Shake jar" : "轻晃瓶子")
             }
-            #endif
+            .holmAiHeaderLeadingCluster()
+            Spacer()
+            HStack(spacing: 8) {
+                if engine.overflowCount > 0 {
+                    Text("+\(engine.overflowCount)")
+                        .font(.caption.monospacedDigit().weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(accentColor.opacity(0.16)))
+                        .foregroundStyle(accentColor)
+                        .accessibilityIdentifier("holm.pebbleJar.overflowBadge")
+                        .accessibilityLabel(
+                            HolmKitL10n.isEnglish()
+                                ? "\(engine.overflowCount) additional entries not shown in the jar"
+                                : "另有 \(engine.overflowCount) 条记录未在瓶内显示"
+                        )
+                }
+                if shakeEnabled && !usesStaticMode && !items.isEmpty {
+                    Button {
+                        triggerShake(ax: 0.55, ay: -1.35)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "waveform.path")
+                                .font(.caption2.weight(.semibold))
+                            Text(HolmKitL10n.isEnglish() ? "Shake" : "摇一摇")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .foregroundStyle(theme.accentColor)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(theme.subtleColor, in: Capsule())
+                        .overlay(Capsule().strokeBorder(theme.borderColor, lineWidth: 0.8))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("holm.pebbleJar.shake")
+                    .accessibilityLabel(HolmKitL10n.isEnglish() ? "Shake jar" : "摇一摇罐子")
+                    .accessibilityHint(HolmKitL10n.isEnglish() ? "Applies a real shake impulse to toss the pebbles" : "给罐中石子施加真实物理冲量重新排列")
+                }
+            }
+            .holmAiHeaderTrailingCluster()
         }
     }
 
@@ -246,7 +393,7 @@ public struct PebbleJarView: View {
     @ViewBuilder
     private func jarContent() -> some View {
         if usesStaticMode {
-            // Zero animation frame callbacks on macOS and when Reduce Motion is enabled.
+            // Zero animation frame callbacks when Reduce Motion is enabled.
             jarCanvas()
                 .contentShape(Rectangle())
                 .gesture(
@@ -270,10 +417,75 @@ public struct PebbleJarView: View {
                     }
             }
             .contentShape(Rectangle())
-            .gesture(
-                SpatialTapGesture().onEnded { value in
-                    handleTap(at: value.location)
+            #if os(macOS)
+            .onContinuousHover { phase in
+                guard !isDraggingPebble else { return }
+                switch phase {
+                case let .active(loc):
+                    if let body = engine.hitTest(point: loc, touchMargin: 4) {
+                        highlightedId = body.recordId
+                        inspectedPebble = body
+                    } else if inspectedPebble != nil {
+                        highlightedId = nil
+                    }
+                case .ended:
+                    highlightedId = nil
                 }
+            }
+            #endif
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let now = Date()
+                        if dragStartLocation == nil {
+                            dragStartLocation = value.startLocation
+                            dragLastLocation = value.location
+                            dragLastTime = now
+                            dragVelocity = .zero
+                            if let grabbed = engine.beginDrag(at: value.location) {
+                                highlightedId = grabbed.recordId
+                                inspectedPebble = grabbed
+                            }
+                        }
+                        let dist = hypot(
+                            value.location.x - (dragStartLocation?.x ?? value.location.x),
+                            value.location.y - (dragStartLocation?.y ?? value.location.y)
+                        )
+                        if dist >= 6.0 {
+                            isDraggingPebble = true
+                        }
+                        if let prevLoc = dragLastLocation, let prevTime = dragLastTime {
+                            let dt = max(0.008, now.timeIntervalSince(prevTime))
+                            dragVelocity = CGSize(
+                                width: (value.location.x - prevLoc.x) / dt,
+                                height: (value.location.y - prevLoc.y) / dt
+                            )
+                        }
+                        if isDraggingPebble {
+                            lastFrameDate = nil
+                            engine.updateDrag(to: value.location, velocity: dragVelocity)
+                        }
+                        dragLastLocation = value.location
+                        dragLastTime = now
+                    }
+                    .onEnded { value in
+                        let wasDragging = isDraggingPebble
+                        let vel = dragVelocity
+                        dragStartLocation = nil
+                        dragLastLocation = nil
+                        dragLastTime = nil
+                        isDraggingPebble = false
+                        dragVelocity = .zero
+
+                        if wasDragging {
+                            lastFrameDate = nil
+                            engine.endDrag(velocity: vel)
+                            HolmSensoryEngine.shared.play(.tick)
+                        } else {
+                            engine.endDrag(velocity: .zero)
+                            handleTap(at: value.location)
+                        }
+                    }
             )
         }
     }
@@ -283,13 +495,13 @@ public struct PebbleJarView: View {
             Canvas { context, canvasSize in
                 let path = makeJarPath(in: canvasSize, shape: jarShape)
 
-                // Soft frosted vessel backdrop.
+                // Warm paper-toned glass vessel backdrop (zero muddy gray in light mode).
                 context.fill(
                     path,
                     with: .linearGradient(
                         Gradient(colors: [
-                            colorScheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.75),
-                            colorScheme == .dark ? Color.white.opacity(0.03) : Color.black.opacity(0.03),
+                            colorScheme == .dark ? Color.white.opacity(0.08) : theme.cardColor.opacity(0.95),
+                            colorScheme == .dark ? Color.white.opacity(0.03) : theme.subtleColor.opacity(0.85),
                         ]),
                         startPoint: CGPoint(x: 0, y: 0),
                         endPoint: CGPoint(x: canvasSize.width, y: canvasSize.height)
@@ -349,7 +561,10 @@ public struct PebbleJarView: View {
     }
 
     private func drawPebble(_ body: PebbleBody, in context: inout GraphicsContext) {
-        let baseColor = pebbleColor(for: body.tone, seed: body.recordId)
+        let baseColor = pebbleColor(for: body.tone, label: body.label, seed: body.recordId)
+        let isFilteredOut = selectedHabitFilter != nil
+            && body.label.trimmingCharacters(in: .whitespacesAndNewlines) != selectedHabitFilter
+        let effectiveAlpha: Double = isFilteredOut ? 0.28 : 1.0
         let center = CGPoint(x: body.x, y: body.y)
         let r = CGFloat(body.radius)
         let rect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
@@ -359,8 +574,8 @@ public struct PebbleJarView: View {
             circle,
             with: .radialGradient(
                 Gradient(colors: [
-                    baseColor.opacity(0.82),
-                    baseColor,
+                    baseColor.opacity(0.82 * effectiveAlpha),
+                    baseColor.opacity(effectiveAlpha),
                 ]),
                 center: CGPoint(x: center.x - r * 0.28, y: center.y - r * 0.28),
                 startRadius: 1,
@@ -368,11 +583,11 @@ public struct PebbleJarView: View {
             )
         )
 
-        let isSelected = highlightedId == body.recordId
+        let isSelected = highlightedId == body.recordId || engine.grabbedRecordId == body.recordId
         context.stroke(
             circle,
-            with: .color(isSelected ? .white : Color.white.opacity(0.35)),
-            lineWidth: isSelected ? 2.5 : 1.0
+            with: .color(isSelected ? .white : Color.white.opacity(0.38 * effectiveAlpha)),
+            lineWidth: isSelected ? 2.6 : 1.0
         )
 
         // Subtle glass glint.
@@ -473,20 +688,20 @@ public struct PebbleJarView: View {
         return path
     }
 
-    private func pebbleColor(for tone: SemanticTone, seed: String) -> Color {
-        if tone != .neutral {
-            return DesignTokens.toneColor(tone, accent: accentColor)
+    private func pebbleColor(for tone: SemanticTone, label: String, seed: String) -> Color {
+        if theme.isMonochrome {
+            return theme.textPrimaryColor
         }
-        let palette: [Color] = [
-            Color(red: 0.35, green: 0.58, blue: 0.80),
-            Color(red: 0.44, green: 0.68, blue: 0.54),
-            Color(red: 0.86, green: 0.56, blue: 0.38),
-            Color(red: 0.68, green: 0.48, blue: 0.72),
-            Color(red: 0.82, green: 0.44, blue: 0.46),
-            Color(red: 0.38, green: 0.66, blue: 0.68),
-        ]
-        let idx = Int(PebblePhysicsEngine.fnv1aHash(seed) % UInt64(palette.count))
-        return palette[idx]
+        let trimmedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedLabel.isEmpty {
+            let idx = PebblePhysicsEngine.habitColorIndex(for: trimmedLabel, paletteCount: Self.mineralJadePalette.count)
+            return Self.mineralJadePalette[idx]
+        }
+        if tone != .neutral {
+            return DesignTokens.toneColor(tone, theme: theme)
+        }
+        let idx = Int(PebblePhysicsEngine.fnv1aHash(seed) % UInt64(Self.mineralJadePalette.count))
+        return Self.mineralJadePalette[idx]
     }
 
     private func shortLabel(_ raw: String, radius: Double) -> String {
@@ -499,15 +714,10 @@ public struct PebbleJarView: View {
     private func handleTap(at point: CGPoint) {
         guard let body = engine.hitTest(point: point) else { return }
         highlightedId = body.recordId
+        inspectedPebble = body
         HolmSensoryEngine.shared.play(.tick)
         if let item = items.first(where: { $0.recordId == body.recordId }) {
             onPebbleTap?(item)
-        }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(260))
-            if highlightedId == body.recordId {
-                highlightedId = nil
-            }
         }
     }
 
@@ -515,6 +725,7 @@ public struct PebbleJarView: View {
         lastFrameDate = nil
         engine.applyShakeImpulse(ax: ax, ay: ay, strength: 1.0)
         HolmSensoryEngine.shared.play(.tick)
+        onShake?()
     }
 
     private func startMotionIfNeeded() {
@@ -526,18 +737,59 @@ public struct PebbleJarView: View {
         #endif
     }
 
-    private var accessibilitySummary: String {
-        let count = engine.bodies.count
-        if HolmKitL10n.isEnglish() {
-            if engine.overflowCount > 0 {
-                return "\(count) pebbles shown, plus \(engine.overflowCount) more"
+    /// Pure VoiceOver summary text suitable for both live and reduced-motion static states.
+    public static func accessibilitySummary(
+        count: Int,
+        overflowCount: Int,
+        isStatic: Bool,
+        isEnglish: Bool
+    ) -> String {
+        if isEnglish {
+            let base: String
+            if overflowCount > 0 {
+                base = "\(count) pebbles shown, plus \(overflowCount) more"
+            } else {
+                base = "\(count) pebble\(count == 1 ? "" : "s")"
             }
-            return "\(count) pebbles"
+            return isStatic ? "\(base), settled static layout" : base
         } else {
-            if engine.overflowCount > 0 {
-                return "显示 \(count) 颗彩珠，另有 \(engine.overflowCount) 条"
+            let base: String
+            if overflowCount > 0 {
+                base = "显示 \(count) 颗彩珠，另有 \(overflowCount) 条"
+            } else {
+                base = "共 \(count) 颗彩珠"
             }
-            return "共 \(count) 颗彩珠"
+            return isStatic ? "\(base)，静止排布" : base
         }
+    }
+
+    private var accessibilitySummary: String {
+        Self.accessibilitySummary(
+            count: engine.bodies.count,
+            overflowCount: engine.overflowCount,
+            isStatic: usesStaticMode || engine.isSleeping,
+            isEnglish: HolmKitL10n.isEnglish()
+        )
+    }
+}
+
+private struct HolmAiPebbleJarReduceMotionOverrideKey: EnvironmentKey {
+    static let defaultValue: Bool? = nil
+}
+
+extension EnvironmentValues {
+    /// Item 100 test seam: force the PebbleJar animated/static mode regardless of the system
+    /// Reduce Motion setting. `nil` (default) honors `accessibilityReduceMotion`.
+    var holmPebbleJarReduceMotionOverride: Bool? {
+        get { self[HolmAiPebbleJarReduceMotionOverrideKey.self] }
+        set { self[HolmAiPebbleJarReduceMotionOverrideKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Hosted-test seam to deterministically force PebbleJar animation mode (`false`) or static
+    /// mode (`true`).
+    func holmPebbleJarReduceMotion(_ override: Bool) -> some View {
+        environment(\.holmPebbleJarReduceMotionOverride, override)
     }
 }

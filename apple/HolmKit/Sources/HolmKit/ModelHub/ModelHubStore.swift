@@ -1,6 +1,24 @@
 import CryptoKit
 import Foundation
 import Observation
+import Synchronization
+
+/// Thread-safe snapshot box for privacy-first web search settings (read by `HolmAgentSession` off `@MainActor`).
+public final class WebSearchConfigBox: Sendable {
+    private let state: Mutex<AgentWebSearchConfigSnapshot>
+
+    public init(_ initial: AgentWebSearchConfigSnapshot = AgentWebSearchConfigSnapshot()) {
+        self.state = Mutex(initial)
+    }
+
+    public func current() -> AgentWebSearchConfigSnapshot {
+        state.withLock { $0 }
+    }
+
+    public func update(_ snapshot: AgentWebSearchConfigSnapshot) {
+        state.withLock { $0 = snapshot }
+    }
+}
 
 // MARK: - Key Sniffing & Anti-Accidental-Overwrite Controller
 
@@ -101,6 +119,32 @@ public final class ModelHubStore {
     public nonisolated static let legacyPresetDefaultsKey = "holm.byok.preset"
     public nonisolated static let legacyBaseURLDefaultsKey = "holm.byok.baseURL"
     public nonisolated static let legacyModelDefaultsKey = "holm.byok.model"
+    public nonisolated static let localProviderIds: Set<String> = ["local_gateway", "ollama", "lm_studio", "mlx"]
+
+    public nonisolated static func isLocalProviderId(_ providerId: String) -> Bool {
+        localProviderIds.contains(providerId)
+    }
+
+    public nonisolated static var isMacOSPlatform: Bool {
+        #if os(macOS)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    /// Only macOS loopback local-engine endpoints rely on `discoverySnapshot.localServices` for `.offline` gating.
+    /// iOS and non-loopback LAN endpoints do not run macOS loopback discovery and must not be locked in `.offline`.
+    public nonisolated static func requiresLocalDiscoveryLiveness(
+        isLocalProvider: Bool,
+        normalizedBaseURL: String,
+        isMacOS: Bool = ModelHubStore.isMacOSPlatform
+    ) -> Bool {
+        guard isMacOS, isLocalProvider, let url = URL(string: normalizedBaseURL) else {
+            return false
+        }
+        return LocalDiscoveryService.isLoopbackURL(url)
+    }
 
     private nonisolated static let legacyCamelCaseMapping: [String: String] = [
         "openAI": "openai",
@@ -130,17 +174,57 @@ public final class ModelHubStore {
     public private(set) var presets: [ProviderPresetInfo]
     public private(set) var signingMode: CodeSigningMode
 
+    /// On-device privacy-first web search toggle (default ON, persisted in UserDefaults only — zero SQLite/sync).
+    public var isWebSearchEnabled: Bool = true {
+        didSet {
+            userDefaults.set(isWebSearchEnabled, forKey: AgentWebSearchDefaultsKeys.enabled)
+            syncWebSearchConfigSnapshot()
+        }
+    }
+
+    /// Selected public search provider (`duckduckgo` zero-key default, or optional Tavily / Brave key).
+    public var webSearchProvider: WebSearchProviderKind = .duckDuckGo {
+        didSet {
+            userDefaults.set(webSearchProvider.rawValue, forKey: AgentWebSearchDefaultsKeys.provider)
+            syncWebSearchConfigSnapshot()
+        }
+    }
+
+    /// Optional hint to prefer provider-native search when supported by the active model channel.
+    public var preferModelNativeWebSearch: Bool = false {
+        didSet {
+            userDefaults.set(preferModelNativeWebSearch, forKey: AgentWebSearchDefaultsKeys.preferNative)
+            syncWebSearchConfigSnapshot()
+        }
+    }
+
+    /// Local-only voice transcription preferences (persisted in UserDefaults, never synced or in SQLite).
+    public var voiceTranscriptionConfig: VoiceTranscriptionConfig = VoiceTranscriptionConfig() {
+        didSet {
+            VoiceTranscriptionConfigBox.save(voiceTranscriptionConfig, to: userDefaults)
+            voiceTranscriptionConfigBox.update(voiceTranscriptionConfig)
+        }
+    }
+
+    /// Transcription models discovered for the currently active profile's endpoint (cleared on endpoint/credential change).
+    public private(set) var discoveredTranscriptionModels: [String] = []
+    public private(set) var isRefreshingTranscriptionModels: Bool = false
+    public private(set) var transcriptionModelDiscoveryError: String?
+
     public let core: any ModelHubCoreClient
     public let secretStore: any SecretStore
     public let discoveryService: any LocalDiscoveryProviding
     public let httpClient: LlmHttpClient
     public let activeSnapshotBox: ActiveProfileSnapshotBox
+    public let webSearchConfigBox: WebSearchConfigBox
+    public let voiceTranscriptionConfigBox: VoiceTranscriptionConfigBox
     public let profilesFileURL: URL
 
     private let userDefaults: UserDefaults
     private let ollamaTagsSession: URLSession
     private let nowMsProvider: @Sendable () -> Int64
     private var lastErrorByProfileId: [String: LlmMappedError] = [:]
+    private var lastVoiceEndpointIdentity: String = ""
 
     public init(
         secretStore: any SecretStore,
@@ -159,6 +243,29 @@ public final class ModelHubStore {
         self.discoveryService = discoveryService
         self.activeSnapshotBox = activeSnapshotBox
         self.userDefaults = userDefaults
+
+        let initialWebSearchEnabled: Bool = if userDefaults.object(forKey: AgentWebSearchDefaultsKeys.enabled) == nil {
+            true
+        } else {
+            userDefaults.bool(forKey: AgentWebSearchDefaultsKeys.enabled)
+        }
+        let initialWebSearchProvider = userDefaults
+            .string(forKey: AgentWebSearchDefaultsKeys.provider)
+            .flatMap(WebSearchProviderKind.init(rawValue:)) ?? .duckDuckGo
+        let initialPreferNative = userDefaults.bool(forKey: AgentWebSearchDefaultsKeys.preferNative)
+        self.isWebSearchEnabled = initialWebSearchEnabled
+        self.webSearchProvider = initialWebSearchProvider
+        self.preferModelNativeWebSearch = initialPreferNative
+        self.webSearchConfigBox = WebSearchConfigBox(
+            AgentWebSearchConfigSnapshot(
+                isEnabled: initialWebSearchEnabled,
+                provider: initialWebSearchProvider,
+                preferModelNativeSearch: initialPreferNative
+            )
+        )
+        let initialVoiceConfig = VoiceTranscriptionConfigBox.load(from: userDefaults)
+        self.voiceTranscriptionConfig = initialVoiceConfig
+        self.voiceTranscriptionConfigBox = VoiceTranscriptionConfigBox(initialVoiceConfig)
         self.ollamaTagsSession = ollamaTagsSession ?? URLSession(
             configuration: LocalDiscoveryService.makeProbeSessionConfiguration(timeoutInterval: 5.0)
         )
@@ -201,6 +308,122 @@ public final class ModelHubStore {
         presets.first(where: { $0.providerId == providerId })
     }
 
+    // MARK: - On-Device Web Search Settings
+
+    public func loadWebSearchApiKey(for provider: WebSearchProviderKind) -> String? {
+        guard let account = provider.secretAccount else { return nil }
+        let stored = (try? secretStore.loadSecret(for: account))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (stored?.isEmpty == false) ? stored : nil
+    }
+
+    public func saveWebSearchApiKey(_ rawKey: String, for provider: WebSearchProviderKind) throws {
+        guard let account = provider.secretAccount else { return }
+        let trimmed = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            try secretStore.deleteSecret(for: account)
+        } else {
+            try secretStore.saveSecret(trimmed, for: account)
+        }
+    }
+
+    public func makeWebSearchClient(session: URLSession? = nil) -> AgentWebSearchClient {
+        AgentWebSearchClient(
+            configProvider: { [webSearchConfigBox] in
+                webSearchConfigBox.current()
+            },
+            secretStore: secretStore,
+            session: session
+        )
+    }
+
+    private func syncWebSearchConfigSnapshot() {
+        webSearchConfigBox.update(
+            AgentWebSearchConfigSnapshot(
+                isEnabled: isWebSearchEnabled,
+                provider: webSearchProvider,
+                preferModelNativeSearch: preferModelNativeWebSearch
+            )
+        )
+    }
+
+    // MARK: - Voice Transcription Settings & Discovery
+
+    /// Normalized Base URL of the currently active profile, used to isolate per-endpoint overrides.
+    public var activeNormalizedBaseURL: String? {
+        guard let active = activeProfile else { return nil }
+        if let normalized = try? core.normalizeBaseURL(active.baseURL) {
+            return normalized
+        }
+        let trimmed = active.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Reads or updates the optional custom transcription model override for the currently active endpoint.
+    public var activePreferredTranscriptionModelId: String {
+        get {
+            guard let endpoint = activeNormalizedBaseURL else { return "" }
+            return voiceTranscriptionConfig.preferredModelId(forNormalizedBaseURL: endpoint) ?? ""
+        }
+        set {
+            guard let endpoint = activeNormalizedBaseURL else { return }
+            var updated = voiceTranscriptionConfig
+            updated.setPreferredModelId(newValue, forNormalizedBaseURL: endpoint)
+            voiceTranscriptionConfig = updated
+        }
+    }
+
+    public func makeVoiceTranscriber(session: URLSession? = nil) -> any CloudVoiceTranscribing {
+        LiveCloudVoiceTranscriber(
+            snapshotProvider: { [activeSnapshotBox] in
+                activeSnapshotBox.current()
+            },
+            configBox: voiceTranscriptionConfigBox,
+            secretStore: secretStore,
+            httpClient: httpClient,
+            core: core,
+            session: session
+        )
+    }
+
+    public func refreshTranscriptionModels(session: URLSession? = nil) async {
+        guard !isRefreshingTranscriptionModels else { return }
+        isRefreshingTranscriptionModels = true
+        transcriptionModelDiscoveryError = nil
+        let identityAtStart = currentVoiceEndpointIdentity()
+        defer { isRefreshingTranscriptionModels = false }
+
+        do {
+            let models = try await makeVoiceTranscriber(session: session)
+                .discoverTranscriptionModels(forceRefresh: true)
+            guard currentVoiceEndpointIdentity() == identityAtStart else { return }
+            discoveredTranscriptionModels = models
+        } catch {
+            guard currentVoiceEndpointIdentity() == identityAtStart else { return }
+            discoveredTranscriptionModels = []
+            if let cloudErr = error as? CloudVoiceTranscriptionError {
+                transcriptionModelDiscoveryError = cloudErr.localizedMessage(isEnglish: HolmKitL10n.isEnglish())
+            } else {
+                transcriptionModelDiscoveryError = error.localizedDescription
+            }
+        }
+    }
+
+    private func currentVoiceEndpointIdentity() -> String {
+        guard let active = activeProfile else { return "none" }
+        let normalized = (try? core.normalizeBaseURL(active.baseURL))
+            ?? active.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let secret = resolveEffectiveSecret(secretAccount: active.secretAccount, apiKeyInput: nil) ?? ""
+        let headerMaterial = active.sensitiveHeaderAccounts
+            .sorted(by: { $0.key < $1.key })
+            .compactMap { name, account -> String? in
+                guard let val = loadSecret(for: account), !val.isEmpty else { return nil }
+                return "\(name)=\(val)"
+            }
+            .joined(separator: ";")
+        let fp = Self.shortFingerprint(for: "\(secret)|\(headerMaterial)")
+        return "\(active.protocolFamily.rawValue)|\(normalized)|\(fp)"
+    }
+
     // MARK: - Discovery & Bootstrap
 
     public func bootstrapAndDiscover() async {
@@ -223,6 +446,21 @@ public final class ModelHubStore {
         applyDiscoverySnapshot(finalSnapshot)
     }
 
+    /// One-click reconnect for the active profile: refreshes loopback discovery first, and if the active
+    /// profile is still not `.ready` (or is a non-local profile), forces a live model refresh and connection probe.
+    public func reconnectActiveProfile() async {
+        await refreshLocalDiscovery()
+        guard let active = activeProfile else { return }
+        if !activeReadiness.isReady || !active.isLocalProvider {
+            await refreshModels(for: active.id, force: true)
+            if let latest = activeProfile,
+               !latest.modelId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                _ = await testConnection(profileId: latest.id)
+            }
+            syncAllReadinessAndSnapshot()
+        }
+    }
+
     private func applyDiscoverySnapshot(_ snapshot: LocalDiscoverySnapshot) {
         discoverySnapshot = snapshot
         for service in snapshot.localServices where !service.models.isEmpty {
@@ -240,7 +478,7 @@ public final class ModelHubStore {
 
     /// Candidate local engine & model for the zero-API-key icebreaker banner.
     /// Shown only when no cloud API key is configured, no active model is ready, and a running local
-    /// engine (Ollama / LM Studio / MLX / Magpie) exposes at least one model.
+    /// engine (Ollama / LM Studio / MLX / Local Gateway) exposes at least one model.
     public var preferredLocalIcebreakerCandidate: LocalIcebreakerCandidate? {
         guard !hasAnyConfiguredCloudAPIKey else { return nil }
         if let active = activeProfile,
@@ -248,7 +486,7 @@ public final class ModelHubStore {
            activeReadiness.isReady {
             return nil
         }
-        let priority = ["ollama", "lm_studio", "mlx", "magpie"]
+        let priority = ["ollama", "lm_studio", "mlx", "local_gateway"]
         let candidates = discoverySnapshot.localServices
             .filter { !$0.models.isEmpty }
             .sorted { lhs, rhs in
@@ -292,8 +530,178 @@ public final class ModelHubStore {
         profiles[idx].modelId = trimmed
         profiles[idx].lastVerifiedLatencyMs = nil
         profiles[idx].lastVerifiedAtMs = nil
+        // Always clear State 3 manual override when switching models (Design v2 §3.4.1).
+        profiles[idx].manualReasoningEffortOverride = nil
+
+        // Forced stale validation: if cached capability for the new model does not support the stored
+        // reasoning effort (or omits reasoning metadata), automatically reset to `nil` (provider default).
+        if let stored = profiles[idx].reasoningEffortByModel[trimmed] {
+            let cap = reasoningCapability(
+                providerId: profiles[idx].providerId,
+                baseURL: profiles[idx].baseURL,
+                secretAccount: profiles[idx].secretAccount,
+                apiKeyInput: nil,
+                modelId: trimmed
+            )
+            let hasCatalog = hasFetchedModelCatalog(
+                providerId: profiles[idx].providerId,
+                baseURL: profiles[idx].baseURL,
+                secretAccount: profiles[idx].secretAccount,
+                apiKeyInput: nil
+            )
+            if let cap {
+                if !cap.isValidSelection(stored) {
+                    profiles[idx].reasoningEffortByModel.removeValue(forKey: trimmed)
+                }
+            } else if hasCatalog {
+                profiles[idx].reasoningEffortByModel.removeValue(forKey: trimmed)
+            }
+        }
+
         lastErrorByProfileId.removeValue(forKey: activeId)
         persistProfilesDocument()
+        syncAllReadinessAndSnapshot()
+    }
+
+    // MARK: - Vendor Dynamic Reasoning Capability & Per-Model Selection (Pillar B)
+
+    public func hasFetchedModelCatalog(
+        providerId: String,
+        baseURL: String,
+        secretAccount: String?,
+        apiKeyInput: String?
+    ) -> Bool {
+        let key = cacheKey(
+            providerId: providerId,
+            baseURL: baseURL,
+            secretAccount: secretAccount,
+            apiKeyInput: apiKeyInput
+        )
+        if modelsByCacheKey[key] != nil {
+            return true
+        }
+        if providerId == "local_gateway" || providerId == "ollama" || providerId == "lm_studio" || providerId == "mlx" {
+            return localDiscoveryModels(for: providerId, baseURL: baseURL) != nil
+        }
+        return false
+    }
+
+    public func reasoningCapability(for profile: ModelProfile) -> ModelReasoningCapability? {
+        reasoningCapability(
+            providerId: profile.providerId,
+            baseURL: profile.baseURL,
+            secretAccount: profile.secretAccount,
+            apiKeyInput: nil,
+            modelId: profile.modelId
+        )
+    }
+
+    public func reasoningCapability(
+        providerId: String,
+        baseURL: String,
+        secretAccount: String?,
+        apiKeyInput: String?,
+        modelId: String
+    ) -> ModelReasoningCapability? {
+        let trimmed = modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let key = cacheKey(
+            providerId: providerId,
+            baseURL: baseURL,
+            secretAccount: secretAccount,
+            apiKeyInput: apiKeyInput
+        )
+        if let cached = modelsByCacheKey[key]?.models.first(where: { $0.rawId == trimmed }) {
+            return cached.reasoningCapability
+        }
+        if let local = localDiscoveryModels(for: providerId, baseURL: baseURL)?
+            .first(where: { $0.rawId == trimmed }) {
+            return local.reasoningCapability
+        }
+        return nil
+    }
+
+    public func reasoningState(for profile: ModelProfile) -> ReasoningCapabilitySupport {
+        guard let cap = reasoningCapability(for: profile), cap.isConfigurable else {
+            return .unsupportedOrOmitted
+        }
+        return cap.support
+    }
+
+    public func activeReasoningCapability() -> ModelReasoningCapability? {
+        guard let active = activeProfile else { return nil }
+        return reasoningCapability(for: active)
+    }
+
+    public func activeReasoningEffort() -> String? {
+        activeSnapshotBox.current()?.reasoningEffort
+    }
+
+    public func setReasoningEffort(
+        _ level: String?,
+        for profileId: String,
+        modelId: String? = nil
+    ) {
+        guard let idx = profiles.firstIndex(where: { $0.id == profileId }) else { return }
+        let targetModel = (modelId ?? profiles[idx].modelId).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !targetModel.isEmpty else { return }
+        let trimmed = level?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty {
+            profiles[idx].reasoningEffortByModel.removeValue(forKey: targetModel)
+        } else {
+            profiles[idx].reasoningEffortByModel[targetModel] = trimmed
+        }
+        profiles[idx].manualReasoningEffortOverride = nil
+        persistProfilesDocument()
+        syncAllReadinessAndSnapshot()
+    }
+
+    public func setActiveReasoningEffort(_ level: String?) {
+        guard let activeId = activeProfileId else { return }
+        setReasoningEffort(level, for: activeId)
+    }
+
+    /// Resets the persisted reasoning selection back to `nil` (provider default),
+    /// called automatically when a provider rejects the reasoning parameter with HTTP 400/422.
+    public func resetActiveReasoningEffortToDefault(
+        profileId: String? = nil,
+        modelId: String? = nil
+    ) {
+        let targetProfileId = profileId ?? activeProfileId
+        guard let targetProfileId,
+              let idx = profiles.firstIndex(where: { $0.id == targetProfileId }) else {
+            return
+        }
+        let targetModel = (modelId ?? profiles[idx].modelId).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !targetModel.isEmpty {
+            profiles[idx].reasoningEffortByModel.removeValue(forKey: targetModel)
+        }
+        profiles[idx].manualReasoningEffortOverride = nil
+        persistProfilesDocument()
+        syncAllReadinessAndSnapshot()
+    }
+
+    /// Enriches a cached Ollama model list with `/api/show` thinking capability metadata when missing.
+    public func refreshOllamaCapabilitiesIfNeeded(for profileId: String) async {
+        guard let profile = profiles.first(where: { $0.id == profileId }),
+              profile.providerId == "ollama" else { return }
+        let key = cacheKey(
+            providerId: profile.providerId,
+            baseURL: profile.baseURL,
+            secretAccount: profile.secretAccount,
+            apiKeyInput: nil
+        )
+        guard let existing = modelsByCacheKey[key]?.models ?? localDiscoveryModels(for: profile.providerId, baseURL: profile.baseURL),
+              !existing.isEmpty else {
+            return
+        }
+        let enriched = await enrichOllamaModelsWithShowCapabilities(existing, baseURL: profile.baseURL)
+        modelsByCacheKey[key] = CachedModelList(
+            cacheKey: key,
+            models: enriched,
+            fetchedAtMs: nowMsProvider()
+        )
+        reconcileStoredReasoningEfforts(forCacheKey: key)
         syncAllReadinessAndSnapshot()
     }
 
@@ -412,6 +820,37 @@ public final class ModelHubStore {
         let nextLatency: Int? = connectionFieldsChanged ? nil : existingProfile?.lastVerifiedLatencyMs
         let nextVerifiedAt: Int64? = connectionFieldsChanged ? nil : existingProfile?.lastVerifiedAtMs
 
+        var nextReasoningMap = draft.reasoningEffortByModel
+        let modelChanged = existingProfile != nil && existingProfile?.modelId != trimmedModelId
+        let trimmedManual = draft.manualReasoningEffortOverride?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nextManualOverride: String? = modelChanged
+            ? nil
+            : ((trimmedManual?.isEmpty == false) ? trimmedManual : nil)
+
+        if !trimmedModelId.isEmpty,
+           let stored = nextReasoningMap[trimmedModelId] {
+            let cap = reasoningCapability(
+                providerId: draft.providerId,
+                baseURL: resolvedBaseURL,
+                secretAccount: resolvedSecretAccount,
+                apiKeyInput: apiKeyInput,
+                modelId: trimmedModelId
+            )
+            let hasCatalog = hasFetchedModelCatalog(
+                providerId: draft.providerId,
+                baseURL: resolvedBaseURL,
+                secretAccount: resolvedSecretAccount,
+                apiKeyInput: apiKeyInput
+            )
+            if let cap {
+                if !cap.isValidSelection(stored) {
+                    nextReasoningMap.removeValue(forKey: trimmedModelId)
+                }
+            } else if hasCatalog {
+                nextReasoningMap.removeValue(forKey: trimmedModelId)
+            }
+        }
+
         let saved = ModelProfile(
             id: profileId,
             name: finalName,
@@ -426,7 +865,9 @@ public final class ModelHubStore {
             customHeaders: cleanCustomHeaders,
             sensitiveHeaderAccounts: nextSensitiveAccounts,
             lastVerifiedLatencyMs: nextLatency,
-            lastVerifiedAtMs: nextVerifiedAt
+            lastVerifiedAtMs: nextVerifiedAt,
+            reasoningEffortByModel: nextReasoningMap,
+            manualReasoningEffortOverride: nextManualOverride
         )
 
         if let existingIndex {
@@ -760,6 +1201,13 @@ public final class ModelHubStore {
             profiles[updatedIdx].lastVerifiedLatencyMs = result.latencyMs
             profiles[updatedIdx].lastVerifiedAtMs = nowMsProvider()
             lastErrorByProfileId.removeValue(forKey: profileId)
+            recordLocalServiceOnline(
+                providerId: profiles[updatedIdx].providerId,
+                protocolFamily: profiles[updatedIdx].protocolFamily,
+                baseURL: profiles[updatedIdx].baseURL,
+                models: nil,
+                latencyMs: result.latencyMs
+            )
             persistProfilesDocument()
             syncAllReadinessAndSnapshot()
         } else {
@@ -767,6 +1215,9 @@ public final class ModelHubStore {
             profiles[updatedIdx].lastVerifiedAtMs = nil
             if let err = result.error {
                 lastErrorByProfileId[profileId] = err
+            }
+            if Self.isLocalUnreachableError(result.error) {
+                _ = removeStaleLocalServiceIfPresent(baseURL: profiles[updatedIdx].baseURL)
             }
             persistProfilesDocument()
             syncAllReadinessAndSnapshot()
@@ -845,6 +1296,19 @@ public final class ModelHubStore {
             providerId: draft.providerId
         )
 
+        var didUpdateLocalDiscovery = false
+        if result.isSuccess {
+            didUpdateLocalDiscovery = recordLocalServiceOnline(
+                providerId: draft.providerId,
+                protocolFamily: draft.protocolFamily,
+                baseURL: draft.baseURL,
+                models: nil,
+                latencyMs: result.latencyMs
+            )
+        } else if Self.isLocalUnreachableError(result.error) {
+            didUpdateLocalDiscovery = removeStaleLocalServiceIfPresent(baseURL: draft.baseURL)
+        }
+
         if let draftId = draft.id,
            let idx = profiles.firstIndex(where: { $0.id == draftId }),
            doesDraftMatchSavedProfile(
@@ -865,6 +1329,8 @@ public final class ModelHubStore {
                 }
             }
             persistProfilesDocument()
+            syncAllReadinessAndSnapshot()
+        } else if didUpdateLocalDiscovery {
             syncAllReadinessAndSnapshot()
         }
 
@@ -961,12 +1427,18 @@ public final class ModelHubStore {
         )
         let nowMs = nowMsProvider()
 
-        if !force, let cached = modelsByCacheKey[key], !cached.isExpired(nowMs: nowMs) {
+        if !force,
+           let cached = modelsByCacheKey[key],
+           !cached.isExpired(nowMs: nowMs),
+           !isLocalTargetCurrentlyOffline(providerId: providerId, baseURL: baseURL) {
             return
         }
 
         refreshingCacheKeys.insert(key)
         defer { refreshingCacheKeys.remove(key) }
+
+        let clock = ContinuousClock()
+        let fetchStart = clock.now
 
         do {
             let fetched: [DiscoveredModelRaw]
@@ -1013,21 +1485,53 @@ public final class ModelHubStore {
                 )
             }
 
+            let fetchElapsed = fetchStart.duration(to: clock.now)
+            let fetchLatencyMs = max(
+                1,
+                Int(fetchElapsed.components.seconds) * 1000
+                    + Int(fetchElapsed.components.attoseconds / 1_000_000_000_000_000)
+            )
+
+            let finalModels: [DiscoveredModelRaw]
+            if providerId == "ollama" {
+                finalModels = await enrichOllamaModelsWithShowCapabilities(fetched, baseURL: baseURL)
+            } else {
+                finalModels = fetched
+            }
+
             modelsByCacheKey[key] = CachedModelList(
                 cacheKey: key,
-                models: fetched,
+                models: finalModels,
                 fetchedAtMs: nowMsProvider()
             )
             modelFetchErrorsByCacheKey.removeValue(forKey: key)
+            reconcileStoredReasoningEfforts(forCacheKey: key)
+            _ = recordLocalServiceOnline(
+                providerId: providerId,
+                protocolFamily: protocolFamily,
+                baseURL: baseURL,
+                models: finalModels,
+                latencyMs: fetchLatencyMs
+            )
+            syncAllReadinessAndSnapshot()
         } catch let hubError as LlmHubError {
             modelFetchErrorsByCacheKey[key] = hubError.mapped
+            if Self.isLocalUnreachableError(hubError.mapped),
+               removeStaleLocalServiceIfPresent(baseURL: baseURL) {
+                syncAllReadinessAndSnapshot()
+            }
         } catch {
-            modelFetchErrorsByCacheKey[key] = core.mapLlmError(
+            let mapped = core.mapLlmError(
                 protocolFamily: protocolFamily,
                 httpStatus: nil,
                 rawBody: "",
                 transportError: TransportErrorKind.from(error: error)
             )
+            modelFetchErrorsByCacheKey[key] = mapped
+            if Self.isLocalUnreachableError(mapped),
+               removeStaleLocalServiceIfPresent(baseURL: baseURL) {
+                syncAllReadinessAndSnapshot()
+            }
         }
     }
 
@@ -1075,7 +1579,7 @@ public final class ModelHubStore {
         let remoteModels: [DiscoveredModelRaw]?
         if let cached = modelsByCacheKey[key] {
             remoteModels = cached.models
-        } else if providerId == "magpie" || providerId == "ollama" || providerId == "lm_studio" || providerId == "mlx" {
+        } else if providerId == "local_gateway" || providerId == "ollama" || providerId == "lm_studio" || providerId == "mlx" {
             remoteModels = localDiscoveryModels(for: providerId, baseURL: baseURL)
         } else {
             remoteModels = nil
@@ -1153,8 +1657,11 @@ public final class ModelHubStore {
 
     // MARK: - Readiness Evaluation
 
-    public func evaluateReadiness(for profile: ModelProfile) -> ReadinessState {
-        guard (try? core.normalizeBaseURL(profile.baseURL)) != nil else {
+    public func evaluateReadiness(
+        for profile: ModelProfile,
+        isMacOS: Bool = ModelHubStore.isMacOSPlatform
+    ) -> ReadinessState {
+        guard let normalizedURL = try? core.normalizeBaseURL(profile.baseURL) else {
             return .unconfigured
         }
 
@@ -1168,10 +1675,14 @@ public final class ModelHubStore {
             }
         }
 
-        if profile.isLocalProvider {
+        if Self.requiresLocalDiscoveryLiveness(
+            isLocalProvider: profile.isLocalProvider,
+            normalizedBaseURL: normalizedURL,
+            isMacOS: isMacOS
+        ) {
             let matchingService = discoverySnapshot.localServices.first { service in
                 service.providerId == profile.providerId
-                    || areEquivalentLocalEndpoints(service.baseURL, profile.baseURL)
+                    || areEquivalentLocalEndpoints(service.baseURL, normalizedURL)
             }
             if matchingService == nil {
                 return .offline
@@ -1185,18 +1696,195 @@ public final class ModelHubStore {
         return .ready(latencyMs: profile.lastVerifiedLatencyMs)
     }
 
+    // MARK: - Local Service Liveness Reconciliation
+
+    private static func isLocalUnreachableError(_ error: LlmMappedError?) -> Bool {
+        guard let category = error?.category else { return false }
+        return category == .networkUnreachable || category == .timeout
+    }
+
+    private func isLocalTargetCurrentlyOffline(providerId: String, baseURL: String) -> Bool {
+        let normalized = (try? core.normalizeBaseURL(baseURL))
+            ?? baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.requiresLocalDiscoveryLiveness(
+            isLocalProvider: Self.isLocalProviderId(providerId),
+            normalizedBaseURL: normalized
+        ) else {
+            return false
+        }
+        return !discoverySnapshot.localServices.contains { service in
+            service.providerId == providerId || areEquivalentLocalEndpoints(service.baseURL, normalized)
+        }
+    }
+
+    @discardableResult
+    private func recordLocalServiceOnline(
+        providerId: String,
+        protocolFamily: ProtocolFamily,
+        baseURL: String,
+        models: [DiscoveredModelRaw]?,
+        latencyMs: Int?
+    ) -> Bool {
+        let normalizedBaseURL = (try? core.normalizeBaseURL(baseURL))
+            ?? baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: normalizedBaseURL),
+              LocalDiscoveryService.isLoopbackURL(url) else {
+            return false
+        }
+
+        let resolvedProviderId: String
+        if Self.isLocalProviderId(providerId) {
+            resolvedProviderId = providerId
+        } else if let existing = discoverySnapshot.localServices.first(where: {
+            areEquivalentLocalEndpoints($0.baseURL, normalizedBaseURL)
+        }) {
+            resolvedProviderId = existing.providerId
+        } else if let savedLocal = profiles.first(where: {
+            $0.isLocalProvider && areEquivalentLocalEndpoints($0.baseURL, normalizedBaseURL)
+        }) {
+            resolvedProviderId = savedLocal.providerId
+        } else if LlmHttpClient.isDefaultLocalGatewayEndpoint(normalizedBaseURL) {
+            resolvedProviderId = "local_gateway"
+        } else {
+            return false
+        }
+
+        var services = discoverySnapshot.localServices
+        let existingIdx = services.firstIndex { service in
+            service.providerId == resolvedProviderId
+                || areEquivalentLocalEndpoints(service.baseURL, normalizedBaseURL)
+        }
+        let existing = existingIdx.map { services[$0] }
+
+        let cachedModelsForEndpoint: [DiscoveredModelRaw] = {
+            let emptySecretKey = cacheKey(
+                providerId: resolvedProviderId,
+                baseURL: normalizedBaseURL,
+                secretAccount: "",
+                apiKeyInput: nil
+            )
+            if let cached = modelsByCacheKey[emptySecretKey]?.models, !cached.isEmpty {
+                return cached
+            }
+            if let matchingProfile = profiles.first(where: {
+                $0.providerId == resolvedProviderId || areEquivalentLocalEndpoints($0.baseURL, normalizedBaseURL)
+            }) {
+                let profileKey = cacheKey(
+                    providerId: matchingProfile.providerId,
+                    baseURL: matchingProfile.baseURL,
+                    secretAccount: matchingProfile.secretAccount,
+                    apiKeyInput: nil
+                )
+                if let cached = modelsByCacheKey[profileKey]?.models, !cached.isEmpty {
+                    return cached
+                }
+            }
+            return []
+        }()
+
+        let effectiveModels: [DiscoveredModelRaw]
+        if let models {
+            effectiveModels = models
+        } else if let existingModels = existing?.models, !existingModels.isEmpty {
+            effectiveModels = existingModels
+        } else {
+            effectiveModels = cachedModelsForEndpoint
+        }
+
+        let updatedService = LocalServiceDiscovery(
+            providerId: resolvedProviderId,
+            displayName: existing?.displayName
+                ?? preset(for: resolvedProviderId)?.displayName
+                ?? resolvedProviderId,
+            protocolFamily: protocolFamily,
+            baseURL: normalizedBaseURL,
+            models: effectiveModels,
+            latencyMs: max(1, latencyMs ?? existing?.latencyMs ?? 1)
+        )
+
+        if let existingIdx {
+            services[existingIdx] = updatedService
+        } else {
+            services.append(updatedService)
+        }
+        services.sort {
+            (LocalDiscoveryService.localServiceOrder[$0.providerId] ?? 99)
+                < (LocalDiscoveryService.localServiceOrder[$1.providerId] ?? 99)
+        }
+
+        discoverySnapshot = LocalDiscoverySnapshot(
+            envKeys: discoverySnapshot.envKeys,
+            localServices: services,
+            discoveredAtMs: max(1, nowMsProvider())
+        )
+
+        if !effectiveModels.isEmpty {
+            seedLocalDiscoveryModelCache(for: updatedService)
+        }
+
+        for profile in profiles
+        where profile.isLocalProvider
+            && (profile.providerId == resolvedProviderId
+                || areEquivalentLocalEndpoints(profile.baseURL, normalizedBaseURL)) {
+            lastErrorByProfileId.removeValue(forKey: profile.id)
+        }
+
+        return true
+    }
+
+    @discardableResult
+    private func removeStaleLocalServiceIfPresent(baseURL: String) -> Bool {
+        let normalizedBaseURL = (try? core.normalizeBaseURL(baseURL))
+            ?? baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: normalizedBaseURL),
+              LocalDiscoveryService.isLoopbackURL(url) else {
+            return false
+        }
+
+        let filtered = discoverySnapshot.localServices.filter { service in
+            !areEquivalentLocalEndpoints(service.baseURL, normalizedBaseURL)
+        }
+        guard filtered.count != discoverySnapshot.localServices.count else {
+            return false
+        }
+
+        discoverySnapshot = LocalDiscoverySnapshot(
+            envKeys: discoverySnapshot.envKeys,
+            localServices: filtered,
+            discoveredAtMs: max(1, nowMsProvider())
+        )
+        return true
+    }
+
     // MARK: - Private Persistence & Migration
 
     private func loadOrMigrateSynchronously() {
         if FileManager.default.fileExists(atPath: profilesFileURL.path),
            let data = try? Data(contentsOf: profilesFileURL),
            let document = try? JSONDecoder().decode(ModelProfilesDocument.self, from: data) {
-            self.profiles = document.profiles
+            var migrated = false
+            let knownLocalIds: Set<String> = ["local_gateway", "ollama", "lm_studio", "mlx", "custom"]
+            self.profiles = document.profiles.map { profile in
+                if !profile.requiresAPIKey,
+                   LlmHttpClient.isDefaultLocalGatewayEndpoint(profile.baseURL),
+                   !knownLocalIds.contains(profile.providerId)
+                {
+                    migrated = true
+                    var updated = profile
+                    updated.providerId = "local_gateway"
+                    updated.name = HolmKitL10n.isEnglish() ? "Local Gateway" : "本机网关"
+                    return updated
+                }
+                return profile
+            }
             if let activeId = document.activeProfileId,
-               document.profiles.contains(where: { $0.id == activeId }) {
+               self.profiles.contains(where: { $0.id == activeId }) {
                 self.activeProfileId = activeId
             } else {
                 self.activeProfileId = nil
+            }
+            if migrated {
+                persistProfilesDocument()
             }
             return
         }
@@ -1248,7 +1936,7 @@ public final class ModelHubStore {
             protocolFamily: matchedPreset?.protocolFamily ?? .openAICompatible,
             baseURL: normalizedBaseURL,
             modelId: finalModelId,
-            requiresAPIKey: matchedPreset?.requiresAPIKey ?? (finalProviderId != "magpie" && finalProviderId != "ollama" && finalProviderId != "lm_studio" && finalProviderId != "mlx"),
+            requiresAPIKey: matchedPreset?.requiresAPIKey ?? (finalProviderId != "local_gateway" && finalProviderId != "ollama" && finalProviderId != "lm_studio" && finalProviderId != "mlx"),
             secretAccount: OpenAICompatibleClient.defaultSecretAccount,
             sourceKind: .migratedLegacy
         )
@@ -1296,7 +1984,93 @@ public final class ModelHubStore {
         let selectedProfile = activeProfile.flatMap { profile in
             profile.modelId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : profile
         }
-        activeSnapshotBox.update(selectedProfile?.toSnapshot())
+        if let selectedProfile {
+            let cap = reasoningCapability(for: selectedProfile)
+            let hasCatalog = hasFetchedModelCatalog(
+                providerId: selectedProfile.providerId,
+                baseURL: selectedProfile.baseURL,
+                secretAccount: selectedProfile.secretAccount,
+                apiKeyInput: nil
+            )
+            activeSnapshotBox.update(
+                selectedProfile.toSnapshot(
+                    reasoningCapability: cap,
+                    hasVerifiedCatalog: hasCatalog
+                )
+            )
+        } else {
+            activeSnapshotBox.update(nil)
+        }
+
+        let nextVoiceIdentity = currentVoiceEndpointIdentity()
+        if nextVoiceIdentity != lastVoiceEndpointIdentity {
+            lastVoiceEndpointIdentity = nextVoiceIdentity
+            discoveredTranscriptionModels = []
+            transcriptionModelDiscoveryError = nil
+        }
+    }
+
+    private func reconcileStoredReasoningEfforts(forCacheKey key: String) {
+        guard let cachedModels = modelsByCacheKey[key]?.models else { return }
+        let byId = Dictionary(uniqueKeysWithValues: cachedModels.map { ($0.rawId, $0) })
+        var didMutate = false
+
+        for idx in profiles.indices {
+            let profileKey = cacheKey(
+                providerId: profiles[idx].providerId,
+                baseURL: profiles[idx].baseURL,
+                secretAccount: profiles[idx].secretAccount,
+                apiKeyInput: nil
+            )
+            guard profileKey == key else { continue }
+            for (modelId, storedLevel) in profiles[idx].reasoningEffortByModel {
+                guard let remote = byId[modelId] else { continue }
+                if let cap = remote.reasoningCapability {
+                    if !cap.isValidSelection(storedLevel) {
+                        profiles[idx].reasoningEffortByModel.removeValue(forKey: modelId)
+                        didMutate = true
+                    }
+                } else {
+                    profiles[idx].reasoningEffortByModel.removeValue(forKey: modelId)
+                    didMutate = true
+                }
+            }
+        }
+
+        if didMutate {
+            persistProfilesDocument()
+        }
+    }
+
+    private func enrichOllamaModelsWithShowCapabilities(
+        _ models: [DiscoveredModelRaw],
+        baseURL: String
+    ) async -> [DiscoveredModelRaw] {
+        guard !models.isEmpty else { return models }
+        var enriched: [DiscoveredModelRaw] = []
+        enriched.reserveCapacity(models.count)
+        let probeLimit = min(models.count, 20)
+        for (index, item) in models.enumerated() {
+            if item.reasoningCapability != nil || index >= probeLimit {
+                enriched.append(item)
+                continue
+            }
+            let cap = await httpClient.fetchOllamaShowCapability(
+                baseURL: baseURL,
+                modelId: item.rawId,
+                overrideSession: ollamaTagsSession
+            )
+            enriched.append(
+                DiscoveredModelRaw(
+                    rawId: item.rawId,
+                    displayHint: item.displayHint,
+                    ownedBy: item.ownedBy,
+                    parameterSize: item.parameterSize,
+                    reasoningCapability: cap
+                )
+            )
+        }
+        return enriched
     }
 
     private func seedLocalDiscoveryModelCache(for service: LocalServiceDiscovery) {

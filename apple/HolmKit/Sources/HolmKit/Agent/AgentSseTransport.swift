@@ -42,9 +42,12 @@ public protocol AgentTransporting: Sendable {
 
     func systemPrompt() -> String
     func toolSchemasJson(profile: AgentToolProfileModel) -> String
+    func toolSchemasJson(profile: AgentToolProfileModel, mode: SessionEntryMode) -> String
     func compactToolsMenu(profile: AgentToolProfileModel) -> String
+    func compactToolsMenu(profile: AgentToolProfileModel, mode: SessionEntryMode) -> String
     func shouldFallbackToJsonProtocol(httpStatus: UInt16?, rawBody: String) -> Bool
     func shouldStripImagesOnError(httpStatus: UInt16?, rawBody: String) -> Bool
+    func shouldStripReasoningOnError(httpStatus: UInt16?, rawBody: String) -> Bool
 }
 
 public extension AgentTransporting {
@@ -59,8 +62,22 @@ public extension AgentTransporting {
         HolmCoreFFI.agentToolSchemasJson(profile: profile == .core ? .core : .full)
     }
 
+    func toolSchemasJson(profile: AgentToolProfileModel, mode: SessionEntryMode) -> String {
+        HolmCoreFFI.agentToolSchemasJsonForMode(
+            profile: profile == .core ? .core : .full,
+            mode: LiveHolmEngineClient.toFfiSessionEntryMode(mode)
+        )
+    }
+
     func compactToolsMenu(profile: AgentToolProfileModel) -> String {
         HolmCoreFFI.agentCompactToolsMenu(profile: profile == .core ? .core : .full)
+    }
+
+    func compactToolsMenu(profile: AgentToolProfileModel, mode: SessionEntryMode) -> String {
+        HolmCoreFFI.agentCompactToolsMenuForMode(
+            profile: profile == .core ? .core : .full,
+            mode: LiveHolmEngineClient.toFfiSessionEntryMode(mode)
+        )
     }
 
     func shouldFallbackToJsonProtocol(httpStatus: UInt16?, rawBody: String) -> Bool {
@@ -69,6 +86,10 @@ public extension AgentTransporting {
 
     func shouldStripImagesOnError(httpStatus: UInt16?, rawBody: String) -> Bool {
         HolmCoreFFI.hubShouldStripImagesOnError(httpStatus: httpStatus, rawBody: rawBody)
+    }
+
+    func shouldStripReasoningOnError(httpStatus: UInt16?, rawBody: String) -> Bool {
+        HolmCoreFFI.hubShouldStripReasoningOnError(httpStatus: httpStatus, rawBody: rawBody)
     }
 }
 
@@ -84,6 +105,8 @@ public struct LiveAgentSseTransport: AgentTransporting, Sendable {
     private let customSession: URLSession?
     public let supportsVision: Bool
     public let forceJsonProtocol: Bool
+    private let onReasoningFallbackReset: (@Sendable (_ profileId: String, _ modelId: String) async -> Void)?
+    private let onReasoningFallbackNotice: (@Sendable (_ message: String) async -> Void)?
 
     private static let loopbackSession = URLSession(configuration: makeSessionConfig(loopback: true))
     private static let remoteSession = URLSession(configuration: makeSessionConfig(loopback: false))
@@ -105,7 +128,9 @@ public struct LiveAgentSseTransport: AgentTransporting, Sendable {
         core: any ModelHubCoreClient = LiveModelHubCoreClient(),
         session: URLSession? = nil,
         supportsVision: Bool = true,
-        forceJsonProtocol: Bool = false
+        forceJsonProtocol: Bool = false,
+        onReasoningFallbackReset: (@Sendable (_ profileId: String, _ modelId: String) async -> Void)? = nil,
+        onReasoningFallbackNotice: (@Sendable (_ message: String) async -> Void)? = nil
     ) {
         self.snapshotProvider = snapshotProvider
         self.secretStore = secretStore
@@ -117,6 +142,15 @@ public struct LiveAgentSseTransport: AgentTransporting, Sendable {
         }
         self.supportsVision = supportsVision
         self.forceJsonProtocol = forceJsonProtocol
+        self.onReasoningFallbackReset = onReasoningFallbackReset
+        self.onReasoningFallbackNotice = onReasoningFallbackNotice
+    }
+
+    public static func reasoningFallbackNoticeText(isEnglish: Bool = HolmKitL10n.isEnglish()) -> String {
+        if isEnglish {
+            return "This model doesn't support the selected thinking level. Switched back to provider default and continued."
+        }
+        return "该模型暂不支持所选思考深度，已自动切换为厂商默认设置并继续处理。"
     }
 
     public var isConfigured: Bool {
@@ -157,61 +191,148 @@ public struct LiveAgentSseTransport: AgentTransporting, Sendable {
             ? snapshot.protocolFamily
             : params.protocolFamily
 
-        let apiKey = try resolveAPIKey(snapshot: snapshot)
-        let ffiParams = FfiAgentChatRequestParams(
-            protocol: Self.toFfiProtocol(resolvedProtocol),
-            baseUrl: resolvedBaseURL,
-            modelId: resolvedModelId,
-            systemPrompt: params.systemPrompt,
-            messages: params.messages.map(Self.toFfiMessage),
-            toolsJson: params.toolsJson,
-            stream: params.stream,
-            temperature: params.temperature,
-            maxTokens: params.maxTokens,
-            timeoutSecs: params.timeoutSecs,
-            hasApiKey: apiKey != nil,
-            isReasoningModel: params.isReasoningModel
+        let apiKey = try resolveAPIKey(
+            snapshot: snapshot,
+            resolvedBaseURL: resolvedBaseURL,
+            resolvedProtocol: resolvedProtocol
         )
-
-        let ffiSpec: FfiLlmHttpRequestSpec
-        do {
-            ffiSpec = try HolmCoreFFI.hubBuildAgentChatRequest(params: ffiParams)
-        } catch {
-            throw AgentTransportError(
-                mapped: LlmMappedError(
-                    category: .badRequestOrUnsupportedModel,
-                    httpStatus: nil,
-                    title: "请求准备失败",
-                    message: error.localizedDescription,
-                    actionableHint: "请检查模型地址与设置后重试。",
-                    retryable: false
-                )
+        let snapshotModel = snapshot.modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shouldInheritSnapshotReasoning = params.inheritReasoning && resolvedModelId == snapshotModel
+        let activeReasoningEffort: String? = shouldInheritSnapshotReasoning
+            ? snapshot.reasoningEffort?.trimmingCharacters(in: .whitespacesAndNewlines)
+            : nil
+        let effectiveReasoningEffort = (activeReasoningEffort?.isEmpty == false) ? activeReasoningEffort : nil
+        let effectiveReasoningStyle = snapshot.reasoningStyle
+        let effectiveWireEffort = effectiveReasoningEffort.map {
+            Self.resolvedReasoningWireValue(
+                raw: $0,
+                style: effectiveReasoningStyle,
+                budgetMin: snapshot.reasoningBudgetMin,
+                budgetMax: snapshot.reasoningBudgetMax
             )
         }
 
-        let urlRequest = try buildURLRequest(
-            from: ffiSpec,
-            apiKey: apiKey,
-            customHeaders: snapshot.customHeaders,
-            sensitiveHeaderAccounts: snapshot.sensitiveHeaderAccounts,
-            stream: params.stream
-        )
+        func buildRequest(reasoningEffort: String?, reasoningStyle: ReasoningParameterStyle?) throws -> URLRequest {
+            let ffiParams = FfiAgentChatRequestParams(
+                protocol: Self.toFfiProtocol(resolvedProtocol),
+                baseUrl: resolvedBaseURL,
+                modelId: resolvedModelId,
+                systemPrompt: params.systemPrompt,
+                messages: params.messages.map(Self.toFfiMessage),
+                toolsJson: params.toolsJson,
+                stream: params.stream,
+                temperature: params.temperature,
+                maxTokens: params.maxTokens,
+                timeoutSecs: params.timeoutSecs,
+                hasApiKey: apiKey != nil,
+                isReasoningModel: params.isReasoningModel,
+                reasoningEffort: reasoningEffort,
+                reasoningStyle: reasoningStyle.map(ModelHubReasoningFfiMapper.toFfiStyle)
+            )
+            let ffiSpec: FfiLlmHttpRequestSpec
+            do {
+                ffiSpec = try HolmCoreFFI.hubBuildAgentChatRequest(params: ffiParams)
+            } catch {
+                throw AgentTransportError(
+                    mapped: LlmMappedError(
+                        category: .badRequestOrUnsupportedModel,
+                        httpStatus: nil,
+                        title: "请求准备失败",
+                        message: error.localizedDescription,
+                        actionableHint: "请检查模型地址与设置后重试。",
+                        retryable: false
+                    )
+                )
+            }
+            var request = try buildURLRequest(
+                from: ffiSpec,
+                apiKey: apiKey,
+                customHeaders: snapshot.customHeaders,
+                sensitiveHeaderAccounts: snapshot.sensitiveHeaderAccounts,
+                stream: params.stream
+            )
+            if params.enableNativeWebSearch {
+                request = Self.applyingNativeWebSearchIfPossible(
+                    to: request,
+                    protocolFamily: resolvedProtocol
+                )
+            }
+            return request
+        }
 
-        let targetSession = session(for: urlRequest.url)
+        let baseRequest = try buildRequest(reasoningEffort: nil, reasoningStyle: nil)
+        let outgoingRequest: URLRequest
+        if let wireEffort = effectiveWireEffort {
+            outgoingRequest = try buildRequest(
+                reasoningEffort: wireEffort,
+                reasoningStyle: effectiveReasoningStyle
+            )
+        } else {
+            outgoingRequest = baseRequest
+        }
+
+        let targetSession = session(for: outgoingRequest.url)
 
         do {
-            if params.stream {
-                return try await performStreaming(
-                    request: urlRequest,
+            return try await executeRequest(
+                outgoingRequest,
+                session: targetSession,
+                protocolFamily: resolvedProtocol,
+                stream: params.stream,
+                onTextDelta: onTextDelta
+            )
+        } catch let error as AgentTransportError {
+            if effectiveReasoningEffort != nil,
+               core.shouldStripReasoningOnError(httpStatus: error.httpStatus, rawBody: error.rawBody) {
+                await onReasoningFallbackReset?(snapshot.profileId, resolvedModelId)
+                await onReasoningFallbackNotice?(Self.reasoningFallbackNoticeText())
+                return try await executeRequest(
+                    baseRequest,
                     session: targetSession,
                     protocolFamily: resolvedProtocol,
+                    stream: params.stream,
+                    onTextDelta: onTextDelta
+                )
+            }
+            throw error
+        } catch is CancellationError {
+            throw Self.cancelledError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw Self.cancelledError()
+        } catch {
+            let mapped = core.mapLlmError(
+                protocolFamily: resolvedProtocol,
+                httpStatus: nil,
+                rawBody: "",
+                transportError: TransportErrorKind.from(error: error)
+            )
+            throw AgentTransportError(
+                mapped: mapped,
+                isCancelled: mapped.category == .cancelled
+            )
+        }
+    }
+
+    private func executeRequest(
+        _ request: URLRequest,
+        session: URLSession,
+        protocolFamily: ProtocolFamily,
+        stream: Bool,
+        onTextDelta: @escaping @Sendable (String) async -> Void
+    ) async throws -> AgentChatResponse {
+        do {
+            if stream {
+                return try await performStreaming(
+                    request: request,
+                    session: session,
+                    protocolFamily: protocolFamily,
                     onTextDelta: onTextDelta
                 )
             } else {
                 return try await performNonStreaming(
-                    request: urlRequest,
-                    session: targetSession,
-                    protocolFamily: resolvedProtocol,
+                    request: request,
+                    session: session,
+                    protocolFamily: protocolFamily,
                     onTextDelta: onTextDelta
                 )
             }
@@ -223,7 +344,7 @@ public struct LiveAgentSseTransport: AgentTransporting, Sendable {
             throw Self.cancelledError()
         } catch {
             let mapped = core.mapLlmError(
-                protocolFamily: resolvedProtocol,
+                protocolFamily: protocolFamily,
                 httpStatus: nil,
                 rawBody: "",
                 transportError: TransportErrorKind.from(error: error)
@@ -446,7 +567,11 @@ public struct LiveAgentSseTransport: AgentTransporting, Sendable {
         return LlmHttpClient.isLoopbackURL(url) ? Self.loopbackSession : Self.remoteSession
     }
 
-    private func resolveAPIKey(snapshot: ActiveProfileSnapshotBox.Snapshot) throws -> String? {
+    private func resolveAPIKey(
+        snapshot: ActiveProfileSnapshotBox.Snapshot,
+        resolvedBaseURL: String,
+        resolvedProtocol: ProtocolFamily
+    ) throws -> String? {
         let account = snapshot.secretAccount.trimmingCharacters(in: .whitespacesAndNewlines)
         var loaded: String?
         if !account.isEmpty {
@@ -462,22 +587,31 @@ public struct LiveAgentSseTransport: AgentTransporting, Sendable {
                     httpStatus: nil,
                     title: "尚未配置密钥",
                     message: "当前渠道需要提供 API Key 才能发起对话。",
-                    actionableHint: "请先在模型设置中填入密钥或切换本地服务。",
+                    actionableHint: "请先在 AI 设置中填入密钥或切换本地服务。",
                     retryable: false
                 )
             )
         }
         if loaded == nil,
            !snapshot.requiresAPIKey,
-           snapshot.protocolFamily == .openAICompatible
+           resolvedProtocol == .openAICompatible
         {
+            let normalized = (try? core.normalizeBaseURL(resolvedBaseURL))
+                ?? resolvedBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            let isDefaultLocalGateway = LlmHttpClient.isDefaultLocalGatewayEndpoint(normalized)
             if let token = snapshot.defaultBearerToken?.trimmingCharacters(in: .whitespacesAndNewlines),
                !token.isEmpty
             {
-                return token
+                if token.lowercased() == "local" {
+                    if isDefaultLocalGateway {
+                        return token
+                    }
+                } else {
+                    return token
+                }
             }
-            if LlmHttpClient.isDefaultMagpieEndpoint(snapshot.baseURL) {
-                return "magpie"
+            if isDefaultLocalGateway {
+                return "local"
             }
         }
         return loaded
@@ -521,6 +655,249 @@ public struct LiveAgentSseTransport: AgentTransporting, Sendable {
             req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         }
         return req
+    }
+
+    /// Normalizes vendor-dynamic reasoning input for the Rust wire serializer.
+    /// Rust owns the actual protocol serialization; this only resolves budget-based
+    /// boolean toggles (`AnthropicThinking` / `GeminiThinkingBudget`) into the numeric
+    /// wire budget when the vendor exposed `budget_min..budget_max`.
+    static func resolvedReasoningWireValue(
+        raw: String,
+        style: ReasoningParameterStyle,
+        budgetMin: UInt32?,
+        budgetMax: UInt32?
+    ) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed == ModelReasoningCapability.booleanOnToken else {
+            return trimmed
+        }
+        switch style {
+        case .anthropicThinking:
+            if let minBudget = budgetMin {
+                return String(max(1024, Int(minBudget)))
+            }
+            return trimmed
+        case .geminiThinkingBudget:
+            if let minBudget = budgetMin, let maxBudget = budgetMax, maxBudget >= minBudget {
+                return String((UInt64(minBudget) + UInt64(maxBudget)) / 2)
+            }
+            return trimmed
+        default:
+            return trimmed
+        }
+    }
+
+    /// Serializes provider-dynamic reasoning effort / thinking configuration onto outgoing agent requests
+    /// strictly following Design v2 Pillar B §3.4.2 (including Anthropic temperature/max_tokens constraints
+    /// and Gemini `thinkingLevel` vs `thinkingBudget` mutual exclusion).
+    static func applyingReasoningEffortIfNeeded(
+        to request: URLRequest,
+        protocolFamily: ProtocolFamily,
+        reasoningEffort: String?,
+        reasoningStyle: ReasoningParameterStyle,
+        budgetMin: UInt32? = nil,
+        budgetMax: UInt32? = nil
+    ) -> URLRequest {
+        guard let raw = reasoningEffort?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              reasoningStyle != .none,
+              let body = request.httpBody,
+              var json = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+        else {
+            return request
+        }
+
+        var modified = false
+
+        switch reasoningStyle {
+        case .none:
+            break
+
+        case .openAiReasoningEffort:
+            guard protocolFamily == .openAICompatible else { break }
+            if raw == ModelReasoningCapability.booleanOnToken {
+                json["reasoning_effort"] = "medium"
+                modified = true
+            } else if raw == ModelReasoningCapability.booleanOffToken {
+                json["reasoning_effort"] = "none"
+                modified = true
+            } else {
+                json["reasoning_effort"] = raw
+                modified = true
+            }
+
+        case .openAiNestedReasoning:
+            guard protocolFamily == .openAICompatible else { break }
+            if raw == ModelReasoningCapability.booleanOnToken {
+                json["reasoning"] = ["enabled": true]
+                modified = true
+            } else if raw == ModelReasoningCapability.booleanOffToken {
+                json["reasoning"] = ["enabled": false]
+                modified = true
+            } else {
+                json["reasoning"] = ["effort": raw]
+                modified = true
+            }
+
+        case .ollamaThink:
+            guard protocolFamily == .openAICompatible else { break }
+            if raw == ModelReasoningCapability.booleanOnToken {
+                json["think"] = true
+                modified = true
+            } else if raw == ModelReasoningCapability.booleanOffToken {
+                json["think"] = false
+                modified = true
+            } else {
+                json["reasoning_effort"] = raw
+                modified = true
+            }
+
+        case .anthropicOutputConfigEffort:
+            guard protocolFamily == .anthropicMessages else { break }
+            if raw == ModelReasoningCapability.booleanOnToken {
+                applyAnthropicThinkingEnabled(to: &json, budgetMin: budgetMin, explicitBudget: nil)
+                modified = true
+            } else if raw == ModelReasoningCapability.booleanOffToken {
+                json["thinking"] = ["type": "disabled"]
+                modified = true
+            } else {
+                var outputConfig = (json["output_config"] as? [String: Any]) ?? [:]
+                outputConfig["effort"] = raw
+                json["output_config"] = outputConfig
+                modified = true
+            }
+
+        case .anthropicThinking:
+            guard protocolFamily == .anthropicMessages else { break }
+            if raw == ModelReasoningCapability.booleanOnToken {
+                applyAnthropicThinkingEnabled(to: &json, budgetMin: budgetMin, explicitBudget: nil)
+                modified = true
+            } else if raw == ModelReasoningCapability.booleanOffToken {
+                json["thinking"] = ["type": "disabled"]
+                modified = true
+            } else if let numericBudget = Int(raw), numericBudget > 0 {
+                applyAnthropicThinkingEnabled(to: &json, budgetMin: budgetMin, explicitBudget: numericBudget)
+                modified = true
+            }
+
+        case .geminiThinkingLevel:
+            guard protocolFamily == .geminiRest else { break }
+            guard raw != ModelReasoningCapability.booleanOnToken,
+                  raw != ModelReasoningCapability.booleanOffToken else { break }
+            var genConfig = (json["generationConfig"] as? [String: Any]) ?? [:]
+            var thinkingConfig = (genConfig["thinkingConfig"] as? [String: Any]) ?? [:]
+            // Strict Gemini mutual exclusion: never emit `thinkingBudget` alongside `thinkingLevel`.
+            thinkingConfig.removeValue(forKey: "thinkingBudget")
+            thinkingConfig["thinkingLevel"] = raw
+            genConfig["thinkingConfig"] = thinkingConfig
+            json["generationConfig"] = genConfig
+            modified = true
+
+        case .geminiThinkingBudget:
+            guard protocolFamily == .geminiRest else { break }
+            var genConfig = (json["generationConfig"] as? [String: Any]) ?? [:]
+            var thinkingConfig = (genConfig["thinkingConfig"] as? [String: Any]) ?? [:]
+            // Strict Gemini mutual exclusion: never emit `thinkingLevel` alongside `thinkingBudget`.
+            thinkingConfig.removeValue(forKey: "thinkingLevel")
+            if raw == ModelReasoningCapability.booleanOffToken {
+                thinkingConfig["thinkingBudget"] = 0
+                genConfig["thinkingConfig"] = thinkingConfig
+                json["generationConfig"] = genConfig
+                modified = true
+            } else if raw == ModelReasoningCapability.booleanOnToken {
+                if let bMin = budgetMin, let bMax = budgetMax, bMax >= bMin {
+                    let midpoint = Int((UInt64(bMin) + UInt64(bMax)) / 2)
+                    thinkingConfig["thinkingBudget"] = midpoint
+                    genConfig["thinkingConfig"] = thinkingConfig
+                    json["generationConfig"] = genConfig
+                    modified = true
+                }
+            } else if let numericBudget = Int(raw), numericBudget >= 0 {
+                thinkingConfig["thinkingBudget"] = numericBudget
+                genConfig["thinkingConfig"] = thinkingConfig
+                json["generationConfig"] = genConfig
+                modified = true
+            }
+        }
+
+        guard modified,
+              let updated = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys])
+        else {
+            return request
+        }
+        var copy = request
+        copy.httpBody = updated
+        return copy
+    }
+
+    private static func applyAnthropicThinkingEnabled(
+        to json: inout [String: Any],
+        budgetMin: UInt32?,
+        explicitBudget: Int?
+    ) {
+        let budget = max(1024, explicitBudget ?? Int(budgetMin ?? 2048))
+        json["thinking"] = [
+            "type": "enabled",
+            "budget_tokens": budget,
+        ]
+        // Anthropic hard constraint #1: non-1.0 temperature causes HTTP 400 when thinking is enabled.
+        if let tempNumber = json["temperature"] as? NSNumber {
+            if abs(tempNumber.doubleValue - 1.0) > 0.0001 {
+                json.removeValue(forKey: "temperature")
+            }
+        }
+        // Anthropic hard constraint #2: max_tokens must strictly exceed budget_tokens.
+        let currentMaxTokens = (json["max_tokens"] as? NSNumber)?.intValue ?? 0
+        if currentMaxTokens <= budget {
+            json["max_tokens"] = budget + 2048
+        }
+    }
+
+    /// Injects provider-native search hints into outgoing JSON bodies only when explicitly requested
+    /// by the user's "Prefer model built-in search" setting.
+    static func applyingNativeWebSearchIfPossible(
+        to request: URLRequest,
+        protocolFamily: ProtocolFamily
+    ) -> URLRequest {
+        guard let body = request.httpBody,
+              var json = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+        else {
+            return request
+        }
+        var modified = false
+        switch protocolFamily {
+        case .geminiRest:
+            var tools = (json["tools"] as? [[String: Any]]) ?? []
+            let alreadyHasSearch = tools.contains { $0["google_search"] != nil }
+            if !alreadyHasSearch {
+                tools.append(["google_search": [String: Any]()])
+                json["tools"] = tools
+                modified = true
+            }
+        case .anthropicMessages:
+            var tools = (json["tools"] as? [[String: Any]]) ?? []
+            let alreadyHasSearch = tools.contains { ($0["type"] as? String)?.hasPrefix("web_search") == true }
+            if !alreadyHasSearch {
+                tools.append([
+                    "type": "web_search_20250305",
+                    "name": "web_search",
+                    "max_uses": 3,
+                ])
+                json["tools"] = tools
+                modified = true
+            }
+        case .openAICompatible:
+            if json["web_search_options"] == nil {
+                json["web_search_options"] = ["search_context_size": "low"]
+                modified = true
+            }
+        }
+        guard modified, let updated = try? JSONSerialization.data(withJSONObject: json) else {
+            return request
+        }
+        var copy = request
+        copy.httpBody = updated
+        return copy
     }
 
     private static func toFfiProtocol(_ family: ProtocolFamily) -> FfiProtocolFamily {

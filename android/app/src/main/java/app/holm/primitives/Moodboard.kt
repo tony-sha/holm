@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +36,13 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -74,6 +82,7 @@ fun HolmMoodboard(
     isEnglish: Boolean = false,
     thumbnailLoader: (String) -> ImageBitmap? = { null },
     onMoveItem: ((recordId: String, xNorm: Float, yNorm: Float) -> Unit)? = null,
+    onFocusHeader: (() -> Unit)? = null,
 ) {
     val theme = LocalHolmTheme.current
     val outerShape = RoundedCornerShape(theme.cornerRadius)
@@ -86,18 +95,32 @@ fun HolmMoodboard(
             .clip(outerShape)
             .background(theme.bgCard)
             .border(theme.borderWidth, theme.border, outerShape)
+            .semantics {
+                contentDescription = title?.takeIf { it.isNotBlank() }
+                    ?: if (isEnglish) "Moodboard" else "情绪拼贴板"
+                stateDescription = if (isEnglish) {
+                    "${items.size} cards"
+                } else {
+                    "${items.size} 张卡片"
+                }
+            }
             .padding(theme.cardPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (!title.isNullOrBlank()) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = theme.textPrimary,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            HolmHeaderAiFocusWrapper(
+                onFocusHeader = onFocusHeader,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = theme.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
         BoxWithConstraints(
@@ -141,6 +164,40 @@ fun HolmMoodboard(
                     val angle = MoodboardLogic.clampAngle(item.angleDeg)
                     val safeSticker = item.stickerId?.takeIf { HolmVectorAssetsV10.isAllowedSticker(it) }
 
+                    val a11yStep = 0.08f
+                    val a11yActions = listOf(
+                        CustomAccessibilityAction(
+                            label = if (isEnglish) "Move left" else "向左移动",
+                        ) {
+                            xNorm = MoodboardLogic.clampUnit(xNorm - a11yStep)
+                            onMoveItem?.invoke(item.recordId, xNorm, yNorm)
+                            true
+                        },
+                        CustomAccessibilityAction(
+                            label = if (isEnglish) "Move right" else "向右移动",
+                        ) {
+                            xNorm = MoodboardLogic.clampUnit(xNorm + a11yStep)
+                            onMoveItem?.invoke(item.recordId, xNorm, yNorm)
+                            true
+                        },
+                        CustomAccessibilityAction(
+                            label = if (isEnglish) "Move up" else "向上移动",
+                        ) {
+                            yNorm = MoodboardLogic.clampUnit(yNorm - a11yStep)
+                            onMoveItem?.invoke(item.recordId, xNorm, yNorm)
+                            true
+                        },
+                        CustomAccessibilityAction(
+                            label = if (isEnglish) "Move down" else "向下移动",
+                        ) {
+                            yNorm = MoodboardLogic.clampUnit(yNorm + a11yStep)
+                            onMoveItem?.invoke(item.recordId, xNorm, yNorm)
+                            true
+                        },
+                    )
+                    val xPct = (xNorm * 100f).roundToInt()
+                    val yPct = (yNorm * 100f).roundToInt()
+
                     Box(
                         modifier = Modifier
                             .offset {
@@ -151,10 +208,21 @@ fun HolmMoodboard(
                             }
                             .rotate(angle)
                             .width(cardW)
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                             .shadow(4.dp, RectangleShape)
                             .clip(RectangleShape)
                             .background(Color.White)
                             .border(0.6.dp, Color(0xFFD6D3D1), RectangleShape)
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = item.caption
+                                stateDescription = if (isEnglish) {
+                                    "Position $xPct% across, $yPct% down"
+                                } else {
+                                    "位置 横向 $xPct%，纵向 $yPct%"
+                                }
+                                customActions = a11yActions
+                            }
                             .pointerInput(item.recordId, safeWPx, safeHPx) {
                                 detectDragGestures(
                                     onDragEnd = {

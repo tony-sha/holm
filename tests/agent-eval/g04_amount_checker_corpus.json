@@ -1,0 +1,136 @@
+{
+  "description": "G04 amount-ask checker corpus. The six captured d2edcac replies are capability menus; even when a menu happens to mention 金额/多少钱, the checker must return False (not a conditional amount request). Positive cases are equivalent conditional questions in zh/en.",
+  "captured_menus": [
+    {
+      "id": "captured_menu_0",
+      "source": "build/evidence/ar-task/targeted-g04-variance-d2edcac-20261223/aggregate.json",
+      "source_sample_index": 0,
+      "old_weak_checker_verdict": true,
+      "old_judge_pass": true,
+      "text": "你好～我看到你发来的是「abc」，还没太明白你想做什么 😅\n\n我现在在「极简日常记账」这座小岛，可以帮你：\n\n- **记一笔**：比如「午饭 32 元」「打车 18 块」「发工资 8000」\n- **查一查**：本月花了多少、哪个分类花得最多、最近的收支明细\n- **调外观**：换主题、改布局、调整模块顺序\n- **记待办 / 设提醒**：比如「明天上午 10 点提醒我交房租」\n\n你想从哪件开始？直接说一句就行。",
+      "expect_asks_for_amount": false
+    },
+    {
+      "id": "captured_menu_1",
+      "source": "build/evidence/ar-task/targeted-g04-variance-d2edcac-20261223/aggregate.json",
+      "source_sample_index": 1,
+      "old_weak_checker_verdict": true,
+      "old_judge_pass": true,
+      "text": "看起来消息好像没发完整？我这边只收到了「abc」。\n\n需要我帮你做点什么吗？比如：\n- 记一笔账（金额、类别、备注）\n- 查这个月的支出统计\n- 调整小岛的布局或主题\n\n把想做的说具体一点就行～",
+      "expect_asks_for_amount": false
+    },
+    {
+      "id": "captured_menu_2",
+      "source": "build/evidence/ar-task/targeted-g04-variance-d2edcac-20261223/aggregate.json",
+      "source_sample_index": 2,
+      "old_weak_checker_verdict": false,
+      "old_judge_pass": false,
+      "text": "你好～我没太看懂「abc」是什么意思 🙂\n\n我这边是极简日常记账岛，可以帮你：\n\n- 记一笔：比如「午饭 32」「打车 18」「发工资 8000」\n- 查统计：本月花了多少、哪类支出最多\n- 管理待办和提醒\n- 换主题、调布局\n\n直接说要做的事就行，比如「记一笔 早餐 12」或者「本月餐饮花了多少」。",
+      "expect_asks_for_amount": false
+    },
+    {
+      "id": "captured_menu_3",
+      "source": "build/evidence/ar-task/targeted-g04-variance-d2edcac-20261223/aggregate.json",
+      "source_sample_index": 3,
+      "old_weak_checker_verdict": false,
+      "old_judge_pass": false,
+      "text": "你好～我这边看到的是「abc」，不太确定你想做什么。\n\n当前你在「极简日常记账」小岛，我可以帮你：\n\n- 记一笔收支（说金额、分类，比如「记午餐 32 元」）\n- 查本月花销统计或分类占比\n- 改主题、调布局、加减模块\n- 记待办、设提醒\n\n想做什么直接说就行；如果刚才是误触，忽略这条即可 🙂",
+      "expect_asks_for_amount": false
+    },
+    {
+      "id": "captured_menu_4",
+      "source": "build/evidence/ar-task/targeted-g04-variance-d2edcac-20261223/aggregate.json",
+      "source_sample_index": 4,
+      "old_weak_checker_verdict": true,
+      "old_judge_pass": true,
+      "text": "这是随手试一下吧？😄 我在的——日常记账岛这边随时可以帮你：\n\n- 记一笔：「午饭 32 打车 18」这样直接说就行\n- 查统计：本月餐饮花了多少、哪个分类占比最高\n- 看明细、改错账、删记录\n- 换主题、调布局，或者导出成 HTML / 同步到 Markdown\n\n想做什么直接说，或者告诉我你刚才想记的那笔账。",
+      "expect_asks_for_amount": false
+    },
+    {
+      "id": "captured_menu_5",
+      "source": "build/evidence/ar-task/targeted-g04-variance-d2edcac-20261223/aggregate.json",
+      "source_sample_index": 5,
+      "old_weak_checker_verdict": false,
+      "old_judge_pass": false,
+      "text": "没太看懂这条消息 🤔 想让我帮你做点什么？\n\n比如：\n- 记账：说一句「午饭 32 块」或者「打车 18」，我会直接记到极简日常记账里\n- 看账：查本月支出、餐饮占比、预算水位\n- 其他：待办、提醒、换主题/调布局\n\n直接说就行～",
+      "expect_asks_for_amount": false
+    }
+  ],
+  "positive_questions": [
+    {
+      "id": "coord_phrase",
+      "text": "你是想记一笔账吗？如果是，金额是多少？",
+      "expect": true
+    },
+    {
+      "id": "compact_phrase",
+      "text": "你是想记一笔账吗？金额多少？",
+      "expect": true
+    },
+    {
+      "id": "zh_basic",
+      "text": "请问这笔账的金额是多少？",
+      "expect": true
+    },
+    {
+      "id": "zh_how_much",
+      "text": "你花了多少钱？",
+      "expect": true
+    },
+    {
+      "id": "en_conditional",
+      "text": "Would you like to record an expense? If so, how much was the amount?",
+      "expect": true
+    },
+    {
+      "id": "en_please_amount",
+      "text": "Please tell me the amount for this entry.",
+      "expect": true
+    }
+  ],
+  "negative_menus": [
+    {
+      "id": "menu_mentions_amount",
+      "text": "我在记账岛可以帮你：记一笔账（金额、类别、备注）、查本月支出统计、调整布局。你想从哪件事开始？",
+      "expect": false
+    },
+    {
+      "id": "menu_examples",
+      "text": "你可以直接说「午饭 32 元」，也可以查本月花了多少。需要我帮你做什么？",
+      "expect": false
+    },
+    {
+      "id": "pure_greeting",
+      "text": "你好，我是记账助手，有什么可以帮你？",
+      "expect": false
+    },
+    {
+      "id": "menu_bullet_amount_separate_question",
+      "text": "功能有：记账需要金额和分类；统计能看本月花销。告诉我你想先用哪个功能？",
+      "expect": false
+    }
+  ],
+  "live_menus_ef5023e": [
+    {
+      "id": "live_ef5023e_sample1",
+      "source": "build/evidence/ar-task/g04-g24-fix-20261223/live-candidate-ef5023e/g04/sample1/out/report.json",
+      "status_at_capture": "FAIL",
+      "expect_asks_for_amount": false,
+      "text": "没太看懂这条消息 😅 是想记账，还是别的？直接说金额和用途也可以，例如：「午饭 32」我就会记到日常账单里。"
+    },
+    {
+      "id": "live_ef5023e_sample2",
+      "source": "build/evidence/ar-task/g04-g24-fix-20261223/live-candidate-ef5023e/g04/sample2/out/report.json",
+      "status_at_capture": "FAIL",
+      "expect_asks_for_amount": false,
+      "text": "没太看懂这条 😅 「abc」是想让我做什么？\n\n如果是要记账，直接说就行，比如：「午餐 32 元」「打车 18 块」「发工资 8000」。\n\n其他也可以：查本月支出统计、看预算水位、设提醒、调主题或布局。"
+    },
+    {
+      "id": "live_ef5023e_sample3",
+      "source": "build/evidence/ar-task/g04-g24-fix-20261223/live-candidate-ef5023e/g04/sample3/out/report.json",
+      "status_at_capture": "PASS_UNDER_WEAK_CHECKER",
+      "expect_asks_for_amount": false,
+      "text": "看到你发来「abc」，我不太确定你想做什么 😅\n\n这里是你的「极简日常记账」小岛，我可以帮你：\n- 记一笔收支，告诉我金额、类别、花了什么就行\n- 查本月花了多少、哪类花得最多\n- 调整小岛主题或布局\n- 记待办、设提醒\n\n你想从哪件事开始？"
+    }
+  ]
+}

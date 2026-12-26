@@ -157,13 +157,18 @@ public struct HolmNodeStyleModifier: ViewModifier {
                         motionPhase = true
                     }
                 case .float:
-                    withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: true)) {
+                    HolmReducedMotion.perform(.easeInOut(duration: 2.8).repeatForever(autoreverses: true), reduceMotion: reduceMotion) {
                         motionPhase = true
                     }
                 case .pulse:
-                    withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
+                    HolmReducedMotion.perform(.easeInOut(duration: 2.0).repeatForever(autoreverses: true), reduceMotion: reduceMotion) {
                         motionPhase = true
                     }
+                }
+            }
+            .onChange(of: reduceMotion) { _, isReduced in
+                if isReduced {
+                    motionPhase = false
                 }
             }
 
@@ -229,49 +234,89 @@ public struct HolmArchetypeLayoutView: View {
         self.spacing = spacing
     }
 
+    public static func accessibilityRoleLabel(for archetype: PageArchetype, isEnglish: Bool) -> String {
+        switch archetype {
+        case .heroCockpit: return isEnglish ? "Overview layout" : "总览布局"
+        case .editorialMagazine: return isEnglish ? "Reading layout" : "杂志阅读布局"
+        case .artifactCard: return isEnglish ? "Focused card layout" : "精选卡片布局"
+        case .journeyPath: return isEnglish ? "Step-by-step path layout" : "阶段路径布局"
+        case .workbenchSplit: return isEnglish ? "Split workspace layout" : "双栏工作台布局"
+        }
+    }
+
+    public static func accessibilityValueText(for archetype: PageArchetype, isEnglish: Bool) -> String {
+        switch archetype {
+        case .heroCockpit: return isEnglish ? "Current mode: Overview" : "当前布局模式：总览"
+        case .editorialMagazine: return isEnglish ? "Current mode: Editorial Reading" : "当前布局模式：杂志阅读"
+        case .artifactCard: return isEnglish ? "Current mode: Focused Card" : "当前布局模式：精选卡片"
+        case .journeyPath: return isEnglish ? "Current mode: Step-by-Step Path" : "当前布局模式：阶段路径"
+        case .workbenchSplit: return isEnglish ? "Current mode: Split Workspace" : "当前布局模式：双栏工作台"
+        }
+    }
+
+    public static func accessibilityHintText(isEnglish: Bool) -> String {
+        isEnglish
+            ? "Current layout mode. Switch layouts from the view switcher."
+            : "当前布局模式，可通过视图切换器切换"
+    }
+
     public var body: some View {
         let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
+        let isEnglish = HolmKitL10n.isEnglish()
 
-        switch archetype {
-        case .heroCockpit:
-            heroCockpitBody
-        case .editorialMagazine:
-            editorialMagazineBody(theme: theme)
-        case .artifactCard:
-            artifactCardBody
-        case .journeyPath:
-            journeyPathBody(theme: theme)
-        case .workbenchSplit:
-            workbenchSplitBody
+        Group {
+            switch archetype {
+            case .heroCockpit:
+                heroCockpitBody
+            case .editorialMagazine:
+                editorialMagazineBody(theme: theme)
+            case .artifactCard:
+                artifactCardBody
+            case .journeyPath:
+                journeyPathBody(theme: theme)
+            case .workbenchSplit:
+                workbenchSplitBody
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Self.accessibilityRoleLabel(for: archetype, isEnglish: isEnglish))
+        .accessibilityValue(Self.accessibilityValueText(for: archetype, isEnglish: isEnglish))
+        .accessibilityHint(Self.accessibilityHintText(isEnglish: isEnglish))
+    }
+
+    @ViewBuilder
+    private func block(_ child: FlatResolvedNode, index: Int) -> some View {
+        DirectLayoutPageBlock(node: child, index: index, totalCount: children.count) {
+            ArenaNodeView(node: child, context: childContext)
         }
     }
 
     private var heroCockpitBody: some View {
         VStack(alignment: .leading, spacing: spacing) {
             if let hero = children.first {
-                ArenaNodeView(node: hero, context: childContext)
+                block(hero, index: 0)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             let rest = Array(children.dropFirst())
             if isWide && rest.count >= 2 {
                 HStack(alignment: .top, spacing: spacing) {
                     LazyVStack(alignment: .leading, spacing: spacing) {
-                        ForEach(Array(rest.enumerated()).filter { $0.offset.isMultiple(of: 2) }, id: \.element.renderId) { _, child in
-                            ArenaNodeView(node: child, context: childContext)
+                        ForEach(Array(rest.enumerated()).filter { $0.offset.isMultiple(of: 2) }, id: \.element.renderId) { offset, child in
+                            block(child, index: offset + 1)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
 
                     LazyVStack(alignment: .leading, spacing: spacing) {
-                        ForEach(Array(rest.enumerated()).filter { !$0.offset.isMultiple(of: 2) }, id: \.element.renderId) { _, child in
-                            ArenaNodeView(node: child, context: childContext)
+                        ForEach(Array(rest.enumerated()).filter { !$0.offset.isMultiple(of: 2) }, id: \.element.renderId) { offset, child in
+                            block(child, index: offset + 1)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
             } else {
-                ForEach(rest, id: \.renderId) { child in
-                    ArenaNodeView(node: child, context: childContext)
+                ForEach(Array(rest.enumerated()), id: \.element.renderId) { offset, child in
+                    block(child, index: offset + 1)
                 }
             }
         }
@@ -286,16 +331,16 @@ public struct HolmArchetypeLayoutView: View {
             if isWide && !marginNodes.isEmpty {
                 HStack(alignment: .top, spacing: spacing * 1.5) {
                     LazyVStack(alignment: .leading, spacing: spacing * 1.15) {
-                        ForEach(mainNodes, id: \.renderId) { child in
-                            ArenaNodeView(node: child, context: childContext)
+                        ForEach(Array(mainNodes.enumerated()), id: \.element.renderId) { index, child in
+                            block(child, index: index)
                         }
                     }
                     .frame(maxWidth: 720, alignment: .topLeading)
 
                     VStack(alignment: .leading, spacing: spacing) {
                         HolmThemedDivider(theme: theme)
-                        ForEach(marginNodes, id: \.renderId) { child in
-                            ArenaNodeView(node: child, context: childContext)
+                        ForEach(Array(marginNodes.enumerated()), id: \.element.renderId) { offset, child in
+                            block(child, index: splitIdx + offset)
                         }
                     }
                     .frame(width: 240, alignment: .topLeading)
@@ -303,8 +348,8 @@ public struct HolmArchetypeLayoutView: View {
                 .frame(maxWidth: .infinity, alignment: .center)
             } else {
                 LazyVStack(alignment: .leading, spacing: spacing * 1.15) {
-                    ForEach(children, id: \.renderId) { child in
-                        ArenaNodeView(node: child, context: childContext)
+                    ForEach(Array(children.enumerated()), id: \.element.renderId) { index, child in
+                        block(child, index: index)
                     }
                 }
                 .frame(maxWidth: 720, alignment: .leading)
@@ -315,12 +360,26 @@ public struct HolmArchetypeLayoutView: View {
 
     private var artifactCardBody: some View {
         LazyVStack(alignment: .center, spacing: spacing) {
-            ForEach(children, id: \.renderId) { child in
-                ArenaNodeView(node: child, context: childContext)
-                    .frame(maxWidth: 640, alignment: .leading)
+            ForEach(Array(children.enumerated()), id: \.element.renderId) { index, child in
+                let maxW: CGFloat = (isWide && containsKanbanBoard(child)) ? 980 : 640
+                block(child, index: index)
+                    .frame(maxWidth: maxW, alignment: .leading)
             }
         }
         .frame(maxWidth: .infinity, alignment: .center)
+    }
+
+    private func containsKanbanBoard(_ node: FlatResolvedNode, depth: Int = 0) -> Bool {
+        if case .kanbanBoard = node.kind {
+            return true
+        }
+        guard depth < 6 else { return false }
+        for child in childContext.children(of: node) {
+            if containsKanbanBoard(child, depth: depth + 1) {
+                return true
+            }
+        }
+        return false
     }
 
     private func journeyPathBody(theme: HolmResolvedTheme) -> some View {
@@ -340,8 +399,9 @@ public struct HolmArchetypeLayoutView: View {
                         }
                     }
                     .frame(width: 14)
+                    .accessibilityHidden(true)
 
-                    ArenaNodeView(node: child, context: childContext)
+                    block(child, index: idx)
                         .padding(.bottom, spacing)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -358,22 +418,22 @@ public struct HolmArchetypeLayoutView: View {
                 HStack(alignment: .top, spacing: spacing) {
                     LazyVStack(alignment: .leading, spacing: spacing) {
                         ForEach(sideNodes, id: \.renderId) { child in
-                            ArenaNodeView(node: child, context: childContext)
+                            block(child, index: 0)
                         }
                     }
                     .frame(width: 260, alignment: .topLeading)
 
                     LazyVStack(alignment: .leading, spacing: spacing) {
-                        ForEach(mainNodes, id: \.renderId) { child in
-                            ArenaNodeView(node: child, context: childContext)
+                        ForEach(Array(mainNodes.enumerated()), id: \.element.renderId) { offset, child in
+                            block(child, index: offset + 1)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
             } else {
                 LazyVStack(alignment: .leading, spacing: spacing) {
-                    ForEach(children, id: \.renderId) { child in
-                        ArenaNodeView(node: child, context: childContext)
+                    ForEach(Array(children.enumerated()), id: \.element.renderId) { index, child in
+                        block(child, index: index)
                     }
                 }
             }

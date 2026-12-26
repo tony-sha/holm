@@ -1,13 +1,15 @@
 use std::collections::BTreeMap;
 
 use holm_expr::{
-    analyze_template, eval_row, eval_template, parse_expr, parse_prefixed_expr, EvalClock,
-    EvalLevel, Expr, ExprError, ExprValue, RefreshPolicy, RowEvalContext,
+    analyze_template, eval_row, eval_template, parse_expr, parse_prefixed_expr, parse_template,
+    EvalClock, EvalLevel, Expr, ExprError, ExprValue, PathRef, RefreshPolicy, RowEvalContext,
+    TemplatePart,
 };
 use holm_ir::{
-    ActionBinding, ButtonStyle, ChartType, ConfirmSpec, DesktopColumn, DesktopLayout, FieldType,
-    FormMode, HolmValue, IrDiff, IslandIr, NodeDiffKind, PickerStyle, StackAlignment, TextStyle,
-    ThresholdLine, TimerMode, Tone, ViewNode, ViewNodeKind,
+    ActionBinding, ButtonStyle, ChartType, ConfirmSpec, DesktopColumn, DesktopLayout, EntitySpec,
+    FieldInputRole, FieldInputStyle, FieldType, FormMode, FormPresentation, HolmValue, IrDiff,
+    IslandIr, NodeDiffKind, PickerStyle, StackAlignment, TextStyle, ThresholdLine, TimerMode, Tone,
+    ViewNode, ViewNodeKind,
 };
 use holm_storage::HolmStorage;
 use serde::{Deserialize, Serialize};
@@ -46,6 +48,13 @@ pub struct ChartPoint {
     pub x: HolmValue,
     pub x_label: String,
     pub y: f64,
+}
+
+/// Resolved lower/upper envelope range paired 1:1 with `VisualPlot.points`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlotBandRange {
+    pub low: f64,
+    pub high: f64,
 }
 
 /// A single resolved option of a [`FlatNodeKind::SegmentedControl`].
@@ -177,8 +186,24 @@ pub struct ComparePairItem {
     pub record_id: String,
     pub before_attachment_id: Option<String>,
     pub after_attachment_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_text: Option<String>,
     pub date_label: Option<String>,
     pub title: Option<String>,
+}
+
+/// Resolved starter prompt card item for [`FlatNodeKind::EmptyState`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolvedPromptStarterItem {
+    pub id: String,
+    pub badge: Option<String>,
+    pub title: String,
+    pub hint: Option<String>,
+    /// Canonical JSON object string representing prefill field values (`{}`).
+    pub prefill_json: String,
+    pub target_form_id: Option<String>,
 }
 
 /// Resolved, FFI-friendly node kind with zero `serde_json::Value` and zero recursion.
@@ -191,6 +216,8 @@ pub enum FlatNodeKind {
         toolbar_indices: Vec<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         archetype: Option<holm_ir::PageArchetype>,
+        #[serde(default)]
+        layout_explicit: bool,
     },
     Section {
         title: Option<String>,
@@ -224,6 +251,18 @@ pub enum FlatNodeKind {
     List {
         is_empty: bool,
         on_delete_actions: Vec<Option<ResolvedActionBinding>>,
+        #[serde(default)]
+        sortable: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sort_entity: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sort_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        row_record_ids: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reorder_disabled_reason: Option<String>,
+        #[serde(default)]
+        unfiltered_total_count: u32,
     },
     RecordRow {
         title: String,
@@ -240,13 +279,20 @@ pub enum FlatNodeKind {
         subtitle: Option<String>,
         action: Option<ResolvedActionBinding>,
         action_label: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        starter_prompts: Vec<ResolvedPromptStarterItem>,
     },
     Text {
         content: String,
         style: Option<TextStyle>,
         tone: Option<Tone>,
     },
-    ActionChips,
+    ActionChips {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        custom_label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        custom_form_node_index: Option<u32>,
+    },
     ChipItem {
         label: String,
         icon: Option<String>,
@@ -299,6 +345,18 @@ pub enum FlatNodeKind {
         submit_label: Option<String>,
         initial_values: BTreeMap<String, HolmValue>,
         field_defaults: BTreeMap<String, HolmValue>,
+        #[serde(default)]
+        presentation: FormPresentation,
+        #[serde(default)]
+        collapsible: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trigger_label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ai_assist_label: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sample_prompts: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        system_fields: Vec<String>,
     },
     FieldInput {
         field: String,
@@ -309,6 +367,12 @@ pub enum FlatNodeKind {
         min: Option<f64>,
         max: Option<f64>,
         enum_values: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        enum_labels: BTreeMap<String, String>,
+        #[serde(default)]
+        input_style: FieldInputStyle,
+        #[serde(default)]
+        role: FieldInputRole,
     },
     // --- v0.4.0 WS-B/C/D: 9 Creative Primitives (strictly flat, Kotlin/Swift-safe) ---
     HeatmapGrid {
@@ -328,12 +392,14 @@ pub enum FlatNodeKind {
         on_complete: Option<ResolvedActionBinding>,
     },
     Timeline {
+        title: String,
         date_field: String,
         tone: Option<Tone>,
         is_empty: bool,
         entries: Vec<TimelineEntry>,
     },
     CoverShelf {
+        title: String,
         columns: u8,
         tone: Option<Tone>,
         is_empty: bool,
@@ -425,6 +491,10 @@ pub enum FlatNodeKind {
         tone: Option<Tone>,
         cross_filter_key: Option<String>,
         points: Vec<ChartPoint>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        band_ranges: Vec<PlotBandRange>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        reference_lines: Vec<holm_ir::PlotReferenceLine>,
         annotations: Vec<crate::primitives_v10::ResolvedPlotAnnotation>,
         on_select: Option<ResolvedActionBinding>,
     },
@@ -569,6 +639,7 @@ pub fn build_resolved_arena_with_queries(
     base_ctx.params = params_expr;
     base_ctx.queries = evaluated.scalar_by_query.clone();
 
+    let island_has_cjk = island_uses_cjk_labels(ir);
     let mut builder = ArenaBuilder {
         ir,
         storage,
@@ -578,6 +649,9 @@ pub fn build_resolved_arena_with_queries(
         ir_diff,
         nodes: Vec::new(),
         refresh_policy: evaluated.refresh_policy,
+        island_has_cjk,
+        current_row_entity: None,
+        current_row_cjk_fallback: island_has_cjk,
     };
 
     let root_index = builder.build_node(root_view, &base_ctx, None, None);
@@ -600,6 +674,85 @@ struct ArenaBuilder<'a> {
     ir_diff: Option<&'a IrDiff>,
     nodes: Vec<FlatResolvedNode>,
     refresh_policy: RefreshPolicy,
+    island_has_cjk: bool,
+    current_row_entity: Option<EntitySpec>,
+    current_row_cjk_fallback: bool,
+}
+
+fn contains_cjk(s: &str) -> bool {
+    s.chars()
+        .any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c) || ('\u{3400}'..='\u{4DBF}').contains(&c))
+}
+
+fn view_node_has_cjk_field_label(node: &ViewNode) -> bool {
+    if let ViewNodeKind::FieldInput { label, .. } = &node.kind {
+        if contains_cjk(label) {
+            return true;
+        }
+    }
+    node.all_child_nodes()
+        .into_iter()
+        .any(|(_, child)| view_node_has_cjk_field_label(child))
+}
+
+fn island_uses_cjk_labels(ir: &IslandIr) -> bool {
+    if contains_cjk(&ir.meta.name) {
+        return true;
+    }
+    if ir
+        .schema
+        .entities
+        .values()
+        .any(|e| e.label.as_deref().is_some_and(contains_cjk))
+    {
+        return true;
+    }
+    ir.views.values().any(view_node_has_cjk_field_label)
+}
+
+fn common_en_to_zh_enum_label(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "expense" => Some("支出"),
+        "income" => Some("收入"),
+        "any" => Some("不限"),
+        "all" => Some("全部"),
+        "spring" => Some("春季"),
+        "summer" => Some("夏季"),
+        "autumn" | "fall" => Some("秋季"),
+        "winter" => Some("冬季"),
+        "high" => Some("高"),
+        "medium" => Some("中"),
+        "low" => Some("低"),
+        "pending" => Some("待处理"),
+        "reviewed" => Some("已复盘"),
+        "in_progress" => Some("进行中"),
+        "done" | "completed" => Some("已完成"),
+        "cancelled" | "canceled" => Some("已取消"),
+        "active" => Some("进行中"),
+        "archived" => Some("已归档"),
+        "paused" => Some("已暂停"),
+        "todo" => Some("待办"),
+        "doing" => Some("进行中"),
+        "urgent" => Some("紧急"),
+        "normal" => Some("普通"),
+        "daily" => Some("每日"),
+        "weekly" => Some("每周"),
+        "monthly" => Some("每月"),
+        "yearly" => Some("每年"),
+        "yes" => Some("是"),
+        "no" => Some("否"),
+        _ => None,
+    }
+}
+
+fn extract_direct_field_name(expr: &Expr) -> Option<&str> {
+    match expr {
+        Expr::Path(PathRef::Field(fname)) => Some(fname.as_str()),
+        Expr::Call { name, args } if name == "coalesce" => {
+            args.first().and_then(extract_direct_field_name)
+        }
+        _ => None,
+    }
 }
 
 /// Evaluates a display template string against `ctx` with read-only backward compatibility
@@ -612,10 +765,20 @@ pub fn eval_row_display_tmpl(tmpl: &str, ctx: &RowEvalContext) -> Result<String,
     let trimmed = tmpl.trim();
     if !trimmed.is_empty() && !trimmed.contains("{{") && !trimmed.starts_with("expr(") {
         if let Some(val) = ctx.fields.get(trimmed) {
-            return Ok(val.to_display_string());
+            return Ok(val.to_display_string_in_tz(ctx.clock.tz_offset_secs));
         }
     }
-    let rendered = eval_template(tmpl, ctx)?;
+    let parts = parse_template(tmpl)?;
+    let mut rendered = String::new();
+    for part in parts {
+        match part {
+            TemplatePart::Literal(s) => rendered.push_str(&s),
+            TemplatePart::Expr(expr) => {
+                let val = eval_row(&expr, ctx)?;
+                rendered.push_str(&val.to_display_string_in_tz(ctx.clock.tz_offset_secs));
+            }
+        }
+    }
     if tmpl.contains("{{") {
         Ok(trim_dangling_separators(&rendered))
     } else {
@@ -724,15 +887,118 @@ impl<'a> ArenaBuilder<'a> {
         idx
     }
 
-    fn eval_tmpl(&mut self, tmpl: &str, ctx: &RowEvalContext) -> Result<String, ExprError> {
+    fn resolve_query_row_entity(&self, query_id: &str) -> (Option<EntitySpec>, bool) {
+        let Some(qspec) = self.ir.queries.get(query_id) else {
+            return (None, self.island_has_cjk);
+        };
+        if let Some(ref source_id) = qspec.source_island_id {
+            if let Ok(head) = self.storage.get_head_revision(source_id) {
+                if let Ok(target_ir) = serde_json::from_str::<IslandIr>(&head.ir_json) {
+                    let target_cjk = self.island_has_cjk || island_uses_cjk_labels(&target_ir);
+                    let entity = target_ir.schema.entities.get(&qspec.entity).cloned();
+                    return (entity, target_cjk);
+                }
+            }
+            return (None, self.island_has_cjk);
+        }
+        (
+            self.ir.schema.entities.get(&qspec.entity).cloned(),
+            self.island_has_cjk,
+        )
+    }
+
+    fn format_value_for_display(
+        &self,
+        field_name: Option<&str>,
+        val: &ExprValue,
+        tz_offset_secs: i32,
+    ) -> String {
+        if let ExprValue::Text(s) = val {
+            if let Some(fname) = field_name {
+                if let Some(fspec) = self
+                    .current_row_entity
+                    .as_ref()
+                    .and_then(|e| e.fields.get(fname))
+                {
+                    if fspec.field_type == FieldType::Enum {
+                        if let Some(labels) = &fspec.enum_labels {
+                            if let Some(lbl) = labels.get(s) {
+                                if !lbl.trim().is_empty() {
+                                    return lbl.clone();
+                                }
+                            }
+                            let lower = s.trim().to_ascii_lowercase();
+                            if let Some(lbl) = labels.get(&lower) {
+                                if !lbl.trim().is_empty() {
+                                    return lbl.clone();
+                                }
+                            }
+                        }
+                        if self.current_row_cjk_fallback {
+                            if let Some(zh) = common_en_to_zh_enum_label(s) {
+                                return zh.to_string();
+                            }
+                        }
+                    }
+                }
+            }
+            return s.clone();
+        }
+        val.to_display_string_in_tz(tz_offset_secs)
+    }
+
+    fn eval_display_template(
+        &mut self,
+        tmpl: &str,
+        ctx: &RowEvalContext,
+    ) -> Result<String, ExprError> {
+        let analysis = analyze_template(tmpl, EvalLevel::Row)?;
+        self.refresh_policy = self.refresh_policy.merge(analysis.refresh_policy);
+        let parts = parse_template(tmpl)?;
+        let mut out = String::new();
+        for part in parts {
+            match part {
+                TemplatePart::Literal(s) => out.push_str(&s),
+                TemplatePart::Expr(expr) => {
+                    let val = eval_row(&expr, ctx)?;
+                    let field_hint = extract_direct_field_name(&expr);
+                    out.push_str(&self.format_value_for_display(
+                        field_hint,
+                        &val,
+                        ctx.clock.tz_offset_secs,
+                    ));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Evaluates a template for non-display runtime slots (action binding `params`, `Form.record_id`,
+    /// numeric specs, diorama state tokens) using strict canonical value formatting so neither
+    /// enum display labels nor localized timestamp strings ever leak into runtime logic or storage.
+    fn eval_canonical_tmpl(
+        &mut self,
+        tmpl: &str,
+        ctx: &RowEvalContext,
+    ) -> Result<String, ExprError> {
         let analysis = analyze_template(tmpl, EvalLevel::Row)?;
         self.refresh_policy = self.refresh_policy.merge(analysis.refresh_policy);
         eval_template(tmpl, ctx)
     }
 
+    /// Evaluates a human-facing UI display text slot, formatting `TimestampMs` in local timezone
+    /// and mapping `FieldType::Enum` values via `enum_labels` / CJK fallback when inside a row.
+    fn eval_tmpl(&mut self, tmpl: &str, ctx: &RowEvalContext) -> Result<String, ExprError> {
+        self.eval_display_template(tmpl, ctx)
+    }
+
     /// Evaluates a display slot with read-only backward compatibility for legacy islands where
     /// an AI model wrote a bare exact field name (e.g. `"title"`, `"notes"`, `"status"`) without
     /// `{{...}}`, and cleanly trims dangling ` · ` separators left by empty placeholders.
+    ///
+    /// Formats `TimestampMs` in the local timezone (`YYYY-MM-DD` / `YYYY-MM-DD HH:MM`) and
+    /// resolves `FieldType::Enum` display labels (`FieldSpec.enum_labels` or CJK fallback)
+    /// without mutating canonical expression/storage values.
     fn eval_record_row_tmpl(
         &mut self,
         tmpl: &str,
@@ -741,12 +1007,14 @@ impl<'a> ArenaBuilder<'a> {
         let trimmed = tmpl.trim();
         if !trimmed.is_empty() && !trimmed.contains("{{") && !trimmed.starts_with("expr(") {
             if let Some(val) = ctx.fields.get(trimmed) {
-                return Ok(val.to_display_string());
+                return Ok(self.format_value_for_display(
+                    Some(trimmed),
+                    val,
+                    ctx.clock.tz_offset_secs,
+                ));
             }
         }
-        let analysis = analyze_template(tmpl, EvalLevel::Row)?;
-        self.refresh_policy = self.refresh_policy.merge(analysis.refresh_policy);
-        let rendered = eval_template(tmpl, ctx)?;
+        let rendered = self.eval_display_template(tmpl, ctx)?;
         if tmpl.contains("{{") {
             Ok(trim_dangling_separators(&rendered))
         } else {
@@ -793,10 +1061,12 @@ impl<'a> ArenaBuilder<'a> {
         for (k, raw) in &binding.params {
             let trimmed = raw.trim();
             let val = if trimmed.contains("{{") || trimmed.starts_with("expr(") {
-                let s = self.eval_tmpl(raw, ctx).map_err(|e| RuntimeError::Expr {
-                    context: format!("action_binding.{}.params.{k}", binding.action),
-                    source: e,
-                })?;
+                let s = self
+                    .eval_canonical_tmpl(raw, ctx)
+                    .map_err(|e| RuntimeError::Expr {
+                        context: format!("action_binding.{}.params.{k}", binding.action),
+                        source: e,
+                    })?;
                 HolmValue::Text(s)
             } else {
                 match parse_expr(trimmed) {
@@ -870,6 +1140,7 @@ impl<'a> ArenaBuilder<'a> {
                 toolbar,
                 children,
                 archetype,
+                layout_explicit,
                 ..
             } => {
                 let Ok(res_title) = self.eval_tmpl(title, ctx) else {
@@ -909,6 +1180,7 @@ impl<'a> ArenaBuilder<'a> {
                         desktop_layout: *desktop_layout,
                         toolbar_indices,
                         archetype: *archetype,
+                        layout_explicit: *layout_explicit,
                     },
                     children_indices,
                 );
@@ -1171,6 +1443,9 @@ impl<'a> ArenaBuilder<'a> {
                 item_template,
                 empty_state,
                 on_delete,
+                sortable,
+                sort_field,
+                sortable_filter_state_key,
                 ..
             } => {
                 let Some(query_id) = parse_query_data_ref(data) else {
@@ -1196,6 +1471,42 @@ impl<'a> ArenaBuilder<'a> {
                     );
                 };
 
+                let qspec = self.ir.queries.get(query_id);
+                let unfiltered_total_count = match qspec {
+                    Some(qs) if qs.source_island_id.is_none() && qs.aggregate.is_empty() => self
+                        .storage
+                        .list_records(self.island_id, &qs.entity, None)
+                        .map(|recs| u32::try_from(recs.len()).unwrap_or(u32::MAX))
+                        .unwrap_or_else(|_| u32::try_from(rows.len()).unwrap_or(u32::MAX)),
+                    _ => u32::try_from(rows.len()).unwrap_or(u32::MAX),
+                };
+                let sort_entity = if *sortable {
+                    qspec.map(|qs| qs.entity.clone())
+                } else {
+                    None
+                };
+                let resolved_sort_field = if *sortable { sort_field.clone() } else { None };
+                let reorder_disabled_reason = if *sortable {
+                    sortable_filter_state_key.as_deref().and_then(|key| {
+                        let is_filtered = match self.effective_state.get(key) {
+                            Some(HolmValue::Text(s)) => {
+                                let t = s.trim();
+                                !t.is_empty() && t != "all"
+                            }
+                            Some(HolmValue::Null) | None => false,
+                            Some(HolmValue::Bool(b)) => *b,
+                            Some(_) => true,
+                        };
+                        if is_filtered {
+                            Some("filtered".to_string())
+                        } else {
+                            None
+                        }
+                    })
+                } else {
+                    None
+                };
+
                 if rows.is_empty() {
                     let empty_idx = self.build_node(empty_state, ctx, None, None);
                     self.push_node(
@@ -1204,15 +1515,31 @@ impl<'a> ArenaBuilder<'a> {
                         FlatNodeKind::List {
                             is_empty: true,
                             on_delete_actions: Vec::new(),
+                            sortable: *sortable,
+                            sort_entity,
+                            sort_field: resolved_sort_field,
+                            row_record_ids: Vec::new(),
+                            reorder_disabled_reason,
+                            unfiltered_total_count,
                         },
                         vec![empty_idx],
                     )
                 } else {
                     let mut children_indices = Vec::with_capacity(rows.len());
                     let mut on_delete_actions = Vec::with_capacity(rows.len());
+                    let mut row_record_ids = Vec::with_capacity(rows.len());
+
+                    let (row_entity, row_cjk) = self.resolve_query_row_entity(query_id);
+                    let prev_entity = std::mem::replace(&mut self.current_row_entity, row_entity);
+                    let prev_cjk = std::mem::replace(&mut self.current_row_cjk_fallback, row_cjk);
 
                     for (idx, row) in rows.iter().enumerate() {
                         let key = derive_row_key(row, idx);
+                        let rec_id = match row.get("_id") {
+                            Some(HolmValue::Text(s)) => s.clone(),
+                            _ => String::new(),
+                        };
+                        row_record_ids.push(rec_id);
                         let mut item_ctx = ctx.clone();
                         match holm_map_to_expr(row) {
                             Ok(fields) => item_ctx.fields = fields,
@@ -1240,12 +1567,21 @@ impl<'a> ArenaBuilder<'a> {
                         on_delete_actions.push(del_binding);
                     }
 
+                    self.current_row_entity = prev_entity;
+                    self.current_row_cjk_fallback = prev_cjk;
+
                     self.push_node(
                         ir_node_id,
                         row_key,
                         FlatNodeKind::List {
                             is_empty: false,
                             on_delete_actions,
+                            sortable: *sortable,
+                            sort_entity,
+                            sort_field: resolved_sort_field,
+                            row_record_ids,
+                            reorder_disabled_reason,
+                            unfiltered_total_count,
                         },
                         children_indices,
                     )
@@ -1348,6 +1684,7 @@ impl<'a> ArenaBuilder<'a> {
                 subtitle,
                 action,
                 action_label,
+                starter_prompts,
             } => {
                 let (Ok(res_title), Ok(res_sub), Ok(res_label)) = (
                     self.eval_tmpl(title, ctx),
@@ -1379,6 +1716,41 @@ impl<'a> ArenaBuilder<'a> {
                     None => None,
                 };
 
+                let resolved_starters: Vec<ResolvedPromptStarterItem> = starter_prompts
+                    .as_deref()
+                    .unwrap_or(&[])
+                    .iter()
+                    .map(|item| {
+                        let prefill_map: BTreeMap<&str, serde_json::Value> = item
+                            .prefill
+                            .iter()
+                            .filter_map(|(k, v)| {
+                                crate::value::holm_to_storage_json(v)
+                                    .ok()
+                                    .map(|jv| (k.as_str(), jv))
+                            })
+                            .collect();
+                        let prefill_json = serde_json::to_string(&prefill_map)
+                            .unwrap_or_else(|_| "{}".to_string());
+                        ResolvedPromptStarterItem {
+                            id: item.id.clone(),
+                            badge: item
+                                .badge
+                                .as_deref()
+                                .and_then(|b| self.eval_tmpl(b, ctx).ok()),
+                            title: self
+                                .eval_tmpl(&item.title, ctx)
+                                .unwrap_or_else(|_| item.title.clone()),
+                            hint: item
+                                .hint
+                                .as_deref()
+                                .and_then(|h| self.eval_tmpl(h, ctx).ok()),
+                            prefill_json,
+                            target_form_id: item.target_form_id.clone(),
+                        }
+                    })
+                    .collect();
+
                 self.push_node(
                     ir_node_id,
                     row_key,
@@ -1388,6 +1760,7 @@ impl<'a> ArenaBuilder<'a> {
                         subtitle: res_sub,
                         action: res_action,
                         action_label: res_label,
+                        starter_prompts: resolved_starters,
                     },
                     Vec::new(),
                 )
@@ -1424,15 +1797,29 @@ impl<'a> ArenaBuilder<'a> {
                     Vec::new(),
                 )
             }
-            ViewNodeKind::ActionChips { children } => {
+            ViewNodeKind::ActionChips {
+                children,
+                custom_label,
+                custom_form,
+            } => {
+                let res_custom_label = match self.eval_opt_tmpl(custom_label.as_deref(), ctx) {
+                    Ok(v) => v,
+                    Err(_) => custom_label.clone(),
+                };
                 let children_indices = children
                     .iter()
                     .map(|c| self.build_node(c, ctx, row_key, form_entity_ctx))
                     .collect();
+                let custom_form_node_index = custom_form
+                    .as_deref()
+                    .map(|cf| self.build_node(cf, ctx, row_key, form_entity_ctx));
                 self.push_node(
                     ir_node_id,
                     row_key,
-                    FlatNodeKind::ActionChips,
+                    FlatNodeKind::ActionChips {
+                        custom_label: res_custom_label,
+                        custom_form_node_index,
+                    },
                     children_indices,
                 )
             }
@@ -1766,6 +2153,11 @@ impl<'a> ArenaBuilder<'a> {
                 submit_action,
                 submit_label,
                 children,
+                presentation,
+                collapsible,
+                trigger_label,
+                ai_assist_label,
+                sample_prompts,
             } => {
                 let Some(entity_spec) = self.ir.schema.entities.get(entity) else {
                     return self.push_placeholder(
@@ -1779,7 +2171,7 @@ impl<'a> ArenaBuilder<'a> {
 
                 let field_defaults = entity_field_defaults(entity_spec);
                 let resolved_record_id = match record_id.as_deref() {
-                    Some(tmpl) => match self.eval_tmpl(tmpl, ctx) {
+                    Some(tmpl) => match self.eval_canonical_tmpl(tmpl, ctx) {
                         Ok(id) => {
                             let trimmed = id.trim().to_string();
                             if trimmed.is_empty() {
@@ -1857,9 +2249,36 @@ impl<'a> ArenaBuilder<'a> {
                         format!("请检查表单 {ir_node_id} 的 submit_label 模板"),
                     );
                 };
+                let res_trigger_label = self
+                    .eval_opt_tmpl(trigger_label.as_deref(), ctx)
+                    .ok()
+                    .flatten();
+                let res_ai_assist_label = self
+                    .eval_opt_tmpl(ai_assist_label.as_deref(), ctx)
+                    .ok()
+                    .flatten();
+                let res_sample_prompts: Vec<String> = sample_prompts
+                    .as_deref()
+                    .unwrap_or(&[])
+                    .iter()
+                    .map(|s| self.eval_tmpl(s, ctx).unwrap_or_else(|_| s.clone()))
+                    .collect();
+                let system_fields: Vec<String> = entity_spec
+                    .fields
+                    .iter()
+                    .filter(|(_, fs)| fs.system)
+                    .map(|(fname, _)| fname.clone())
+                    .collect();
 
+                // Defense-in-depth: never emit FieldInput children targeting `system: true` fields.
                 let children_indices = children
                     .iter()
+                    .filter(|c| match &c.kind {
+                        ViewNodeKind::FieldInput { field, .. } => {
+                            !entity_spec.fields.get(field).is_some_and(|fs| fs.system)
+                        }
+                        _ => true,
+                    })
                     .map(|c| self.build_node(c, ctx, row_key, Some(entity.as_str())))
                     .collect();
 
@@ -1874,6 +2293,12 @@ impl<'a> ArenaBuilder<'a> {
                         submit_label: res_submit_label,
                         initial_values,
                         field_defaults,
+                        presentation: *presentation,
+                        collapsible: *collapsible,
+                        trigger_label: res_trigger_label,
+                        ai_assist_label: res_ai_assist_label,
+                        sample_prompts: res_sample_prompts,
+                        system_fields,
                     },
                     children_indices,
                 )
@@ -1882,6 +2307,8 @@ impl<'a> ArenaBuilder<'a> {
                 field,
                 label,
                 placeholder,
+                input_style,
+                role,
             } => {
                 let (Ok(res_label), Ok(res_placeholder)) = (
                     self.eval_tmpl(label, ctx),
@@ -1912,6 +2339,11 @@ impl<'a> ArenaBuilder<'a> {
                         min: field_spec.and_then(|f| f.min),
                         max: field_spec.and_then(|f| f.max),
                         enum_values: field_spec.and_then(|f| f.enum_values.clone()),
+                        enum_labels: field_spec
+                            .and_then(|f| f.enum_labels.clone())
+                            .unwrap_or_default(),
+                        input_style: *input_style,
+                        role: *role,
                     },
                     Vec::new(),
                 )
@@ -2073,6 +2505,7 @@ impl<'a> ArenaBuilder<'a> {
                     ir_node_id,
                     row_key,
                     FlatNodeKind::Timeline {
+                        title: title.clone(),
                         date_field: date_field.clone(),
                         tone: *tone,
                         is_empty,
@@ -2136,6 +2569,7 @@ impl<'a> ArenaBuilder<'a> {
                     ir_node_id,
                     row_key,
                     FlatNodeKind::CoverShelf {
+                        title: title.clone(),
                         columns: resolved.columns,
                         tone: resolved.tone,
                         is_empty,
@@ -2525,6 +2959,8 @@ impl<'a> ArenaBuilder<'a> {
                 media_field,
                 before_media_field,
                 after_media_field,
+                before_text_field,
+                after_text_field,
                 before_label,
                 after_label,
                 date_field,
@@ -2542,6 +2978,8 @@ impl<'a> ArenaBuilder<'a> {
                     media_field: media_field.as_deref(),
                     before_media_field: before_media_field.as_deref(),
                     after_media_field: after_media_field.as_deref(),
+                    before_text_field: before_text_field.as_deref(),
+                    after_text_field: after_text_field.as_deref(),
                     before_label: before_label.as_deref(),
                     after_label: after_label.as_deref(),
                     date_field: date_field.as_deref(),
@@ -2644,19 +3082,101 @@ impl<'a> ArenaBuilder<'a> {
             }
             ViewNodeKind::VisualPlot {
                 mark,
+                data,
+                x,
+                y,
+                band_low,
+                band_high,
+                reference_lines,
+                annotations,
                 title,
                 y_label,
                 tone,
                 cross_filter_key,
-                annotations,
                 on_select,
-                ..
             } => {
+                let Some(query_id) = parse_query_data_ref(data) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "visual_plot_invalid_data_ref",
+                        format!("图表「{ir_node_id}」数据源格式无效"),
+                        format!("请将图表 {ir_node_id} 的 data 绑定为 queries.<query_id>"),
+                    );
+                };
+                if let Some(deg) = self.evaluated.degradation(query_id) {
+                    let (code, message, fix_prompt) = self.degradation_placeholder(deg);
+                    return self.push_placeholder(ir_node_id, row_key, code, message, fix_prompt);
+                }
+                let Some(rows) = self.evaluated.rows(query_id) else {
+                    return self.push_placeholder(
+                        ir_node_id,
+                        row_key,
+                        "visual_plot_missing_query",
+                        format!("图表「{ir_node_id}」引用的查询 `{query_id}` 不存在"),
+                        format!("请确认查询 `{query_id}` 已定义在 queries 中"),
+                    );
+                };
+
+                let has_band_fields = band_low.is_some() || band_high.is_some();
+                let mut points = Vec::with_capacity(rows.len());
+                let mut ys = Vec::with_capacity(rows.len());
+                let mut band_ranges = if has_band_fields {
+                    Vec::with_capacity(rows.len())
+                } else {
+                    Vec::new()
+                };
+                for row in rows {
+                    let Some(x_val) = row.get(x) else {
+                        continue;
+                    };
+                    let Some(y_val) = row.get(y).and_then(HolmValue::as_number_f64) else {
+                        continue;
+                    };
+                    if !y_val.is_finite() {
+                        continue;
+                    }
+                    let x_label = match x_val {
+                        HolmValue::Text(s) => s.clone(),
+                        HolmValue::Int(i) => i.to_string(),
+                        HolmValue::Float(f) if f.fract() == 0.0 && f.is_finite() => {
+                            format!("{:.0}", f)
+                        }
+                        other => other.to_string(),
+                    };
+                    points.push(ChartPoint {
+                        x: x_val.clone(),
+                        x_label,
+                        y: y_val,
+                    });
+                    ys.push(y_val);
+                    if has_band_fields {
+                        let raw_lo = band_low
+                            .as_deref()
+                            .and_then(|f| row.get(f))
+                            .and_then(HolmValue::as_number_f64)
+                            .filter(|v| v.is_finite())
+                            .unwrap_or(y_val);
+                        let raw_hi = band_high
+                            .as_deref()
+                            .and_then(|f| row.get(f))
+                            .and_then(HolmValue::as_number_f64)
+                            .filter(|v| v.is_finite())
+                            .unwrap_or(y_val);
+                        let (lo, hi) = if raw_lo <= raw_hi {
+                            (raw_lo, raw_hi)
+                        } else {
+                            (raw_hi, raw_lo)
+                        };
+                        band_ranges.push(PlotBandRange { low: lo, high: hi });
+                    }
+                }
+
                 let resolved_select = on_select
                     .as_ref()
                     .and_then(|b| self.resolve_binding(b, ctx).ok());
                 let resolved_anns =
-                    crate::primitives_v10::compute_plot_annotations(&[], annotations);
+                    crate::primitives_v10::compute_plot_annotations(&ys, annotations);
                 self.push_node(
                     ir_node_id,
                     row_key,
@@ -2666,7 +3186,9 @@ impl<'a> ArenaBuilder<'a> {
                         y_label: y_label.clone(),
                         tone: *tone,
                         cross_filter_key: cross_filter_key.clone(),
-                        points: Vec::new(),
+                        points,
+                        band_ranges,
+                        reference_lines: reference_lines.clone(),
                         annotations: resolved_anns,
                         on_select: resolved_select,
                     },
@@ -2674,12 +3196,59 @@ impl<'a> ArenaBuilder<'a> {
                 )
             }
             ViewNodeKind::PebbleJar {
+                data,
+                label_field,
+                value_field,
+                date_field: _,
+                tone_field,
+                capacity,
                 jar_shape,
                 title,
                 shake_enabled,
                 on_pebble_tap,
-                ..
             } => {
+                let mut seed_items = Vec::new();
+                if let Some(query_id) = parse_query_data_ref(data) {
+                    if let Some(rows) = self.evaluated.rows(query_id) {
+                        for (idx, row) in rows.iter().enumerate() {
+                            let record_id = derive_row_key(row, idx);
+                            let label = row
+                                .get(label_field)
+                                .map(|v| match v {
+                                    HolmValue::Text(s) => s.clone(),
+                                    other => other.to_string(),
+                                })
+                                .unwrap_or_default();
+                            let value = value_field
+                                .as_deref()
+                                .and_then(|f| row.get(f))
+                                .and_then(HolmValue::as_number_f64)
+                                .filter(|v| v.is_finite() && *v > 0.0)
+                                .unwrap_or(1.0);
+                            let tone = tone_field
+                                .as_deref()
+                                .and_then(|f| row.get(f))
+                                .and_then(|v| match v {
+                                    HolmValue::Text(s) => Tone::from_expr_str(s),
+                                    _ => None,
+                                })
+                                .unwrap_or_else(|| {
+                                    crate::primitives_v10::deterministic_pebble_tone(&label)
+                                });
+                            seed_items.push(crate::primitives_v10::PebbleSeedItem {
+                                record_id,
+                                label,
+                                value,
+                                tone,
+                            });
+                        }
+                    }
+                }
+                let settled =
+                    crate::primitives_v10::settle_pebble_jar_static(&seed_items, *capacity);
+                let resolved_title = title
+                    .as_deref()
+                    .map(|t| self.eval_tmpl(t, ctx).unwrap_or_else(|_| t.to_string()));
                 let resolved_tap = on_pebble_tap
                     .as_ref()
                     .and_then(|b| self.resolve_binding(b, ctx).ok());
@@ -2687,11 +3256,11 @@ impl<'a> ArenaBuilder<'a> {
                     ir_node_id,
                     row_key,
                     FlatNodeKind::PebbleJar {
-                        title: title.clone(),
+                        title: resolved_title,
                         jar_shape: jar_shape.unwrap_or_default(),
                         shake_enabled: shake_enabled.unwrap_or(true),
-                        pebbles: Vec::new(),
-                        overflow_count: 0,
+                        pebbles: settled.pebbles,
+                        overflow_count: settled.overflow_count,
                         on_pebble_tap: resolved_tap,
                     },
                     Vec::new(),
@@ -2779,7 +3348,8 @@ impl<'a> ArenaBuilder<'a> {
                                         if self.eval_bool_expr(raw_expr, ctx).unwrap_or(false) {
                                             weather = target;
                                         }
-                                    } else if let Ok(text) = self.eval_tmpl(raw_expr, ctx) {
+                                    } else if let Ok(text) = self.eval_canonical_tmpl(raw_expr, ctx)
+                                    {
                                         let norm = text.trim().to_ascii_lowercase();
                                         if matches!(
                                             norm.as_str(),
@@ -2815,6 +3385,12 @@ impl<'a> ArenaBuilder<'a> {
                     }
                     _ => None,
                 };
+                let resolved_title = title
+                    .as_deref()
+                    .map(|t| self.eval_tmpl(t, ctx).unwrap_or_else(|_| t.to_string()));
+                let resolved_caption = caption
+                    .as_deref()
+                    .map(|c| self.eval_tmpl(c, ctx).unwrap_or_else(|_| c.to_string()));
                 self.push_node(
                     ir_node_id,
                     row_key,
@@ -2822,8 +3398,8 @@ impl<'a> ArenaBuilder<'a> {
                         scene_kind: *scene_kind,
                         vector_frame,
                         diorama_state,
-                        title: title.clone(),
-                        caption: caption.clone(),
+                        title: resolved_title,
+                        caption: resolved_caption,
                         tone: *tone,
                     },
                     Vec::new(),
@@ -2882,7 +3458,7 @@ impl<'a> ArenaBuilder<'a> {
         };
         let val = if trimmed.contains("{{") || trimmed.starts_with("expr(") {
             let s = self
-                .eval_tmpl(trimmed, ctx)
+                .eval_canonical_tmpl(trimmed, ctx)
                 .map_err(|e| RuntimeError::Expr {
                     context: context.to_string(),
                     source: e,
@@ -3062,6 +3638,7 @@ mod cross_island_tests {
                         },
                     ],
                     archetype: None,
+                    layout_explicit: false,
                 },
                 cross_filter: None,
                 node_style: None,

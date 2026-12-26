@@ -92,9 +92,10 @@ fn all_catalog_gallery_templates_pass_gates_1_through_4() {
         .as_array()
         .expect("catalog.templates must be an array");
 
-    assert!(
-        entries.len() >= 10,
-        "expected at least 10 curated gallery templates, found {}",
+    assert_eq!(
+        entries.len(),
+        18,
+        "expected 18 curated gallery templates (6 starter + 12 classic), found {}",
         entries.len()
     );
     assert_eq!(
@@ -103,10 +104,32 @@ fn all_catalog_gallery_templates_pass_gates_1_through_4() {
         "GALLERY_TEMPLATES must stay in sync with site/gallery/catalog.json"
     );
 
+    let starter_count = GALLERY_TEMPLATES
+        .iter()
+        .filter(|m| m.tier == holm_html::blueprint::GalleryTemplateTier::Starter)
+        .count();
+    let classic_count = GALLERY_TEMPLATES
+        .iter()
+        .filter(|m| m.tier == holm_html::blueprint::GalleryTemplateTier::Classic)
+        .count();
+    assert_eq!(starter_count, 6);
+    assert_eq!(classic_count, 12);
+
     for (entry, meta) in entries.iter().zip(GALLERY_TEMPLATES.iter()) {
         let slug = entry["slug"].as_str().expect("catalog slug");
         let style_str = entry["style"].as_str().expect("catalog style");
+        let tier_str = entry["tier"].as_str().expect("catalog tier");
+        let ir_version_str = entry["ir_version"].as_str().expect("catalog ir_version");
         assert_eq!(meta.slug, slug);
+        assert_eq!(
+            meta.tier.as_str(),
+            tier_str,
+            "catalog tier mismatch for '{slug}'"
+        );
+        assert_eq!(
+            meta.ir_version, ir_version_str,
+            "catalog ir_version mismatch for '{slug}'"
+        );
         assert_eq!(
             holm_html::blueprint::parse_theme_style(style_str),
             Some(meta.style),
@@ -115,7 +138,11 @@ fn all_catalog_gallery_templates_pass_gates_1_through_4() {
         for locale in [HtmlLocale::En, HtmlLocale::ZhHans] {
             let ir = load_gallery_template_ir(meta.slug, locale, None, None)
                 .expect("load gallery template IR");
-            assert_eq!(ir.ir_version, "0.5");
+            assert_eq!(
+                ir.ir_version, meta.ir_version,
+                "ir_version mismatch for '{}' ({:?})",
+                meta.slug, locale
+            );
             assert_eq!(ir.meta.island_id, meta.slug);
             assert_eq!(ir.theme.as_ref().map(|t| t.style), Some(meta.style));
             let report = validate_candidate(None, &ir, None, GALLERY_FIXED_NOW_MS, 0);

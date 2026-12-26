@@ -279,6 +279,150 @@ public struct KeySniffResult: Sendable, Equatable {
     }
 }
 
+// MARK: - Vendor Dynamic Reasoning Capability (Pillar B: 100% Provider Metadata Driven)
+
+/// Three-state dynamic reasoning capability discovered strictly from provider metadata.
+public enum ReasoningCapabilitySupport: String, Sendable, Equatable, Hashable, Codable {
+    /// Provider metadata explicitly returns an array of selectable reasoning/thinking levels (State 1).
+    case explicitLevels = "explicit_levels"
+    /// Provider metadata explicitly declares reasoning/thinking support without an explicit level array (State 2).
+    case booleanToggle = "boolean_toggle"
+    /// Provider metadata omits or does not declare reasoning capability (State 3).
+    case unsupportedOrOmitted = "unsupported_or_omitted"
+}
+
+/// Wire serialization style determined strictly by protocol & provider capability metadata.
+public enum ReasoningParameterStyle: String, Sendable, Equatable, Hashable, Codable {
+    case none
+    /// OpenAI-compatible `/chat/completions` top-level `"reasoning_effort": "<level>"`.
+    case openAiReasoningEffort = "open_ai_reasoning_effort"
+    /// Aggregator / nested `"reasoning": { "effort": "<level>" }` or `{ "enabled": bool }`.
+    case openAiNestedReasoning = "open_ai_nested_reasoning"
+    /// Anthropic `/v1/messages` `"output_config": { "effort": "<level>" }`.
+    case anthropicOutputConfigEffort = "anthropic_output_config_effort"
+    /// Anthropic `/v1/messages` `"thinking": { "type": "enabled" | "disabled", ... }`.
+    case anthropicThinking = "anthropic_thinking"
+    /// Gemini `generationConfig.thinkingConfig.thinkingLevel` (mutually exclusive with `thinkingBudget`).
+    case geminiThinkingLevel = "gemini_thinking_level"
+    /// Gemini `generationConfig.thinkingConfig.thinkingBudget` (mutually exclusive with `thinkingLevel`).
+    case geminiThinkingBudget = "gemini_thinking_budget"
+    /// Ollama OpenAI-compatible `/v1/chat/completions` `"think": true | false` (or explicit level).
+    case ollamaThink = "ollama_think"
+}
+
+/// Provider-reported reasoning/thinking capability for a discovered model (zero hardcoded model tables).
+public struct ModelReasoningCapability: Sendable, Equatable, Hashable, Codable {
+    /// Internal wire sentinel for State 2 boolean thinking toggle ON.
+    public static let booleanOnToken = "__on__"
+    /// Internal wire sentinel for State 2 boolean thinking toggle OFF.
+    public static let booleanOffToken = "__off__"
+    /// Levels offered only when a provider explicitly declares `"reasoning_effort"` in `supported_parameters`
+    /// without enumerating custom levels.
+    public static let providerDeclaredEffortFallbackLevels: [String] = ["low", "medium", "high"]
+
+    public let support: ReasoningCapabilitySupport
+    /// Exact vendor wire tokens preserved in original order (deduplicated, never fabricated).
+    public let availableLevels: [String]
+    /// Provider-reported default level, if any.
+    public let defaultLevel: String?
+    public let parameterStyle: ReasoningParameterStyle
+    public let budgetMin: UInt32?
+    public let budgetMax: UInt32?
+
+    private enum CodingKeys: String, CodingKey {
+        case support
+        case availableLevels = "available_levels"
+        case defaultLevel = "default_level"
+        case parameterStyle = "parameter_style"
+        case budgetMin = "budget_min"
+        case budgetMax = "budget_max"
+    }
+
+    public init(
+        support: ReasoningCapabilitySupport,
+        availableLevels: [String] = [],
+        defaultLevel: String? = nil,
+        parameterStyle: ReasoningParameterStyle,
+        budgetMin: UInt32? = nil,
+        budgetMax: UInt32? = nil
+    ) {
+        self.support = support
+        self.availableLevels = availableLevels
+        self.defaultLevel = defaultLevel
+        self.parameterStyle = parameterStyle
+        self.budgetMin = budgetMin
+        self.budgetMax = budgetMax
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.support = try container.decode(ReasoningCapabilitySupport.self, forKey: .support)
+        self.availableLevels = try container.decodeIfPresent([String].self, forKey: .availableLevels) ?? []
+        self.defaultLevel = try container.decodeIfPresent(String.self, forKey: .defaultLevel)
+        self.parameterStyle = try container.decode(ReasoningParameterStyle.self, forKey: .parameterStyle)
+        self.budgetMin = try container.decodeIfPresent(UInt32.self, forKey: .budgetMin)
+        self.budgetMax = try container.decodeIfPresent(UInt32.self, forKey: .budgetMax)
+    }
+
+    /// Whether the model exposes a user-facing dynamic reasoning selector (State 1 or State 2).
+    public var isConfigurable: Bool {
+        switch support {
+        case .explicitLevels:
+            return !availableLevels.isEmpty
+        case .booleanToggle:
+            return parameterStyle != .none
+        case .unsupportedOrOmitted:
+            return false
+        }
+    }
+
+    /// Validates whether a persisted wire value is still legal for this capability.
+    public func isValidSelection(_ rawValue: String) -> Bool {
+        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        switch support {
+        case .explicitLevels:
+            return availableLevels.contains(trimmed)
+        case .booleanToggle:
+            if trimmed == Self.booleanOnToken || trimmed == Self.booleanOffToken {
+                return true
+            }
+            if parameterStyle == .openAiReasoningEffort {
+                return Self.providerDeclaredEffortFallbackLevels.contains(trimmed)
+            }
+            return false
+        case .unsupportedOrOmitted:
+            return false
+        }
+    }
+
+    /// Bilingual display label for known standard wire tokens; unknown vendor tokens render verbatim.
+    public static func localizedDisplayName(forLevel raw: String, isEnglish: Bool) -> String {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "none":
+            return isEnglish ? "Off" : "关闭"
+        case "minimal":
+            return isEnglish ? "Minimal" : "极轻"
+        case "low":
+            return isEnglish ? "Low" : "轻度"
+        case "medium":
+            return isEnglish ? "Medium" : "均衡"
+        case "high":
+            return isEnglish ? "High" : "深度"
+        case "xhigh":
+            return isEnglish ? "Extra High" : "极深"
+        case "max":
+            return isEnglish ? "Max" : "最高"
+        case booleanOnToken:
+            return isEnglish ? "On" : "开启思考"
+        case booleanOffToken:
+            return isEnglish ? "Off" : "关闭思考"
+        default:
+            return raw
+        }
+    }
+}
+
 // MARK: - Model Discovery & Merging
 
 public struct DiscoveredModelRaw: Sendable, Equatable, Hashable, Codable {
@@ -286,17 +430,20 @@ public struct DiscoveredModelRaw: Sendable, Equatable, Hashable, Codable {
     public let displayHint: String?
     public let ownedBy: String?
     public let parameterSize: String?
+    public let reasoningCapability: ModelReasoningCapability?
 
     public init(
         rawId: String,
         displayHint: String? = nil,
         ownedBy: String? = nil,
-        parameterSize: String? = nil
+        parameterSize: String? = nil,
+        reasoningCapability: ModelReasoningCapability? = nil
     ) {
         self.rawId = rawId
         self.displayHint = displayHint
         self.ownedBy = ownedBy
         self.parameterSize = parameterSize
+        self.reasoningCapability = reasoningCapability
     }
 }
 
@@ -325,6 +472,7 @@ public struct MergedModelOption: Sendable, Equatable, Identifiable, Codable {
     public let sourceGroup: ModelSourceGroup
     public let isRecommended: Bool
     public let subtitle: String?
+    public let reasoningCapability: ModelReasoningCapability?
 
     public var id: String { rawId }
 
@@ -335,7 +483,8 @@ public struct MergedModelOption: Sendable, Equatable, Identifiable, Codable {
         tier: CapabilityTier,
         sourceGroup: ModelSourceGroup,
         isRecommended: Bool,
-        subtitle: String? = nil
+        subtitle: String? = nil,
+        reasoningCapability: ModelReasoningCapability? = nil
     ) {
         self.rawId = rawId
         self.displayName = displayName
@@ -344,6 +493,7 @@ public struct MergedModelOption: Sendable, Equatable, Identifiable, Codable {
         self.sourceGroup = sourceGroup
         self.isRecommended = isRecommended
         self.subtitle = subtitle
+        self.reasoningCapability = reasoningCapability
     }
 }
 
@@ -554,6 +704,14 @@ public final class ActiveProfileSnapshotBox: Sendable {
         public let customHeaders: [String: String]
         public let sensitiveHeaderAccounts: [String: String]
         public let defaultBearerToken: String?
+        /// Effective wire reasoning effort/toggle token for `modelId` (`nil` = follow provider default).
+        public let reasoningEffort: String?
+        /// Wire parameter serialization style derived from provider metadata.
+        public let reasoningStyle: ReasoningParameterStyle
+        /// Optional provider-reported minimum thinking budget (Anthropic / Gemini).
+        public let reasoningBudgetMin: UInt32?
+        /// Optional provider-reported maximum thinking budget (Anthropic / Gemini).
+        public let reasoningBudgetMax: UInt32?
 
         public init(
             profileId: String,
@@ -565,7 +723,11 @@ public final class ActiveProfileSnapshotBox: Sendable {
             secretAccount: String,
             customHeaders: [String: String] = [:],
             sensitiveHeaderAccounts: [String: String] = [:],
-            defaultBearerToken: String? = nil
+            defaultBearerToken: String? = nil,
+            reasoningEffort: String? = nil,
+            reasoningStyle: ReasoningParameterStyle = .none,
+            reasoningBudgetMin: UInt32? = nil,
+            reasoningBudgetMax: UInt32? = nil
         ) {
             self.profileId = profileId
             self.protocolFamily = protocolFamily
@@ -577,6 +739,10 @@ public final class ActiveProfileSnapshotBox: Sendable {
             self.customHeaders = customHeaders
             self.sensitiveHeaderAccounts = sensitiveHeaderAccounts
             self.defaultBearerToken = defaultBearerToken
+            self.reasoningEffort = reasoningEffort
+            self.reasoningStyle = reasoningStyle
+            self.reasoningBudgetMin = reasoningBudgetMin
+            self.reasoningBudgetMax = reasoningBudgetMax
         }
     }
 

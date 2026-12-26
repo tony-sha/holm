@@ -29,7 +29,7 @@
     <string name="menu_theme_studio">Appearance &amp; Theme</string>
     <string name="menu_reminders">Reminders</string>
     <string name="menu_sync_settings">E2EE Sync</string>
-    <string name="menu_model_settings">AI Model (BYOK)</string>
+    <string name="menu_model_settings">AI Settings</string>
     <string name="menu_time_machine">Version History</string>
     <string name="menu_delete_island">Delete island…</string>
 
@@ -37,8 +37,8 @@
     <string name="hub_title">Your Islands</string>
     <string name="hub_new_island">New Island</string>
     <string name="hub_empty_title">No islands yet</string>
-    <string name="hub_empty_subtitle">Restore the 3 built-in starter islands or create one with Shaper.</string>
-    <string name="hub_restore_seeds">Restore starter islands</string>
+    <string name="hub_empty_subtitle">Restore the starter islands or create a new one.</string>
+    <string name="hub_restore_seeds">Restore Starter Islands</string>
     <string name="hub_record_count">%1$d records</string>
     <string name="hub_delete_title">Delete “%1$s”?</string>
     <string name="hub_delete_message">This permanently removes the island, its revisions, local records, and any local reminder/grant records on this device. This cannot be undone.</string>
@@ -55,8 +55,8 @@
     <string name="form_submit_default">Submit</string>
     <string name="form_date_pick">Select date &amp; time</string>
     <string name="form_enum_select">Select %1$s</string>
-    <string name="error_placeholder_title">View node unavailable</string>
-    <string name="error_placeholder_action">Fix in Shaper</string>
+    <string name="error_placeholder_title">This block could not be displayed</string>
+    <string name="error_placeholder_action">Try auto-fixing</string>
 
     <!-- Theme Studio -->
     <string name="theme_studio_title">Appearance &amp; Theme</string>
@@ -93,15 +93,15 @@
     <string name="shaper_apply_changes">Apply changes</string>
     <string name="shaper_discard">Discard</string>
     <string name="shaper_no_model_title">Configure an AI model first</string>
-    <string name="shaper_no_model_body">Add any OpenAI-compatible API key or local LAN endpoint (Ollama / LM Studio / MLX) in Model Settings.</string>
-    <string name="shaper_open_model_settings">Open Model Settings</string>
+    <string name="shaper_no_model_body">Add an API key or local endpoint (Ollama / LM Studio / MLX) in AI Settings.</string>
+    <string name="shaper_open_model_settings">Open AI Settings</string>
     <string name="shaper_unsupported_title">Beyond current offline island capabilities</string>
     <string name="shaper_unsupported_note">Try one of these supported alternatives instead:</string>
     <string name="shaper_failed_title">Shaping failed</string>
 
-    <!-- Model Settings (BYOK) -->
-    <string name="model_title">AI Model (BYOK)</string>
-    <string name="model_provider_label">Provider Preset</string>
+    <!-- AI Settings -->
+    <string name="model_title">AI Settings</string>
+    <string name="model_provider_label">Popular Models</string>
     <string name="model_base_url_label">Base URL</string>
     <string name="model_id_label">Model ID</string>
     <string name="model_api_key_label">API Key</string>
@@ -191,16 +191,71 @@
     <string name="external_assistant_title">External Assistant Access</string>
     <string name="external_assistant_subtitle">Connect external AI assistants locally via MCP</string>
 
-    <!-- v0.6.0 Integrations -->
+    <!-- v0.6.0 / v1.0.0 Integrations -->
     <string name="today_space_title">Today</string>
     <string name="today_space_empty_hint">Pin your favorite islands to see today at a glance.</string>
-    <string name="routine_inbox_title">Briefings</string>
-    <string name="routine_inbox_empty">No briefings yet</string>
-    <string name="routine_readonly_badge">Read-only</string>
+    <string name="routine_inbox_title">Routines</string>
+    <string name="routine_inbox_empty">All caught up</string>
+    <string name="routine_readonly_badge">Local &amp; safe</string>
+    <string name="web_search_title">Web Search</string>
+    <string name="web_search_privacy_note">Only sends short, sanitized search terms—never your private island entries or preferences.</string>
+    <string name="web_search_running">Searching the web…</string>
+    <string name="island_switcher_hint">Switch island</string>
     <string name="mini_widget_pin_button">Pin to Home</string>
     <string name="cover_generator_title">Island Cover</string>
     <string name="cover_generator_offline">Create Offline Cover</string>
     <string name="pebble_jar_shake_hint">Tap or shake to tumble</string>
     <string name="sketch_save_button">Save Sketch</string>
     <string name="moodboard_drag_hint">Drag to arrange</string>
+
+    <!-- v1.0.0 User Manual confirmation -->
+    <string name="user_manual_memory_confirm_title">Save to Preference Memory?</string>
+    <string name="user_manual_memory_confirm_body">Save this confirmed note to your local preference memory?\n\n%1$s</string>
+    <string name="user_manual_memory_confirm_button">Save Preference</string>
+    <string name="user_manual_memory_saved">Saved to your preference memory</string>
+
+    <!-- v1.0.0 Thinking depth (provider-reported options only) -->
+    <string name="model_refresh_list">Refresh models</string>
+    <string name="model_search_hint">Search models…</string>
+    <string name="reasoning_section_title">Thinking depth</string>
+    <string name="reasoning_default_provider">Default (Provider)</string>
+    <string name="reasoning_toggle_on">On</string>
+    <string name="reasoning_toggle_off">Off</string>
+    <string name="reasoning_provider_param_note">This model offers a simple on/off switch for thinking, not named levels.</string>
+    <string name="reasoning_state3_honest_note">This model didn’t report any thinking options, so Holm leaves it on the provider default.</string>
+    <string name="reasoning_hide_advanced">Hide advanced settings</string>
+    <string name="reasoning_show_advanced">Advanced settings (optional)</string>
+    <string name="reasoning_manual_override_label">Custom thinking setting (optional)</string>
+    <string name="reasoning_fallback_reset_notice">This model didn’t accept the selected thinking depth, so Holm switched back to the default and tried again.</string>
+
+    <!-- v1.0.0 AI Custom Theme -->
+    <string name="theme_custom_badge">AI Custom Theme</string>
+    <string name="theme_custom_default_name">Custom theme</string>
+    <string name="theme_reset_to_preset">Back to presets</string>
+    <string name="theme_refine_with_ai">Keep refining with AI</string>
+
+    <!-- v1.0.0 Shaper unified flow -->
+    <string name="shaper_mode_node">Refine selected block</string>
+    <string name="shaper_continue_refine">Keep refining</string>
+    <string name="shaper_changes_title">What will change</string>
+    <string name="shaper_preserved_records">Existing %1$d records remain untouched</string>
+    <string name="shaper_live_preview">Live preview</string>
+    <string name="shaper_new_conversation">New conversation</string>
+    <string name="shaper_memory_using">Using %1$d of your habits</string>
+    <string name="shaper_memory_manage">Habits used</string>
+    <string name="shaper_memory_none">No habits used this time</string>
+    <string name="shaper_write_card_view">View</string>
+    <string name="shaper_write_card_undo">Undo</string>
+    <string name="shaper_write_card_undone">Undone</string>
+
+    <!-- Stamp grid chrome (F-2 i18n) -->
+    <string name="stamp_grid_title_default">Stamp Wall</string>
+    <string name="stamp_grid_state_summary">Stamped %1$d/%2$d, %3$d-day streak</string>
+    <string name="stamp_grid_streak_badge">%1$d-day streak</string>
+    <string name="stamp_grid_longest_hint">Longest streak %1$d days · hold 0.45s to charge; release early to cancel</string>
+    <string name="stamp_grid_cell_stamped">%1$s stamped</string>
+    <string name="stamp_grid_cell_unstamped">Stamp %1$s</string>
+    <string name="stamp_grid_state_stamped">Stamped</string>
+    <string name="stamp_grid_state_unstamped">Not stamped</string>
+    <string name="stamp_grid_goal_reached">Stamp goal reached</string>
 </resources>

@@ -72,10 +72,14 @@ public struct AgentChatRequestParams: Sendable, Equatable {
     public let timeoutSecs: UInt32
     public let hasAPIKey: Bool
     public let isReasoningModel: Bool?
+    public let enableNativeWebSearch: Bool
+    /// Agent loop and unified Shaper inherit the active model's reasoning level by default;
+    /// low-latency utility calls (`smartFillForm`) opt out by passing `false`.
+    public let inheritReasoning: Bool
 
     public init(
         protocolFamily: ProtocolFamily = .openAICompatible,
-        baseURL: String = "http://127.0.0.1:3425/v1",
+        baseURL: String = "",
         modelId: String = "",
         systemPrompt: String,
         messages: [AgentChatMessage],
@@ -85,7 +89,9 @@ public struct AgentChatRequestParams: Sendable, Equatable {
         maxTokens: UInt32? = nil,
         timeoutSecs: UInt32 = 90,
         hasAPIKey: Bool = false,
-        isReasoningModel: Bool? = nil
+        isReasoningModel: Bool? = nil,
+        enableNativeWebSearch: Bool = false,
+        inheritReasoning: Bool = true
     ) {
         self.protocolFamily = protocolFamily
         self.baseURL = baseURL
@@ -99,6 +105,8 @@ public struct AgentChatRequestParams: Sendable, Equatable {
         self.timeoutSecs = timeoutSecs
         self.hasAPIKey = hasAPIKey
         self.isReasoningModel = isReasoningModel
+        self.enableNativeWebSearch = enableNativeWebSearch
+        self.inheritReasoning = inheritReasoning
     }
 }
 
@@ -137,6 +145,376 @@ public struct AgentSseChunk: Sendable, Equatable {
     }
 }
 
+// MARK: - Session Entry Context (v1.0.0 A2)
+
+public enum SessionEntryMode: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case talkBar = "talk_bar"
+    case createIsland = "create_island"
+    case shapeIsland = "shape_island"
+    case shapeNode = "shape_node"
+    case recordFocus = "record_focus"
+
+    /// Whether client-side or native `web_search` is permitted in this entry mode (Design v2 §2.2.4).
+    public var allowsWebSearch: Bool {
+        switch self {
+        case .talkBar, .createIsland, .recordFocus:
+            return true
+        case .shapeIsland, .shapeNode:
+            return false
+        }
+    }
+
+    /// Strict subset of the 26-tool catalog permitted for this entry mode (Design v2 §2.2.4).
+    /// `shape_island`, `shape_node`, and `create_island` physically exclude record-write tools
+    /// (`add_record`, `update_record`, `delete_record`) to eliminate accidental ledger mutations.
+    public func allowedToolNames(for profile: AgentToolProfileModel = .full) -> [String] {
+        switch self {
+        case .talkBar:
+            if profile == .core {
+                return [
+                    "list_memories", "save_memory", "list_todos", "create_todo",
+                    "list_islands", "get_island_schema", "query_records", "aggregate_records",
+                    "add_record", "update_record", "set_theme", "patch_island",
+                ]
+            }
+            return [
+                "list_memories", "save_memory", "forget_memory",
+                "list_todos", "create_todo", "complete_todo", "schedule_reminder",
+                "list_islands", "get_island_schema", "query_records", "aggregate_records", "get_recent_activity",
+                "add_record", "update_record", "delete_record", "propose_batch_mutation",
+                "export_html", "sync_markdown",
+                "set_theme", "apply_layout_tweak", "get_ir_guide",
+                "patch_island", "create_island", "dry_run_preview",
+                "list_revisions", "preview_rollback",
+            ]
+        case .createIsland:
+            return [
+                "list_memories", "save_memory", "forget_memory",
+                "list_islands", "get_island_schema", "get_ir_guide",
+                "create_island", "dry_run_preview",
+            ]
+        case .shapeIsland:
+            return [
+                "list_memories", "save_memory", "forget_memory",
+                "list_islands", "get_island_schema", "query_records", "aggregate_records",
+                "set_theme", "apply_layout_tweak", "get_ir_guide",
+                "patch_island", "dry_run_preview", "list_revisions", "preview_rollback",
+            ]
+        case .shapeNode:
+            return [
+                "list_memories", "save_memory", "forget_memory",
+                "get_island_schema", "query_records", "aggregate_records",
+                "set_theme", "apply_layout_tweak", "get_ir_guide",
+                "patch_island", "dry_run_preview", "list_revisions", "preview_rollback",
+            ]
+        case .recordFocus:
+            return [
+                "list_memories", "create_todo", "schedule_reminder",
+                "get_island_schema", "query_records",
+                "add_record", "update_record", "delete_record", "propose_batch_mutation",
+            ]
+        }
+    }
+}
+
+public struct InjectedMemoryRef: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public var id: String { memoryId }
+    public let memoryId: String
+    public let category: String
+    public let content: String
+
+    public init(memoryId: String, category: String, content: String) {
+        self.memoryId = memoryId
+        self.category = category
+        self.content = content
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case memoryId = "memory_id"
+        case category
+        case content
+    }
+}
+
+public struct SessionEntryRequestModel: Sendable, Equatable, Codable {
+    public let mode: SessionEntryMode
+    public let activeIslandId: String?
+    public let focusedNodeId: String?
+    public let focusedRecordId: String?
+    public let focusedEntity: String?
+    public let focusedDisplayLabel: String?
+    public let includeMemories: Bool
+    public let locale: String
+    public let nowMs: Int64
+    public let tzOffsetSecs: Int32
+
+    public init(
+        mode: SessionEntryMode,
+        activeIslandId: String? = nil,
+        focusedNodeId: String? = nil,
+        focusedRecordId: String? = nil,
+        focusedEntity: String? = nil,
+        focusedDisplayLabel: String? = nil,
+        includeMemories: Bool = true,
+        locale: String = "zh-Hans",
+        nowMs: Int64,
+        tzOffsetSecs: Int32
+    ) {
+        self.mode = mode
+        self.activeIslandId = activeIslandId
+        self.focusedNodeId = focusedNodeId
+        self.focusedRecordId = focusedRecordId
+        self.focusedEntity = focusedEntity
+        self.focusedDisplayLabel = focusedDisplayLabel
+        self.includeMemories = includeMemories
+        self.locale = locale
+        self.nowMs = nowMs
+        self.tzOffsetSecs = tzOffsetSecs
+    }
+}
+
+public struct SessionEntryContextPayload: Sendable, Equatable, Codable {
+    public let mode: SessionEntryMode
+    public let contextEnvelope: String
+    public let allowedToolNames: [String]
+    public let injectedMemories: [InjectedMemoryRef]
+    public let activeIslandName: String?
+    public let estimatedTokens: UInt32
+
+    public init(
+        mode: SessionEntryMode,
+        contextEnvelope: String,
+        allowedToolNames: [String],
+        injectedMemories: [InjectedMemoryRef] = [],
+        activeIslandName: String? = nil,
+        estimatedTokens: UInt32 = 0
+    ) {
+        self.mode = mode
+        self.contextEnvelope = contextEnvelope
+        self.allowedToolNames = allowedToolNames
+        self.injectedMemories = injectedMemories
+        self.activeIslandName = activeIslandName
+        self.estimatedTokens = estimatedTokens
+    }
+}
+
+/// Stage 2 wired: `HolmEngineClient` exposes these requirements with default implementations
+/// in `HolmEngineClient.swift`, and `LiveHolmEngineClient` conforms via `HolmCoreFFI`.
+public protocol HolmSessionEntryContextProviding: Sendable {
+    func buildSessionEntryContext(request: SessionEntryRequestModel) async throws -> SessionEntryContextPayload
+    func renderAgentSandboxPreview(previewId: String, nowMs: Int64, tzOffsetSecs: Int32) async throws -> ResolvedArena
+}
+
+/// Stage 2 wired: `LiveHolmEngineClient` conforms so Rust receives turn-level
+/// `user_turn_text` / `user_turn_has_image` metadata directly.
+public protocol HolmAgentTurnContextAwareDispatching: Sendable {
+    func dispatchAgentTool(
+        context: AgentToolContextModel,
+        toolName: String,
+        argsJson: String,
+        userTurnText: String?,
+        userTurnHasImage: Bool
+    ) async throws -> AgentToolOutputModel
+}
+
+// Default Stage-2 entry-context and sandbox-preview implementations live in
+// `HolmEngineClient.swift` alongside the protocol requirements.
+
+/// Deterministic client-side filter narrowing tool schemas and compact JSON-protocol menus
+/// to the active `SessionEntryMode` subset.
+/// Stage 2 wired: `AgentSseTransport` delegates schema/menu narrowing directly to
+/// `HolmCoreFFI.agentToolSchemasJsonForMode` and `HolmCoreFFI.agentCompactToolsMenuForMode`.
+public enum AgentToolSchemaFilter {
+    /// Filters an OpenAI-style JSON array of tool definitions to those whose `function.name`
+    /// (or top-level `name`) is present in `allowedNames`.
+    public static func filterSchemasJson(_ rawJson: String, allowedNames: Set<String>) -> String {
+        guard !allowedNames.isEmpty,
+              let data = rawJson.data(using: .utf8),
+              let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+        else {
+            return rawJson
+        }
+        let filtered = array.filter { entry in
+            if let fn = entry["function"] as? [String: Any], let name = fn["name"] as? String {
+                return allowedNames.contains(name)
+            }
+            if let name = entry["name"] as? String {
+                return allowedNames.contains(name)
+            }
+            return false
+        }
+        guard !filtered.isEmpty,
+              let outData = try? JSONSerialization.data(withJSONObject: filtered, options: [.sortedKeys]),
+              let outStr = String(data: outData, encoding: .utf8)
+        else {
+            return rawJson
+        }
+        return outStr
+    }
+
+    /// Filters a newline-delimited compact tools menu (e.g. `add_record(...) — ...`) to allowed tool names.
+    public static func filterCompactMenu(_ rawMenu: String, allowedNames: Set<String>) -> String {
+        guard !allowedNames.isEmpty else { return rawMenu }
+        let lines = rawMenu.split(separator: "\n", omittingEmptySubsequences: false)
+        let kept = lines.filter { rawLine in
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { return false }
+            // Keep section headings or lines whose leading identifier matches an allowed tool.
+            let stripped = trimmed.hasPrefix("- ") ? String(trimmed.dropFirst(2)) : trimmed
+            guard let parenIdx = stripped.firstIndex(of: "(") else {
+                return true
+            }
+            let toolName = stripped[..<parenIdx].trimmingCharacters(in: .whitespaces)
+            return allowedNames.contains(toolName)
+        }
+        return kept.isEmpty ? rawMenu : kept.joined(separator: "\n")
+    }
+}
+
+/// Deterministic Arabic & Chinese numeral amount detector mirroring Rust
+/// `text_contains_positive_amount_literal` (Design v2 §2.3.1).
+/// Used as client-side fallback in `HolmAgentSession` and `smartFillForm` so Chinese
+/// amounts like `"打车三十五块"` / `"买咖啡二十八块五"` pass while `"abc"` / `"吃了顿饭"` /
+/// `"买了两杯咖啡"` / `"昨天 2026-12-21 喝了杯美式"` are strictly rejected.
+public enum HolmAmountTextGuard {
+    private static let nonCurrencyClassifiers: Set<Character> = Set(
+        "个杯顿份次张本件瓶盒袋碗盘人天周月年小时分钟秒下会些起般直趟遍位名口支根条颗粒把台部辆只头匹家间层楼"
+    )
+    private static let currencyContextKeywords: [String] = [
+        "块", "元", "毛", "角", "分", "钱", "¥", "￥",
+        "花了", "付了", "消费", "打车", "午饭", "午餐", "晚餐", "晚饭", "早餐", "早饭",
+        "买单", "转账", "转了", "收了", "交了", "充了", "支出", "收入", "买了", "花了",
+        "咖啡", "奶茶", "饭", "外卖", "车费", "房租", "水电",
+    ]
+    private static let chineseDigitChars: Set<Character> = Set(
+        "零〇一二两俩三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬半点"
+    )
+    private static let positiveChineseDigitChars: Set<Character> = Set(
+        "一二两俩三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟萬半"
+    )
+
+    public static func containsPositiveAmountLiteral(_ rawText: String) -> Bool {
+        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+
+        // 1. Strip ISO/slash dates (YYYY-MM-DD, YYYY/MM/DD, MM/DD) and times (HH:MM) before Arabic scan.
+        let stripped = stripDateAndTimeLiterals(trimmed)
+
+        // 2. Arabic numerals (integer, decimal, leading-dot `.5`, comma-grouped `1,200.50`).
+        if containsPositiveArabicAmount(stripped) {
+            return true
+        }
+
+        // 3. Chinese numerals with generalized non-currency classifier exclusion.
+        return containsPositiveChineseAmount(stripped)
+    }
+
+    private static func stripDateAndTimeLiterals(_ text: String) -> String {
+        let patterns = [
+            #"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b"#,
+            #"\b\d{1,2}/\d{1,2}\b"#,
+            #"\b\d{1,2}:\d{2}(?::\d{2})?\b"#,
+        ]
+        var result = text
+        for pattern in patterns {
+            if let rx = try? NSRegularExpression(pattern: pattern, options: []) {
+                let range = NSRange(location: 0, length: (result as NSString).length)
+                result = rx.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: " ")
+            }
+        }
+        return result
+    }
+
+    private static func containsPositiveArabicAmount(_ text: String) -> Bool {
+        let pattern = #"(?<!\d)(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)(?!\d)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else {
+            return false
+        }
+        let nsText = text as NSString
+        let matches = regex.matches(in: text, options: [], range: NSRange(location: 0, length: nsText.length))
+        for match in matches {
+            let raw = nsText.substring(with: match.range).replacingOccurrences(of: ",", with: "")
+            if let value = Double(raw), value.isFinite, value > 0 {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func containsPositiveChineseAmount(_ text: String) -> Bool {
+        let chars = Array(text)
+        let n = chars.count
+        var i = 0
+        let hasCurrencyContext = currencyContextKeywords.contains { text.contains($0) }
+
+        while i < n {
+            if chineseDigitChars.contains(chars[i]) {
+                let start = i
+                var j = i
+                while j < n && chineseDigitChars.contains(chars[j]) {
+                    j += 1
+                }
+                // Check colloquial "块/元/毛/角" decimal extension like "二十八块五" / "五块五" / "三块八毛".
+                var extendedEnd = j
+                var hasImmediateCurrencyUnit = false
+                if j < n && (chars[j] == "块" || chars[j] == "元" || chars[j] == "毛" || chars[j] == "角") {
+                    hasImmediateCurrencyUnit = true
+                    extendedEnd = j + 1
+                    while extendedEnd < n && (chineseDigitChars.contains(chars[extendedEnd]) || chars[extendedEnd] == "毛" || chars[extendedEnd] == "角" || chars[extendedEnd] == "分") {
+                        extendedEnd += 1
+                    }
+                }
+
+                let run = chars[start..<j]
+                let hasPositiveDigit = run.contains { positiveChineseDigitChars.contains($0) }
+                let runLength = j - start
+
+                // Generalized non-currency classifier exclusion (Design v2 §2.3.1 & P1-7):
+                // e.g. "一顿饭", "两杯咖啡", "五个人聚餐", "三天" -> NOT an amount.
+                let followedByNonCurrencyClassifier: Bool = {
+                    guard !hasImmediateCurrencyUnit, j < n else { return false }
+                    if nonCurrencyClassifiers.contains(chars[j]) {
+                        return true
+                    }
+                    // Multi-char classifiers: "小时", "分钟"
+                    if j + 1 < n {
+                        let two = String(chars[j...j + 1])
+                        if two == "小时" || two == "分钟" { return true }
+                    }
+                    return false
+                }()
+
+                if hasPositiveDigit && !followedByNonCurrencyClassifier {
+                    // Reject lone "点" or "半" without currency unit (e.g. "半天" already caught, "一点" without currency).
+                    let runStr = String(run)
+                    let isPurePunctLike = runStr == "点" || runStr == "零" || runStr == "〇"
+                    let looksLikeClockTime = !hasImmediateCurrencyUnit && !hasCurrencyContext && (
+                        runStr.hasSuffix("点")
+                            || (runStr.contains("点") && extendedEnd < n && (chars[extendedEnd] == "半" || chars[extendedEnd] == "钟"))
+                    )
+                    if !isPurePunctLike && !looksLikeClockTime {
+                        if hasImmediateCurrencyUnit {
+                            return true
+                        }
+                        // Standalone numeral phrase (entire input is a Chinese number like "三十五" or "两百")
+                        if start == 0 && extendedEnd == n && runLength >= 1 {
+                            return true
+                        }
+                        // Multi-char Chinese numeral (e.g. "三十五", "两百", "一百二十", "一点五") in consumption context
+                        if runLength >= 2 && (hasCurrencyContext || runStr.contains("十") || runStr.contains("百") || runStr.contains("千") || runStr.contains("万") || runStr.contains("拾") || runStr.contains("佰") || runStr.contains("点")) {
+                            return true
+                        }
+                    }
+                }
+                i = max(j, extendedEnd)
+            } else {
+                i += 1
+            }
+        }
+        return false
+    }
+}
+
 // MARK: - Run Context
 
 public struct AgentRunContext: Sendable, Equatable {
@@ -146,6 +524,10 @@ public struct AgentRunContext: Sendable, Equatable {
     public let activeIslandId: String?
     public let focusedNodeId: String?
     public let focusedRecordId: String?
+    public let focusedEntity: String?
+    public let focusedDisplayLabel: String?
+    public let entryMode: SessionEntryMode
+    public let injectMemories: Bool
     public let allowedExportRoots: [String]
     public let locale: String
     public let platformUsesFilePicker: Bool
@@ -160,6 +542,10 @@ public struct AgentRunContext: Sendable, Equatable {
         activeIslandId: String? = nil,
         focusedNodeId: String? = nil,
         focusedRecordId: String? = nil,
+        focusedEntity: String? = nil,
+        focusedDisplayLabel: String? = nil,
+        entryMode: SessionEntryMode = .talkBar,
+        injectMemories: Bool = true,
         allowedExportRoots: [String] = [],
         locale: String = "zh-Hans",
         platformUsesFilePicker: Bool? = nil,
@@ -173,6 +559,10 @@ public struct AgentRunContext: Sendable, Equatable {
         self.activeIslandId = activeIslandId
         self.focusedNodeId = focusedNodeId
         self.focusedRecordId = focusedRecordId
+        self.focusedEntity = focusedEntity
+        self.focusedDisplayLabel = focusedDisplayLabel
+        self.entryMode = entryMode
+        self.injectMemories = injectMemories
         self.allowedExportRoots = allowedExportRoots
         self.locale = locale
         #if os(iOS)
@@ -206,6 +596,8 @@ public struct AgentPreviewProposal: Sendable, Equatable, Codable {
     public let islandId: String?
     public let summary: String
     public let payloadJson: String
+    public let changeLines: [String]
+    public let preservedRecordCount: Int
 
     public init(
         previewId: String,
@@ -213,7 +605,9 @@ public struct AgentPreviewProposal: Sendable, Equatable, Codable {
         kind: AgentPreviewKind,
         islandId: String?,
         summary: String,
-        payloadJson: String
+        payloadJson: String,
+        changeLines: [String] = [],
+        preservedRecordCount: Int = 0
     ) {
         self.previewId = previewId
         self.toolName = toolName
@@ -221,6 +615,212 @@ public struct AgentPreviewProposal: Sendable, Equatable, Codable {
         self.islandId = islandId
         self.summary = summary
         self.payloadJson = payloadJson
+        self.changeLines = changeLines
+        self.preservedRecordCount = max(0, preservedRecordCount)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case previewId
+        case toolName
+        case kind
+        case islandId
+        case summary
+        case payloadJson
+        case changeLines
+        case preservedRecordCount
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        previewId = try c.decode(String.self, forKey: .previewId)
+        toolName = try c.decode(String.self, forKey: .toolName)
+        kind = try c.decode(AgentPreviewKind.self, forKey: .kind)
+        islandId = try c.decodeIfPresent(String.self, forKey: .islandId)
+        summary = try c.decode(String.self, forKey: .summary)
+        payloadJson = try c.decode(String.self, forKey: .payloadJson)
+        changeLines = try c.decodeIfPresent([String].self, forKey: .changeLines) ?? []
+        preservedRecordCount = max(0, try c.decodeIfPresent(Int.self, forKey: .preservedRecordCount) ?? 0)
+    }
+
+    public static func extractChangeLines(from payloadJson: String) -> [String] {
+        guard let data = payloadJson.data(using: .utf8),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let lines = dict["change_lines"] as? [String]
+        else {
+            return []
+        }
+        return Array(
+            lines
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .prefix(5)
+        )
+    }
+
+    public static func extractPreservedRecordCount(from payloadJson: String) -> Int {
+        guard let data = payloadJson.data(using: .utf8),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else {
+            return 0
+        }
+        if let n = dict["preserved_record_count"] as? Int {
+            return max(0, n)
+        }
+        if let n = dict["preserved_record_count"] as? NSNumber {
+            return max(0, n.intValue)
+        }
+        return 0
+    }
+}
+
+/// Inline write-confirmation action card embedded in assistant bubbles (Design v2 §2.3.2).
+/// `undoToken` is ephemeral in-memory only and is NEVER persisted to `ui_meta_json`.
+public struct AgentWriteActionCard: Sendable, Equatable, Codable, Identifiable {
+    public var id: String { "\(toolName)::\(islandId)::\(recordId)" }
+    public let toolName: String
+    public let islandId: String
+    public let islandName: String
+    public let entity: String
+    public let recordId: String
+    public let summaryLabel: String
+    public let undoToken: String?
+    public var isUndone: Bool
+
+    public init(
+        toolName: String,
+        islandId: String,
+        islandName: String,
+        entity: String,
+        recordId: String,
+        summaryLabel: String,
+        undoToken: String? = nil,
+        isUndone: Bool = false
+    ) {
+        self.toolName = toolName
+        self.islandId = islandId
+        self.islandName = islandName
+        self.entity = entity
+        self.recordId = recordId
+        self.summaryLabel = summaryLabel
+        self.undoToken = undoToken
+        self.isUndone = isUndone
+    }
+
+    /// Safe persisted form stripping ephemeral `undoToken`.
+    public var persistedMeta: PersistedWriteActionMeta {
+        PersistedWriteActionMeta(
+            toolName: toolName,
+            islandId: islandId,
+            islandName: islandName,
+            entity: entity,
+            recordId: recordId,
+            summaryLabel: summaryLabel,
+            isUndone: isUndone
+        )
+    }
+}
+
+/// Persisted subset of `AgentWriteActionCard` stored under `"write_action"` in `ui_meta_json`.
+/// Strictly omits `undo_token` and any binary/attachment payloads.
+public struct PersistedWriteActionMeta: Sendable, Equatable, Codable {
+    public let toolName: String
+    public let islandId: String
+    public let islandName: String?
+    public let entity: String
+    public let recordId: String
+    public let summaryLabel: String
+    public let isUndone: Bool
+
+    public init(
+        toolName: String,
+        islandId: String,
+        islandName: String? = nil,
+        entity: String,
+        recordId: String,
+        summaryLabel: String,
+        isUndone: Bool = false
+    ) {
+        self.toolName = toolName
+        self.islandId = islandId
+        self.islandName = islandName
+        self.entity = entity
+        self.recordId = recordId
+        self.summaryLabel = summaryLabel
+        self.isUndone = isUndone
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case toolName = "tool_name"
+        case islandId = "island_id"
+        case islandName = "island_name"
+        case entity
+        case recordId = "record_id"
+        case summaryLabel = "summary_label"
+        case isUndone = "is_undone"
+    }
+
+    public func asCard() -> AgentWriteActionCard {
+        AgentWriteActionCard(
+            toolName: toolName,
+            islandId: islandId,
+            islandName: islandName ?? islandId,
+            entity: entity,
+            recordId: recordId,
+            summaryLabel: summaryLabel,
+            undoToken: nil,
+            isUndone: isUndone
+        )
+    }
+}
+
+/// Strict opt-in memory preference suggestion shown below an assistant bubble (Design v2 §2.5.1).
+/// Never persisted until the user explicitly taps "记住 / Remember".
+public struct AgentMemorySuggestion: Sendable, Equatable, Codable, Identifiable {
+    public var id: String { keySlug }
+    public let category: OfflineMemoryCategory
+    public let keySlug: String
+    public let contentZh: String
+    public let contentEn: String
+    public let reasonZh: String
+    public let reasonEn: String
+
+    public init(
+        category: OfflineMemoryCategory,
+        keySlug: String,
+        contentZh: String,
+        contentEn: String,
+        reasonZh: String = "",
+        reasonEn: String = ""
+    ) {
+        self.category = category
+        self.keySlug = keySlug
+        self.contentZh = contentZh
+        self.contentEn = contentEn
+        self.reasonZh = reasonZh
+        self.reasonEn = reasonEn
+    }
+
+    public init(candidate: OfflineMemoryCandidate) {
+        self.init(
+            category: candidate.category,
+            keySlug: candidate.keySlug,
+            contentZh: candidate.contentZh,
+            contentEn: candidate.contentEn,
+            reasonZh: candidate.reasonZh,
+            reasonEn: candidate.reasonEn
+        )
+    }
+
+    public func localizedContent(isEnglish: Bool = HolmKitL10n.isEnglish()) -> String {
+        isEnglish ? contentEn : contentZh
+    }
+
+    public var shaperCategory: ShaperMemoryCategory {
+        switch category {
+        case .styleLayout: return .styleLayout
+        case .unitThreshold: return .unitThreshold
+        case .favoriteInstruction: return .favoriteInstruction
+        }
     }
 }
 
@@ -312,10 +912,13 @@ public enum AgentEvent: Sendable, Equatable {
     case agentStart(sessionId: String, turnBudget: Int)
     case turnStart(turnIndex: Int)
     case textDelta(String)
-    case toolStart(callId: String, toolName: String, humanStatusLabel: String)
-    case toolEnd(callId: String, toolName: String, ok: Bool, humanLabel: String, errorCode: String?)
+    case toolStart(callId: String, toolName: String, humanStatusLabel: String, argsJson: String?)
+    case toolEnd(callId: String, toolName: String, ok: Bool, humanLabel: String, errorCode: String?, errorMessage: String?)
     case previewReady(AgentPreviewProposal)
     case undoAvailable(AgentUndoNotice)
+    case writeActionReady(AgentWriteActionCard)
+    case memorySuggestionReady(AgentMemorySuggestion)
+    case memoriesInjected([InjectedMemoryRef])
     case batchProposalReady(AgentBatchProposal)
     case fieldAdditionProposalReady(AgentFieldAdditionProposal)
     case miniWidgetReady(MiniWidgetPayload)
@@ -328,107 +931,63 @@ public enum AgentEvent: Sendable, Equatable {
 // MARK: - Human-Friendly Status Copy (Strictly Zero Raw Function Names / Jargon)
 
 public enum AgentStatusCopy {
-    public static func humanStatusLabel(for toolName: String, locale: String = "zh-Hans") -> String {
-        let isEn = locale.lowercased().hasPrefix("en")
-        switch toolName {
-        case "list_islands":
-            return isEn ? "Looking through your islands…" : "正在查看你的小岛…"
-        case "get_island_schema":
-            return isEn ? "Checking this island's structure…" : "正在了解小岛结构…"
-        case "query_records":
-            return isEn ? "Looking through recent records…" : "正在翻看最近记录…"
-        case "aggregate_records":
-            return isEn ? "Calculating your summary…" : "正在帮你汇总统计…"
-        case "get_recent_activity":
-            return isEn ? "Reviewing recent activity across islands…" : "正在翻看最近动态…"
-        case "add_record":
-            return isEn ? "Saving a new record…" : "正在为你记下这条记录…"
-        case "update_record":
-            return isEn ? "Updating that record…" : "正在修改这条记录…"
-        case "delete_record":
-            return isEn ? "Removing that record…" : "正在移除这条记录…"
-        case "propose_batch_mutation":
-            return isEn ? "Preparing a review list for batch changes…" : "正在整理批量改动确认单…"
-        case "export_html":
-            return isEn ? "Preparing a webpage export…" : "正在准备网页导出…"
-        case "sync_markdown":
-            return isEn ? "Preparing Markdown folder sync…" : "正在准备笔记目录同步…"
-        case "list_memories":
-            return isEn ? "Checking your saved preferences…" : "正在翻看你的偏好习惯…"
-        case "save_memory":
-            return isEn ? "Remembering this preference…" : "正在记住这个偏好…"
-        case "forget_memory":
-            return isEn ? "Forgetting that preference…" : "正在移除这条偏好…"
-        case "list_todos":
-            return isEn ? "Checking your to-do list…" : "正在查看待办清单…"
-        case "create_todo":
-            return isEn ? "Adding a to-do item…" : "正在记下这条待办…"
-        case "complete_todo":
-            return isEn ? "Checking off that to-do…" : "正在标记待办完成…"
-        case "schedule_reminder":
-            return isEn ? "Setting up a reminder…" : "正在设定提醒…"
-        case "set_theme":
-            return isEn ? "Trying on a new look…" : "正在调整主题外观…"
-        case "apply_layout_tweak":
-            return isEn ? "Adjusting the layout…" : "正在调整页面布局…"
-        case "get_ir_guide":
-            return isEn ? "Checking design options…" : "正在查找可用的样式与布局…"
-        case "patch_island":
-            return isEn ? "Updating this island's layout…" : "正在调整小岛样式与结构…"
-        case "create_island":
-            return isEn ? "Drafting a new island…" : "正在起草新小岛预览…"
-        case "dry_run_preview":
-            return isEn ? "Checking how this looks with your data…" : "正在用你的真实数据试跑预览…"
-        case "pin_mini_widget":
-            return isEn ? "Preparing a card preview for your home page…" : "正在准备钉到首页的预览…"
-        case "list_revisions":
-            return isEn ? "Looking through past versions…" : "正在翻看历史版本…"
-        case "preview_rollback":
-            return isEn ? "Previewing that earlier version…" : "正在预览历史版本…"
-        default:
-            return isEn ? "Working on it…" : "正在处理…"
-        }
+    public static func readingContextLabel(locale: String = "zh-Hans") -> String {
+        locale.lowercased().hasPrefix("en")
+            ? "Reading current page context…"
+            : "正在读取当前页面信息…"
+    }
+
+    public static func buildingPreviewLabel(locale: String = "zh-Hans") -> String {
+        locale.lowercased().hasPrefix("en")
+            ? "Building a live preview…"
+            : "正在生成改动预览…"
+    }
+
+    public static func verifyingSafetyLabel(locale: String = "zh-Hans") -> String {
+        locale.lowercased().hasPrefix("en")
+            ? "Checking changes safely with your data…"
+            : "正在核对改动安全性…"
+    }
+
+    public static func confirmingAmountLabel(locale: String = "zh-Hans") -> String {
+        locale.lowercased().hasPrefix("en")
+            ? "Checking the exact amount with you…"
+            : "需要和你确认一下具体金额…"
+    }
+
+    public static func humanStatusLabel(
+        for toolName: String,
+        islandName: String? = nil,
+        locale: String = "zh-Hans"
+    ) -> String {
+        // Compatibility facade: the canonical mapping lives in AgentToolSemantics.
+        AgentToolSemantics.copy(
+            for: AgentToolSemanticSnapshot(
+                toolName: toolName,
+                phase: .running,
+                locale: locale,
+                activeIslandName: islandName
+            )
+        ).main
     }
 
     public static func humanCompletionLabel(
         for toolName: String,
         ok: Bool,
         routedFromOtherIsland: Bool = false,
+        errorCode: String? = nil,
         locale: String = "zh-Hans"
     ) -> String {
-        let isEn = locale.lowercased().hasPrefix("en")
-        if !ok {
-            return isEn ? "Needs another try" : "这一步需要再试一下"
-        }
-        switch toolName {
-        case "add_record":
-            if routedFromOtherIsland {
-                return isEn ? "Saved to matching island" : "已归入对应小岛"
-            }
-            return isEn ? "Saved 1 record" : "已为你记下 1 条记录"
-        case "update_record":
-            return isEn ? "Updated 1 record" : "已更新 1 条记录"
-        case "delete_record":
-            return isEn ? "Removed 1 record" : "已移除 1 条记录"
-        case "save_memory":
-            return isEn ? "Preference saved" : "已记住这个偏好"
-        case "forget_memory":
-            return isEn ? "Preference removed" : "已移除这条偏好"
-        case "create_todo":
-            return isEn ? "To-do added" : "已记下待办"
-        case "complete_todo":
-            return isEn ? "To-do completed" : "已完成待办"
-        case "schedule_reminder":
-            return isEn ? "Reminder set" : "已设好提醒"
-        case "set_theme", "apply_layout_tweak", "patch_island", "create_island", "preview_rollback", "pin_mini_widget":
-            return isEn ? "Preview ready" : "预览已准备好"
-        case "propose_batch_mutation", "export_html", "sync_markdown":
-            return isEn ? "Ready for your confirmation" : "等待你确认后执行"
-        case "dry_run_preview":
-            return isEn ? "Check complete" : "检查完成"
-        default:
-            return isEn ? "Done" : "已完成"
-        }
+        // Compatibility facade: the canonical mapping lives in AgentToolSemantics.
+        AgentToolSemantics.copy(
+            for: AgentToolSemanticSnapshot(
+                toolName: toolName,
+                phase: ok ? .succeeded : .failed,
+                locale: locale,
+                errorCode: errorCode,
+                routedFromOtherIsland: routedFromOtherIsland
+            )
+        ).main
     }
 
     public static func stalledMessage(locale: String = "zh-Hans") -> String {
@@ -1295,6 +1854,7 @@ public struct AgentUiMeta: Sendable, Equatable, Codable {
     public let focusedRecordId: String?
     public let kind: String?
     public let miniWidget: MiniWidgetPayload?
+    public let writeAction: PersistedWriteActionMeta?
 
     public init(
         attachmentIds: [String]? = nil,
@@ -1304,7 +1864,8 @@ public struct AgentUiMeta: Sendable, Equatable, Codable {
         focusedNodeId: String? = nil,
         focusedRecordId: String? = nil,
         kind: String? = nil,
-        miniWidget: MiniWidgetPayload? = nil
+        miniWidget: MiniWidgetPayload? = nil,
+        writeAction: PersistedWriteActionMeta? = nil
     ) {
         let validIds = attachmentIds?.filter { LocalMediaProcessor.isValidAttachmentId($0) }
         self.attachmentIds = (validIds?.isEmpty == false) ? validIds : nil
@@ -1315,6 +1876,40 @@ public struct AgentUiMeta: Sendable, Equatable, Codable {
         self.focusedRecordId = focusedRecordId
         self.kind = kind
         self.miniWidget = (miniWidget?.isSafe() == true) ? miniWidget : nil
+        self.writeAction = writeAction
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case attachmentIds
+        case previewId
+        case undoToken
+        case routedIslandId
+        case focusedNodeId
+        case focusedRecordId
+        case kind
+        case miniWidget = "mini_widget"
+        case writeAction = "write_action"
+    }
+
+    enum LegacyCodingKeys: String, CodingKey {
+        case miniWidget
+        case writeAction
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
+        attachmentIds = try c.decodeIfPresent([String].self, forKey: .attachmentIds)
+        previewId = try c.decodeIfPresent(String.self, forKey: .previewId)
+        undoToken = try c.decodeIfPresent(String.self, forKey: .undoToken)
+        routedIslandId = try c.decodeIfPresent(String.self, forKey: .routedIslandId)
+        focusedNodeId = try c.decodeIfPresent(String.self, forKey: .focusedNodeId)
+        focusedRecordId = try c.decodeIfPresent(String.self, forKey: .focusedRecordId)
+        kind = try c.decodeIfPresent(String.self, forKey: .kind)
+        miniWidget = try c.decodeIfPresent(MiniWidgetPayload.self, forKey: .miniWidget)
+            ?? legacy.decodeIfPresent(MiniWidgetPayload.self, forKey: .miniWidget)
+        writeAction = try c.decodeIfPresent(PersistedWriteActionMeta.self, forKey: .writeAction)
+            ?? legacy.decodeIfPresent(PersistedWriteActionMeta.self, forKey: .writeAction)
     }
 
     /// Serializes only safe reference metadata; guarantees `< 65_536 B`, zero base64 or `data:` image URLs.
@@ -1327,6 +1922,7 @@ public struct AgentUiMeta: Sendable, Equatable, Codable {
             || focusedRecordId != nil
             || kind != nil
             || miniWidget != nil
+            || writeAction != nil
         else {
             return nil
         }
@@ -1343,6 +1939,52 @@ public struct AgentUiMeta: Sendable, Equatable, Codable {
             return nil
         }
         return str
+    }
+
+    /// Non-destructive JSON Object key-value merger (Design v2 §2.3.2 & P2-4):
+    /// preserves existing keys (such as `"mini_widget"`) while writing/updating `"write_action"`
+    /// (never persisting `undo_token` or attachment bytes) and gracefully handling `nil`/non-object input.
+    public static func mergingJson(
+        existing: String?,
+        writeAction: PersistedWriteActionMeta? = nil,
+        miniWidget: MiniWidgetPayload? = nil
+    ) -> String? {
+        var root: [String: Any] = [:]
+        if let existing,
+           existing.utf8.count < MiniWidgetPayload.maxUiMetaBytes,
+           let data = existing.data(using: .utf8),
+           let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        {
+            root = parsed
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        if let miniWidget, miniWidget.isSafe(),
+           let widgetData = try? encoder.encode(miniWidget),
+           let widgetObj = try? JSONSerialization.jsonObject(with: widgetData)
+        {
+            root["mini_widget"] = widgetObj
+        }
+        if let writeAction,
+           let actionData = try? encoder.encode(writeAction),
+           let actionObj = try? JSONSerialization.jsonObject(with: actionData)
+        {
+            root["write_action"] = actionObj
+        }
+        // Explicitly strip any ephemeral undo_token before persisting.
+        root.removeValue(forKey: "undo_token")
+        guard !root.isEmpty,
+              let outData = try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]),
+              outData.count < MiniWidgetPayload.maxUiMetaBytes,
+              let outStr = String(data: outData, encoding: .utf8)
+        else {
+            return nil
+        }
+        let lower = outStr.lowercased()
+        if lower.contains("data:image") || lower.contains("base64,") {
+            return nil
+        }
+        return outStr
     }
 
     public static func decode(from json: String?) -> AgentUiMeta? {

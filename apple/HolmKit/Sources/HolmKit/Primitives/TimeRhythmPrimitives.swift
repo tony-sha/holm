@@ -123,17 +123,22 @@ public struct TimelineEntryModel: Identifiable, Sendable, Equatable, Hashable, C
 }
 
 public struct TimelineProps: Sendable, Equatable, Hashable, Codable {
+    /// Raw IR block title (often a row-title template/field key). Projected so
+    /// the rename dialog prefills the exact current value instead of a generic.
+    public let title: String
     public let dateField: String
     public let tone: SemanticTone
     public let entries: [TimelineEntryModel]
     public let emptyTitle: String?
 
     public init(
+        title: String = "",
         dateField: String,
         tone: SemanticTone = .neutral,
         entries: [TimelineEntryModel],
         emptyTitle: String? = nil
     ) {
+        self.title = title
         self.dateField = dateField
         self.tone = tone
         self.entries = entries
@@ -147,6 +152,9 @@ public struct HolmHeatmapGridView: View {
     public let props: HeatmapGridProps
     public let crossFilter: CrossFilterSpec?
     public let onDayTap: (@MainActor (HeatmapCellModel) -> Void)?
+    /// Item 101: exact IR node id / render context for the module-header AI entry.
+    public let irNodeId: String?
+    public let renderContext: RenderContext?
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
@@ -157,11 +165,15 @@ public struct HolmHeatmapGridView: View {
     public init(
         props: HeatmapGridProps,
         crossFilter: CrossFilterSpec? = nil,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil,
         onDayTap: (@MainActor (HeatmapCellModel) -> Void)? = nil
     ) {
         self.props = props
         self.crossFilter = crossFilter
         self.onDayTap = onDayTap
+        self.irNodeId = irNodeId
+        self.renderContext = renderContext
         let initialRange: HeatmapRangeOption = props.days <= 31 ? .days28 : (props.days <= 100 ? .days90 : .year)
         self._selectedRange = State(initialValue: initialRange)
     }
@@ -180,16 +192,29 @@ public struct HolmHeatmapGridView: View {
                 Text(props.title ?? (isEnglish ? "Activity Heatmap" : "日历热力图"))
                     .font(.system(.headline, design: theme.headingFontDesign))
                     .foregroundStyle(theme.textPrimaryColor)
+                    .lineLimit(1)
+                    .holmAiHeaderLeadingCluster()
                 Spacer()
-                Picker(isEnglish ? "Range" : "范围", selection: $selectedRange) {
-                    ForEach(HeatmapRangeOption.allCases) { opt in
-                        Text(opt.localizedLabel).tag(opt)
+                HStack(spacing: 8) {
+                    if let irNodeId, let renderContext {
+                        HolmAiModuleInlineButton(irNodeId: irNodeId, context: renderContext)
                     }
+                    Picker(isEnglish ? "Range" : "范围", selection: $selectedRange) {
+                        ForEach(HeatmapRangeOption.allCases) { opt in
+                            Text(opt.localizedLabel).tag(opt)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
+                .holmAiHeaderTrailingCluster()
             }
+            .holmAiModifiableHeaderOnly(
+                irNodeId: irNodeId,
+                context: renderContext,
+                showsHoverCapsule: HolmAiModuleHeaderGate.showsHoverCapsule(renderContext)
+            )
 
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -295,6 +320,9 @@ public struct HolmHeatmapGridView: View {
 public struct HolmLiveTimerView: View {
     public let props: LiveTimerProps
     public let onComplete: (@MainActor (_ elapsedSeconds: Int) -> Void)?
+    /// Item 101: exact IR node id / render context for the module-header AI entry.
+    public let irNodeId: String?
+    public let renderContext: RenderContext?
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
@@ -306,10 +334,14 @@ public struct HolmLiveTimerView: View {
 
     public init(
         props: LiveTimerProps,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil,
         onComplete: (@MainActor (_ elapsedSeconds: Int) -> Void)? = nil
     ) {
         self.props = props
         self.onComplete = onComplete
+        self.irNodeId = irNodeId
+        self.renderContext = renderContext
         self._targetSeconds = State(initialValue: Int(props.defaultSeconds))
     }
 
@@ -333,18 +365,30 @@ public struct HolmLiveTimerView: View {
                 Text(props.title ?? (isEnglish ? "Focus Timer" : "专注计时"))
                     .font(.system(.headline, design: theme.headingFontDesign))
                     .foregroundStyle(theme.textPrimaryColor)
+                    .holmAiHeaderLeadingCluster()
                 Spacer()
-                Text(
-                    props.mode == .countdown
-                        ? (isEnglish ? "Countdown" : "倒计时")
-                        : (isEnglish ? "Stopwatch" : "正计时")
-                )
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(theme.accentForegroundColor)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(accent, in: Capsule())
+                HStack(alignment: .center, spacing: 8) {
+                    if let irNodeId, let renderContext {
+                        HolmAiModuleInlineButton(irNodeId: irNodeId, context: renderContext)
+                    }
+                    Text(
+                        props.mode == .countdown
+                            ? (isEnglish ? "Countdown" : "倒计时")
+                            : (isEnglish ? "Stopwatch" : "正计时")
+                    )
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(theme.accentForegroundColor)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(accent, in: Capsule())
+                }
+                .holmAiHeaderTrailingCluster()
             }
+            .holmAiModifiableHeaderOnly(
+                irNodeId: irNodeId,
+                context: renderContext,
+                showsHoverCapsule: HolmAiModuleHeaderGate.showsHoverCapsule(renderContext)
+            )
 
             ZStack {
                 Circle()
@@ -505,6 +549,9 @@ public struct HolmTimelineView: View {
     public let thumbnailLoader: ((String) -> Data?)?
     public let fullImageLoader: ((String) -> Data?)?
     public let onTap: (@MainActor (TimelineEntryModel) -> Void)?
+    /// Item 101: exact IR node id / render context for the new compact module header.
+    public let irNodeId: String?
+    public let renderContext: RenderContext?
 
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
@@ -514,12 +561,16 @@ public struct HolmTimelineView: View {
         props: TimelineProps,
         thumbnailLoader: ((String) -> Data?)? = nil,
         fullImageLoader: ((String) -> Data?)? = nil,
-        onTap: (@MainActor (TimelineEntryModel) -> Void)? = nil
+        onTap: (@MainActor (TimelineEntryModel) -> Void)? = nil,
+        irNodeId: String? = nil,
+        renderContext: RenderContext? = nil
     ) {
         self.props = props
         self.thumbnailLoader = thumbnailLoader
         self.fullImageLoader = fullImageLoader
         self.onTap = onTap
+        self.irNodeId = irNodeId
+        self.renderContext = renderContext
     }
 
     private var isEnglish: Bool { HolmKitL10n.isEnglish() }
@@ -530,6 +581,19 @@ public struct HolmTimelineView: View {
         let squareNode = themeSpec.style == .swissBrutal || themeSpec.style == .retroArcade || themeSpec.style == .blueprintArch
 
         VStack(alignment: .leading, spacing: 0) {
+            // Item 101: timeline previously rendered no title/header at all. Add a compact
+            // sibling header row (never wrapping the entry buttons below).
+            let headerTitle = props.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !headerTitle.isEmpty
+                || HolmAiModuleHeaderGate.showsInlineButton(renderContext)
+                || HolmAiModuleHeaderGate.showsHoverCapsule(renderContext) {
+                HolmAiModuleHeaderBar(
+                    title: headerTitle.isEmpty ? nil : headerTitle,
+                    irNodeId: irNodeId,
+                    context: renderContext
+                )
+                .padding(.bottom, 8)
+            }
             if props.entries.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "clock")

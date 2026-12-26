@@ -1000,3 +1000,108 @@ fn delete_island_on_migrated_v1_to_v3_db_with_full_relations_passes_fk_check() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn seed_missing_starter_islands_once_skips_local_and_remote_tombstones_and_writes_zero_marker_oplog(
+) {
+    let storage = HolmStorage::open_in_memory_with_node_id(Some("dev_starter")).unwrap();
+    let make_ir = |id: &str, name: &str| {
+        format!(
+            r#"{{
+                "ir_version": "1.0",
+                "meta": {{ "island_id": "{id}", "name": "{name}", "description": "d", "icon": "sparkles", "accent": "blue" }},
+                "schema": {{ "entities": {{ "item": {{ "fields": {{ "title": {{ "field_type": "text", "required": true }} }} }} }} }},
+                "state": {{}},
+                "queries": {{}},
+                "actions": {{}},
+                "views": {{ "home": {{ "id": "page_home", "type": "page", "title": "{name}", "children": [] }} }}
+            }}"#
+        )
+    };
+
+    let ir_existing = make_ir("existing_island", "Existing");
+    let ir_local_del = make_ir("local_deleted_island", "LocalDeleted");
+    let ir_remote_del = make_ir("remote_deleted_island", "RemoteDeleted");
+    let ir_fresh = make_ir("fresh_island", "Fresh");
+
+    // 1. Pre-existing island remains untouched.
+    storage
+        .install_deterministic_seed("existing_island", "Existing", &ir_existing, "init", 100)
+        .unwrap();
+    // 2. Locally deleted island leaves an `island_delete` row in `oplog`.
+    storage
+        .install_deterministic_seed(
+            "local_deleted_island",
+            "LocalDeleted",
+            &ir_local_del,
+            "init",
+            110,
+        )
+        .unwrap();
+    storage.delete_island("local_deleted_island", 120).unwrap();
+    // 3. Remotely deleted island is absent from `islands` but present in `sync_applied_ops`.
+    storage
+        .sync_transaction::<(), StorageError, _>(|tx| {
+            tx.mark_op_applied(
+                "remote_op_1",
+                "remote_deleted_island",
+                "peer_dev",
+                "0000000000000130-0000-peer",
+                130,
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let seeds = [
+        ("existing_island", "Existing", ir_existing.as_str(), "seed"),
+        (
+            "local_deleted_island",
+            "LocalDeleted",
+            ir_local_del.as_str(),
+            "seed",
+        ),
+        (
+            "remote_deleted_island",
+            "RemoteDeleted",
+            ir_remote_del.as_str(),
+            "seed",
+        ),
+        ("fresh_island", "Fresh", ir_fresh.as_str(), "seed"),
+    ];
+
+    let installed = storage
+        .seed_missing_starter_islands_once(
+            HolmStorage::STARTER_ISLANDS_SEEDED_META_KEY,
+            &seeds,
+            200,
+        )
+        .unwrap();
+    assert_eq!(installed, vec!["fresh_island".to_string()]);
+    assert_eq!(
+        storage
+            .get_sync_meta(HolmStorage::STARTER_ISLANDS_SEEDED_META_KEY)
+            .unwrap()
+            .as_deref(),
+        Some("1")
+    );
+
+    // Marker writes zero oplog entries of its own; only island operations exist in oplog.
+    let oplog_before = storage.list_unsynced_oplog().unwrap().len();
+    // Deleting `fresh_island` and calling again must NOT resurrect anything because marker == "1".
+    storage.delete_island("fresh_island", 250).unwrap();
+    let second = storage
+        .seed_missing_starter_islands_once(
+            HolmStorage::STARTER_ISLANDS_SEEDED_META_KEY,
+            &seeds,
+            300,
+        )
+        .unwrap();
+    assert!(second.is_empty());
+    assert!(storage.get_island("fresh_island").unwrap().is_none());
+    // Exactly +1 oplog from `delete_island`, +0 from the no-op second call.
+    assert_eq!(
+        storage.list_unsynced_oplog().unwrap().len(),
+        oplog_before + 1
+    );
+}

@@ -1,0 +1,907 @@
+{
+  "ir_version": "1.0",
+  "meta": {
+    "island_id": "weekend_handoff",
+    "name": "Weekend Handoff",
+    "description": "One calm offline card for handing off home, cat, and plant care: a three-lane task board paired with preferences and taboos.",
+    "icon": "house.fill",
+    "accent": "indigo",
+    "capabilities": [
+      "local_storage"
+    ]
+  },
+  "theme": {
+    "style": "bento_glass",
+    "accent": "indigo",
+    "surface": "clean",
+    "typography": "sans",
+    "density": "comfortable",
+    "banner": "horizon",
+    "progress_style": "bar_rounded",
+    "divider_style": "hairline",
+    "chart_geometry": "capsule",
+    "elevation_model": "flat"
+  },
+  "reminders": [
+    {
+      "id": "handoff_morning",
+      "title": "Weekend handoff check",
+      "body": "Review Do Today items and taboo notes, then share an offline card before heading out.",
+      "target_view_id": "home",
+      "enabled": true,
+      "rule": {
+        "kind": "recurring_schedule",
+        "hour": 9,
+        "minute": 0,
+        "weekdays": [
+          6,
+          7
+        ]
+      }
+    }
+  ],
+  "schema": {
+    "entities": {
+      "handoff_task": {
+        "label": "Total Tasks",
+        "fields": {
+          "title": {
+            "field_type": "text",
+            "required": true
+          },
+          "bucket": {
+            "field_type": "enum",
+            "required": true,
+            "default": "today",
+            "enum_values": [
+              "today",
+              "tomorrow",
+              "done"
+            ],
+            "enum_labels": {
+              "today": "Today",
+              "tomorrow": "Can Wait",
+              "done": "Handed Off"
+            }
+          },
+          "window": {
+            "field_type": "text",
+            "required": false,
+            "default": "Morning 08:30"
+          },
+          "priority": {
+            "field_type": "enum",
+            "required": false,
+            "default": "normal",
+            "enum_values": [
+              "must",
+              "normal"
+            ],
+            "enum_labels": {
+              "must": "Must Do",
+              "normal": "Routine"
+            }
+          },
+          "note": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "updated_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1",
+            "system": true
+          }
+        }
+      },
+      "preference_note": {
+        "label": "Notes & Taboos",
+        "fields": {
+          "kind": {
+            "field_type": "enum",
+            "required": true,
+            "default": "preference",
+            "enum_values": [
+              "preference",
+              "taboo",
+              "emergency"
+            ],
+            "enum_labels": {
+              "preference": "Preference",
+              "taboo": "Taboo",
+              "emergency": "Emergency"
+            }
+          },
+          "topic": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "detail": {
+            "field_type": "text",
+            "required": true
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "priority_filter": {
+      "field_type": "text",
+      "default": "all"
+    }
+  },
+  "queries": {
+    "all_tasks": {
+      "entity": "handoff_task",
+      "filter": "state.priority_filter == 'all' || priority == state.priority_filter",
+      "order_by": {
+        "expr": "updated_at",
+        "direction": "desc"
+      },
+      "limit": 60
+    },
+    "task_counts": {
+      "entity": "handoff_task",
+      "aggregate": {
+        "total": "count()"
+      }
+    },
+    "done_counts": {
+      "entity": "handoff_task",
+      "filter": "bucket == 'done'",
+      "aggregate": {
+        "done_total": "count()"
+      }
+    },
+    "all_notes": {
+      "entity": "preference_note",
+      "limit": 40
+    },
+    "taboo_notes": {
+      "entity": "preference_note",
+      "filter": "kind == 'taboo'",
+      "limit": 20
+    },
+    "note_counts": {
+      "entity": "preference_note",
+      "aggregate": {
+        "notes_total": "count()"
+      }
+    }
+  },
+  "views": {
+    "home": {
+      "id": "wh_home_page",
+      "type": "page",
+      "title": "Weekend Handoff",
+      "subtitle": "Care routines and taboos on one offline card · Ready to share",
+      "desktop_layout": "single_column",
+      "archetype": "artifact_card",
+      "toolbar": [
+        {
+          "id": "wh_tb_add_task",
+          "type": "icon_button",
+          "icon": "plus",
+          "label": "Add Task",
+          "shortcut": "cmd+n",
+          "action": {
+            "action": "open_create_task"
+          }
+        },
+        {
+          "id": "wh_tb_add_note",
+          "type": "icon_button",
+          "icon": "note.text",
+          "label": "Add Taboo",
+          "action": {
+            "action": "open_create_note"
+          }
+        }
+      ],
+      "children": [
+        {
+          "id": "wh_metrics",
+          "type": "metric_grid",
+          "columns": 3,
+          "children": [
+            {
+              "id": "wh_card_total",
+              "type": "metric_card",
+              "label": "Total Tasks",
+              "value": "{{queries.task_counts.total}}",
+              "subtitle": "Today, Tomorrow, and Handed Off",
+              "tone": "accent",
+              "variant": "tile"
+            },
+            {
+              "id": "wh_card_done",
+              "type": "metric_card",
+              "label": "Handed Off",
+              "value": "{{queries.done_counts.done_total}}",
+              "subtitle": "Tap any card to update",
+              "tone": "positive",
+              "variant": "ring",
+              "target": "{{queries.task_counts.total}}"
+            },
+            {
+              "id": "wh_card_notes",
+              "type": "metric_card",
+              "label": "Notes & Taboos",
+              "value": "{{queries.note_counts.notes_total}}",
+              "subtitle": "Read before stepping out",
+              "tone": "warning",
+              "variant": "tile"
+            }
+          ]
+        },
+        {
+          "id": "wh_filter_chips",
+          "type": "action_chips",
+          "children": [
+            {
+              "id": "wh_chip_all",
+              "type": "chip_item",
+              "label": "All Tasks",
+              "active": "state.priority_filter == 'all'",
+              "action": {
+                "action": "set_priority_filter",
+                "params": {
+                  "priority": "'all'"
+                }
+              }
+            },
+            {
+              "id": "wh_chip_must",
+              "type": "chip_item",
+              "label": "Must Do",
+              "icon": "star.fill",
+              "tone": "warning",
+              "active": "state.priority_filter == 'must'",
+              "action": {
+                "action": "set_priority_filter",
+                "params": {
+                  "priority": "'must'"
+                }
+              }
+            },
+            {
+              "id": "wh_chip_normal",
+              "type": "chip_item",
+              "label": "Routine",
+              "icon": "leaf",
+              "active": "state.priority_filter == 'normal'",
+              "action": {
+                "action": "set_priority_filter",
+                "params": {
+                  "priority": "'normal'"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "wh_sec_taboo",
+          "type": "section",
+          "title": "Pinned Taboos · Read First",
+          "subtitle": "Scan before stepping out so nothing critical is missed",
+          "node_style": {
+            "surface": "tinted",
+            "emphasis": "elevated",
+            "shape": "sharp",
+            "pattern": "diagonal"
+          },
+          "children": [
+            {
+              "id": "wh_list_taboos",
+              "type": "list",
+              "data": "queries.taboo_notes",
+              "item_template": {
+                "id": "wh_row_taboo",
+                "type": "record_row",
+                "title": "{{item.topic}}",
+                "subtitle": "{{item.detail}}",
+                "badge": "Taboo",
+                "variant": "card",
+                "tone": "danger"
+              },
+              "empty_state": {
+                "id": "wh_empty_taboos",
+                "type": "empty_state",
+                "icon": "bell",
+                "title": "No pinned taboos yet",
+                "subtitle": "Note off-limits foods, latches, or medications here",
+                "action_label": "Add Taboo",
+                "action": {
+                  "action": "open_create_note"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "wh_sec_kanban",
+          "type": "section",
+          "title": "Handoff Board",
+          "subtitle": "Do Today / Can Wait / Handed Off",
+          "node_style": {
+            "surface": "card",
+            "emphasis": "elevated",
+            "shape": "sharp",
+            "pattern": "diagonal"
+          },
+          "children": [
+            {
+              "id": "handoff_inline_composer",
+              "type": "form",
+              "entity": "handoff_task",
+              "mode": "create",
+              "presentation": "inline_composer",
+              "collapsible": true,
+              "trigger_label": "+ Add Handoff Item",
+              "submit_action": "create_task",
+              "submit_label": "Add to Board",
+              "children": [
+                {
+                  "id": "wh_ic_title",
+                  "type": "field_input",
+                  "field": "title",
+                  "label": "Task Title",
+                  "placeholder": "e.g. Refresh water bowl & wet food",
+                  "role": "title"
+                },
+                {
+                  "id": "wh_ic_note",
+                  "type": "field_input",
+                  "field": "note",
+                  "label": "Care Details",
+                  "placeholder": "Write dosage, location, or care notes",
+                  "input_style": "multiline",
+                  "role": "body"
+                },
+                {
+                  "id": "wh_ic_bucket",
+                  "type": "field_input",
+                  "field": "bucket",
+                  "label": "Column",
+                  "input_style": "segmented",
+                  "role": "meta"
+                },
+                {
+                  "id": "wh_ic_priority",
+                  "type": "field_input",
+                  "field": "priority",
+                  "label": "Priority",
+                  "input_style": "segmented",
+                  "role": "meta"
+                }
+              ]
+            },
+            {
+              "id": "wh_kanban",
+              "type": "kanban_board",
+              "data": "queries.all_tasks",
+              "group_field": "bucket",
+              "title": "{{item.title}}",
+              "subtitle": "{{item.window}} · {{item.note}}",
+              "trailing": "{{item.priority}}",
+              "tone": "accent",
+              "on_move": {
+                "action": "move_task",
+                "params": {
+                  "record_id": "{{item._id}}",
+                  "target_group": "'done'"
+                }
+              },
+              "on_tap": {
+                "action": "open_edit_task",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            },
+            {
+              "id": "wh_list_tasks",
+              "type": "list",
+              "data": "queries.all_tasks",
+              "item_template": {
+                "id": "wh_row_task",
+                "type": "record_row",
+                "title": "{{item.title}}",
+                "subtitle": "{{item.window}} · {{item.note}}",
+                "badge": "{{item.bucket}}",
+                "variant": "card",
+                "on_tap": {
+                  "action": "open_edit_task",
+                  "params": {
+                    "record_id": "{{item._id}}"
+                  }
+                }
+              },
+              "empty_state": {
+                "id": "wh_empty_tasks",
+                "type": "empty_state",
+                "icon": "checkmark.circle",
+                "title": "No Handoff Items Yet",
+                "subtitle": "Pick a common care scenario to start quickly, or add one above",
+                "action_label": "Add Task",
+                "action": {
+                  "action": "open_create_task"
+                },
+                "starter_prompts": [
+                  {
+                    "id": "wh_sp_feed",
+                    "badge": "Today",
+                    "title": "Refresh warm water & wet food morning and night",
+                    "hint": "Note portion size, water bowl spot, and food jar",
+                    "prefill": {
+                      "title": "Refresh warm water & wet food morning and night",
+                      "bucket": "today",
+                      "priority": "must"
+                    },
+                    "target_form_id": "handoff_inline_composer"
+                  },
+                  {
+                    "id": "wh_sp_plants",
+                    "badge": "Can Wait",
+                    "title": "Water balcony plants & crack window for airflow",
+                    "hint": "Note shade/sunlight needs and watering amount",
+                    "prefill": {
+                      "title": "Water balcony plants & crack window for airflow",
+                      "bucket": "tomorrow",
+                      "priority": "normal"
+                    },
+                    "target_form_id": "handoff_inline_composer"
+                  },
+                  {
+                    "id": "wh_sp_lock",
+                    "badge": "Today",
+                    "title": "Check windows, doors, and appliances before leaving",
+                    "hint": "Note window locks, gas shutoff valve, and spare key location",
+                    "prefill": {
+                      "title": "Check windows, doors, and appliances before leaving",
+                      "bucket": "today",
+                      "priority": "must"
+                    },
+                    "target_form_id": "handoff_inline_composer"
+                  }
+                ]
+              },
+              "on_delete": {
+                "action": "delete_task",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "wh_sec_prefs",
+          "type": "section",
+          "title": "Preferences, Taboos & Emergency Notes",
+          "subtitle": "The small household quirks that save a panicked phone call",
+          "node_style": {
+            "surface": "card",
+            "emphasis": "default",
+            "shape": "rounded"
+          },
+          "children": [
+            {
+              "id": "wh_list_notes",
+              "type": "list",
+              "data": "queries.all_notes",
+              "card_layout": {
+                "atom": "col",
+                "spacing": 4,
+                "children": [
+                  {
+                    "atom": "row",
+                    "spacing": 6,
+                    "children": [
+                      {
+                        "atom": "micro_badge",
+                        "label": "{{item.kind}}",
+                        "tone_expr": "kind == 'taboo' ? 'danger' : (kind == 'emergency' ? 'warning' : 'positive')"
+                      },
+                      {
+                        "atom": "micro_text",
+                        "value": "{{item.topic}}",
+                        "style": "headline",
+                        "max_lines": 1
+                      }
+                    ]
+                  },
+                  {
+                    "atom": "micro_text",
+                    "value": "{{item.detail}}",
+                    "style": "caption",
+                    "max_lines": 2
+                  }
+                ]
+              },
+              "item_template": {
+                "id": "wh_row_note",
+                "type": "record_row",
+                "title": "{{item.topic}}",
+                "subtitle": "{{item.detail}}",
+                "badge": "{{item.kind}}",
+                "variant": "card",
+                "tone_expr": "kind == 'taboo' ? 'danger' : (kind == 'emergency' ? 'warning' : 'positive')"
+              },
+              "empty_state": {
+                "id": "wh_empty_notes",
+                "type": "empty_state",
+                "icon": "heart",
+                "title": "No preferences or taboos yet",
+                "subtitle": "Add foods to avoid, loud noises that spook the cat, or spare-key spots",
+                "action_label": "Add Note",
+                "action": {
+                  "action": "open_create_note"
+                }
+              },
+              "on_delete": {
+                "action": "delete_note",
+                "params": {
+                  "record_id": "{{item._id}}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "create_task": {
+      "id": "wh_create_task_page",
+      "type": "page",
+      "title": "New Handoff Task",
+      "children": [
+        {
+          "id": "wh_form_create_task",
+          "type": "form",
+          "entity": "handoff_task",
+          "mode": "create",
+          "submit_action": "create_task",
+          "submit_label": "Add to Board",
+          "children": [
+            {
+              "id": "wh_in_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "Task Title",
+              "placeholder": "e.g. Refresh water bowl & wet food"
+            },
+            {
+              "id": "wh_in_bucket",
+              "type": "field_input",
+              "field": "bucket",
+              "label": "Column",
+              "input_style": "segmented"
+            },
+            {
+              "id": "wh_in_window",
+              "type": "field_input",
+              "field": "window",
+              "label": "Suggested Time",
+              "placeholder": "e.g. Evening 18:30"
+            },
+            {
+              "id": "wh_in_priority",
+              "type": "field_input",
+              "field": "priority",
+              "label": "Priority",
+              "input_style": "segmented"
+            },
+            {
+              "id": "wh_in_note",
+              "type": "field_input",
+              "field": "note",
+              "label": "Care Details",
+              "input_style": "multiline"
+            }
+          ]
+        }
+      ]
+    },
+    "edit_task": {
+      "id": "wh_edit_task_page",
+      "type": "page",
+      "title": "Edit Handoff Task",
+      "children": [
+        {
+          "id": "wh_form_edit_task",
+          "type": "form",
+          "entity": "handoff_task",
+          "mode": "edit",
+          "record_id": "{{params.record_id}}",
+          "submit_action": "update_task",
+          "submit_label": "Save Changes",
+          "children": [
+            {
+              "id": "wh_ed_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "Task Title"
+            },
+            {
+              "id": "wh_ed_bucket",
+              "type": "field_input",
+              "field": "bucket",
+              "label": "Column",
+              "input_style": "segmented"
+            },
+            {
+              "id": "wh_ed_window",
+              "type": "field_input",
+              "field": "window",
+              "label": "Suggested Time"
+            },
+            {
+              "id": "wh_ed_priority",
+              "type": "field_input",
+              "field": "priority",
+              "label": "Priority",
+              "input_style": "segmented"
+            },
+            {
+              "id": "wh_ed_note",
+              "type": "field_input",
+              "field": "note",
+              "label": "Care Details",
+              "input_style": "multiline"
+            }
+          ]
+        },
+        {
+          "id": "wh_btn_del_task",
+          "type": "button",
+          "label": "Remove Task",
+          "icon": "trash",
+          "style": "destructive",
+          "action": {
+            "action": "delete_task",
+            "params": {
+              "record_id": "{{params.record_id}}"
+            }
+          }
+        }
+      ]
+    },
+    "create_note": {
+      "id": "wh_create_note_page",
+      "type": "page",
+      "title": "Add Preference or Taboo",
+      "children": [
+        {
+          "id": "wh_form_create_note",
+          "type": "form",
+          "entity": "preference_note",
+          "mode": "create",
+          "submit_action": "create_note",
+          "submit_label": "Save Card",
+          "children": [
+            {
+              "id": "wh_note_kind",
+              "type": "field_input",
+              "field": "kind",
+              "label": "Kind"
+            },
+            {
+              "id": "wh_note_topic",
+              "type": "field_input",
+              "field": "topic",
+              "label": "Topic",
+              "placeholder": "e.g. Balcony latch & plants"
+            },
+            {
+              "id": "wh_note_detail",
+              "type": "field_input",
+              "field": "detail",
+              "label": "Details",
+              "placeholder": "e.g. Lilies are toxic to cats — keep them outside"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "actions": {
+    "set_priority_filter": {
+      "steps": [
+        {
+          "op": "set_state",
+          "key": "priority_filter",
+          "value": "args.priority"
+        }
+      ]
+    },
+    "open_create_task": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_task",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "open_edit_task": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "edit_task",
+          "presentation": "sheet",
+          "params": {
+            "record_id": "args.record_id"
+          }
+        }
+      ]
+    },
+    "open_create_note": {
+      "steps": [
+        {
+          "op": "navigate",
+          "view_id": "create_note",
+          "presentation": "sheet"
+        }
+      ]
+    },
+    "move_task": {
+      "steps": [
+        {
+          "op": "update_record",
+          "entity": "handoff_task",
+          "record_id": "args.record_id",
+          "data": {
+            "bucket": "args.target_group",
+            "updated_at": "now()"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "Task status updated",
+          "tone": "positive"
+        }
+      ]
+    },
+    "create_task": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "wh_in_title",
+          "message": "Please enter a task title"
+        },
+        {
+          "op": "insert_record",
+          "entity": "handoff_task",
+          "data": {
+            "title": "form.title",
+            "bucket": "coalesce(form.bucket, 'today')",
+            "window": "coalesce(form.window, 'Morning 08:30')",
+            "priority": "coalesce(form.priority, 'normal')",
+            "note": "coalesce(form.note, '')"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "Added to handoff board",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "update_task": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "wh_ed_title",
+          "message": "Please enter a task title"
+        },
+        {
+          "op": "update_record",
+          "entity": "handoff_task",
+          "record_id": "params.record_id",
+          "data": {
+            "title": "form.title",
+            "bucket": "coalesce(form.bucket, 'today')",
+            "window": "coalesce(form.window, '')",
+            "priority": "coalesce(form.priority, 'normal')",
+            "note": "coalesce(form.note, '')"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Task updated",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "delete_task": {
+      "confirm": {
+        "title": "Remove this handoff task?",
+        "message": "It will no longer appear on the offline handoff card.",
+        "confirm_label": "Remove",
+        "cancel_label": "Cancel",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "handoff_task",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "Task removed",
+          "tone": "neutral"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "create_note": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.topic) > 0",
+          "field_id": "wh_note_topic",
+          "message": "Please enter a note topic"
+        },
+        {
+          "op": "insert_record",
+          "entity": "preference_note",
+          "data": {
+            "kind": "coalesce(form.kind, 'preference')",
+            "topic": "form.topic",
+            "detail": "form.detail"
+          }
+        },
+        {
+          "op": "toast",
+          "message": "Note card saved",
+          "tone": "positive"
+        },
+        {
+          "op": "dismiss"
+        }
+      ]
+    },
+    "delete_note": {
+      "confirm": {
+        "title": "Delete this preference card?",
+        "message": "Remember to update your sitter if routines change.",
+        "confirm_label": "Delete",
+        "cancel_label": "Keep",
+        "destructive": true
+      },
+      "steps": [
+        {
+          "op": "delete_record",
+          "entity": "preference_note",
+          "record_id": "args.record_id"
+        },
+        {
+          "op": "toast",
+          "message": "Card deleted",
+          "tone": "neutral"
+        }
+      ]
+    }
+  }
+}

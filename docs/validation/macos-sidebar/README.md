@@ -64,7 +64,7 @@ row was no longer selected. The model center appeared as its own button.
 128 text 正在生成修改方案
 ```
 
-The screen then locked and Orca computer returned `screen_locked`. The coordinator confirmed
+The screen then locked before a live macOS screenshot could be captured. The reviewer confirmed
 the owner was away and directed completion using automated and offscreen checks. Full-window
 dark appearance, active/inactive window transitions, divider resizing, keyboard and command
 palette interaction, and closing/committing in the actual GUI remain manual follow-up items.

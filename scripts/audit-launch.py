@@ -22,6 +22,7 @@ PATTERNS = {
     "credential-url": rb"https?://[^\s/:]+:[^\s/@]+@",
     "personal-machine-path": rb"(?:/Users/[^/\s<>]+/|/home/[^/\s<>]+/|[A-Z]:\\Users\\[^\\\s]+\\)",
     "internal-host": rb"\b(?:[\w-]+\.)*(?:bytedance\.(?:net|com)|byted\.org|byteintl\.(?:net|com)|feishu\.cn|larkoffice\.com)\b|\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b",
+    "internal-gateway-name": rb"(?i)\bmagpie\b",
     "signing-identity": rb"(?:Developer ID Application|Apple Development|Apple Distribution):[^\r\n<]+",
 }
 FINDINGS = collections.defaultdict(set)
@@ -39,7 +40,12 @@ def scan(location, data):
     # hostnames; the SVG wrapper and its surrounding text still get scanned.
     data = re.sub(rb"data:image/[^;]+;base64,[A-Za-z0-9+/=]+", b"[embedded-image-omitted]", data)
     for category, pattern in PATTERNS.items():
-        if location.endswith("scripts/audit-launch.py") and category == "personal-machine-path":
+        if location.endswith("scripts/audit-launch.py") and category in ("personal-machine-path", "internal-host", "internal-gateway-name"):
+            continue
+        if category == "internal-gateway-name" and (
+            location.endswith("scripts/check-jargon.py")
+            or location.endswith("scripts/check-site.py")
+        ):
             continue
         if re.search(pattern, data):
             FINDINGS[category].add(location)
