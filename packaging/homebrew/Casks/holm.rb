@@ -3,7 +3,7 @@
 
 cask "holm" do
   version "1.0.0"
-  sha256 "a77a6871b7d10a6d9082bd9860b3917d014ed6822018e17aba0aaab016433b59"
+  sha256 "b0e85f8feff2ba3e25793987a15bd40eb18fe9b14595ebed95aad63018a8c33b"
 
   url "https://github.com/tony-sha/holm/releases/download/v#{version}/Holm-#{version}-macos-arm64.dmg",
       verified: "github.com/tony-sha/holm/"
