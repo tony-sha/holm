@@ -163,7 +163,8 @@ public final class McpDecisionPanelCoordinator {
     }
 
     public func openActiveIsland() {
-        guard let islandId = activeRequest?.islandId, !islandId.isEmpty else { return }
+        let targetId = activeRequest?.islandId ?? activePayload?.islandId
+        guard let islandId = targetId, !islandId.isEmpty else { return }
         onOpenIsland?(islandId)
     }
 
@@ -205,6 +206,7 @@ public final class McpDecisionPanelCoordinator {
             let comment = payload.allowComment ? commentByRequestId[req.requestId] : nil
             let responseJson = try McpPanelPayloadValidator.encodeResponseJson(
                 actionId: action.id,
+                actionLabel: action.label,
                 values: typedValues,
                 comment: comment
             )

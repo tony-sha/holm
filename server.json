@@ -1,34 +1,20 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.tony-sha/holm",
-  "title": "Holm Local MCP Server",
-  "description": "Zero-network local-first personal micro-apps, structured records, A2UI surfaces, and native macOS bidirectional human-in-the-loop decision panels over stdio MCP.",
+  "title": "Holm Native MCP Shell",
+  "description": "Local-first native SwiftUI decision panels and A2UI workspaces for AI coding agents over MCP.",
   "version": "1.1.0",
   "websiteUrl": "https://tony-sha.github.io/holm/",
   "repository": {
     "url": "https://github.com/tony-sha/holm",
     "source": "github"
   },
-  "packages": [
-    {
-      "registryType": "mcpb",
-      "identifier": "https://github.com/tony-sha/holm/releases/download/v1.1.0/holm-v1.1.0-aarch64-apple-darwin.tar.gz",
-      "version": "1.1.0",
-      "transport": {
-        "type": "stdio"
-      },
-      "packageArguments": [
-        {
-          "type": "positional",
-          "value": "mcp",
-          "description": "Run Holm stdio JSON-RPC 2.0 MCP server"
-        },
-        {
-          "type": "named",
-          "name": "--allow-ui",
-          "description": "Enable native macOS interactive decision panels (request_human_decision)"
-        }
-      ],
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "transport": "stdio",
+      "command": "holm",
+      "args": ["mcp", "--allow-ui"],
+      "optionalFlags": ["--allow-write", "--allow-shape", "--allow-archive-export"],
       "environmentVariables": [
         {
           "name": "HOLM_DB_PATH",
@@ -36,7 +22,10 @@
           "isRequired": false,
           "isSecret": false
         }
-      ]
+      ],
+      "homebrewCask": "tony-sha/holm/holm",
+      "sourceBuild": "cargo build --release -p holm-cli --bin holm",
+      "capabilities": ["tools", "resources"]
     }
-  ]
+  }
 }

@@ -123,7 +123,373 @@ struct Item149McpDecisionPanelTests {
         return sqlite3_column_int64(stmt, 0)
     }
 
-    // MARK: - 1. Dynamic Swift Dispatch (A6)
+    private static func findRepoRoot() -> URL? {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<10 {
+            if FileManager.default.fileExists(atPath: dir.appendingPathComponent("Cargo.toml").path) {
+                return dir
+            }
+            dir = dir.deletingLastPathComponent()
+        }
+        return nil
+    }
+
+    // MARK: - 1. Canonical Wire Schema Decode & Response Encode (P1-1)
+
+    @Test("Canonical Rust CanonicalPanelSpec wire keys (kind, sections[].title, schema_version, island_id) and response action_label round-trip accurately")
+    func canonicalRustWireSchemaDecodingAndResponseEncoding() throws {
+        for kind in ["approval", "decision", "form", "a2ui_panel"] {
+            let rustWireJson = """
+            {
+              "schema_version": 1,
+              "kind": "\(kind)",
+              "title": "Panel \(kind)",
+              "summary": "Summary for \(kind)",
+              "island_id": "caffeine_tracker",
+              "sections": [
+                {
+                  "title": "Rust Section Title \(kind)",
+                  "items": [
+                    {"label": "Check", "value": "Green", "tone": "positive"}
+                  ]
+                }
+              ],
+              "fields": [],
+              "actions": [
+                {"id": "confirm", "label": "Confirm \(kind)", "style": "primary"}
+              ],
+              "allow_comment": true,
+              "degraded_components": []
+            }
+            """
+            let decoded = McpPanelPayload.decode(
+                from: rustWireJson,
+                fallbackTitle: "Fallback",
+                fallbackSummary: "",
+                fallbackPanelKind: "approval"
+            )
+            #expect(decoded.schemaVersion == 1)
+            #expect(decoded.panelKind == kind)
+            #expect(decoded.islandId == "caffeine_tracker")
+            #expect(decoded.sections.count == 1)
+            #expect(decoded.sections[0].title == "Rust Section Title \(kind)")
+        }
+
+        // When payload omits `kind`, fallbackPanelKind (from FfiMcpPanelRequest.panelKind) MUST win over hardcoded "approval".
+        let omittedKindJson = #"{"title":"No Kind","summary":"","sections":[{"title":"Sec A","items":[]}],"fields":[],"actions":[{"id":"ok","label":"OK","style":"primary"}],"allow_comment":false,"degraded_components":[]}"#
+        let fallbackDecoded = McpPanelPayload.decode(
+            from: omittedKindJson,
+            fallbackTitle: "No Kind",
+            fallbackSummary: "",
+            fallbackPanelKind: "form"
+        )
+        #expect(fallbackDecoded.panelKind == "form")
+        #expect(fallbackDecoded.sections[0].title == "Sec A")
+
+        // Response JSON must include `action_id`, `action_label`, `values`, and `comment`.
+        let encodedResp = try McpPanelPayloadValidator.encodeResponseJson(
+            actionId: "deploy",
+            actionLabel: "Deploy Now",
+            values: ["percent": .number(25), "dry_run": .bool(false)],
+            comment: "Ready"
+        )
+        #expect(encodedResp.contains("\"action_id\":\"deploy\""))
+        #expect(encodedResp.contains("\"action_label\":\"Deploy Now\""))
+        #expect(encodedResp.contains("\"percent\":25"))
+        #expect(encodedResp.contains("\"dry_run\":false"))
+        #expect(encodedResp.contains("\"comment\":\"Ready\""))
+    }
+
+    // MARK: - 2. Real Rust `holm` CLI -> SQLite -> Swift `LiveHolmEngineClient` -> `holm` stdout Cross-Boundary E2E (P1-1)
+
+    #if os(macOS)
+    @MainActor
+    @Test("Real Rust holm CLI (form + A2UI v0.8) round-trips end-to-end with Swift McpDecisionPanelCoordinator")
+    func realRustHolmCliToSwiftPanelCrossBoundaryE2E() async throws {
+        let repoRoot = try #require(Self.findRepoRoot())
+        let holmBin = try Self.ensureHolmCliBinary(repoRoot: repoRoot)
+
+        let (dir, dbPath) = try Self.makeTempDbPath(tag: "rust-swift-e2e")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let liveClient = try LiveHolmEngineClient(dbPath: dbPath)
+        _ = try await liveClient.installBundledSeedsIfEmpty()
+        let service = HolmEngineService(client: liveClient)
+
+        let coordinator = McpDecisionPanelCoordinator(
+            engineService: service,
+            pollInterval: 0.05
+        )
+        defer { coordinator.stopCountdownLoop() }
+
+        // Spawn real `holm mcp --db <dbPath> --allow-ui --client-name claude-code`.
+        let proc = Process()
+        proc.executableURL = holmBin
+        proc.arguments = ["mcp", "--db", dbPath, "--allow-ui", "--client-name", "claude-code"]
+        let stdinPipe = Pipe()
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        proc.standardInput = stdinPipe
+        proc.standardOutput = stdoutPipe
+        proc.standardError = stderrPipe
+        try proc.run()
+        defer {
+            try? stdinPipe.fileHandleForWriting.close()
+            if proc.isRunning {
+                proc.terminate()
+            }
+            proc.waitUntilExit()
+        }
+
+        let lineReader = AsyncLineReader(handle: stdoutPipe.fileHandleForReading)
+
+        func sendRpc(_ obj: [String: Any]) throws {
+            let data = try JSONSerialization.data(withJSONObject: obj, options: [])
+            stdinPipe.fileHandleForWriting.write(data)
+            stdinPipe.fileHandleForWriting.write(Data("\n".utf8))
+        }
+
+        // 1. Initialize handshake
+        try sendRpc([
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": [
+                "protocolVersion": "2024-11-05",
+                "clientInfo": ["name": "claude-code", "version": "1.0.0"],
+            ],
+        ])
+        let initLine = try await lineReader.nextLine(timeoutSeconds: 10.0)
+        #expect(initLine.contains("\"result\""))
+
+        // 2. Sub-test A: Canonical `form` request with structured `sections[].title`
+        try sendRpc([
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": [
+                "name": "request_human_decision",
+                "arguments": [
+                    "kind": "form",
+                    "title": "Rollout Parameters",
+                    "summary": "Confirm rollout before tagging.",
+                    "island_id": "caffeine_tracker",
+                    "sections": [
+                        [
+                            "title": "Rollout Checks",
+                            "items": [
+                                ["label": "Unit Tests", "value": "875 passed", "tone": "positive"],
+                            ],
+                        ],
+                    ],
+                    "fields": [
+                        [
+                            "id": "percent",
+                            "label": "Canary Percent",
+                            "field_type": "number",
+                            "required": true,
+                            "default_value": 10,
+                            "min": 1,
+                            "max": 100,
+                        ],
+                    ],
+                    "actions": [
+                        ["id": "deploy", "label": "Deploy Now", "style": "primary"],
+                    ],
+                    "allow_comment": true,
+                    "timeout_sec": 30,
+                ],
+            ],
+        ])
+
+        // Wait up to 10s for real Rust CLI to insert row into SQLite and Swift coordinator to observe it.
+        let formDeadline = Date().addingTimeInterval(10.0)
+        while coordinator.activeRequest == nil && Date() < formDeadline {
+            await coordinator.refreshPendingRequests()
+            if coordinator.activeRequest == nil {
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+        }
+        let formReq = try #require(coordinator.activeRequest)
+        let formPayload = try #require(coordinator.activePayload)
+        #expect(formReq.panelKind == "form")
+        #expect(formPayload.panelKind == "form")
+        #expect(formPayload.sections.count == 1)
+        #expect(formPayload.sections[0].title == "Rollout Checks")
+        #expect(formPayload.islandId == "caffeine_tracker")
+
+        // Fill field + comment and submit via Swift coordinator.
+        coordinator.setTextDraft("25", for: formReq.requestId, fieldId: "percent")
+        coordinator.setComment("Ship it", for: formReq.requestId)
+        let deployAction = try #require(formPayload.actions.first(where: { $0.id == "deploy" }))
+        let formSubmitted = await coordinator.submitAction(deployAction, isEnglish: true)
+        #expect(formSubmitted == true)
+
+        // Read real Rust `holm` stdout JSON-RPC response and verify round-trip!
+        let formRespLine = try await lineReader.nextLine(timeoutSeconds: 10.0)
+        let formRpc = try #require(
+            JSONSerialization.jsonObject(with: Data(formRespLine.utf8)) as? [String: Any]
+        )
+        let formResult = try #require(formRpc["result"] as? [String: Any])
+        #expect((formResult["isError"] as? Bool) == false)
+        let formContent = try #require(formResult["content"] as? [[String: Any]])
+        let formText = try #require(formContent.first?["text"] as? String)
+        let formBody = try #require(
+            JSONSerialization.jsonObject(with: Data(formText.utf8)) as? [String: Any]
+        )
+        #expect((formBody["ok"] as? Bool) == true)
+        #expect((formBody["status"] as? String) == "submitted")
+        #expect((formBody["action_id"] as? String) == "deploy")
+        #expect((formBody["action_label"] as? String) == "Deploy Now")
+        let formValues = try #require(formBody["values"] as? [String: Any])
+        #expect((formValues["percent"] as? NSNumber)?.intValue == 25)
+        #expect((formBody["comment"] as? String) == "Ship it")
+
+        // 3. Sub-test B: Real A2UI v0.8 `surfaceUpdate` producing `a2ui_panel` + section title + degraded Video
+        try sendRpc([
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": [
+                "name": "request_human_decision",
+                "arguments": [
+                    "a2ui": [
+                        "surfaceUpdate": [
+                            "surfaceId": "triage_surface",
+                            "components": [
+                                [
+                                    "id": "root",
+                                    "component": [
+                                        "Column": [
+                                            "children": ["explicitList": ["hdr", "card_main", "vid_1", "btn_ok"]],
+                                        ],
+                                    ],
+                                ],
+                                [
+                                    "id": "hdr",
+                                    "component": [
+                                        "Text": [
+                                            "text": ["literalString": "A2UI Triage Panel"],
+                                            "usageHint": "h1",
+                                        ],
+                                    ],
+                                ],
+                                [
+                                    "id": "card_main",
+                                    "component": [
+                                        "Card": [
+                                            "title": ["literalString": "Release Signals"],
+                                            "children": ["explicitList": ["metric_txt", "lane_pick"]],
+                                        ],
+                                    ],
+                                ],
+                                [
+                                    "id": "metric_txt",
+                                    "component": [
+                                        "Text": [
+                                            "text": ["literalString": "Regression Suite: 100% green"],
+                                            "usageHint": "body",
+                                        ],
+                                    ],
+                                ],
+                                [
+                                    "id": "lane_pick",
+                                    "component": [
+                                        "ChoicePicker": [
+                                            "label": ["literalString": "Release Lane"],
+                                            "options": [
+                                                ["value": "canary", "label": "Canary"],
+                                                ["value": "stable", "label": "Stable"],
+                                            ],
+                                        ],
+                                    ],
+                                ],
+                                [
+                                    "id": "vid_1",
+                                    "component": [
+                                        "Video": [
+                                            "url": ["literalString": "https://example.com/demo.mp4"],
+                                        ],
+                                    ],
+                                ],
+                                [
+                                    "id": "btn_ok",
+                                    "component": [
+                                        "Button": [
+                                            "label": ["literalString": "Confirm Scope"],
+                                            "primary": true,
+                                        ],
+                                    ],
+                                ],
+                            ],
+                        ],
+                    ],
+                    "timeout_sec": 30,
+                ],
+            ],
+        ])
+
+        let a2uiDeadline = Date().addingTimeInterval(10.0)
+        while coordinator.activeRequest == nil && Date() < a2uiDeadline {
+            await coordinator.refreshPendingRequests()
+            if coordinator.activeRequest == nil {
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+        }
+        let a2uiReq = try #require(coordinator.activeRequest)
+        let a2uiPayload = try #require(coordinator.activePayload)
+        #expect(a2uiReq.panelKind == "a2ui_panel")
+        #expect(a2uiPayload.panelKind == "a2ui_panel")
+        #expect(!a2uiPayload.sections.isEmpty)
+        #expect(a2uiPayload.sections[0].title == "Release Signals")
+        #expect(a2uiPayload.degradedComponents.contains(where: { $0.contains("Video") }))
+
+        let a2uiAction = try #require(a2uiPayload.actions.first)
+        let a2uiSubmitted = await coordinator.submitAction(a2uiAction, isEnglish: true)
+        #expect(a2uiSubmitted == true)
+
+        let a2uiRespLine = try await lineReader.nextLine(timeoutSeconds: 10.0)
+        let a2uiRpc = try #require(
+            JSONSerialization.jsonObject(with: Data(a2uiRespLine.utf8)) as? [String: Any]
+        )
+        let a2uiResult = try #require(a2uiRpc["result"] as? [String: Any])
+        #expect((a2uiResult["isError"] as? Bool) == false)
+        let a2uiContent = try #require(a2uiResult["content"] as? [[String: Any]])
+        let a2uiText = try #require(a2uiContent.first?["text"] as? String)
+        let a2uiBody = try #require(
+            JSONSerialization.jsonObject(with: Data(a2uiText.utf8)) as? [String: Any]
+        )
+        #expect((a2uiBody["ok"] as? Bool) == true)
+        #expect((a2uiBody["status"] as? String) == "submitted")
+        #expect((a2uiBody["action_label"] as? String) == "Confirm Scope")
+        let degraded = try #require(a2uiBody["degraded_components"] as? [String])
+        #expect(degraded.contains(where: { $0.contains("Video") }))
+    }
+
+    private static func ensureHolmCliBinary(repoRoot: URL) throws -> URL {
+        let debugBin = repoRoot.appendingPathComponent("target/debug/holm")
+        if FileManager.default.isExecutableFile(atPath: debugBin.path) {
+            return debugBin
+        }
+        let releaseBin = repoRoot.appendingPathComponent("target/release/holm")
+        if FileManager.default.isExecutableFile(atPath: releaseBin.path) {
+            return releaseBin
+        }
+        let build = Process()
+        build.currentDirectoryURL = repoRoot
+        build.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        build.arguments = ["cargo", "build", "-q", "-p", "holm-cli", "--bin", "holm"]
+        try build.run()
+        build.waitUntilExit()
+        guard build.terminationStatus == 0,
+              FileManager.default.isExecutableFile(atPath: debugBin.path) else {
+            throw HolmEngineError.coreFailure("Could not build holm CLI binary for cross-boundary E2E test")
+        }
+        return debugBin
+    }
+    #endif
+
+    // MARK: - 3. Dynamic Swift Dispatch (A6)
 
     @Test("v1.1.0 MCP panel methods dynamically dispatch through HolmEngineService to LiveHolmEngineClient")
     func dynamicDispatchThroughHolmEngineService() async throws {
@@ -137,9 +503,11 @@ struct Item149McpDecisionPanelTests {
         let nowMs: Int64 = 1_765_000_000_000
         let payloadJson = """
         {
-          "panel_kind": "approval",
+          "schema_version": 1,
+          "kind": "approval",
           "title": "Confirm Tag",
           "summary": "Verify dispatch",
+          "island_id": "caffeine_tracker",
           "sections": [],
           "fields": [],
           "actions": [{"id": "approve", "label": "Approve", "style": "primary"}],
@@ -172,7 +540,7 @@ struct Item149McpDecisionPanelTests {
         let firstResolve = try await service.resolveMcpPanelRequest(
             requestId: "req_dispatch_1",
             status: "submitted",
-            responseJson: #"{"action_id":"approve","values":{}}"#,
+            responseJson: #"{"action_id":"approve","action_label":"Approve","values":{}}"#,
             nowMs: nowMs + 2000
         )
         #expect(firstResolve == true)
@@ -203,7 +571,7 @@ struct Item149McpDecisionPanelTests {
         #expect(expiredCount == 1)
     }
 
-    // MARK: - 2. Coordinator E2E Round-Trip (Submit, Validation, Destructive Bypass, Cancel, Queue, Auto-Dismiss)
+    // MARK: - 4. Coordinator E2E Round-Trip (Submit, Validation, Destructive Bypass, Cancel, Queue, Auto-Dismiss)
 
     @MainActor
     @Test("Coordinator handles FIFO queue, validation, submit, cancel, focus-once, and auto-dismiss cleanly")
@@ -237,10 +605,19 @@ struct Item149McpDecisionPanelTests {
 
         let payload1 = """
         {
-          "panel_kind": "form",
+          "schema_version": 1,
+          "kind": "form",
           "title": "Release Parameters",
           "summary": "Confirm rollout parameters before tagging.",
-          "sections": [],
+          "island_id": "caffeine_tracker",
+          "sections": [
+            {
+              "title": "Pre-flight",
+              "items": [
+                {"label": "Branch", "value": "v1.1.0", "tone": "neutral"}
+              ]
+            }
+          ],
           "fields": [
             {
               "id": "reason",
@@ -275,9 +652,11 @@ struct Item149McpDecisionPanelTests {
         """
         let payload2 = """
         {
-          "panel_kind": "approval",
+          "schema_version": 1,
+          "kind": "decision",
           "title": "Second Queued Request",
           "summary": "Pending behind first request.",
+          "island_id": null,
           "sections": [],
           "fields": [],
           "actions": [{"id": "ok", "label": "OK", "style": "primary"}],
@@ -303,7 +682,7 @@ struct Item149McpDecisionPanelTests {
             dbPath: dbPath,
             requestId: "req_q2",
             clientName: "codex",
-            panelKind: "approval",
+            panelKind: "decision",
             title: "Second Queued Request",
             summary: "Pending behind first request.",
             islandId: nil,
@@ -315,6 +694,8 @@ struct Item149McpDecisionPanelTests {
         await coordinator.refreshPendingRequests()
         #expect(coordinator.pendingRequests.count == 2)
         #expect(coordinator.activeRequest?.requestId == "req_q1")
+        #expect(coordinator.activePayload?.panelKind == "form")
+        #expect(coordinator.activePayload?.sections.first?.title == "Pre-flight")
         #expect(newArrivalIds == ["req_q1"])
 
         // Refreshing again must NOT re-fire onNewRequestArrived (never re-steals focus).
@@ -345,12 +726,14 @@ struct Item149McpDecisionPanelTests {
         #expect(row1?.status == "submitted")
         let respJson = try #require(row1?.responseJson)
         #expect(respJson.contains("\"action_id\":\"approve\""))
+        #expect(respJson.contains("\"action_label\":\"Approve\""))
         #expect(respJson.contains("\"percent\":25"))
         #expect(respJson.contains("\"reason\":\"Ship v1.1.0\""))
         #expect(respJson.contains("\"comment\":\"Looks solid\""))
 
         // Queue advances automatically to req_q2; cancel it.
         #expect(coordinator.activeRequest?.requestId == "req_q2")
+        #expect(coordinator.activePayload?.panelKind == "decision")
         let cancelled = await coordinator.cancelActiveRequest()
         #expect(cancelled == true)
         let row2 = try Self.readPanelRowStatusRaw(dbPath: dbPath, requestId: "req_q2")
@@ -365,7 +748,7 @@ struct Item149McpDecisionPanelTests {
             dbPath: dbPath,
             requestId: "req_q3_expiring",
             clientName: "cursor",
-            panelKind: "approval",
+            panelKind: "decision",
             title: "Auto Dismiss Test",
             summary: "Expires soon",
             islandId: nil,
@@ -390,7 +773,7 @@ struct Item149McpDecisionPanelTests {
         coordinator.stopCountdownLoop()
     }
 
-    // MARK: - 3. Anti-Self-Wake Watermark Invariance (A1 + A6 + A7)
+    // MARK: - 5. Anti-Self-Wake Watermark Invariance (A1 + A6 + A7)
 
     @MainActor
     @Test("Local mcp_panel_requests writes keep content watermark invariant and produce zero oplog rows")
@@ -407,7 +790,7 @@ struct Item149McpDecisionPanelTests {
         #expect(!watermarkBefore.isEmpty)
 
         let nowMs: Int64 = 1_765_200_000_000
-        let payloadJson = #"{"panel_kind":"approval","title":"Ping","summary":"","sections":[],"fields":[],"actions":[{"id":"ok","label":"OK","style":"primary"}],"allow_comment":false,"degraded_components":[]}"#
+        let payloadJson = #"{"schema_version":1,"kind":"approval","title":"Ping","summary":"","island_id":null,"sections":[],"fields":[],"actions":[{"id":"ok","label":"OK","style":"primary"}],"allow_comment":false,"degraded_components":[]}"#
         try Self.insertPendingPanelRowRaw(
             dbPath: dbPath,
             requestId: "req_wm_1",
@@ -427,7 +810,7 @@ struct Item149McpDecisionPanelTests {
         let resolved = try await service.resolveMcpPanelRequest(
             requestId: "req_wm_1",
             status: "submitted",
-            responseJson: #"{"action_id":"ok","values":{}}"#,
+            responseJson: #"{"action_id":"ok","action_label":"OK","values":{}}"#,
             nowMs: nowMs + 500
         )
         #expect(resolved == true)
@@ -450,7 +833,7 @@ struct Item149McpDecisionPanelTests {
         #expect(watermarkAfterContentWrite != watermarkBefore)
     }
 
-    // MARK: - 4. Real-Engine 2x Offscreen Visual Captures (A7)
+    // MARK: - 6. Real-Engine 2x Offscreen Visual Captures (A7, Canonical Rust Wire Keys)
 
     #if os(macOS)
     @MainActor
@@ -475,24 +858,26 @@ struct Item149McpDecisionPanelTests {
 
         let nowMs: Int64 = 1_765_300_000_000
 
-        // Scenario 1: Approval Card (with 2 queued requests to show 1 / 2 stepper + Open Island + tones)
+        // Scenario 1: Approval Card (canonical Rust wire keys: `kind`, `sections[].title`, `schema_version`, `island_id`)
         let approvalPayload = """
         {
-          "panel_kind": "approval",
+          "schema_version": 1,
+          "kind": "approval",
           "title": "Approve Release Package v1.1.0",
           "summary": "All automated checks passed locally. Confirm rollout strategy before building the signed disk image.",
+          "island_id": "caffeine_tracker",
           "sections": [
             {
-              "heading": "Verification Summary",
+              "title": "Verification Summary",
               "items": [
-                {"label": "Core Engine Tests", "value": "892 passed", "tone": "positive"},
+                {"label": "Core Engine Tests", "value": "875 passed", "tone": "positive"},
                 {"label": "Network Dependencies", "value": "Zero external calls", "tone": "positive"},
                 {"label": "Signed Archive Size", "value": "24.8 MB", "tone": "neutral"},
                 {"label": "Pending Tag Push", "value": "Waiting for approval", "tone": "warning"}
               ]
             },
             {
-              "heading": "Target Artifact",
+              "title": "Target Artifact",
               "items": [
                 {"label": "Version", "value": "1.1.0 (Build 8)", "tone": "neutral"},
                 {"label": "Target Platform", "value": "macOS Apple Silicon", "tone": "neutral"}
@@ -525,12 +910,14 @@ struct Item149McpDecisionPanelTests {
         }
         """
 
-        // Scenario 2: Parameter Form (all 5 field types: text, number, bool, enum segmented + pills, multiline)
+        // Scenario 2: Parameter Form (all 5 field types)
         let paramFormPayload = """
         {
-          "panel_kind": "form",
+          "schema_version": 1,
+          "kind": "form",
           "title": "Configure Daily Coffee Budget",
           "summary": "Review and adjust the daily caffeine intake guardrails before updating your personal tracker.",
+          "island_id": "caffeine_tracker",
           "sections": [],
           "fields": [
             {
@@ -602,15 +989,17 @@ struct Item149McpDecisionPanelTests {
         }
         """
 
-        // Scenario 3: Lowered A2UI Panel (sections + choice + number slider + degraded media chip)
+        // Scenario 3: Lowered A2UI Panel (`kind: "a2ui_panel"`, `sections[].title`, degraded Video chip)
         let a2uiPanelPayload = """
         {
-          "panel_kind": "a2ui_panel",
+          "schema_version": 1,
+          "kind": "a2ui_panel",
           "title": "Sprint Triage Decision",
           "summary": "Lowered from an assistant card with structured release metrics and interactive confirmation.",
+          "island_id": null,
           "sections": [
             {
-              "heading": "Candidate Scope",
+              "title": "Candidate Scope",
               "items": [
                 {"label": "Open High-Priority Items", "value": "3 items", "tone": "warning"},
                 {"label": "Regression Suite", "value": "100% green", "tone": "positive"},
@@ -655,7 +1044,6 @@ struct Item149McpDecisionPanelTests {
         }
         """
 
-        // Insert real rows into SQLite and read them back via LiveHolmEngineClient -> HolmEngineService!
         try Self.insertPendingPanelRowRaw(
             dbPath: dbPath,
             requestId: "qa_01_approval",
@@ -696,10 +1084,10 @@ struct Item149McpDecisionPanelTests {
         let allPending = try await service.listPendingMcpPanelRequests(nowMs: nowMs)
         #expect(allPending.count == 3)
 
-        let scenarios: [(lightName: String, darkName: String, records: [McpPanelRequestRecord], height: CGFloat)] = [
-            ("01-approval-light.png", "02-approval-dark.png", [allPending[0], allPending[1]], 670),
-            ("03-param-form-light.png", "04-param-form-dark.png", [allPending[1]], 620),
-            ("05-a2ui-panel-light.png", "06-a2ui-panel-dark.png", [allPending[2]], 620),
+        let scenarios: [(lightName: String, darkName: String, expectedKind: String, expectedSectionTitle: String?, records: [McpPanelRequestRecord], height: CGFloat)] = [
+            ("01-approval-light.png", "02-approval-dark.png", "approval", "Verification Summary", [allPending[0], allPending[1]], 670),
+            ("03-param-form-light.png", "04-param-form-dark.png", "form", nil, [allPending[1]], 620),
+            ("05-a2ui-panel-light.png", "06-a2ui-panel-dark.png", "a2ui_panel", "Candidate Scope", [allPending[2]], 620),
         ]
 
         for scenario in scenarios {
@@ -709,6 +1097,10 @@ struct Item149McpDecisionPanelTests {
                 nowMsProvider: { nowMs }
             )
             coord.loadSnapshotForDisplay(scenario.records, nowMs: nowMs)
+            #expect(coord.activePayload?.panelKind == scenario.expectedKind)
+            if let expectedTitle = scenario.expectedSectionTitle {
+                #expect(coord.activePayload?.sections.first?.title == expectedTitle)
+            }
 
             let lightView = McpDecisionPanelView(coordinator: coord, isEnglish: true)
                 .frame(width: 540, height: scenario.height)
@@ -809,7 +1201,6 @@ struct Item149McpDecisionPanelTests {
 
     private static func pngPixelWidth(_ data: Data) -> Int {
         guard data.count >= 24 else { return 0 }
-        // PNG IHDR width is big-endian UInt32 at byte offset 16..20.
         let b0 = Int(data[16]) << 24
         let b1 = Int(data[17]) << 16
         let b2 = Int(data[18]) << 8
@@ -818,6 +1209,68 @@ struct Item149McpDecisionPanelTests {
     }
     #endif
 }
+
+#if os(macOS)
+/// Background non-blocking newline-delimited reader for child process stdout pipes.
+private final class AsyncLineReader: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    private var eof = false
+
+    init(handle: FileHandle) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var buffer = Data()
+            while true {
+                let chunk = handle.availableData
+                if chunk.isEmpty {
+                    break
+                }
+                buffer.append(chunk)
+                while let nlIndex = buffer.firstIndex(of: 0x0A) {
+                    let lineData = buffer[..<nlIndex]
+                    buffer.removeSubrange(...nlIndex)
+                    let line = String(decoding: lineData, as: UTF8.self)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !line.isEmpty, let self {
+                        self.lock.lock()
+                        self.lines.append(line)
+                        self.lock.unlock()
+                    }
+                }
+            }
+            if let self {
+                self.lock.lock()
+                self.eof = true
+                self.lock.unlock()
+            }
+        }
+    }
+
+    private func popNext() -> (line: String?, eof: Bool) {
+        lock.withLock {
+            if !lines.isEmpty {
+                return (lines.removeFirst(), false)
+            }
+            return (nil, eof)
+        }
+    }
+
+    func nextLine(timeoutSeconds: TimeInterval) async throws -> String {
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        while Date() < deadline {
+            let state = popNext()
+            if let line = state.line {
+                return line
+            }
+            if state.eof {
+                throw HolmEngineError.coreFailure("Subprocess stdout closed before emitting expected JSON-RPC line")
+            }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        throw HolmEngineError.coreFailure("Timed out waiting for subprocess stdout JSON-RPC line")
+    }
+}
+#endif
 
 private final class LockedClock: @unchecked Sendable {
     private let lock = NSLock()

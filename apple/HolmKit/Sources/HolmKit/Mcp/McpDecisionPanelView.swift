@@ -114,7 +114,7 @@ public struct McpDecisionPanelView: View {
 
                 Spacer(minLength: 6)
 
-                if let islandId = request.islandId, !islandId.isEmpty {
+                if let islandId = request.islandId ?? payload.islandId, !islandId.isEmpty {
                     Button {
                         coordinator.openActiveIsland()
                     } label: {
@@ -219,8 +219,8 @@ public struct McpDecisionPanelView: View {
 
     private func sectionCard(_ section: McpPanelSection) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !section.heading.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text(section.heading)
+            if !section.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(section.title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
             }

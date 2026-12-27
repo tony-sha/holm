@@ -122,24 +122,43 @@ public struct McpPanelSectionItem: Sendable, Equatable, Hashable, Codable, Ident
 }
 
 public struct McpPanelSection: Sendable, Equatable, Hashable, Codable, Identifiable {
-    public var id: String { "\(heading)::\(items.count)" }
-    public let heading: String
+    public var id: String { "\(title)::\(items.count)" }
+    public let title: String
     public let items: [McpPanelSectionItem]
 
+    public var heading: String { title }
+
+    public init(title: String, items: [McpPanelSectionItem]) {
+        self.title = title
+        self.items = items
+    }
+
     public init(heading: String, items: [McpPanelSectionItem]) {
-        self.heading = heading
+        self.title = heading
         self.items = items
     }
 
     private enum CodingKeys: String, CodingKey {
+        case title
         case heading
         case items
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        heading = (try? c.decode(String.self, forKey: .heading)) ?? ""
+        let decodedTitle = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+        if !decodedTitle.isEmpty {
+            title = decodedTitle
+        } else {
+            title = (try? c.decodeIfPresent(String.self, forKey: .heading)) ?? ""
+        }
         items = (try? c.decode([McpPanelSectionItem].self, forKey: .items)) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(title, forKey: .title)
+        try c.encode(items, forKey: .items)
     }
 }
 
@@ -241,10 +260,13 @@ public struct McpPanelAction: Sendable, Equatable, Hashable, Codable, Identifiab
 }
 
 /// Canonical panel specification stored in `mcp_panel_requests.payload_json`.
+/// Mirrors Rust `holm_ir::a2ui_adapter::CanonicalPanelSpec` field-for-field.
 public struct McpPanelPayload: Sendable, Equatable, Hashable, Codable {
+    public let schemaVersion: Int
     public let panelKind: String
     public let title: String
     public let summary: String
+    public let islandId: String?
     public let sections: [McpPanelSection]
     public let fields: [McpPanelField]
     public let actions: [McpPanelAction]
@@ -252,18 +274,22 @@ public struct McpPanelPayload: Sendable, Equatable, Hashable, Codable {
     public let degradedComponents: [String]
 
     public init(
+        schemaVersion: Int = 1,
         panelKind: String,
         title: String,
         summary: String,
+        islandId: String? = nil,
         sections: [McpPanelSection] = [],
         fields: [McpPanelField] = [],
         actions: [McpPanelAction] = [],
         allowComment: Bool = false,
         degradedComponents: [String] = []
     ) {
+        self.schemaVersion = schemaVersion
         self.panelKind = panelKind
         self.title = title
         self.summary = summary
+        self.islandId = islandId
         self.sections = sections
         self.fields = fields
         self.actions = actions
@@ -272,9 +298,12 @@ public struct McpPanelPayload: Sendable, Equatable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case panelKind = "panel_kind"
+        case schemaVersion = "schema_version"
+        case kind
+        case legacyPanelKind = "panel_kind"
         case title
         case summary
+        case islandId = "island_id"
         case sections
         case fields
         case actions
@@ -284,14 +313,38 @@ public struct McpPanelPayload: Sendable, Equatable, Hashable, Codable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        panelKind = (try? c.decode(String.self, forKey: .panelKind)) ?? "approval"
+        schemaVersion = (try? c.decode(Int.self, forKey: .schemaVersion)) ?? 1
+        let primaryKind = (try? c.decodeIfPresent(String.self, forKey: .kind))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !primaryKind.isEmpty {
+            panelKind = primaryKind
+        } else {
+            let legacyKind = (try? c.decodeIfPresent(String.self, forKey: .legacyPanelKind))?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            panelKind = legacyKind
+        }
         title = (try? c.decode(String.self, forKey: .title)) ?? ""
         summary = (try? c.decode(String.self, forKey: .summary)) ?? ""
+        islandId = try? c.decodeIfPresent(String.self, forKey: .islandId)
         sections = (try? c.decode([McpPanelSection].self, forKey: .sections)) ?? []
         fields = (try? c.decode([McpPanelField].self, forKey: .fields)) ?? []
         actions = (try? c.decode([McpPanelAction].self, forKey: .actions)) ?? []
         allowComment = (try? c.decode(Bool.self, forKey: .allowComment)) ?? false
         degradedComponents = (try? c.decode([String].self, forKey: .degradedComponents)) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(schemaVersion, forKey: .schemaVersion)
+        try c.encode(panelKind, forKey: .kind)
+        try c.encode(title, forKey: .title)
+        try c.encode(summary, forKey: .summary)
+        try c.encodeIfPresent(islandId, forKey: .islandId)
+        try c.encode(sections, forKey: .sections)
+        try c.encode(fields, forKey: .fields)
+        try c.encode(actions, forKey: .actions)
+        try c.encode(allowComment, forKey: .allowComment)
+        try c.encode(degradedComponents, forKey: .degradedComponents)
     }
 
     public static func decode(
@@ -300,17 +353,23 @@ public struct McpPanelPayload: Sendable, Equatable, Hashable, Codable {
         fallbackSummary: String,
         fallbackPanelKind: String
     ) -> McpPanelPayload {
+        let trimmedFallbackKind = fallbackPanelKind.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedFallbackKind = trimmedFallbackKind.isEmpty ? "approval" : trimmedFallbackKind
+
         if let data = payloadJson.data(using: .utf8),
            let decoded = try? JSONDecoder().decode(McpPanelPayload.self, from: data) {
+            let effectiveKind = decoded.panelKind.isEmpty ? resolvedFallbackKind : decoded.panelKind
             let effectiveTitle = decoded.title.isEmpty ? fallbackTitle : decoded.title
             let effectiveSummary = decoded.summary.isEmpty ? fallbackSummary : decoded.summary
             let effectiveActions = decoded.actions.isEmpty
                 ? [McpPanelAction(id: "confirm", label: "Confirm", style: .primary)]
                 : decoded.actions
             return McpPanelPayload(
-                panelKind: decoded.panelKind.isEmpty ? fallbackPanelKind : decoded.panelKind,
+                schemaVersion: decoded.schemaVersion,
+                panelKind: effectiveKind,
                 title: effectiveTitle,
                 summary: effectiveSummary,
+                islandId: decoded.islandId,
                 sections: decoded.sections,
                 fields: decoded.fields,
                 actions: effectiveActions,
@@ -319,9 +378,11 @@ public struct McpPanelPayload: Sendable, Equatable, Hashable, Codable {
             )
         }
         return McpPanelPayload(
-            panelKind: fallbackPanelKind,
+            schemaVersion: 1,
+            panelKind: resolvedFallbackKind,
             title: fallbackTitle,
             summary: fallbackSummary,
+            islandId: nil,
             sections: [],
             fields: [],
             actions: [McpPanelAction(id: "confirm", label: "Confirm", style: .primary)],
@@ -460,12 +521,15 @@ public enum McpPanelPayloadValidator {
 
     public static func encodeResponseJson(
         actionId: String,
+        actionLabel: String? = nil,
         values: [String: McpPanelFieldValue],
         comment: String?
     ) throws -> String {
         let trimmedComment = comment?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedLabel = actionLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
         let payload = McpPanelResponseEnvelope(
             actionId: actionId,
+            actionLabel: (trimmedLabel?.isEmpty == false) ? trimmedLabel : nil,
             values: values,
             comment: (trimmedComment?.isEmpty == false) ? trimmedComment : nil
         )
@@ -485,11 +549,13 @@ public enum McpPanelPayloadValidator {
 
 private struct McpPanelResponseEnvelope: Codable {
     let actionId: String
+    let actionLabel: String?
     let values: [String: McpPanelFieldValue]
     let comment: String?
 
     private enum CodingKeys: String, CodingKey {
         case actionId = "action_id"
+        case actionLabel = "action_label"
         case values
         case comment
     }
