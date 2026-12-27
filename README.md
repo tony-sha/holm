@@ -29,6 +29,9 @@
 
 </div>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-tony-sha-holm-d664e7e5/badge.svg)](https://www.tensorblock.co/mcp/servers/github-tony-sha-holm-d664e7e5)
+
+
 ---
 
 **Holm** (*Old Norse for "small island"*) is a **local-first, Apple-first native A2UI & MCP UI shell** built with **SwiftUI + Rust** for AI coding agents (**Claude Code**, **Codex**, **Cursor**, **Claude Desktop**). Instead of cramming structured approvals, dashboards, or personal workspaces into terminal scrollback or disposable WebViews, Holm renders real native SwiftUI panels and persistent workspaces (**"Islands"**) over a zero-network local stdio MCP server (`holm mcp --allow-ui`), a deterministic pure-Rust **A2UI (v0.8 / v0.9 / v1.0)** adapter targeting the frozen 38-primitive **IslandSpec IR v1.0**, **SQLite v9** WAL storage with optional zero-knowledge **E2EE** sync, and **offline single-file HTML** (`ui://` MCP Apps).

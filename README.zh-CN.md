@@ -29,6 +29,9 @@
 
 </div>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-tony-sha-holm-d664e7e5/badge.svg)](https://www.tensorblock.co/mcp/servers/github-tony-sha-holm-d664e7e5)
+
+
 ---
 
 **Holm**（古诺斯语：*水中小岛*）是一款基于 **SwiftUI + Rust**、**本地优先且 Apple 优先**的**真原生 A2UI 与 MCP 界面外壳**，专为 **Claude Code**、**Codex**、**Cursor**、**Claude Desktop** 等 AI 编码助手打造。告别把结构化审批、实验看板和待办收件箱硬塞进终端滚动日志或脆弱 WebView——Holm 通过零网络本地 stdio MCP Server（`holm mcp --allow-ui`）、冻结 38 原语 `IslandSpec IR v1.0` 上的纯 Rust 确定性 **A2UI（v0.8 / v0.9 / v1.0）** 适配器、**SQLite v9** 本地存储与可选零知识 **E2EE** 增量同步，以及**离线单文件 HTML**（`ui://` MCP Apps），在 macOS 15+ 上即时呈现真原生 SwiftUI 决策面板与持久化工作台（「小岛」）。
