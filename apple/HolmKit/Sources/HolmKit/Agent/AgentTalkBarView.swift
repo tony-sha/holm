@@ -173,8 +173,8 @@ public enum AgentTalkPlaceholder {
                 : "描述你想调整选中这一块的哪里…"
         case .createIsland:
             return isEnglish
-                ? "Describe the island you want to create, e.g. “a weekly reading tracker”…"
-                : "描述你想创建的小岛，例如「每周读书打卡」…"
+                ? "Describe the workspace you want to create, e.g. “a PR diff & approval board”…"
+                : "描述你想创建的工作台，例如「PR 差异审阅与放行看板」…"
         case .talkBar, .recordFocus, .none:
             break
         }

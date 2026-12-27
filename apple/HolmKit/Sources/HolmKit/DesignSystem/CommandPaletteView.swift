@@ -141,7 +141,7 @@ public struct CommandPaletteView: View {
                         .foregroundStyle(.secondary)
                     Text(isEnglish ? "No matching islands or commands" : "没有匹配的岛屿或指令")
                         .font(.subheadline.weight(.medium))
-                    Text(isEnglish ? "Try \"caffeine\", \"ledger\", \"tm\", or \"demo\"" : "试试输入「咖啡因」、「记账」、「tm」或「demo」")
+                    Text(isEnglish ? "Try \"approvals\", \"eval\", \"inbox\", or \"tm\"." : "试试输入「审批」、「评测」、「收件箱」或「tm」")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

@@ -121,14 +121,14 @@ public struct ShaperOverlayView: View {
         if islandId == nil {
             return suggestionLanguage == .en
                 ? [
-                    "Build a reading log island tracking title, pages, and rating",
-                    "Create a sleep tracker island for daily duration and quality",
-                    "Build a subscription tracker island for monthly fixed costs",
+                    "Build a PR review workspace with syntax-highlighted CodeDiff and approvals",
+                    "Create a benchmark cockpit with P95 chart and collapsible LogStream",
+                    "Build a searchable JsonTree inspector for agent configs and API responses",
                 ]
                 : [
-                    "做一个读书笔记岛，记录书名、页数和评分",
-                    "创建一个睡眠追踪岛，统计每日入睡时长",
-                    "建一个订阅管理岛，追踪月度固定开销",
+                    "做一个 PR 审阅工作台，带语法高亮代码 Diff 与放行记录",
+                    "创建一个评测看板，带 P95 曲线和可折叠日志流",
+                    "建一个可搜索的 JSON 树检视器，查看配置与接口返回",
                 ]
         }
         if targetIrNodeId != nil {
@@ -1641,8 +1641,8 @@ struct ShaperScopeBadge: View {
         .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(Color.accentColor.opacity(0.12), in: Capsule())
-        .foregroundStyle(Color.accentColor)
+        .background(DesignTokens.Brand.pineAccent.opacity(0.12), in: Capsule())
+        .foregroundStyle(DesignTokens.Brand.pineAccent)
         .accessibilityIdentifier("shaper.scopeBadge")
     }
 }

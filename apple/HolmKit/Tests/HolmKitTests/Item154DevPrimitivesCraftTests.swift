@@ -1162,4 +1162,166 @@ struct Item154DevPrimitivesCraftTests {
         return b0 | b1 | b2 | b3
     }
     #endif
+
+    // MARK: - Item 155 Regression Tests & Visual QA
+
+    @Test("Item 155 A2: Split diff right-pane line numbers use newLine for context/added and never leak oldLine")
+    func testItem155SplitDiffRightPaneLineNumbers() {
+        let contextDiverged1 = DiffLine(kind: .context, oldLine: 13, newLine: 15, text: "pub enum ViewNodeKind {")
+        #expect(HolmCodeDiffView.splitLineNumber(for: contextDiverged1, side: .left) == 13)
+        #expect(HolmCodeDiffView.splitLineNumber(for: contextDiverged1, side: .right) == 15)
+
+        let contextDiverged2 = DiffLine(kind: .context, oldLine: 15, newLine: 19, text: "}")
+        #expect(HolmCodeDiffView.splitLineNumber(for: contextDiverged2, side: .left) == 15)
+        #expect(HolmCodeDiffView.splitLineNumber(for: contextDiverged2, side: .right) == 19)
+
+        let added = DiffLine(kind: .added, oldLine: nil, newLine: 16, text: "    CodeDiff { language: Option<String> },")
+        #expect(HolmCodeDiffView.splitLineNumber(for: added, side: .left) == nil)
+        #expect(HolmCodeDiffView.splitLineNumber(for: added, side: .right) == 16)
+
+        let removed = DiffLine(kind: .removed, oldLine: 14, newLine: nil, text: "    // 38 primitives")
+        #expect(HolmCodeDiffView.splitLineNumber(for: removed, side: .left) == 14)
+        #expect(HolmCodeDiffView.splitLineNumber(for: removed, side: .right) == nil)
+
+        let hunk = DiffLine(kind: .hunkHeader, oldLine: nil, newLine: nil, text: "@@ -12,5 +12,8 @@")
+        #expect(HolmCodeDiffView.splitLineNumber(for: hunk, side: .left) == nil)
+        #expect(HolmCodeDiffView.splitLineNumber(for: hunk, side: .right) == nil)
+
+        let fileHeader = DiffLine(kind: .fileHeader, oldLine: nil, newLine: nil, text: "--- a/crates/holm-ir/src/ir.rs")
+        #expect(HolmCodeDiffView.splitLineNumber(for: fileHeader, side: .left) == nil)
+        #expect(HolmCodeDiffView.splitLineNumber(for: fileHeader, side: .right) == nil)
+    }
+
+    @Test("Item 155 A1: Default/new-island coding-agent placeholders contain zero legacy lifestyle copy or forbidden jargon")
+    func testItem155CodingAgentDefaultPromptCopyAndZeroJargon() {
+        let samples = [
+            AgentTalkPlaceholder.placeholder(isRunning: false, style: .compact, entryMode: .createIsland, islandName: nil, isEnglish: true),
+            AgentTalkPlaceholder.placeholder(isRunning: false, style: .compact, entryMode: .createIsland, islandName: nil, isEnglish: false),
+            QuickCaptureCopy.placeholder(isEnglish: true),
+            QuickCaptureCopy.placeholder(isEnglish: false),
+            TalkCopy.placeholder(lockedMode: nil, fieldHints: [], islandName: nil, isEnglish: true),
+            TalkCopy.placeholder(lockedMode: nil, fieldHints: [], islandName: nil, isEnglish: false),
+            TalkCopy.placeholder(lockedMode: .ask, fieldHints: [], islandName: nil, isEnglish: true),
+            TalkCopy.placeholder(lockedMode: .ask, fieldHints: [], islandName: nil, isEnglish: false),
+        ]
+        let legacyLifestyle = [
+            "读书笔记", "读书", "睡眠", "冰美式", "午餐", "午饭", "跑步", "餐饮",
+            "reading log", "reading tracker", "sleep tracker", "Iced latte", "Lunch", "food spending",
+        ]
+        let forbiddenJargon = ["IR", "SQLite", "WAL", "HLC", "UniFFI", "Schema", "Gate", "Ghost", "SHA-256"]
+
+        for sample in samples {
+            #expect(!sample.isEmpty)
+            for term in legacyLifestyle {
+                #expect(!sample.localizedCaseInsensitiveContains(term), "Legacy lifestyle term '\(term)' leaked in '\(sample)'")
+            }
+            for jargon in forbiddenJargon {
+                #expect(!sample.contains(jargon), "Forbidden jargon '\(jargon)' leaked in '\(sample)'")
+            }
+        }
+    }
+
+    #if os(macOS)
+    private struct Item155StubLlmClient: LlmCompleting {
+        func complete(system: String, user: String) async throws -> String { "{}" }
+    }
+
+    private static func item155QaOutputDir() throws -> URL {
+        if let raw = ProcessInfo.processInfo.environment["HOLM_ITEM155_QA_OUT_DIR"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !raw.isEmpty {
+            let url = URL(fileURLWithPath: raw, isDirectory: true)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            return url
+        }
+        let fallback = FileManager.default.temporaryDirectory
+            .appendingPathComponent("holm-item155-qa-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+        try FileManager.default.createDirectory(at: fallback, withIntermediateDirectories: true)
+        return fallback
+    }
+
+    @Test("Item 155 A3 Visual QA: emit 01-shaper-chips-zh.png and 02-split-diff-line-numbers.png")
+    @MainActor
+    func testEmitItem155VisualQaPngs() async throws {
+        let outDir = try Self.item155QaOutputDir()
+        let previousLang = HolmKitL10n.currentLanguage()
+        defer { previousLang.saveOverride() }
+
+        // 1. 01-shaper-chips-zh.png — New-Island Shaper panel in ZH showing Coding-Agent suggestion chips
+        AppLanguage.zhHans.saveOverride()
+        let client = try LiveHolmEngineClient.inMemory(
+            nowMsProvider: { Self.fixedNowMs },
+            tzOffsetProvider: { Self.tzOffsetSecs }
+        )
+        let service = HolmEngineService(client: client)
+        let store = IslandStore(engine: service)
+        let coordinator = ShaperCoordinator(engine: service, llmClient: Item155StubLlmClient())
+
+        let shaperView = ShaperOverlayView(
+            coordinator: coordinator,
+            store: store,
+            islandId: nil
+        )
+        .frame(width: 920, height: 360)
+        .background(DesignTokens.Brand.porcelainCanvas)
+        .tint(DesignTokens.Brand.pineAccent)
+        .holmTheme(HolmThemeSpec(style: .native, accent: "pine"))
+
+        try Self.writePng(
+            Self.renderOffscreen2xPng(shaperView, width: 920, height: 360, appearance: .aqua, colorScheme: .light),
+            to: outDir.appendingPathComponent("01-shaper-chips-zh.png"),
+            expectedWidth: 1840
+        )
+
+        // 2. 02-split-diff-line-numbers.png — Split CodeDiff with accurate diverged right-pane line numbers (15 / 19)
+        AppLanguage.en.saveOverride()
+        let sampleDiff = """
+        --- a/crates/holm-ir/src/ir.rs
+        +++ b/crates/holm-ir/src/ir.rs
+        @@ -12,5 +12,8 @@
+         pub const IR_VERSION_V1_0: &str = "1.0";
+        +pub const IR_VERSION_V1_1: &str = "1.1";
+        +
+         pub enum ViewNodeKind {
+        -    // 38 primitives
+        +    CodeDiff { language: Option<String> },
+        +    LogStream { show_level_filter: Option<bool> },
+        +    JsonTree { initial_expand_depth: Option<u32> },
+         }
+        """
+        let parsed = DevPrimitivePayloadParser.parseCodeDiff(
+            title: "Split Diff Right-Pane Line Numbers",
+            filePath: "crates/holm-ir/src/ir.rs",
+            language: "rust",
+            diffText: sampleDiff,
+            beforeText: nil,
+            afterText: nil
+        )
+        let splitProps = CodeDiffProps(
+            title: parsed.title,
+            filePath: parsed.filePath,
+            language: parsed.language,
+            viewMode: "split",
+            lines: parsed.lines,
+            additions: parsed.additions,
+            deletions: parsed.deletions,
+            totalLines: parsed.totalLines,
+            truncated: parsed.truncated,
+            rawDiff: parsed.rawDiff,
+            emptyMessage: parsed.emptyMessage
+        )
+        let splitView = HolmCodeDiffView(props: splitProps)
+            .padding(20)
+            .frame(width: 1080, height: 420, alignment: .topLeading)
+            .background(DesignTokens.Brand.porcelainCanvas)
+            .tint(DesignTokens.Brand.pineAccent)
+            .holmTheme(HolmThemeSpec(style: .native, accent: "pine"))
+
+        try Self.writePng(
+            Self.renderOffscreen2xPng(splitView, width: 1080, height: 420, appearance: .aqua, colorScheme: .light),
+            to: outDir.appendingPathComponent("02-split-diff-line-numbers.png"),
+            expectedWidth: 2160
+        )
+    }
+    #endif
 }

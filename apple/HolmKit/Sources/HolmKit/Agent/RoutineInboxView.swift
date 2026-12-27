@@ -1284,7 +1284,7 @@ private struct RoutineCreateSheet: View {
                         )
                         weekdayPicker
                     } else {
-                        TextField(isEnglish ? "Metric (e.g. Daily caffeine)" : "关注指标（如：单日咖啡因）", text: $metricLabel)
+                        TextField(isEnglish ? "Metric (e.g. P95 latency ms)" : "关注指标（如：P95 延迟 ms）", text: $metricLabel)
                         Picker(isEnglish ? "Condition" : "比较方式", selection: $thresholdOp) {
                             Text(isEnglish ? "Greater than (>)" : "大于 (>)").tag("gt")
                             Text(isEnglish ? "At least (≥)" : "大于等于 (≥)").tag("gte")

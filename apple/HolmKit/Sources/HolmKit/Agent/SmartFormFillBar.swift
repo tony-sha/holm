@@ -1004,7 +1004,7 @@ public struct SmartFormFillBar: View {
                     .padding(.leading, 2)
 
                 TextField(
-                    isEn ? "Describe or snap a receipt to fill…" : "一句话描述，或拍小票自动填表…",
+                    isEn ? "Describe or attach a screenshot to auto-fill…" : "一句话描述，或拖入截图自动填表…",
                     text: $state.promptText
                 )
                 .textFieldStyle(.plain)

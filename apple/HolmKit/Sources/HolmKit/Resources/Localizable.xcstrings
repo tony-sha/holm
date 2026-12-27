@@ -1878,13 +1878,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Try “caffeine”, “ledger”, “tm”, or “demo”."
+            "value": "Try “approvals”, “eval”, “inbox”, or “tm”."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "试试输入「咖啡因」「记账」「tm」或「demo」"
+            "value": "试试输入「审批」、「评测」、「收件箱」或「tm」"
           }
         }
       },

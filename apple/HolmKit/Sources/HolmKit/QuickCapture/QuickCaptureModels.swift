@@ -257,8 +257,8 @@ public protocol QuickCaptureEngineProtocol: Sendable {
 public enum QuickCaptureCopy {
     public static func placeholder(isEnglish: Bool) -> String {
         isEnglish
-            ? "Quick log, e.g. Iced latte 120mg or Lunch $12"
-            : "快速记一笔，如：冰美式 32 元 或 跑步 5 公里"
+            ? "Quick log, e.g. P0 Verify cask binary or Eval run 64ms"
+            : "快速记一条，如：P0 核验安装包 或 压测 P95 64ms"
     }
 
     /// Generates an example placeholder tailored to the active island's fields and name.
@@ -583,8 +583,8 @@ public enum TalkCopy {
         switch lockedMode {
         case .ask:
             return isEnglish
-                ? "Ask your island, e.g. Total food spending this month"
-                : "问问小岛，如：这个月餐饮花了多少？"
+                ? "Ask this workspace, e.g. Which P0 tasks are still queued?"
+                : "问问当前工作台，如：还有哪些 P0 任务待处理？"
         case .shape:
             return isEnglish
                 ? "Shape this island, e.g. Add a pie chart"
@@ -593,8 +593,8 @@ public enum TalkCopy {
             return QuickCaptureCopy.placeholder(for: fieldHints, islandName: islandName, isEnglish: isEnglish)
         case nil:
             return isEnglish
-                ? "Say anything: \"Lunch 38\" / \"How much this month?\" / \"Add a pie chart\""
-                : "输入一句话：如“午饭牛肉面 38” / “本月餐饮花了多少” / “加一个饼图”"
+                ? "Say anything: \"P0 Fix diff line numbers\" / \"Show P95 trend\" / \"Add a log stream\""
+                : "输入一句话：如「P0 修分栏行号」/「看最近 P95 趋势」/「加一个日志流面板」"
         }
     }
 

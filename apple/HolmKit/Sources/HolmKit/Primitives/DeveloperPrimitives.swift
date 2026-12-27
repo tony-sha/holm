@@ -445,25 +445,39 @@ public struct HolmCodeDiffView: View {
         .background(bg)
     }
 
+    public enum SplitDiffSide: Sendable, Equatable {
+        case left
+        case right
+    }
+
+    public nonisolated static func splitLineNumber(for line: DiffLine, side: SplitDiffSide) -> UInt32? {
+        switch side {
+        case .left:
+            return line.kind == .added ? nil : line.oldLine
+        case .right:
+            return line.kind == .removed ? nil : line.newLine
+        }
+    }
+
     private func splitDiffBody(isDark: Bool) -> some View {
         let pairs = buildSplitPairs(props.lines)
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(pairs.enumerated()), id: \.offset) { _, pair in
                 HStack(alignment: .top, spacing: 0) {
-                    splitCell(pair.left, isDark: isDark)
+                    splitCell(pair.left, side: .left, isDark: isDark)
                     Divider()
-                    splitCell(pair.right, isDark: isDark)
+                    splitCell(pair.right, side: .right, isDark: isDark)
                 }
             }
         }
     }
 
-    private func splitCell(_ line: DiffLine?, isDark: Bool) -> some View {
+    private func splitCell(_ line: DiffLine?, side: SplitDiffSide, isDark: Bool) -> some View {
         let bg = line.map { diffRowBackground($0.kind, isDark: isDark) } ?? Color.clear
         let gutterFg = isDark ? HolmRGB(hex: "#6F857D").color : HolmRGB(hex: "#7A8C85").color
         return HStack(alignment: .top, spacing: 4) {
             if let line {
-                let lineNum = line.kind == .added ? line.newLine : (line.oldLine ?? line.newLine)
+                let lineNum = Self.splitLineNumber(for: line, side: side)
                 Text(lineNum.map(String.init) ?? "")
                     .font(.system(size: 10.5, design: .monospaced))
                     .foregroundStyle(gutterFg)

@@ -275,8 +275,8 @@ public actor HolmAgentSession {
         if trimmedPrompt.isEmpty && (imageData == nil || imageData?.isEmpty == true) && !onlyEmptyFields {
             let isEn = HolmKitL10n.isEnglish()
             let hint = isEn
-                ? "Type a brief note first (e.g. Lunch 28.5 or Iced Americano)."
-                : "先输入一句想记录的内容，例如：午餐 28.5 元，或一杯冰美式。"
+                ? "Type a brief note first (e.g. P0 Verify release checksums or P95 64ms pass)."
+                : "先输入一句想记录的内容，例如：P0 核验发版校验和，或 压测 64ms 通过。"
             return SmartFormFillOutput(
                 diagnostics: [hint],
                 isOfflineFallback: !transport.isConfigured
