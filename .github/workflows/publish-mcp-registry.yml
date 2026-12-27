@@ -18,7 +18,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Cosign
-        uses: sigstore/cosign-installer@v3
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
 
       - name: Download and verify mcp-publisher v1.8.41
         env:
@@ -28,17 +28,14 @@ jobs:
           BASE="https://github.com/modelcontextprotocol/registry/releases/download/${PUBLISHER_VERSION}"
           ARCHIVE="mcp-publisher_linux_amd64.tar.gz"
           curl -fsSLO "${BASE}/${ARCHIVE}"
-          curl -fsSLO "${BASE}/checksums.txt"
-          curl -fsSLO "${BASE}/checksums.txt.sig"
-          curl -fsSLO "${BASE}/checksums.txt.pem"
+          curl -fsSLO "${BASE}/${ARCHIVE}.sigstore.json"
           cosign verify-blob \
-            --certificate checksums.txt.pem \
-            --signature checksums.txt.sig \
-            --certificate-identity-regexp "^https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${PUBLISHER_VERSION}$" \
+            --bundle "${ARCHIVE}.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${PUBLISHER_VERSION}" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-            checksums.txt
-          grep " ${ARCHIVE}$" checksums.txt | sha256sum -c -
+            "${ARCHIVE}"
           tar -xzf "${ARCHIVE}" mcp-publisher
+          rm -f "${ARCHIVE}" "${ARCHIVE}.sigstore.json"
           chmod +x ./mcp-publisher
           ./mcp-publisher --version
 
@@ -47,21 +44,37 @@ jobs:
 
       - name: Wait for holm-mcp version on npm registry
         run: |
-          set -euo pipefail
-          VERSION="$(python3 -c 'import json; print(json.load(open("server.json"))["version"])')"
-          URL="https://registry.npmjs.org/holm-mcp/${VERSION}"
-          echo "Polling ${URL}..."
-          for i in $(seq 1 30); do
-            STATUS="$(curl -s -o /dev/null -w '%{http_code}' "${URL}")"
-            if [ "${STATUS}" = "200" ]; then
-              echo "Confirmed holm-mcp@${VERSION} is live on npm (HTTP 200)."
-              exit 0
-            fi
-            echo "Attempt ${i}/30: HTTP ${STATUS}, retrying in 10s..."
-            sleep 10
-          done
-          echo "ERROR: Timed out waiting for ${URL}" >&2
-          exit 1
+          node --input-type=module - <<'EOF'
+          import { readFileSync } from "node:fs";
+
+          const { version } = JSON.parse(readFileSync("server.json", "utf8"));
+          const url = `https://registry.npmjs.org/holm-mcp/${encodeURIComponent(version)}`;
+          console.log(`Polling ${url}...`);
+
+          for (let attempt = 1; attempt <= 30; attempt++) {
+            try {
+              const res = await fetch(url, { headers: { accept: "application/json" } });
+              if (res.ok) {
+                const meta = await res.json();
+                if (meta && meta.version === version) {
+                  console.log(`Confirmed holm-mcp@${version} is live on npm (HTTP ${res.status}).`);
+                  process.exit(0);
+                }
+                console.log(`Attempt ${attempt}/30: HTTP ${res.status} but meta.version=${meta?.version}, retrying in 10s...`);
+              } else {
+                console.log(`Attempt ${attempt}/30: HTTP ${res.status}, retrying in 10s...`);
+              }
+            } catch (err) {
+              console.log(`Attempt ${attempt}/30: fetch error (${err.message}), retrying in 10s...`);
+            }
+            if (attempt < 30) {
+              await new Promise((r) => setTimeout(r, 10_000));
+            }
+          }
+
+          console.error(`ERROR: Timed out waiting for ${url}`);
+          process.exit(1);
+          EOF
 
       - name: Authenticate via GitHub OIDC and publish
         run: |
