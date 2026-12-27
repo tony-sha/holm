@@ -162,7 +162,7 @@ def check_page_seo(page, expected_canonical, expected_hreflangs, release):
     assert ld.get("@context") == "https://schema.org"
     assert ld.get("@type") == "SoftwareApplication"
     assert ld.get("name") == "Holm"
-    assert ld.get("operatingSystem") == "macOS 15+, iOS 18+, Android 8+"
+    assert ld.get("operatingSystem") == "macOS 15+, iOS 18+"
     assert ld.get("applicationCategory") == "ProductivityApplication"
     assert ld.get("license") == "https://opensource.org/licenses/MIT"
     assert ld.get("codeRepository") == "https://github.com/tony-sha/holm"
@@ -277,7 +277,16 @@ def main():
         for pat, label in banned_site_patterns:
             assert not pat.search(content), f"Banned marketing/jargon term '{label}' found in {path}"
 
-    assert all((SITE / "assets" / name).stat().st_size > 1000 for name in ("local-island.svg", "ghost-preview.svg"))
+    assert all(
+        (SITE / "assets" / name).stat().st_size > 1000
+        for name in (
+            "local-island.svg",
+            "ghost-preview.svg",
+            "hero-15s-a2ui-ghost-timemachine-en.webp",
+            "hero-15s-a2ui-ghost-timemachine-zh.webp",
+            "loop-01-mcp-bidirectional-panel.webp",
+        )
+    )
     print(
         f"Checked {len(seo_pages)} SEO pages, {len(template_files)} offline template previews (CSP + #holm-spec), "
         f"{link_count} local URLs, robots.txt, sitemap.xml, og-card.png (1280x640), and translation parity."

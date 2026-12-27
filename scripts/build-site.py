@@ -107,7 +107,7 @@ def software_json_ld(copy, release, canonical_url):
         "name": "Holm",
         "description": copy["description"],
         "softwareVersion": version,
-        "operatingSystem": "macOS 15+, iOS 18+, Android 8+",
+        "operatingSystem": "macOS 15+, iOS 18+",
         "applicationCategory": "ProductivityApplication",
         "license": "https://opensource.org/licenses/MIT",
         "url": canonical_url,
@@ -312,8 +312,14 @@ def main():
             for item in starter_items
         )
         values = {key: html.escape(value, quote=True) for key, value in copy.items()}
+        hero_media = (
+            "hero-15s-a2ui-ghost-timemachine-zh.webp"
+            if language == "zh"
+            else "hero-15s-a2ui-ghost-timemachine-en.webp"
+        )
         values.update(
             prefix=prefix,
+            hero_media=hero_media,
             language_target="../" if language == "zh" else "zh/",
             site_url=SITE_URL,
             canonical_url=canonical_url,

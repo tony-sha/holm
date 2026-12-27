@@ -4,75 +4,94 @@
 
 # Holm
 
-**Small tools. Made yours. Local-first, AI-malleable native apps for macOS & iOS.**
+**Native A2UI & MCP UI Shell for Claude Code & Codex — local-first, Apple-first (macOS 15+ & iOS 18+).**
 
-[![Release](https://img.shields.io/badge/Release-v1.0.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v1.1.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/tony-sha/holm/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/tony-sha/holm/actions/workflows/ci.yml)
+[![Platforms](https://img.shields.io/badge/Platforms-macOS%2015%2B%20%C2%B7%20iOS%2018%2B-0EA5E9?style=flat-square)](#quick-connect)
+[![MCP](https://img.shields.io/badge/MCP-15%20Tools%20%2B%20ui%3A%2F%2F%20Apps-14B8A6?style=flat-square)](#agent--native-ui--human--agent)
+[![IR v1.0](https://img.shields.io/badge/IR%20v1.0-38%20Frozen%20Primitives-15584d?style=flat-square)](./docs/ir-v1.0-spec.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square)](./LICENSE)
-[![Platforms](https://img.shields.io/badge/Platforms-macOS%2015%2B%20%C2%B7%20iOS%2018%2B%20%C2%B7%20Android%208%2B-0EA5E9?style=flat-square)](#quick-start)
 [![Website](https://img.shields.io/badge/Website-Holm-14B8A6?style=flat-square)](https://tony-sha.github.io/holm/)
 [![简体中文](https://img.shields.io/badge/Docs-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-10B981?style=flat-square)](./README.zh-CN.md)
 
 <p>
   <a href="https://tony-sha.github.io/holm/">
-    <img src="./site/assets/og-card.png" alt="Holm — Small tools. Made yours. Local-first, AI-malleable native apps for macOS and iOS built with SwiftUI + Rust, SQLite E2EE, Offline HTML, and Local MCP, showing a Caffeine Tracker island preview." width="880" />
+    <img src="./site/assets/hero-15s-a2ui-ghost-timemachine-en.webp" alt="Holm v1.1.0 15-second loop: one-sentence prompt to real-data SwiftUI Ghost Sandbox Preview, one-click Apply, and Cmd+Shift+T Time Machine lossless rollback." width="880" />
   </a>
 </p>
 
-`SwiftUI + Rust · Declarative JSON IR · SQLite E2EE · Offline Single-File HTML · Local MCP Server · BYOK`
+*1-sentence change → real-data SwiftUI Ghost Sandbox Preview → 1-click Apply → `⌘⇧T` Time Machine lossless rollback.*
 
-[Why True Native](#why-true-native) · [Quick Start](#quick-start) · [Built-in Islands](#built-in-islands) · [Website](https://tony-sha.github.io/holm/) · [Privacy](#privacy) · [Roadmap](#roadmap)
+`SwiftUI + Rust · 15-Tool Local MCP + ui:// Apps · A2UI v0.8/0.9/1.0 Adapter · SQLite v9 E2EE · Offline Single-File HTML · BYOK`
+
+[Quick Connect](#quick-connect) · [Agent → Native UI → Human → Agent](#agent--native-ui--human--agent) · [4 Coding-Agent Workspaces](#4-coding-agent-workspaces) · [Why True Native](#why-true-native) · [Starter Islands](#built-in-starter-islands) · [Privacy](#privacy) · [Roadmap](#roadmap)
 
 </div>
 
 ---
 
-**Holm** (*Old Norse for "small island"*) is a **local-first**, **malleable software** runtime built with **SwiftUI + Rust** for the AI agent era. Instead of forcing you into rigid SaaS templates or embedded WebViews, Holm renders personal tools (**"Islands"**) as true native apps (SwiftUI + Jetpack Compose) backed by **SQLite E2EE** sync, **offline single-file HTML** export/import, a zero-network **local MCP server** (`holm-cli`), and explicit **BYOK** AI shaping over the frozen declarative **IslandSpec IR v1.0** (`ir_version: "1.0"`, backward-compatible with `"0.5"`).
+**Holm** (*Old Norse for "small island"*) is a **local-first, Apple-first native A2UI & MCP UI shell** built with **SwiftUI + Rust** for AI coding agents (**Claude Code**, **Codex**, **Cursor**, **Claude Desktop**). Instead of cramming structured approvals, dashboards, or personal workspaces into terminal scrollback or disposable WebViews, Holm renders real native SwiftUI panels and persistent workspaces (**"Islands"**) over a zero-network local stdio MCP server (`holm mcp --allow-ui`), a deterministic pure-Rust **A2UI (v0.8 / v0.9 / v1.0)** adapter targeting the frozen 38-primitive **IslandSpec IR v1.0**, **SQLite v9** WAL storage with optional zero-knowledge **E2EE** sync, and **offline single-file HTML** (`ui://` MCP Apps).
 
 ---
 
-## Why True Native
+## Quick Connect
 
-| Capability | Holm (`Rust Core + True SwiftUI/Compose`) | Electron / WebView | React Native / Flutter | Closed No-Code |
-| --- | --- | --- | --- | --- |
-| **Native Feel & OS Integration** | True SwiftUI & Compose primitives (`ViewNodeKind`), system HIG controls, Apple Keychain, native shortcuts (`⌘J`, `⌘⇧N`, `⌘⇧T`) | DOM / CSS emulation inside a browser shell | JS bridge or custom Skia/Impeller canvas rendering | Web wrapper or proprietary player |
-| **Real-Time Agent Malleability** | Live IR patching & creation via 4-gate validator, self-healing, real-data Ghost sandbox preview & lossless Time Machine rollback | Unconstrained runtime HTML/JS mutation risks breaking state | Requires JS bundle / Dart AOT rebuilds for native structural shifts | Locked to vendor components and cloud schemas |
-| **Offline Local-First Privacy & BYOK** | SQLite WAL on-device; model requests use your instructions, scoped structure and synthetic examples; credentials use Keychain in Team-signed builds or a restricted local file in ad hoc builds | Often relies on cloud backends or bundled Chromium storage | App-specific; requires manual local DB + privacy isolation | Data & logic hosted on vendor cloud |
-| **Cross-Platform Core Reuse** | **100% of core logic** (IR, expressions, SQLite, sync, queries, 4-gate validator, Shaper state machine, HTML codec, CLI/MCP, evals) shared across 12 Rust crates via UniFFI | Shares web bundle, duplicates OS glue | Shares UI layer, frequently duplicates native data/sync bridges | Vendor-controlled runtime |
+Install Holm on **Apple silicon macOS 15+** (the app bundle ships the signed `holm` CLI at `/Applications/Holm.app/Contents/Helpers/holm`, exposed automatically via Homebrew Cask):
 
----
+```bash
+# 1. Install Holm.app + bundled `holm` CLI via Homebrew Cask
+brew install --cask tony-sha/holm/holm
 
-## Quick Start
+# 2. Connect Claude Code in one command (bidirectional native macOS decision panels)
+claude mcp add holm -- /Applications/Holm.app/Contents/Helpers/holm mcp --allow-ui
+```
 
-**v1.0.0 (MIT License):** macOS 15+ on Apple silicon is available as an ad hoc signed DMG (`Holm-1.0.0-macos-arm64.dmg`) alongside an Android preview APK (`Holm-1.0.0-android-preview.apk`) on the [latest GitHub Release](https://github.com/tony-sha/holm/releases/latest) (not Developer ID signed or notarized — verify with `shasum -a 256 -c SHA256SUMS.txt` and review the Gatekeeper notes before launching). The repository includes the multiplatform Xcode project (`apple/Holm.xcodeproj`) for macOS and iOS 18+ plus the native Jetpack Compose Android app (`android/`), alongside Homebrew Cask, F-Droid metadata, and iOS `PrivacyInfo.xcprivacy` / TestFlight packaging readiness. See the [installation guide](./docs/launch/INSTALL.md) or visit the [bilingual website](https://tony-sha.github.io/holm/).
+Or download `Holm-1.1.0-macos-arm64.dmg` from the [latest GitHub Release](https://github.com/tony-sha/holm/releases/latest) (verify with `shasum -a 256 -c SHA256SUMS.txt`).
 
-### What's New in v1.0.0
+> **Honest ad-hoc signing note:** `Holm-1.1.0-macos-arm64.dmg` is **ad-hoc signed, not Developer ID signed or notarized**. Verify `SHA256SUMS.txt`, review the [installation & Gatekeeper guide](./docs/launch/INSTALL.md), and if macOS Gatekeeper quarantines the downloaded app, clear the quarantine attribute before first launch: `xattr -cr /Applications/Holm.app`.
 
-- **Frozen `IslandSpec IR v1.0` Contract (38 Primitives)** — Long-term backward compatibility across `"0.5"` and `"1.0"`, sealed `ViewNodeKind == 38`, 5 page archetypes, orthogonal `node_style`, 4 morphological theme axes across 12 curated themes, and full formal specification in `docs/ir-v1.0-spec.md`.
-- **9 Built-in Islands (6 Life Islands + 3 Daily Trackers, EN & ZH)** — `Decision Journal`, `Life Lab`, `Temporary Rule Lab`, `Weekend Handoff`, `Object Afterlife`, and `User Manual of Me`, alongside `Caffeine Tracker`, `Daily Ledger`, and `Habit Pulse`.
-- **5 In-Island Capture Primitives & Sortable Lists** — Zero-friction recording inside any island via `QuickActionBar` + inline custom form (`custom_form`), `InlineComposer` (`inline_composer`), zero-data `PromptStarter` (`starter_prompts`), `NaturalDraftCard` (`natural_draft`), slimmed `CompactForm` with auto-managed hidden system fields (`system: true`), and atomic drag-to-reorder `List` (`sortable` + `reorder_records`).
-- **BYOK Cloud Voice Transcription & Dynamic Reasoning** — Record in-memory WAV audio and transcribe through your active AI endpoint (`/audio/transcriptions` or Gemini `inlineData`, with optional on-device dictation fallback), plus vendor-declared dynamic reasoning controls, transparent agent memory capsules, cross-island overview & links, data-to-island import, and 13-tool zero-network local MCP/CLI.
-- **18-Template / 36-Preview Offline Gallery & Accessibility** — Single-file offline HTML previews with CSP `sha256-` and zero network calls, VoiceOver / macOS full-keyboard / Android TalkBack + 48dp touch targets, and full `HolmReducedMotion` / `rememberHolmReducedMotion()` compliance.
-- **Verified Performance & E2EE Reliability** — Release benchmarks under 12 ms for 1,000-record queries and 6-island Today Space aggregation, indexed query plans, 3-device HLC conflict resolution, and zero-leak isolation across all 10 local-only SQLite v6–v8 tables.
+### Codex / Cursor / Claude Desktop MCP Config
 
-### Launch the macOS App Immediately (Zero API Key Required)
+Add Holm as a local stdio MCP server (defaults to read-only with 0 DB writes; opt into `--allow-ui`, `--allow-write`, `--allow-shape`, or `--allow-archive-export` explicitly):
 
-> **Offline-ready out of the box:** On first launch against an empty database, Holm automatically installs **all 9 built-in islands** (`Decision Journal`, `Life Lab`, `Temporary Rule Lab`, `Weekend Handoff`, `Object Afterlife`, `User Manual of Me`, `Caffeine Radar`, `Daily Ledger`, `Habit Pulse`) into local SQLite WAL. **No API key is required** to explore, log entries, run live formulas, search, and interact with native SwiftUI views. Only the AI Shaper requires configuring a BYOK provider or local Ollama.
+```json
+{
+  "mcpServers": {
+    "holm": {
+      "command": "/Applications/Holm.app/Contents/Helpers/holm",
+      "args": ["mcp", "--allow-ui"]
+    }
+  }
+}
+```
+
+- **Apple-first platforms:** **macOS 15+ (Apple silicon)** is the primary `v1.1.0` A2UI & MCP shell; **iOS 18+** ships as a checked-in multiplatform Xcode companion (`apple/Holm.xcodeproj`, developer signing). **Android** (`Holm-1.0.0-android-preview.apk`, Jetpack Compose) remains on the frozen **`v1.0.0`** preview baseline.
+- **Zero API key required out of the box:** Opening `Holm.app` against an empty database installs all 9 built-in starter islands into local SQLite WAL (`~/Library/Application Support/Holm/holm.sqlite`). External MCP panels, A2UI rendering, local formulas, search, and offline HTML work with no built-in model key; only the in-app AI Shaper needs a BYOK provider or local Ollama.
+
+<details>
+<summary>Build from Source (Xcode 16+ / Swift 6 + Rust stable) & Full Verification</summary>
+
+**Prerequisites:**
+- **Rust stable** with `rustfmt`, `clippy`, and Apple targets (`aarch64-apple-darwin`, `aarch64-apple-ios`, `aarch64-apple-ios-sim`)
+- **Xcode `16+` / Swift `6`** (macOS `15.0+` and iOS `18.0+` SDKs)
 
 ```bash
 git clone https://github.com/tony-sha/holm.git
 cd holm
-# Verify full Xcode, Swift 6 and Rust stable; install missing Apple targets
+# 1. Verify toolchain & install missing Rust Apple targets
 ./scripts/bootstrap-env.sh
-# Build core slices and generated bindings before packaging
+# 2. Build HolmCore.xcframework + UniFFI Swift bindings
 ./scripts/build-xcframework.sh
-# Packages build/Holm.app (if missing) and launches it
+# 3. Package build/Holm.app (including Contents/Helpers/holm) and launch
 ./scripts/run-macos.sh
+
+# Optional: build standalone CLI binary or run full workspace verification
+cargo build --release -p holm-cli --bin holm
+./scripts/check.sh
 ```
 
-The local package is **ad hoc signed, not Developer ID signed or notarized**. A source build does not establish Gatekeeper approval for a downloaded binary. The initial build downloads dependencies and compiles Apple targets; no fixed installation time is promised.
-
-Common packaging & launch options:
+Common packaging options:
 
 ```bash
 # Force a clean repackage and launch (--debug or --release; defaults to release)
@@ -82,60 +101,76 @@ Common packaging & launch options:
 ./scripts/package-macos-app.sh --release
 ```
 
-Once open, explore all 9 built-in islands in the dual-pane macOS shell (with aligned sidebar actions and a Menu Bar micro-view), press `⌘K` for the command palette, `⌘J` to open the Shaper Inspector, `⌘⇧N` to create a new island with AI, `⌘⇧T` for Time Machine version history, and open **AI Settings** to explicitly select a provider and model (no built-in default model is assumed — supports OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, or local Ollama / LM Studio / MLX / OpenAI-compatible Local Gateway).
+`./scripts/check.sh` verifies seed parity across all 9 built-in islands, `cargo fmt` / `cargo clippy -D warnings` / `cargo test --workspace` across **12 Rust crates** (covering 10 deterministic evals and 20 Golden Eval v2 cases), Swift 6 strict-concurrency tests (`-warnings-as-errors`), `scripts/gen_xcodeproj.py --check`, and `xcodebuild` for `HolmMac` and `Holm` (iOS Simulator).
 
-### Build from Source & Run Full Verification
-
-**Prerequisites:**
-- **Rust stable** with `rustfmt`, `clippy`, and Apple targets (`aarch64-apple-darwin`, `aarch64-apple-ios`, `aarch64-apple-ios-sim`); `rust-toolchain.toml` tracks stable rather than pinning a numeric compiler version
-- **Xcode `16+` / Swift `6`** (macOS `15.0+` and iOS `18.0+` SDKs)
-
-```bash
-# 1. Verify toolchain & install missing Rust Apple targets
-./scripts/bootstrap-env.sh
-
-# 2. Build HolmCore.xcframework + UniFFI Swift bindings
-./scripts/build-xcframework.sh
-
-# 3. Run the full verification suite (pass --with-xcframework to force rebuild)
-./scripts/check.sh
-./scripts/check.sh --with-xcframework
-```
-
-`./scripts/check.sh` verifies reproducible checks across the entire workspace:
-- **Seed parity**: byte-for-byte `diff -u` across `./seeds/`, `./apple/HolmKit/Sources/HolmKit/Resources/Seeds/`, and `./android/app/src/main/assets/seeds/` (**9 built-in islands**)
-- **Rust lints & tests**: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace` across **12 crates** (including `holm-sync`, `holm-html`, `holm-cli`, and `holm-eval`), covering **10 deterministic eval cases** ([`./evals/core_deterministic_cases.json`](./evals/core_deterministic_cases.json)) and **20 Golden Eval v2 cases** ([`./evals/golden_cases_v2.json`](./evals/golden_cases_v2.json))
-- **Swift 6 strict concurrency**: `swift test --package-path apple -Xswiftc -warnings-as-errors`, including live Swift ↔ Rust ↔ SQLite end-to-end tests; use command output for current counts
-- **Apple targets & Xcode project**: `HolmMacApp` (macOS 15), `HolmKit` (iOS 18 Simulator), `HolmApp` (iOS 18 Simulator) Swift 6 typecheck, `scripts/gen_xcodeproj.py --check`, and `xcodebuild` for `HolmMac` and `Holm` (iOS Simulator)
+</details>
 
 ---
 
-## Built-in Islands
+## Agent → Native UI → Human → Agent
 
-Holm ships with **9 complete built-in islands** in [`./seeds/`](./seeds/) — 6 life islands built on `IR v1.0` plus 3 classic daily trackers — exercising two-tier expressions, 5 in-island capture primitives, sortable lists, cross-query aggregations, and declarative actions:
+<div align="center">
+<p>
+  <img src="./site/assets/loop-01-mcp-bidirectional-panel.webp" alt="Holm v1.1.0 bidirectional MCP decision panel loop: coding agent invokes request_human_decision, native SwiftUI floating macOS panel renders structured choices and form fields, and human selection returns structured JSON to the agent." width="880" />
+</p>
+<p><em>Agent calls <code>request_human_decision</code> over local stdio MCP → native macOS SwiftUI panel opens → structured JSON returns directly to the terminal.</em></p>
+</div>
+
+Holm v1.1.0 turns your local Mac app into a zero-network native UI surface for external AI coding agents:
+
+- **Bidirectional Native macOS Decision Panels (`request_human_decision`, `--allow-ui`)**: Coding agents request structured human approvals, typed parameter forms, and choice confirmations inside a floating SwiftUI panel backed by a SQLite v9 local-only mailbox (`mcp_panel_requests`, zero `oplog` / sync pollution). Pure-`std` stdin monitoring handles `notifications/cancelled`, EOF cleanup, race-safe timeouts, FIFO queuing, and redacted local audit logs.
+- **Deterministic Pure-Rust A2UI Adapter (`render_a2ui_island`, A2UI v0.8 / v0.9 / v1.0)**: Translates declarative A2UI surfaces inside `holm-ir` onto the frozen 38-primitive `IslandSpec IR v1.0` contract with cycle, depth, and size DoS guards. Supports both ephemeral decision panels and Gate 1–4 validated persistent islands (`dry_run` by default; `mode: "create"` requires `--allow-shape` and locks new islands to `(1,0,0)` read-only permissions with validated initial rows).
+- **MCP Apps `ui://` Resources (`resources/list`, `resources/read`)**: Serves zero-network single-file offline island HTML (`ui://holm/islands/<id>`, MIME `text/html;profile=mcp-app`) in fail-closed synthetic-data mode by default (`FullArchive` requires explicit `--allow-archive-export`), guarded by a 1 MiB resource cap and progressive `_meta.ui` annotations.
+- **Strict 15-Tool Whitelist & Official MCP Registry (`server.json`)**: `holm mcp` exposes **15 tools** (6 read-only/dry-run always on + 5 `--allow-write` + 3 `--allow-shape` incl. `render_a2ui_island` + 1 `--allow-ui` `request_human_decision`) plus `resources/list` and `resources/read`. Schema-validated [`server.json`](./server.json) (`io.github.tony-sha/holm`, `2025-12-11/server.schema.json`) ships at repo root.
+
+---
+
+## 4 Coding-Agent Workspaces
+
+| Workspace | MCP / A2UI Flow | What You Get Locally on macOS |
+| --- | --- | --- |
+| **Structured Approval Flows** | `request_human_decision` (`--allow-ui`) | Floating native SwiftUI confirmation & parameter forms for risky migrations, release gates, or PR decisions — returning typed JSON straight back to Claude Code / Codex. |
+| **Experiment & Benchmark Dashboards** | `render_a2ui_island` + `VisualPlot` | Live comfort bands, reference lines, and side-by-side `CompareSlider` diffs rendered against local SQLite rows, validated through Gates 1–4 with Ghost preview & `⌘⇧T` Time Machine rollback. |
+| **Agent-Fed Task Inbox** | `add_record` / `batch_add_records` / `quick_capture` (`--allow-write`) | Per-island permission-locked inbox with drag-to-reorder lists (`sortable`), 3-column Kanban boards, debounced search, and instant Menu Bar quick view. |
+| **Local Knowledge Cards** | `ui://holm/islands/<id>` + `export_html` | Portable, zero-network single-file HTML cards (CSP `sha256-`, synthetic-data safe by default) and optional zero-knowledge E2EE sync across your Apple devices. |
+
+---
+
+## Why True Native
+
+| Capability | Holm (`Rust Core + Native SwiftUI`) | Electron / WebView | React Native / Flutter | Closed No-Code |
+| --- | --- | --- | --- | --- |
+| **Agent-to-Human Native UI** | Native macOS floating MCP decision panels (`request_human_decision`), deterministic A2UI → 38 SwiftUI primitives, `⌘K` / `⌘J` / `⌘⇧N` / `⌘⇧T`, Apple Keychain | Browser DOM inside a heavy shell or ad-hoc webview | JS bridge or custom canvas; no desktop-native MCP panel shell | Vendor cloud web player |
+| **Safe Runtime Malleability** | 4-gate deterministic validator (`:memory:` SQLite Backup dry-run), self-healing retries, real-data Ghost Sandbox Preview & lossless Time Machine rollback | Unconstrained HTML/JS mutation risks corrupting state | Structural shifts require bundle/AOT rebuilds | Locked to vendor schemas |
+| **Offline Local-First Privacy** | SQLite v9 WAL on-device (**16 local-only tables** isolated from sync), fail-closed `ui://` synthetic previews, explicit BYOK or local Ollama | Often relies on cloud backends or bundled Chromium | Requires custom local DB & privacy boundary | Data & logic hosted in vendor cloud |
+| **Zero-Network Rust Core** | **100% of core logic** across **12 synchronous Rust crates** (`holm-ir`, `holm-expr`, `holm-storage`, `holm-sync`, `holm-runtime`, `holm-validator`, `holm-agent-bridge`, `holm-model-hub`, `holm-html`, `holm-cli`, `holm-ffi`, `holm-eval`) | Shares web bundle, duplicates OS glue | Duplicates native data & sync bridges | Closed proprietary runtime |
+
+---
+
+## Built-in Starter Islands
+
+In addition to agent-driven MCP panels and A2UI surfaces, Holm installs **9 offline built-in islands** in [`./seeds/`](./seeds/) on first launch — ready to use with zero API key and exportable as single-file offline HTML:
 
 | Island | Group | Source | What It Demonstrates |
 | --- | --- | --- | --- |
-| **Life Lab** | Life Island | [`seeds/life_lab.json`](./seeds/life_lab.json) | 14-day experiment log with `VisualPlot` comfort bands, tactile dial, and quick-capture bar. |
-| **Weekend Handoff** | Life Island | [`seeds/weekend_handoff.json`](./seeds/weekend_handoff.json) | Pinned pet/home taboos, 3-column Kanban board, sortable checklist, and offline single-file handoff card. |
 | **Decision Journal** | Life Island | [`seeds/decision_journal.json`](./seeds/decision_journal.json) | Certainty × impact quadrant, `CompareSlider` expectation vs. reality review, and 2-week check-in routine. |
-| **Object Afterlife** | Life Island | [`seeds/object_afterlife.json`](./seeds/object_afterlife.json) | Care & rehoming archive for cherished objects with portable offline handoff cards (zero private attachment IDs). |
-| **Temporary Rule Lab** | Life Island | [`seeds/temp_rule_lab.json`](./seeds/temp_rule_lab.json) | 14-day slow-ritual stamp grid and explicit Keep / Adjust / Drop verdict workflow. |
+| **Life Lab** | Life Island | [`seeds/life_lab.json`](./seeds/life_lab.json) | 14-day experiment log with `VisualPlot` comfort bands, tactile dial, and quick-capture bar. |
+| **Weekend Handoff** | Life Island | [`seeds/weekend_handoff.json`](./seeds/weekend_handoff.json) | Pinned taboos, 3-column Kanban board, sortable checklist, and offline single-file handoff card. |
+| **Temporary Rule Lab** | Life Island | [`seeds/temp_rule_lab.json`](./seeds/temp_rule_lab.json) | 14-day stamp grid and explicit Keep / Adjust / Drop verdict workflow. |
+| **Object Afterlife** | Life Island | [`seeds/object_afterlife.json`](./seeds/object_afterlife.json) | Care & rehoming archive with portable offline dossier cards (zero private attachment IDs). |
 | **User Manual of Me** | Life Island | [`seeds/user_manual.json`](./seeds/user_manual.json) | Perspective switcher, drag-to-reorder preference cards, and explicit user-confirmed memory inbox. |
-| **Caffeine Tracker** | Daily Tracker | [`seeds/caffeine_tracker.json`](./seeds/caffeine_tracker.json) | Live half-life decay (`hours_since`), 50mg sleep-safe threshold curve, 7-day trend chart, and inline quick-add chips + custom form. |
-| **Daily Ledger** | Daily Tracker | [`seeds/daily_ledger.json`](./seeds/daily_ledger.json) | Relative month paging (`state.month_offset`, `in_month`), 120ms debounced `SearchBar`, budget orb, category shares, and strict amount validation. |
-| **Habit Pulse** | Daily Tracker | [`seeds/habit_pulse.json`](./seeds/habit_pulse.json) | Calendar-aware `streak(checked_at)`, mineral `PebbleJar`, stopwatch check-in, one-tap toggle via `branch` actions, and 7-day trend chart. |
+| **Caffeine Tracker** | Daily Tracker | [`seeds/caffeine_tracker.json`](./seeds/caffeine_tracker.json) | Live half-life decay (`hours_since`), 50mg sleep-safe curve, 7-day trend chart, and inline quick-add chips. |
+| **Daily Ledger** | Daily Tracker | [`seeds/daily_ledger.json`](./seeds/daily_ledger.json) | Relative month paging (`in_month`), 120ms debounced `SearchBar`, budget orb, and strict amount validation. |
+| **Habit Pulse** | Daily Tracker | [`seeds/habit_pulse.json`](./seeds/habit_pulse.json) | Calendar-aware `streak(checked_at)`, mineral `PebbleJar`, stopwatch check-in, and one-tap toggle actions. |
 
 ### Real-Time Shaping Loop
 
-Every modification—whether creating a brand-new island (`⌘⇧N`) or targeting a specific card/node (`⌘J`)—follows a safe, deterministic loop:
+Every structural change—whether from an external agent via `render_a2ui_island` / `patch_island` or interactively inside Holm (`⌘J` Point-to-Edit / `⌘⇧N` New Island)—passes the same deterministic pipeline:
 
-1. **True Point-to-Edit & IoC Step Loop**: Full-tree hit testing with breadcrumb ascent lets you select any card or nested node directly before opening Shaper (`⌘J`). Swift's `async/await` (`URLSession`) drives Rust's synchronous `begin_shape` / `step_shape` / `refine_shape` state machine (`NeedLlm` / `ReadyForPreview`).
-2. **Deterministic Repair, 4-Gate Validation & Self-Healing**: Safe deterministic normalization/repair rules run before validation. Every candidate IR then passes 4 deterministic gates before previewing. **Gate 3** executes a page-level `rusqlite::backup::Backup` shadow dry-run in `:memory:` and redacts raw values in diagnostics. Each shaping round permits **6 attempts total** (the initial attempt plus up to **5 self-heal retries**).
-3. **Real-Data Ghost Sandbox Preview**: `GhostPreviewBanner` renders the candidate revision against your real local SQLite data so you can inspect the exact result and diff summary before choosing **Apply** or **Discard**.
-4. **Time Machine Lossless Rollback (`⌘⇧T`)**: Every evolution writes an immutable record to `revisions`. Rolling back validates **Gate 2 + Gate 3** against live records before moving `head_rev_id`—never deleting a single row of `records`—alongside a Day-1 full JSON export.
-
-The [website walkthrough](./site/README.md#reproduce-the-native-media) uses real HolmKit view captures with synthetic SQLite records and scripted model output. The app includes a no-key scripted shaping demo; free-form shaping needs a configured model. Current app labels include Chinese.
+1. **True Point-to-Edit & IoC Step Loop**: Full-tree hit testing with breadcrumb ascent selects any card or nested node (`⌘J`). Swift `async/await` (`URLSession`) drives Rust's synchronous `begin_shape` / `step_shape` / `refine_shape` state machine (`NeedLlm` / `ReadyForPreview`).
+2. **Deterministic Repair, 4-Gate Validation & Self-Healing**: Safe normalization runs before 4 deterministic gates. **Gate 3** runs a page-level `rusqlite::backup::Backup` shadow dry-run in `:memory:` and redacts raw values in diagnostics (up to 6 total attempts: 1 initial + 5 self-heal retries).
+3. **Real-Data Ghost Sandbox Preview**: `GhostPreviewBanner` renders the candidate revision against real local SQLite data with a diff summary before you choose **Apply** or **Discard**.
+4. **Time Machine Lossless Rollback (`⌘⇧T`)**: Immutable `revisions` rows validate Gate 2 + Gate 3 against live records before moving `head_rev_id`—never deleting a single row of `records`.
 
 ---
 
@@ -143,59 +178,56 @@ The [website walkthrough](./site/README.md#reproduce-the-native-media) uses real
 
 ```mermaid
 flowchart LR
-    Shell["Thin Native Shells\nSwiftUI (iOS 18+ / macOS 15+) · Jetpack Compose (Preview)"]
-    FFI["UniFFI Flat Arena\nHolmEngine · FlatResolvedNode · snapshot_seq"]
+    Agent["External Coding Agents\nClaude Code · Codex · Cursor · Claude Desktop"]
+    MCP["Local Stdio MCP + ui:// Apps\nHolm.app/Contents/Helpers/holm\n15 Tools · A2UI v0.8/0.9/1.0 · resources"]
     Core["holm-core (12 Synchronous Rust Crates)\nholm-ir · holm-expr · holm-runtime · holm-validator · holm-sync · holm-html · holm-cli · holm-eval"]
-    Store["Local Storage & Shaper Loop\nSQLite WAL (Backup) · Step-Loop BYOK Shaper"]
+    Shell["Apple-First Native SwiftUI Shell\nmacOS 15+ (Primary) · iOS 18+ (Companion)\nUniFFI Flat Arena · Floating Decision Panel"]
+    Store["SQLite v9 WAL (Local-First)\n16 Local-Only Tables (mcp_panel_requests)\nOptional Zero-Knowledge E2EE Sync"]
 
-    Shell -- "Actions & 120ms Debounced State" --> FFI
-    FFI -- "Flat Arena Snapshot" --> Shell
-    FFI <--> Core
+    Agent <-- "JSON-RPC 2.0 stdio" --> MCP
+    MCP <--> Core
+    Shell <-- "UniFFI Flat Arena & Actions" --> Core
     Core <--> Store
-    Shell <-- "IoC BYOK (Keychain + URLSession)" --> Store
+    Shell <-- "Panel Mailbox Watermark + BYOK URLSession" --> Store
 ```
 
 <details>
-<summary>Repository Structure (12 Rust Crates + Apple Multiplatform Package & Xcode Project)</summary>
+<summary>Repository Structure (12 Rust Crates, Apple Multiplatform Project & MCP Registry)</summary>
 
 ```text
 holm/
 ├── LICENSE                           # MIT License (Copyright (c) 2026 tony-sha)
+├── server.json                       # Official MCP Registry manifest (io.github.tony-sha/holm, v1.1.0)
 ├── rust-toolchain.toml               # Tracks stable Rust toolchain and Apple targets
 ├── Cargo.toml                        # Rust workspace (12 crates, MIT license)
 ├── crates/
-│   ├── holm-ir/                      # IR v1.0 (38 frozen ViewNodeKind primitives), HolmValue, Patch & Diff
+│   ├── holm-ir/                      # Frozen IR v1.0 (38 primitives) + deterministic A2UI v0.8/0.9/1.0 adapter
 │   ├── holm-expr/                    # Two-tier expression sandbox, streak/month fns, RefreshPolicy
-│   ├── holm-storage/                 # SQLite WAL, Hybrid JSONB, field_hlcs_json, oplog, Backup & JSON export
-│   ├── holm-sync/                    # Pure synchronous zero-knowledge E2EE sync engine (XChaCha20-Poly1305, BIP-39)
+│   ├── holm-storage/                 # SQLite v9 WAL (16 local-only tables incl. mcp_panel_requests), oplog, Backup
+│   ├── holm-sync/                    # Pure synchronous zero-knowledge E2EE sync (XChaCha20-Poly1305, BIP-39)
 │   ├── holm-runtime/                 # 5-stage Query DAG pipeline, flat ResolvedArena & Action executor
 │   ├── holm-validator/               # 4 deterministic validation gates + redacted DiagnosticError
 │   ├── holm-agent-bridge/            # IR pruning, deterministic repair, synthetic mocks, Step Loop & Eval runner
 │   ├── holm-model-hub/               # Explicit model selection, provider presets, codecs and diagnostics
-│   ├── holm-html/                    # Pure-Rust zero-network single-file offline HTML codec (export/import)
-│   ├── holm-cli/                     # Zero-network CLI + stdio MCP Server
+│   ├── holm-html/                    # Pure-Rust zero-network single-file offline HTML codec (MCP Apps ui://)
+│   ├── holm-cli/                     # Zero-network `holm` CLI + 15-tool stdio MCP server (bundled in Contents/Helpers/holm)
 │   ├── holm-ffi/                     # Mozilla UniFFI flat boundary (HolmEngine) & built-in uniffi-bindgen
 │   └── holm-eval/                    # Offline-first Golden Eval v2 harness & multi-model runner (zero tokio)
 ├── apple/
 │   ├── Package.swift                 # Swift 6 Package (HolmCoreBinary, HolmCoreFFI, HolmKit, HolmMacApp, HolmSiteCapture)
-│   ├── Holm.xcodeproj/               # Checked-in macOS/iOS Xcode project (generated via scripts/gen_xcodeproj.py)
-│   ├── Config/                       # Shared Base.xcconfig & gitignored LocalSigning.xcconfig example
-│   ├── HolmKit/
-│   │   ├── Sources/HolmCoreFFI/      # Generated UniFFI Swift bindings
-│   │   ├── Sources/HolmKit/          # Bridge, State, Primitives, DesignSystem, Shaper, ModelHub, Sync, Resources/Seeds
-│   │   └── Tests/HolmKitTests/       # Swift 6 strict-concurrency & live SQLite E2E tests
-│   ├── HolmApp/                      # Multiplatform SwiftUI shell (Shared / iOS / macOS / Resources)
-│   ├── HolmMacAppTests/              # macOS sidebar & desktop shell navigation tests
-│   └── Frameworks/                   # gitignored: HolmCore.xcframework
-├── android/                          # Native Jetpack Compose Android app, Glance widgets & UniFFI Kotlin bindings
-├── packaging/                        # Homebrew Cask, iOS TestFlight export template & vendored UniFFI MPL-2.0 text
-├── fastlane/                         # F-Droid / IzzyOnDroid bilingual Android store metadata & changelogs
-├── seeds/                            # 9 built-in islands (6 life islands + 3 classic daily trackers)
+│   ├── Holm.xcodeproj/               # Checked-in macOS 15+ / iOS 18+ Xcode project (scripts/gen_xcodeproj.py)
+│   ├── HolmKit/                      # Generated UniFFI bindings, 38 SwiftUI primitives, McpDecisionPanel, Shaper, Sync
+│   ├── HolmApp/                      # Multiplatform SwiftUI shell (Shared / macOS / iOS / Resources)
+│   └── HolmMacAppTests/              # macOS shell & sidebar navigation tests
+├── android/                          # Frozen v1.0.0 Jetpack Compose Android preview baseline & UniFFI Kotlin bindings
+├── packaging/                        # Homebrew Cask (with `holm` binary stanza), iOS export template & UniFFI MPL-2.0 text
+├── fastlane/                         # F-Droid / IzzyOnDroid bilingual metadata (frozen v1.0.0 Android baseline)
+├── seeds/                            # 9 built-in starter islands (IR v1.0, EN & ZH)
 ├── evals/                            # 10 deterministic cases + 20 Golden Eval v2 cases + reports
-├── site/                             # Bilingual static launch site source (English `/` + Chinese `/zh/`)
-├── scripts/                          # bootstrap, build-xcframework, gen_xcodeproj, package-macos-app/dmg, check
-├── docs/                             # Architecture designs, launch docs, and validation snapshots
-├── .github/                          # Issue templates & CI workflow (site + Rust/seeds)
+├── site/                             # Bilingual static launch site (EN `/` + ZH `/zh/`, 18-template offline gallery)
+├── scripts/                          # bootstrap, build-xcframework, package-macos-app/dmg, build/check-site, audit-launch
+├── docs/                             # IR v1.0 formal spec, architecture designs & installation/Gatekeeper docs
+├── .github/                          # Issue templates & CI workflows
 ├── CONTRIBUTING.md                   # Local setup, conventions, and PR checklist
 └── SECURITY.md                       # Privacy boundaries, Keychain isolation & vulnerability reporting
 ```
@@ -208,44 +240,28 @@ holm/
 
 Holm treats local privacy as an architectural invariant, not a policy toggle. See [`SECURITY.md`](./SECURITY.md) for full details:
 
-- **Zero Telemetry**: No analytics SDKs, crash trackers, or background beacons.
-- **Record Rows Stay Local**: External BYOK requests receive your instruction/history, pruned local IR slices, `SchemaSpec`, and up to **3 locally synthesized mock records** (`MAX_SYNTHETIC_SAMPLES = 3`). Gate 3 sanitizes SQLite and expression errors before repair prompts are constructed. Anything you paste into your instruction is included in the request.
-- **Signing-Dependent Credential Storage**: `PlatformSecretStore` uses Apple Keychain in stable Team-signed builds. Ad hoc / unsigned macOS builds use plaintext `~/Library/Application Support/Holm/secrets.json` with mode `0600` in a `0700` directory. Credentials are kept out of SQLite and `UserDefaults`; this file backend is not encrypted Keychain storage. Local Ollama (`http://localhost:11434/v1`) can avoid remote model calls.
-- **Local-First Storage & Zero-Knowledge E2EE Sync**: Data lives in SQLite WAL (`~/Library/Application Support/Holm/holm.sqlite` on macOS). The `holm-sync` engine provides zero-knowledge end-to-end encrypted incremental sync (XChaCha20-Poly1305, BIP-39 recovery key, field-level HLCs, and append-only `oplog`) over user-chosen folder (`iCloud Drive` / local folder), WebDAV, or S3-compatible transports. Sync is strictly opt-in; no Holm cloud backend exists.
-- **Declarative Execution**: Statically compiled native code drives declarative JSON IR—no `eval()`, no WebViews, no dynamic code loading. This is not a claim of App Store acceptance.
+- **Zero Telemetry**: No analytics SDKs, crash trackers, or background beacons; `holm-ffi` and `holm-cli` have zero network crates in their dependency trees.
+- **SQLite v9 Isolation (16 Local-Only Tables)**: `mcp_panel_requests`, `mcp_audit_log`, `mcp_island_permissions`, agent sessions/routines, and media refs never write to `oplog` or leave your device via sync.
+- **Fail-Closed MCP Permissions & `ui://` Resources**: `holm mcp` defaults to read-only (0 DB writes). Record writes require `--allow-write` + per-island `can_write_data=1`; shaping requires `--allow-shape`; native panels require `--allow-ui`; `ui://holm/islands/<id>` serves synthetic demo data unless `--allow-archive-export` is explicitly passed.
+- **Record Rows Stay Local in BYOK Shaping**: External BYOK requests send your instruction/history, pruned local IR slices, `SchemaSpec`, and up to **3 locally synthesized mock records** (`MAX_SYNTHETIC_SAMPLES = 3`). Gate 3 redacts raw values in diagnostics. Local Ollama (`http://localhost:11434/v1`) avoids remote calls completely.
+- **Signing-Dependent Credential Storage**: `PlatformSecretStore` uses Apple Keychain in stable Team-signed builds. Ad-hoc signed macOS builds store keys in `~/Library/Application Support/Holm/secrets.json` (`0600` file in `0700` dir), never in SQLite or `UserDefaults`.
+- **Optional Zero-Knowledge E2EE Sync**: Data lives in SQLite WAL (`~/Library/Application Support/Holm/holm.sqlite`). Opt-in `holm-sync` encrypts increments with XChaCha20-Poly1305 + BIP-39 recovery key over user-chosen folder (`iCloud Drive` / local), WebDAV, or S3-compatible storage—no Holm cloud backend exists.
 
 ---
 
 ## Roadmap
 
-- **Phase 0 — Rust Core & Apple Dual-Platform Foundation** *(Implemented)*
-  - Synchronous `holm-core` engine + UniFFI `HolmCore.xcframework`
-  - Swift 6 `HolmKit` & `HolmApp` (iOS 18+ / macOS 15+) with 20 native primitives, BYOK Shaper + 4-gate validator + self-healing, Ghost preview, Time Machine rollback, JSON export, 3 seed islands, and 10 deterministic evals
-- **Phase 1 — E2EE Sync, Desktop Polish, Explicit Model Hub & Golden Eval v2** *(Implemented)*
-  - `holm-sync` zero-knowledge E2EE incremental sync with Folder (iCloud Drive / local), WebDAV, and S3 transports
-  - Checked-in multiplatform `apple/Holm.xcodeproj` (macOS + iOS 18+, zero `xcodegen` dependency)
-  - Explicit model selection with no built-in default model (`holm-model-hub`), dual-pane macOS shell, aligned sidebar actions, Menu Bar micro-view, and `⌘K` command palette
-  - True Point-to-Edit with breadcrumb ascent, deterministic IR normalization/repair, `holm-eval` crate, and 20-case Golden Eval v2 suite
-- **v0.2.0 — Multi-Model Shaper Resilience, Portability & Local AI Memory**
-- **v0.3.0 — Android (Compose), Cross-Island Archipelago, Local Reminders, Theme Studio & Gallery** *(Released)*
-- **v0.4.0 — 1-Second System Entry, 12 Themes, 9 Creative Primitives, Offline Quick Capture & Natural Memory** *(Released)*
-  - **System-level entry & island reordering**: macOS `MenuBarExtra` v2 (opt-in global hotkey), zero-Rust iOS Widgets + App Intents/Shortcuts, Android Glance 1.1.1 Widgets + dynamic shortcuts, and custom island reordering across all three platforms
-  - **12-theme matrix & 9 creative primitives**: 24 WCAG AA light/dark palettes across SwiftUI, Compose, and offline HTML; `HeatmapGrid` (365-day year switching), `LiveTimer`, `Timeline`, `CoverShelf`, `KanbanBoard`, `QuadrantBoard`, `StampGrid`, `RandomPicker`, and local-only `MediaGallery`
-  - **Zero-key offline quick capture & natural preference memory**: Pure-Rust natural-language quick capture with explicit-click AI parse fallback, plus natural-language memory entry and auto-discovery inbox (zero `key_slug` forms)
-  - **12-template bilingual gallery & distribution prep**: 24 prebuilt EN/ZH offline HTML previews, conditional Developer ID signing/notarization, Homebrew Cask, F-Droid metadata, iOS `PrivacyInfo.xcprivacy`, Android R8 release build, and `THIRD_PARTY_LICENSES.md`
-- **v0.5.0 — Built-in Pi-Style Agent Loop, Smart Form Fill, Obsidian Sync, Local MCP & Tactile Media** *(Released)*
-  - **Pi-Style Agent Loop & cross-island Q&A**: Zero-Node, zero-network-in-core local loop (`SQLite v7` + 26 tools) with live steering, theme/layout sandbox previews, 5s undo, and drawer handoff
-  - **Smart Form Fill & on-device voice**: Inline text/photo form fill, EXIF stripping, quick-adjustment chips, undo, and Apple/Android on-device speech recognition
-  - **Obsidian bidirectional sync & 10-second island creation**: Safe Markdown/Obsidian sync and CSV/TSV/JSON/MD schema inference into validated native islands
-  - **13-tool zero-network MCP & direct layout editing**: Standalone `holm-cli` MCP server with per-island permission locks, Evolution Story, Theme Packs, `ImagePinboard`/`Filmstrip`/`CompareSlider`, 3× lightbox, `TactileDial`, and sensory audio engine
-- **v0.6.0 — IR v1.0 Visual System (38 Primitives), Living Primitives, Ask-to-Pin, Read-Only Routines & Today Space** *(Released)*
-  - **IR v1.0 orthogonal styling & 38 primitives**: Page archetypes, `node_style` modifiers, 4 morphological theme tokens across 12 themes, `LayoutFrame` (`bento_grid`/`tabs`/`carousel`/`view_lens`), `VisualPlot` (7 marks + annotations + bands), and zero-write Cross-Filter across SwiftUI, Compose, and offline HTML
-  - **Physics PebbleJar, LiveVector, LivingDiorama, Moodboard & NativeSketch**: Deterministic 2D physics settlement, live data-bound vector presets, clock/rule ecosystems, draggable Polaroid boards, and metadata-free transparent PNG sketches
-  - **Ask-to-Pin mini-widgets, read-only routines & Today Space**: Rust Gate 1–4 validated `prepare_pin_mini_widget`, SQLite v8 hard-isolated read-only `RoutineInbox` with deduplicated reminders, 3-tier local cover generator, and multi-island Today Space
-- **v1.0.0 — Frozen IR v1.0 Contract, 9 Built-in Islands, 18-Template Gallery & Cross-Platform Accessibility** *(Current)*
-  - **IR v1.0 freeze & reliability**: Spec lock (`docs/ir-v1.0-spec.md`), golden compatibility tests across v0.5 and v1.0 starter islands, null-safe math expressions, real `VisualPlot` data/band/reference-line FFI wiring, performance/index/E2EE stress suites
-  - **9 built-in islands & 18-template / 36-preview gallery**: `decision_journal`, `life_lab`, `temp_rule_lab`, `weekend_handoff`, `object_afterlife`, `user_manual`, `caffeine_tracker`, `daily_ledger`, and `habit_pulse`, with unified bilingual labels, light editorial paper themes, and offline HTML previews
-  - **Cross-platform accessibility & honest packaging**: Apple VoiceOver/keyboard and Android TalkBack/48dp coverage, ad hoc signed macOS DMG (`Holm-1.0.0-macos-arm64.dmg`), and Android preview APK (`Holm-1.0.0-android-preview.apk`). Notarized public binaries, Intel Mac packaging, and a community template hub remain future work.
+- **Phase 0 & Phase 1 — Rust Core, Apple SwiftUI Foundation, E2EE Sync & Golden Eval v2** *(Implemented)*
+- **v0.2.0 – v0.4.0 — Offline HTML Codec, Android Compose Baseline, 12 Themes, 9 Creative Primitives & System Entry** *(Released)*
+- **v0.5.0 — Built-in Local Agent Loop, Smart Form Fill, Obsidian Sync & Initial Local MCP** *(Released)*
+- **v0.6.0 — IR v1.0 Visual System (38 Primitives), Living Primitives, Ask-to-Pin & Today Space** *(Released)*
+- **v1.0.0 — Frozen `IslandSpec IR v1.0` Contract, 9 Built-in Islands, 18-Template Gallery & Cross-Platform Accessibility** *(Released)*
+  - Frozen 38-primitive IR v1.0 specification (`docs/ir-v1.0-spec.md`), 9 bilingual starter islands, 5 in-island capture primitives, BYOK cloud voice transcription, 18-template / 36-preview offline HTML gallery, and the frozen Jetpack Compose Android preview baseline (`Holm-1.0.0-android-preview.apk`).
+- **v1.1.0 — Native A2UI / MCP Shell, Bidirectional Decision Panels, MCP Apps `ui://` & Bundled CLI** *(Current)*
+  - **Bidirectional macOS native MCP decision panels (`request_human_decision`, `--allow-ui`)** backed by SQLite v9 local-only `mcp_panel_requests` mailbox (16 local-only tables) and content-change watermark filtering.
+  - **Pure-Rust A2UI (v0.8 / v0.9 / v1.0) adapter (`render_a2ui_island`)** lowering declarative agent UI onto the frozen 38-primitive IR v1.0 with Gate 1–4 validation and DoS guards.
+  - **15-tool local MCP server + MCP Apps `ui://` resources (`resources/list`, `resources/read`)** in fail-closed synthetic-data mode by default, plus Official MCP Registry [`server.json`](./server.json) (`io.github.tony-sha/holm`).
+  - **Bundled CLI & Homebrew Cask**: `Holm.app/Contents/Helpers/holm` ships inside `Holm-1.1.0-macos-arm64.dmg` and exposes `holm` via Homebrew Cask; Android remains on the frozen `v1.0.0` preview baseline. Developer ID notarization and Intel Mac builds remain future work.
 
 ---
 
@@ -253,9 +269,9 @@ Holm treats local privacy as an architectural invariant, not a policy toggle. Se
 
 Contributions are welcome! Read [`CONTRIBUTING.md`](./CONTRIBUTING.md) before opening a pull request, or explore:
 
-- [CHANGELOG](./CHANGELOG.md) & [IR v1.0 Formal Specification](./docs/ir-v1.0-spec.md)
-- [Phase 1 Engineering Design Specification (Chinese)](./docs/phase-1-design.md)
+- [CHANGELOG](./CHANGELOG.md) · [Installation & Gatekeeper Guide](./docs/launch/INSTALL.md) · [Official MCP Registry `server.json`](./server.json)
+- [IR v1.0 Formal Specification](./docs/ir-v1.0-spec.md) · [Phase 1 Engineering Design Specification (Chinese)](./docs/phase-1-design.md)
 - [Security & Privacy Policy](./SECURITY.md)
 - [Bug Report](./.github/ISSUE_TEMPLATE/bug_report.yml) & [Feature / Island Template Request](./.github/ISSUE_TEMPLATE/feature_request.yml)
-- [Built-in Seed Islands](./seeds/), [Deterministic Evals](./evals/core_deterministic_cases.json) & [Golden Eval v2](./evals/golden_cases_v2.json)
+- [Built-in Starter Islands](./seeds/), [Deterministic Evals](./evals/core_deterministic_cases.json) & [Golden Eval v2](./evals/golden_cases_v2.json)
 - **License**: [MIT License](./LICENSE) — Copyright (c) 2026 tony-sha

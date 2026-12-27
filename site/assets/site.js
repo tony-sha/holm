@@ -2,19 +2,25 @@
 // Both language documents and snapshots remain readable with JavaScript disabled.
 const controls = document.querySelector(".scene-controls");
 if (controls) {
-  controls.hidden = false;
-  const selectScene = (scene) => {
-    document.querySelectorAll("[data-scene]").forEach((button) => {
-      button.setAttribute("aria-pressed", String(button.dataset.scene === scene));
+  const buttons = Array.from(controls.querySelectorAll("button[data-scene]"));
+  const panels = Array.from(document.querySelectorAll("[data-scene-panel]"));
+  if (buttons.length > 0 && panels.length > 0) {
+    controls.hidden = false;
+    const selectScene = (scene) => {
+      buttons.forEach((button) => {
+        button.setAttribute("aria-pressed", String(button.dataset.scene === scene));
+      });
+      panels.forEach((panel) => {
+        panel.hidden = panel.dataset.scenePanel !== scene;
+      });
+    };
+    controls.addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-scene]");
+      if (button) selectScene(button.dataset.scene);
     });
-    document.getElementById("scene-original").hidden = scene !== "original";
-    document.getElementById("scene-preview").hidden = scene !== "preview";
-  };
-  controls.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-scene]");
-    if (button) selectScene(button.dataset.scene);
-  });
-  selectScene("original");
+    const initial = buttons.find((button) => button.getAttribute("aria-pressed") === "true") || buttons[0];
+    selectScene(initial.dataset.scene);
+  }
 }
 document.querySelectorAll("[data-language]").forEach((link) => {
   link.addEventListener("click", () => {

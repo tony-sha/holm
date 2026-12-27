@@ -56,8 +56,8 @@
       </div>
       <p class="hero-note">${hero_note}</p>
       <div class="product-frame">
-        <div class="window-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Holm / Caffeine Tracker</span><span class="local-label">${local_label}</span></div>
-        <a class="screenshot-link" href="${prefix}assets/local-island.svg" aria-label="${open_screenshot}"><img class="hero-image" src="${prefix}assets/local-island.svg" width="1120" height="520" alt="${local_alt}" fetchpriority="high"></a>
+        <div class="window-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${window_title}</span><span class="local-label">${local_label}</span></div>
+        <a class="screenshot-link" href="${prefix}assets/${hero_media}" aria-label="${open_screenshot}"><picture><source media="(prefers-reduced-motion: reduce)" srcset="${prefix}assets/local-island.svg"><img class="hero-image" src="${prefix}assets/${hero_media}" width="1280" height="720" alt="${local_alt}" fetchpriority="high"></picture></a>
         <div class="frame-footer"><span class="status-dot" aria-hidden="true"></span>${capture_caption}</div>
       </div>
       <div class="principles" role="group" aria-label="${principles_label}"><span>${principle_native}</span><span>${principle_local}</span><span>${principle_key}</span></div>
@@ -78,14 +78,19 @@
           <li><span class="step-number">03</span><h3>${step_three_title}</h3><p>${step_three_body}</p></li>
         </ol>
         <div class="scene-controls" role="group" aria-label="${scene_label}" hidden>
-          <button type="button" data-scene="original" aria-pressed="true" aria-controls="scene-original scene-preview">${scene_original}</button>
-          <button type="button" data-scene="preview" aria-pressed="false" aria-controls="scene-original scene-preview">${scene_preview}</button>
+          <button type="button" data-scene="mcp" aria-pressed="true" aria-controls="scene-mcp scene-original scene-preview">${scene_mcp}</button>
+          <button type="button" data-scene="original" aria-pressed="false" aria-controls="scene-mcp scene-original scene-preview">${scene_original}</button>
+          <button type="button" data-scene="preview" aria-pressed="false" aria-controls="scene-mcp scene-original scene-preview">${scene_preview}</button>
         </div>
-        <figure id="scene-original" class="demo-figure">
-          <a href="${prefix}assets/local-island.svg" aria-label="${open_screenshot}"><img src="${prefix}assets/local-island.svg" width="1120" height="520" alt="${local_alt}" loading="lazy"></a>
+        <figure id="scene-mcp" class="demo-figure" data-scene-panel="mcp">
+          <a href="${prefix}assets/loop-01-mcp-bidirectional-panel.webp" aria-label="${open_mcp}"><picture><source media="(prefers-reduced-motion: reduce)" srcset="${prefix}assets/local-island.svg"><img src="${prefix}assets/loop-01-mcp-bidirectional-panel.webp" width="1280" height="720" alt="${mcp_alt}" loading="lazy"></picture></a>
+          <figcaption>${mcp_caption}</figcaption>
+        </figure>
+        <figure id="scene-original" class="demo-figure" data-scene-panel="original">
+          <a href="${prefix}assets/local-island.svg" aria-label="${open_original}"><img src="${prefix}assets/local-island.svg" width="1120" height="520" alt="${original_alt}" loading="lazy"></a>
           <figcaption>${original_caption}</figcaption>
         </figure>
-        <figure id="scene-preview" class="demo-figure">
+        <figure id="scene-preview" class="demo-figure" data-scene-panel="preview">
           <a href="${prefix}assets/ghost-preview.svg" aria-label="${open_preview}"><img src="${prefix}assets/ghost-preview.svg" width="1120" height="520" alt="${preview_alt}" loading="lazy"></a>
           <figcaption>${preview_caption}</figcaption>
         </figure>
@@ -113,7 +118,8 @@
     <section id="install" class="install-section section-pad" aria-labelledby="install-title">
       <div class="wrap install-grid">
         <div><p class="eyebrow">04 / ${install_eyebrow}</p><h2 id="install-title">${install_title}</h2><p class="section-copy">${install_description}</p><div class="download-state">${download_block}</div><p class="fine-print">${license_note}</p></div>
-        <div class="quickstart"><p class="code-label">${code_label}</p><pre tabindex="0" role="region" aria-label="${code_aria}"><code>git clone https://github.com/tony-sha/holm.git
+        <div class="quickstart"><p class="code-label">${mcp_code_label}</p><pre tabindex="0" role="region" aria-label="${mcp_code_aria}"><code>brew install --cask tony-sha/holm/holm
+claude mcp add holm -- /Applications/Holm.app/Contents/Helpers/holm mcp --allow-ui</code></pre><p class="code-label">${code_label}</p><pre tabindex="0" role="region" aria-label="${code_aria}"><code>git clone https://github.com/tony-sha/holm.git
 cd holm
 ./scripts/bootstrap-env.sh
 ./scripts/build-xcframework.sh
