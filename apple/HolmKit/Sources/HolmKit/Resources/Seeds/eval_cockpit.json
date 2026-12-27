@@ -1,0 +1,391 @@
+{
+  "ir_version": "1.0",
+  "meta": {
+    "island_id": "eval_cockpit",
+    "name": "Eval Cockpit",
+    "description": "Live A2UI & MCP benchmark dashboard tracking P95 latency comfort bands, 120 ms SLA guardrails, and regression diffs.",
+    "icon": "chart.line.uptrend.xyaxis",
+    "accent": "blue",
+    "capabilities": [
+      "local_storage"
+    ]
+  },
+  "theme": {
+    "style": "blueprint_arch",
+    "accent": "blue",
+    "surface": "flat",
+    "typography": "mono",
+    "density": "compact",
+    "banner": "grid",
+    "progress_style": "ticks",
+    "divider_style": "dotted",
+    "chart_geometry": "crisp",
+    "elevation_model": "flat"
+  },
+  "schema": {
+    "entities": {
+      "eval_run": {
+        "label": "Eval Run",
+        "fields": {
+          "run_num": {
+            "field_type": "number",
+            "required": true,
+            "min": 1.0,
+            "index_slot": "num_1",
+            "system": true
+          },
+          "logged_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1",
+            "system": true
+          },
+          "p95_ms": {
+            "field_type": "number",
+            "required": true,
+            "default": 75.0,
+            "min": 5.0,
+            "max": 400.0
+          },
+          "pass_rate": {
+            "field_type": "number",
+            "required": true,
+            "default": 100.0,
+            "min": 0.0,
+            "max": 100.0
+          },
+          "suite": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "baseline_note": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "candidate_note": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "verdict": {
+            "field_type": "enum",
+            "required": true,
+            "default": "pass",
+            "enum_values": [
+              "pass",
+              "fast",
+              "watch"
+            ],
+            "enum_labels": {
+              "pass": "SLA Green",
+              "fast": "Sub-80ms",
+              "watch": "Near SLA"
+            }
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "sla_ms": {
+      "field_type": "number",
+      "default": 120
+    },
+    "verdict_filter": {
+      "field_type": "text",
+      "default": "all"
+    }
+  },
+  "queries": {
+    "run_summary": {
+      "entity": "eval_run",
+      "aggregate": {
+        "total_runs": "count()",
+        "avg_p95": "round(coalesce(avg(p95_ms), 0), 0)",
+        "best_p95": "round(coalesce(min(p95_ms), 0), 0)",
+        "avg_pass": "round(coalesce(avg(pass_rate), 0), 1)"
+      }
+    },
+    "latency_band": {
+      "entity": "eval_run",
+      "compute": {
+        "band_lo": "max(15, p95_ms - 11)",
+        "band_hi": "min(220, p95_ms + 11)"
+      },
+      "order_by": {
+        "expr": "run_num",
+        "direction": "asc"
+      },
+      "limit": 20
+    },
+    "recent_runs": {
+      "entity": "eval_run",
+      "filter": "state.verdict_filter == 'all' || verdict == state.verdict_filter",
+      "order_by": {
+        "expr": "run_num",
+        "direction": "desc"
+      },
+      "limit": 12
+    }
+  },
+  "views": {
+    "home": {
+      "id": "ec_home",
+      "type": "page",
+      "title": "Eval Cockpit",
+      "subtitle": "A2UI & MCP Live Telemetry · SLA Ceiling {{state.sla_ms}} ms · Instant Local Hot-Reload",
+      "desktop_layout": "two_column",
+      "archetype": "hero_cockpit",
+      "children": [
+        {
+          "id": "ec_metrics",
+          "type": "metric_grid",
+          "columns": 3,
+          "children": [
+            {
+              "id": "ec_m_runs",
+              "type": "metric_card",
+              "label": "Completed Runs",
+              "value": "Run #{{queries.run_summary.total_runs}}",
+              "subtitle": "Pass Rate {{queries.run_summary.avg_pass}}%",
+              "tone": "accent",
+              "variant": "hero"
+            },
+            {
+              "id": "ec_m_p95",
+              "type": "metric_card",
+              "label": "Mean P95 Latency",
+              "value": "{{queries.run_summary.avg_p95}} ms",
+              "subtitle": "SLA Budget {{state.sla_ms}} ms",
+              "tone": "positive",
+              "variant": "gauge"
+            },
+            {
+              "id": "ec_m_best",
+              "type": "metric_card",
+              "label": "Fastest Run",
+              "value": "{{queries.run_summary.best_p95}} ms",
+              "subtitle": "Zero eval() · Pure SwiftUI",
+              "tone": "positive",
+              "variant": "tile"
+            }
+          ]
+        },
+        {
+          "id": "ec_chips",
+          "type": "action_chips",
+          "children": [
+            {
+              "id": "ec_c_all",
+              "type": "chip_item",
+              "label": "All Runs",
+              "active": "state.verdict_filter == 'all'",
+              "action": {
+                "action": "set_verdict",
+                "params": {
+                  "verdict": "'all'"
+                }
+              }
+            },
+            {
+              "id": "ec_c_pass",
+              "type": "chip_item",
+              "label": "SLA Green",
+              "icon": "checkmark.circle",
+              "active": "state.verdict_filter == 'pass'",
+              "action": {
+                "action": "set_verdict",
+                "params": {
+                  "verdict": "'pass'"
+                }
+              }
+            },
+            {
+              "id": "ec_c_fast",
+              "type": "chip_item",
+              "label": "Sub-80ms",
+              "icon": "bolt",
+              "active": "state.verdict_filter == 'fast'",
+              "action": {
+                "action": "set_verdict",
+                "params": {
+                  "verdict": "'fast'"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "ec_inline_form",
+          "type": "form",
+          "column": "full",
+          "entity": "eval_run",
+          "mode": "create",
+          "presentation": "inline_composer",
+          "collapsible": true,
+          "trigger_label": "+ Log Eval Run",
+          "submit_action": "log_eval_run",
+          "submit_label": "Save Run",
+          "children": [
+            {
+              "id": "ec_in_suite",
+              "type": "field_input",
+              "field": "suite",
+              "label": "Suite Name",
+              "placeholder": "e.g. A2UI v1.0 Round-Trip",
+              "role": "title"
+            },
+            {
+              "id": "ec_in_p95",
+              "type": "field_input",
+              "field": "p95_ms",
+              "label": "P95 Latency (ms)",
+              "role": "meta"
+            },
+            {
+              "id": "ec_in_pass_rate",
+              "type": "field_input",
+              "field": "pass_rate",
+              "label": "Pass Rate (%)",
+              "role": "meta"
+            },
+            {
+              "id": "ec_in_verdict",
+              "type": "field_input",
+              "field": "verdict",
+              "label": "Verdict",
+              "input_style": "segmented",
+              "role": "meta"
+            }
+          ]
+        },
+        {
+          "id": "ec_sec_plot",
+          "type": "section",
+          "column": "left",
+          "title": "P95 Latency Comfort Band & 120 ms SLA",
+          "subtitle": "Live stream from Claude Code & Codex benchmark runners",
+          "node_style": {
+            "surface": "card",
+            "emphasis": "elevated",
+            "shape": "sharp",
+            "pattern": "grid"
+          },
+          "children": [
+            {
+              "id": "ec_visual_plot",
+              "type": "visual_plot",
+              "mark": "band",
+              "data": "queries.latency_band",
+              "x": "run_num",
+              "y": "p95_ms",
+              "band_low": "band_lo",
+              "band_high": "band_hi",
+              "title": "P95 Render & Validation Latency (ms)",
+              "y_label": "ms",
+              "tone": "accent",
+              "reference_lines": [
+                {
+                  "value": 120.0,
+                  "label": "120 ms SLA Ceiling",
+                  "tone": "warning",
+                  "dashed": true
+                },
+                {
+                  "value": 80.0,
+                  "label": "80 ms Target Band",
+                  "tone": "positive",
+                  "dashed": true
+                }
+              ],
+              "annotations": [
+                {
+                  "rule": "point_index",
+                  "index": 0,
+                  "label": "Run #1 Baseline",
+                  "tone": "accent"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "ec_sec_runs",
+          "type": "section",
+          "column": "right",
+          "title": "Recent Benchmark Ledger",
+          "subtitle": "Preserved 100% across Ghost Preview & Time Machine",
+          "children": [
+            {
+              "id": "ec_list_runs",
+              "type": "list",
+              "data": "queries.recent_runs",
+              "item_template": {
+                "id": "ec_row_run",
+                "type": "record_row",
+                "title": "Run #{{item.run_num}} · {{item.suite}}",
+                "subtitle": "P95 {{item.p95_ms}} ms · Pass {{item.pass_rate}}%",
+                "badge": "{{item.verdict}}",
+                "variant": "card",
+                "tone_expr": "verdict == 'fast' ? 'positive' : (verdict == 'watch' ? 'warning' : 'accent')"
+              },
+              "empty_state": {
+                "id": "ec_empty_runs",
+                "type": "empty_state",
+                "icon": "chart.line.uptrend.xyaxis",
+                "title": "No benchmark runs yet",
+                "subtitle": "Stream benchmark runs via holm mcp --allow-write, or log your first run above."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "actions": {
+    "set_verdict": {
+      "steps": [
+        {
+          "op": "set_state",
+          "key": "verdict_filter",
+          "value": "args.verdict"
+        }
+      ]
+    },
+    "log_eval_run": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.suite) > 0",
+          "field_id": "ec_in_suite",
+          "message": "Please enter a benchmark suite name"
+        },
+        {
+          "op": "insert_record",
+          "entity": "eval_run",
+          "data": {
+            "run_num": "queries.run_summary.total_runs + 1",
+            "logged_at": "now()",
+            "p95_ms": "coalesce(form.p95_ms, 75)",
+            "pass_rate": "coalesce(form.pass_rate, 100)",
+            "suite": "form.suite",
+            "baseline_note": "''",
+            "candidate_note": "''",
+            "verdict": "coalesce(form.verdict, 'pass')"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "Eval run logged",
+          "tone": "positive"
+        }
+      ]
+    }
+  }
+}

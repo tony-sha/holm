@@ -1,0 +1,380 @@
+{
+  "ir_version": "1.0",
+  "meta": {
+    "island_id": "agent_approvals",
+    "name": "Agent Approvals",
+    "description": "Human-in-the-loop release gates, rollout parameters, and structured MCP decisions for Claude Code & Codex.",
+    "icon": "checkmark.circle",
+    "accent": "blue",
+    "capabilities": [
+      "local_storage"
+    ]
+  },
+  "theme": {
+    "style": "blueprint_arch",
+    "accent": "blue",
+    "surface": "flat",
+    "typography": "mono",
+    "density": "compact",
+    "banner": "grid",
+    "progress_style": "ticks",
+    "divider_style": "dotted",
+    "chart_geometry": "crisp",
+    "elevation_model": "flat"
+  },
+  "schema": {
+    "entities": {
+      "approval_gate": {
+        "label": "Approval Gate",
+        "fields": {
+          "title": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "client": {
+            "field_type": "enum",
+            "required": true,
+            "default": "claude_code",
+            "enum_values": [
+              "claude_code",
+              "codex",
+              "cursor"
+            ],
+            "enum_labels": {
+              "claude_code": "Claude Code",
+              "codex": "Codex CLI",
+              "cursor": "Cursor"
+            }
+          },
+          "channel": {
+            "field_type": "enum",
+            "required": true,
+            "default": "canary",
+            "enum_values": [
+              "canary",
+              "staged",
+              "stable"
+            ],
+            "enum_labels": {
+              "canary": "Canary 10%",
+              "staged": "Staged 50%",
+              "stable": "Full Release"
+            }
+          },
+          "verdict": {
+            "field_type": "enum",
+            "required": true,
+            "default": "approved",
+            "enum_values": [
+              "approved",
+              "adjusted",
+              "deferred"
+            ],
+            "enum_labels": {
+              "approved": "Approved",
+              "adjusted": "Param Tuned",
+              "deferred": "Deferred"
+            }
+          },
+          "latency_sec": {
+            "field_type": "number",
+            "required": true,
+            "default": 4.2,
+            "min": 0.1,
+            "max": 600.0,
+            "index_slot": "num_1"
+          },
+          "decided_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1",
+            "system": true
+          },
+          "summary": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "client_filter": {
+      "field_type": "text",
+      "default": "all"
+    }
+  },
+  "queries": {
+    "gate_stats": {
+      "entity": "approval_gate",
+      "aggregate": {
+        "total_gates": "count()",
+        "avg_wait": "round(coalesce(avg(latency_sec), 0), 1)"
+      }
+    },
+    "approved_stats": {
+      "entity": "approval_gate",
+      "filter": "verdict != 'deferred'",
+      "aggregate": {
+        "passed_gates": "count()"
+      }
+    },
+    "recent_gates": {
+      "entity": "approval_gate",
+      "filter": "state.client_filter == 'all' || client == state.client_filter",
+      "order_by": {
+        "expr": "decided_at",
+        "direction": "desc"
+      },
+      "limit": 20
+    }
+  },
+  "views": {
+    "home": {
+      "id": "aa_home",
+      "type": "page",
+      "title": "Agent Approvals",
+      "subtitle": "Agent -> Native SwiftUI Panel -> Human -> Structured JSON Return",
+      "desktop_layout": "two_column",
+      "archetype": "hero_cockpit",
+      "children": [
+        {
+          "id": "aa_metrics",
+          "type": "metric_grid",
+          "columns": 3,
+          "children": [
+            {
+              "id": "aa_m_total",
+              "type": "metric_card",
+              "label": "Resolved Decisions",
+              "value": "{{queries.gate_stats.total_gates}}",
+              "subtitle": "{{queries.approved_stats.passed_gates}} shipped via request_human_decision",
+              "tone": "accent",
+              "variant": "hero"
+            },
+            {
+              "id": "aa_m_wait",
+              "type": "metric_card",
+              "label": "Median Human Turnaround",
+              "value": "{{queries.gate_stats.avg_wait}} s",
+              "subtitle": "⌘↩ instant stdio return",
+              "tone": "positive",
+              "variant": "gauge"
+            },
+            {
+              "id": "aa_m_audit",
+              "type": "metric_card",
+              "label": "Anti-Replay & Redaction",
+              "value": "100%",
+              "subtitle": "Local-only mailbox · 0 cloud",
+              "tone": "positive",
+              "variant": "tile"
+            }
+          ]
+        },
+        {
+          "id": "aa_chips",
+          "type": "action_chips",
+          "children": [
+            {
+              "id": "aa_c_all",
+              "type": "chip_item",
+              "label": "All Agents",
+              "active": "state.client_filter == 'all'",
+              "action": {
+                "action": "set_client",
+                "params": {
+                  "client": "'all'"
+                }
+              }
+            },
+            {
+              "id": "aa_c_claude",
+              "type": "chip_item",
+              "label": "Claude Code",
+              "icon": "sparkles",
+              "active": "state.client_filter == 'claude_code'",
+              "action": {
+                "action": "set_client",
+                "params": {
+                  "client": "'claude_code'"
+                }
+              }
+            },
+            {
+              "id": "aa_c_codex",
+              "type": "chip_item",
+              "label": "Codex CLI",
+              "icon": "bolt",
+              "active": "state.client_filter == 'codex'",
+              "action": {
+                "action": "set_client",
+                "params": {
+                  "client": "'codex'"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "aa_inline_form",
+          "type": "form",
+          "column": "full",
+          "entity": "approval_gate",
+          "mode": "create",
+          "presentation": "inline_composer",
+          "collapsible": true,
+          "trigger_label": "+ Log Approval",
+          "submit_action": "log_approval",
+          "submit_label": "Save Approval",
+          "children": [
+            {
+              "id": "aa_in_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "Decision Title",
+              "placeholder": "e.g. Approve v1.1.1 Canary Rollout",
+              "role": "title"
+            },
+            {
+              "id": "aa_in_client",
+              "type": "field_input",
+              "field": "client",
+              "label": "Client",
+              "input_style": "segmented",
+              "role": "meta"
+            },
+            {
+              "id": "aa_in_channel",
+              "type": "field_input",
+              "field": "channel",
+              "label": "Channel",
+              "input_style": "pills",
+              "role": "meta"
+            },
+            {
+              "id": "aa_in_verdict",
+              "type": "field_input",
+              "field": "verdict",
+              "label": "Verdict",
+              "input_style": "segmented",
+              "role": "meta"
+            },
+            {
+              "id": "aa_in_summary",
+              "type": "field_input",
+              "field": "summary",
+              "label": "Summary",
+              "placeholder": "Notes on checks, rollout guardrails, or tuned parameters"
+            }
+          ]
+        },
+        {
+          "id": "aa_sec_timeline",
+          "type": "section",
+          "column": "left",
+          "title": "Bidirectional Decision Timeline",
+          "subtitle": "Every approval returns typed JSON directly to stdio",
+          "children": [
+            {
+              "id": "aa_timeline",
+              "type": "list",
+              "data": "queries.recent_gates",
+              "item_template": {
+                "id": "aa_tl_row",
+                "type": "record_row",
+                "title": "{{item.title}}",
+                "subtitle": "{{item.summary}}",
+                "badge": "{{item.channel}}",
+                "variant": "ticket",
+                "tone": "accent"
+              },
+              "empty_state": {
+                "id": "aa_empty_tl",
+                "type": "empty_state",
+                "icon": "clock",
+                "title": "No decisions yet",
+                "subtitle": "Invoke request_human_decision from Claude Code or Codex, or log a release gate above."
+              }
+            }
+          ]
+        },
+        {
+          "id": "aa_sec_list",
+          "type": "section",
+          "column": "right",
+          "title": "Structured Parameter Audit",
+          "subtitle": "Local-only decision ledger (never synced via oplog)",
+          "children": [
+            {
+              "id": "aa_list",
+              "type": "list",
+              "data": "queries.recent_gates",
+              "item_template": {
+                "id": "aa_row",
+                "type": "record_row",
+                "title": "{{item.title}}",
+                "subtitle": "{{item.client}} · {{item.summary}}",
+                "badge": "{{item.verdict}}",
+                "variant": "card",
+                "tone_expr": "verdict == 'approved' ? 'positive' : (verdict == 'adjusted' ? 'accent' : 'warning')"
+              },
+              "empty_state": {
+                "id": "aa_empty_list",
+                "type": "empty_state",
+                "icon": "checkmark.circle",
+                "title": "No audit entries",
+                "subtitle": "Approved and deferred agent parameters will appear here automatically."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "actions": {
+    "set_client": {
+      "steps": [
+        {
+          "op": "set_state",
+          "key": "client_filter",
+          "value": "args.client"
+        }
+      ]
+    },
+    "log_approval": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "aa_in_title",
+          "message": "Please enter a decision title"
+        },
+        {
+          "op": "insert_record",
+          "entity": "approval_gate",
+          "data": {
+            "title": "form.title",
+            "client": "coalesce(form.client, 'claude_code')",
+            "channel": "coalesce(form.channel, 'canary')",
+            "verdict": "coalesce(form.verdict, 'approved')",
+            "latency_sec": "4.2",
+            "decided_at": "now()",
+            "summary": "coalesce(form.summary, '')"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "Approval logged",
+          "tone": "positive"
+        }
+      ]
+    }
+  }
+}

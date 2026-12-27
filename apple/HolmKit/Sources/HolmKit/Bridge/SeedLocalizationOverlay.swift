@@ -14,6 +14,13 @@ import Foundation
 /// - Provides reverse keyword mapping (`mapSearchQueryForSeed`) so localized queries still match
 ///   canonical values stored in SQLite.
 public enum SeedLocalizationOverlay {
+    public static let agentStarterIslandIds: Set<String> = [
+        "agent_approvals",
+        "eval_cockpit",
+        "agent_task_inbox",
+        "local_knowledge_cards",
+    ]
+
     public static let classicSeedIslandIds: Set<String> = [
         "caffeine_tracker",
         "daily_ledger",
@@ -32,19 +39,16 @@ public enum SeedLocalizationOverlay {
     @available(*, deprecated, renamed: "starterV10IslandIds")
     public static let flagshipSeedIslandIds: Set<String> = starterV10IslandIds
 
-    public static let builtInSeedIslandIds: Set<String> = classicSeedIslandIds.union(starterV10IslandIds)
+    public static let builtInSeedIslandIds: Set<String> = classicSeedIslandIds
+        .union(starterV10IslandIds)
+        .union(agentStarterIslandIds)
 
-    /// Ordered default list of all 9 built-in starter islands (Design v2 §1.3).
+    /// Ordered default list of the 4 coding-agent starter workspaces (v1.1.1).
     public static let starterSeedOrder: [String] = [
-        "decision_journal",
-        "life_lab",
-        "temp_rule_lab",
-        "weekend_handoff",
-        "object_afterlife",
-        "user_manual",
-        "caffeine_tracker",
-        "daily_ledger",
-        "habit_pulse",
+        "agent_approvals",
+        "eval_cockpit",
+        "agent_task_inbox",
+        "local_knowledge_cards",
     ]
 
     @available(*, deprecated, renamed: "starterSeedOrder")
@@ -128,6 +132,36 @@ public enum SeedLocalizationOverlay {
     // MARK: - 6 Flagship 1.0 Canonical Enum Display Tables (EN & ZH)
 
     public static let flagshipEnumLabels: [String: [String: (en: String, zh: String)]] = [
+        "agent_approvals": [
+            "claude_code": ("Claude Code", "Claude Code"),
+            "codex": ("Codex CLI", "Codex CLI"),
+            "cursor": ("Cursor", "Cursor"),
+            "canary": ("Canary 10%", "灰度 10%"),
+            "staged": ("Staged 50%", "分批 50%"),
+            "stable": ("Full Release", "全量发版"),
+            "approved": ("Approved", "已批准"),
+            "adjusted": ("Param Tuned", "调参通过"),
+            "deferred": ("Deferred", "暂缓执行"),
+        ],
+        "eval_cockpit": [
+            "pass": ("SLA Green", "SLA 达标"),
+            "fast": ("Sub-80ms", "<80ms 极速"),
+            "watch": ("Near SLA", "接近阈值"),
+        ],
+        "agent_task_inbox": [
+            "queued": ("Queued", "待处理"),
+            "in_progress": ("In Progress", "进行中"),
+            "verified": ("Verified", "已验收"),
+            "p0": ("P0", "P0"),
+            "p1": ("P1", "P1"),
+            "p2": ("P2", "P2"),
+        ],
+        "local_knowledge_cards": [
+            "adr": ("ADR", "架构决策"),
+            "protocol": ("A2UI / MCP", "A2UI / MCP"),
+            "security": ("Guardrail", "安全门禁"),
+            "release": ("Runbook", "发版手册"),
+        ],
         "life_lab": [
             "steady": ("Steady", "平稳"),
             "energized": ("Energized", "精力充沛"),
@@ -178,6 +212,115 @@ public enum SeedLocalizationOverlay {
 
     /// Bilingual static display copy for the 6 flagship 1.0 seed islands (canonical storage unchanged).
     private static let flagshipStaticPairs: [String: [(zh: String, en: String)]] = [
+        "agent_approvals": [
+            ("Agent 审批中心", "Agent Approvals"),
+            ("面向 Claude Code 与 Codex 的人工审批门禁、灰度参数确认与结构化 MCP 决策台账。", "Human-in-the-loop release gates, rollout parameters, and structured MCP decisions for Claude Code & Codex."),
+            ("Agent -> 原生 SwiftUI 面板 -> 人类确认 -> 结构化 JSON 直回终端", "Agent -> Native SwiftUI Panel -> Human -> Structured JSON Return"),
+            ("已完成审批", "Resolved Decisions"),
+            ("平均确认耗时", "Median Human Turnaround"),
+            ("⌘↩ 快捷键秒级回传终端", "⌘↩ instant stdio return"),
+            ("防重放与脱敏审计", "Anti-Replay & Redaction"),
+            ("本地私有信箱 · 零云端依赖", "Local-only mailbox · 0 cloud"),
+            ("全部客户端", "All Agents"),
+            ("+ 记录审批", "+ Log Approval"),
+            ("保存审批", "Save Approval"),
+            ("审批标题", "Decision Title"),
+            ("如 批准 v1.1.1 灰度放行", "e.g. Approve v1.1.1 Canary Rollout"),
+            ("客户端", "Client"),
+            ("通道", "Channel"),
+            ("裁决", "Verdict"),
+            ("说明", "Summary"),
+            ("记录校验结果、灰度保护或调参细节", "Notes on checks, rollout guardrails, or tuned parameters"),
+            ("双向 MCP 决策时间轴", "Bidirectional Decision Timeline"),
+            ("每次点击确认直接向终端返回强类型 JSON", "Every approval returns typed JSON directly to stdio"),
+            ("暂无审批记录", "No decisions yet"),
+            ("在 Claude Code 或 Codex 中调用 request_human_decision，或在上方手动记录审批门禁。", "Invoke request_human_decision from Claude Code or Codex, or log a release gate above."),
+            ("结构化参数放行台账", "Structured Parameter Audit"),
+            ("仅存本地决策台账（不污染同步日志）", "Local-only decision ledger (never synced via oplog)"),
+            ("暂无放行记录", "No audit entries"),
+            ("已批准或暂缓的 Agent 参数记录将自动汇总在此。", "Approved and deferred agent parameters will appear here automatically."),
+            ("请填写审批标题", "Please enter a decision title"),
+            ("审批已记录", "Approval logged"),
+        ],
+        "eval_cockpit": [
+            ("评测实验舱", "Eval Cockpit"),
+            ("实时接收 A2UI 与 MCP 评测数据的原生实验看板：追踪 P95 延迟舒适带、120ms SLA 红线与基线对比。", "Live A2UI & MCP benchmark dashboard tracking P95 latency comfort bands, 120 ms SLA guardrails, and regression diffs."),
+            ("已完成评测批次", "Completed Runs"),
+            ("平均 P95 延迟", "Mean P95 Latency"),
+            ("最佳 P95 记录", "Fastest Run"),
+            ("零脚本执行 · 纯原生渲染", "Zero eval() · Pure SwiftUI"),
+            ("全部批次", "All Runs"),
+            ("SLA 达标", "SLA Green"),
+            ("<80ms 极速", "Sub-80ms"),
+            ("+ 记录评测批次", "+ Log Eval Run"),
+            ("保存批次", "Save Run"),
+            ("评测套件名称", "Suite Name"),
+            ("如 A2UI v1.0 全链路验证", "e.g. A2UI v1.0 Round-Trip"),
+            ("P95 延迟 (ms)", "P95 Latency (ms)"),
+            ("通过率 (%)", "Pass Rate (%)"),
+            ("评级", "Verdict"),
+            ("P95 延迟舒适带与 120ms SLA 红线", "P95 Latency Comfort Band & 120 ms SLA"),
+            ("来自 Claude Code 与 Codex 评测任务的本地实时流", "Live stream from Claude Code & Codex benchmark runners"),
+            ("P95 校验与原生渲染延迟 (ms)", "P95 Render & Validation Latency (ms)"),
+            ("120 ms SLA 红线", "120 ms SLA Ceiling"),
+            ("80 ms 理想舒适线", "80 ms Target Band"),
+            ("Run #1 基线", "Run #1 Baseline"),
+            ("最近评测记录", "Recent Benchmark Ledger"),
+            ("Ghost 沙盒改版与时光机回滚全程零丢数", "Preserved 100% across Ghost Preview & Time Machine"),
+            ("暂无评测批次", "No benchmark runs yet"),
+            ("通过 holm mcp --allow-write 写入评测批次，或在上方手动记一笔。", "Stream benchmark runs via holm mcp --allow-write, or log your first run above."),
+            ("请填写评测套件名称", "Please enter a benchmark suite name"),
+            ("评测批次已记录", "Eval run logged"),
+        ],
+        "agent_task_inbox": [
+            ("Agent 任务收件箱", "Agent Task Inbox"),
+            ("接收编码 Agent 推送的任务收件箱：支持三栏看板、六点拖拽重排优先级与快速本地回写。", "Agent-fed engineering task queue with Kanban lanes, 6-dot drag-to-reorder priority stack, and quick local write-back."),
+            ("三栏进度看板 · 六点拖拽调整 Agent 执行优先级 · 快速本地回写", "Kanban lanes · 6-dot drag-to-reorder priority · Quick local write-back"),
+            ("写入任务队列", "Queue Task"),
+            ("P0 核验 Cask", "P0 Verify Cask"),
+            ("P1 MCP 上限", "P1 MCP cap"),
+            ("任务描述", "Task Title"),
+            ("输入一句话，直接写回本地供 Claude Code 或 Codex 认领…", "Type one line to queue a local task for Claude Code or Codex…"),
+            ("状态栏", "Lane"),
+            ("优先级", "Priority"),
+            ("Agent 协同看板", "Agent Execution Board"),
+            ("执行优先级队列（六点手柄拖拽重排）", "Priority Queue (Drag 6-Dot Handle)"),
+            ("拖拽即刻更新本地顺序，Agent 下次读取自动按新优先级执行", "Reordering updates local order immediately for your next MCP poll"),
+            ("任务队列已清空", "Inbox clear"),
+            ("在上方输入一句话新增任务，或由 Claude Code 通过 add_record 推送。", "Queue a task above or let Claude Code push tasks via add_record."),
+            ("请填写任务标题", "Please enter a task title"),
+            ("任务已加入队列", "Task queued"),
+            ("已更新任务状态栏", "Task lane updated"),
+        ],
+        "local_knowledge_cards": [
+            ("本地知识卡片", "Local Knowledge Cards"),
+            ("架构决策记录、MCP 运维手册与 ui://holm/islands/local_knowledge_cards 零联网单文件离线 HTML 归档。", "Architecture decisions, MCP runbooks, and zero-network single-file HTML snapshots served over ui://holm/islands/local_knowledge_cards."),
+            ("ui://holm/islands/local_knowledge_cards · 零联网单文件离线 HTML 随处可读", "ui://holm/islands/local_knowledge_cards · Zero-Network Single-File Offline HTML"),
+            ("本地架构卡片", "Indexed Architecture Cards"),
+            ("支持纸墨志浅色与胶片暗房深色", "Editorial Paper & Film Studio themes"),
+            ("MCP Apps 资源与离线导出", "MCP Apps URI & Offline Export"),
+            ("单文件自包含 HTML · <= 1 MiB 上限", "text/html;profile=mcp-app · <= 1 MiB cap"),
+            ("+ 新增知识卡片", "+ Add Knowledge Card"),
+            ("保存卡片", "Save Card"),
+            ("编号", "Code"),
+            ("如 ADR-015", "e.g. ADR-015"),
+            ("卡片标题", "Card Title"),
+            ("如 确定性 MCP 权限矩阵", "e.g. Deterministic MCP Permission Matrix"),
+            ("分类", "Category"),
+            ("摘要", "Summary"),
+            ("写下简洁的架构不变量或离线运维要点", "Concise architectural invariant or offline runbook summary"),
+            ("架构决策与协议演进时间轴", "Architecture & Protocol Timeline"),
+            ("100% 本地存储 · 零外部链接与云端字体请求", "100% local storage · zero external URLs or cloud fonts"),
+            ("搜索 ADR、协议或 MCP", "Search ADRs, specs, or MCP"),
+            ("暂无知识卡片", "No knowledge cards"),
+            ("通过 MCP 同步架构决策，或在上方新增卡片。", "Sync ADRs via MCP or add your first card above."),
+            ("工程决策摘要", "Engineering Digest"),
+            ("供 Claude Code / Codex 通过 query_records 与 ui:// 只读检索", "Readable by Claude Code / Codex via query_records & ui://"),
+            ("暂无摘要条目", "No digest notes"),
+            ("纯本地离线工程笔记，随时导出为单文件 HTML。", "Local-only engineering notes ready for single-file HTML export."),
+            ("请填写卡片标题", "Please enter a card title"),
+            ("知识卡片已保存", "Knowledge card saved"),
+        ],
         "life_lab": [
             ("生活试验台", "Life Lab · 14-Day Experiment"),
             ("14 天个人生活小试验，记录节奏曲线与到期只读复盘", "A 14-day personal experiment with calm trend bands and a read-only recap"),
@@ -540,6 +683,15 @@ public enum SeedLocalizationOverlay {
         builtInSeedIslandIds.contains(islandId)
     }
 
+    /// Returns `true` when `islandId` is one of the 4 coding-agent starter workspaces (v1.1.1).
+    public static func isAgentStarterSeed(_ islandId: String) -> Bool {
+        agentStarterIslandIds.contains(islandId)
+    }
+
+    private static func isBidirectionalSeed(_ islandId: String) -> Bool {
+        starterV10IslandIds.contains(islandId) || agentStarterIslandIds.contains(islandId)
+    }
+
     /// Returns `true` when `islandId` is one of the 6 v1.0 starter islands with bidirectional EN/ZH overlay.
     public static func isStarterV10Seed(_ islandId: String) -> Bool {
         starterV10IslandIds.contains(islandId)
@@ -564,7 +716,7 @@ public enum SeedLocalizationOverlay {
                 .merging(habitPulseHabitEN) { _, new in new }
                 .merging(habitPulseStaticEN) { _, new in new }
         default:
-            guard isStarterV10Seed(islandId) else { return [:] }
+            guard isBidirectionalSeed(islandId) else { return [:] }
             var map = commonStaticEN
             if let pairs = flagshipStaticPairs[islandId] {
                 for pair in pairs {
@@ -581,9 +733,9 @@ public enum SeedLocalizationOverlay {
         }
     }
 
-    /// Returns the static Chinese display translation map for a v1.0 starter seed.
+    /// Returns the static Chinese display translation map for a bidirectional built-in seed.
     public static func staticTranslationsZH(for islandId: String) -> [String: String] {
-        guard isStarterV10Seed(islandId) else { return [:] }
+        guard isBidirectionalSeed(islandId) else { return [:] }
         var map: [String: String] = [:]
         if let pairs = flagshipStaticPairs[islandId] {
             for pair in pairs {
@@ -610,7 +762,7 @@ public enum SeedLocalizationOverlay {
             return summary
         }
         let isEn = HolmKitL10n.isEnglish(language: language, defaults: defaults, preferredLanguages: preferredLanguages)
-        if !isEn && !isStarterV10Seed(summary.islandId) {
+        if !isEn && !isBidirectionalSeed(summary.islandId) {
             return summary
         }
 
@@ -704,7 +856,7 @@ public enum SeedLocalizationOverlay {
         }
         let isEn = HolmKitL10n.isEnglish(language: language, defaults: defaults, preferredLanguages: preferredLanguages)
 
-        if isStarterV10Seed(islandId) {
+        if isBidirectionalSeed(islandId) {
             let map = isEn ? staticTranslationsEN(for: islandId) : staticTranslationsZH(for: islandId)
             if let mapped = map[text] { return mapped }
             return mapFlagshipTemplate(text, islandId: islandId, isEnglish: isEn) ?? text
@@ -928,6 +1080,27 @@ public enum SeedLocalizationOverlay {
             }
             if let n = stripAffixes(text, prefix: "Care every ", suffix: " days"), isNumericToken(n) {
                 return "每 \(n) 天保养"
+            }
+            if let n = stripAffixes(text, prefix: "", suffix: " shipped via request_human_decision"), isNumericToken(n) {
+                return "\(n) 项经原生面板确认放行"
+            }
+            if let n = stripAffixes(text, prefix: "Pass Rate ", suffix: "%"), isNumericToken(n) {
+                return "通过率 \(n)%"
+            }
+            if let n = stripAffixes(text, prefix: "SLA Budget ", suffix: " ms"), isNumericToken(n) {
+                return "SLA 预算红线 \(n) ms"
+            }
+            if let n = stripAffixes(text, prefix: "A2UI & MCP Live Telemetry · SLA Ceiling ", suffix: " ms · Instant Local Hot-Reload"), isNumericToken(n) {
+                return "A2UI 与 MCP 实时评测看板 · SLA 上限 \(n) ms · 本地即时热刷新"
+            }
+            if let n = stripAffixes(text, prefix: "", suffix: " active items"), isNumericToken(n) {
+                return "共 \(n) 项任务"
+            }
+            if let n = stripAffixes(text, prefix: "", suffix: " verified"), isNumericToken(n) {
+                return "已验收 \(n) 项"
+            }
+            if let n = stripAffixes(text, prefix: "Pass ", suffix: "%"), isNumericToken(n) {
+                return "通过率 \(n)%"
             }
         }
         return nil

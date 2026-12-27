@@ -4,6 +4,19 @@ All notable changes to Holm are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-27
+
+### Added
+- **4 default Coding-Agent starter workspaces (`IR v1.0`, Gate 1–4 validated)**: Fresh Apple installs now open directly into `Agent Approvals`, `Eval Cockpit`, `Agent Task Inbox` (dynamic 3-lane Kanban + 6-dot `SortableList` + `NaturalDraftCard`), and `Local Knowledge Cards` (live `SearchBar` + MicroAtoms timeline + offline `ui://` HTML), mirrored across `seeds/`, Apple, and Android with bidirectional EN ↔ ZH `SeedLocalizationOverlay` support. All 9 legacy life/classic seed JSONs and the 18-template gallery remain intact on disk for zero disruption to existing users.
+- **Zero-dependency `holm-mcp` npm launcher (`packages/holm-mcp/`) & OIDC publishing workflows**: Connects Claude Code, Codex, Cursor, and Claude Desktop via `npx -y holm-mcp` (defaults to `holm mcp --allow-ui`, supports `--read-only`, zero shell invocation) with standard `packages[]` entry in `server.json` (`io.github.tony-sha/holm`) and cosign-verified `.github/workflows/publish-{npm,mcp-registry}.yml`.
+- **Proactive agent skill (`skills/holm-mcp/SKILL.md`) & `.claude-plugin/` manifests**: Enables `npx skills add tony-sha/holm` and Claude Code native plugin discovery with explicit guidance for `request_human_decision`, `render_a2ui_island`, workspace record tools, and `ui://` resources.
+- **Chinese bidirectional MCP hero loop (`site/assets/loop-01-mcp-bidirectional-panel-zh.webp`)**: Paired with the English bidirectional loop in the primary Hero C-position across `README.md`, `README.zh-CN.md`, and the bilingual static site.
+
+### Changed
+- Unified all Homebrew Cask install references to `brew install --cask tony-sha/tap/holm` and updated `scripts/render-homebrew-cask.py` `desc` to `"Native A2UI & MCP UI shell for Claude Code & Codex"`.
+- Promoted the bidirectional MCP decision panel loop to first-screen Hero and moved the 15-second A2UI / Ghost Sandbox Preview / Time Machine loop to the second screen (`#how-it-works` Tab 1 on the site).
+- Expanded 3-way seed parity checks in CI and `scripts/check.sh` from 9 to 13 seeds and updated `scripts/smoke-macos-install.py` to expect 4 first-launch starter workspaces.
+
 ## [1.1.0] - 2026-12-27
 
 ### Added

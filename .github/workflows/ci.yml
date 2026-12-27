@@ -38,6 +38,7 @@ jobs:
       - name: Check seed JSON parity
         run: |
           for seed in \
+            agent_approvals eval_cockpit agent_task_inbox local_knowledge_cards \
             caffeine_tracker daily_ledger habit_pulse \
             decision_journal life_lab temp_rule_lab \
             weekend_handoff object_afterlife user_manual; do

@@ -285,6 +285,7 @@ def main():
             "hero-15s-a2ui-ghost-timemachine-en.webp",
             "hero-15s-a2ui-ghost-timemachine-zh.webp",
             "loop-01-mcp-bidirectional-panel.webp",
+            "loop-01-mcp-bidirectional-panel-zh.webp",
         )
     )
     print(

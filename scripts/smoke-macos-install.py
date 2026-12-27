@@ -43,10 +43,10 @@ def launch(executable, fixture, database):
         while time.monotonic() < deadline:
             if process.poll() is not None:
                 raise RuntimeError("Isolated application exited before seed installation")
-            if time.monotonic() - started >= 1 and database.exists() and inspect_db(database) == 3:
+            if time.monotonic() - started >= 1 and database.exists() and inspect_db(database) == 4:
                 return
             time.sleep(0.1)
-        raise RuntimeError("Isolated application did not install three seeds within 20 seconds")
+        raise RuntimeError("Isolated application did not install four starter seeds within 20 seconds")
     finally:
         process.terminate()
         try:
@@ -82,7 +82,7 @@ def main():
         launch(executable, fixture, database)
         first_count = inspect_db(database)
         launch(executable, fixture, database)
-        assert inspect_db(database) == first_count == 3, "Seeds duplicated or persistence failed"
+        assert inspect_db(database) == first_count == 4, "Seeds duplicated or persistence failed"
         print(json.dumps({"relocated_app_signature_valid": True, "mounted_image_detached_before_launch": True,
                           "developer_home_and_build_tree_denied": True, "network_denied": True,
                           "fresh_home_first_launch_islands": first_count, "restart_islands": inspect_db(database),

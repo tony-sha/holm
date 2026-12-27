@@ -26,13 +26,17 @@ use serde_json::{json, Map, Value};
 /// dropped on parse; it guards re-projection within a process.
 const MARKER: &str = "x_item114_compat";
 
-/// All 9 built-in curated seed island IDs (`seeds/*.json`). Must remain strict byte-level no-ops.
+/// All 13 built-in curated seed island IDs (`seeds/*.json`). Must remain strict byte-level no-ops.
 const CURATED_SEED_ISLAND_IDS: &[&str] = &[
+    "agent_approvals",
+    "agent_task_inbox",
     "caffeine_tracker",
     "daily_ledger",
     "decision_journal",
+    "eval_cockpit",
     "habit_pulse",
     "life_lab",
+    "local_knowledge_cards",
     "object_afterlife",
     "temp_rule_lab",
     "user_manual",

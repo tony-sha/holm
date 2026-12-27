@@ -448,8 +448,9 @@ struct V100AccessibilityTests {
     func testFlagshipSixBilingualOverlay() {
         #expect(SeedLocalizationOverlay.starterV10IslandIds.count == 6)
         #expect(SeedLocalizationOverlay.classicSeedIslandIds.count == 3)
-        #expect(SeedLocalizationOverlay.builtInSeedIslandIds.count == 9)
-        #expect(SeedLocalizationOverlay.starterSeedOrder.count == 9)
+        #expect(SeedLocalizationOverlay.agentStarterIslandIds.count == 4)
+        #expect(SeedLocalizationOverlay.builtInSeedIslandIds.count == 13)
+        #expect(SeedLocalizationOverlay.starterSeedOrder.count == 4)
 
         let samples: [(id: String, zhName: String, enName: String, enumKey: String, enEnum: String, zhEnum: String)] = [
             ("life_lab", "生活试验台", "Life Lab · 14-Day Experiment", "energized", "Energized", "精力充沛"),

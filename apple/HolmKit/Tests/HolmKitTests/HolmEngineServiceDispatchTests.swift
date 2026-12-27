@@ -61,20 +61,23 @@ struct HolmEngineServiceDispatchTests {
 
         _ = try await service.restoreBuiltInSeeds()
         let afterRestore = try await service.listIslands()
-        #expect(afterRestore.contains(where: { $0.islandId == "caffeine_tracker" }))
+        #expect(afterRestore.contains(where: { $0.islandId == "agent_approvals" }))
+        #expect(afterRestore.contains(where: { $0.islandId == "eval_cockpit" }))
+        #expect(afterRestore.contains(where: { $0.islandId == "agent_task_inbox" }))
+        #expect(afterRestore.contains(where: { $0.islandId == "local_knowledge_cards" }))
 
         // 5. Exact deleteRecord dynamically dispatches through HolmEngineService to LiveHolmEngineClient.
         let outcome = try await service.executeAction(
-            islandId: "caffeine_tracker",
-            actionId: "quick_add",
-            args: ["drink": .text("Espresso"), "mg": .int(65), "size_ml": .int(30)],
+            islandId: "agent_approvals",
+            actionId: "log_approval",
+            formDraft: ["title": .text("Dispatch smoke check")],
             viewId: "home"
         )
         #expect(outcome.insertedRecords.count == 1)
         #expect(!outcome.hadDelete)
         let ref = outcome.insertedRecords[0]
-        try await service.deleteRecord(islandId: "caffeine_tracker", entityId: ref.entityId, recordId: ref.recordId)
+        try await service.deleteRecord(islandId: "agent_approvals", entityId: ref.entityId, recordId: ref.recordId)
         let afterUndo = try await service.listIslands()
-        #expect(afterUndo.first(where: { $0.islandId == "caffeine_tracker" })?.recordCount == 0)
+        #expect(afterUndo.first(where: { $0.islandId == "agent_approvals" })?.recordCount == 0)
     }
 }

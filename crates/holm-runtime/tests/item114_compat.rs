@@ -590,11 +590,15 @@ fn all_contract_seeds_are_byte_noop_and_idempotent() {
         seen_ids.insert(island_id);
     }
     let expected: std::collections::BTreeSet<String> = [
+        "agent_approvals",
+        "agent_task_inbox",
         "caffeine_tracker",
         "daily_ledger",
         "decision_journal",
+        "eval_cockpit",
         "habit_pulse",
         "life_lab",
+        "local_knowledge_cards",
         "object_afterlife",
         "temp_rule_lab",
         "user_manual",
@@ -603,7 +607,7 @@ fn all_contract_seeds_are_byte_noop_and_idempotent() {
     .into_iter()
     .map(str::to_string)
     .collect();
-    assert_eq!(seen_ids, expected, "all 9 curated seeds must be verified");
+    assert_eq!(seen_ids, expected, "all 13 curated seeds must be verified");
 }
 
 #[test]

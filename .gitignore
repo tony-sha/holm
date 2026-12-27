@@ -36,6 +36,10 @@ local.properties
 *.db-shm
 *.db-journal
 
+# Node / npm launcher
+node_modules/
+*.tgz
+
 # macOS
 .DS_Store
 build/

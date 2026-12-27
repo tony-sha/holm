@@ -443,7 +443,9 @@ struct AgentBlankScreenRegressionTests {
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         let dbPath = tmp.appendingPathComponent("holm.sqlite").path
         let engine = try LiveHolmEngineClient(dbPath: dbPath)
-        _ = try await engine.restoreBuiltInSeeds()
+        for seedName in HolmSeedLoader.lifeStarterSeedNames + HolmSeedLoader.classicSeedNames {
+            _ = try await engine.installSeedIfEmpty(seedJson: HolmSeedLoader.loadSeedJson(named: seedName))
+        }
         let model = HolmAppModel(engineClient: engine, agentTransport: transport)
         model.agentController.isModelReadyProvider = { true }
         await model.store.loadIslands()

@@ -6,6 +6,29 @@ use std::path::{Path, PathBuf};
 
 use holm_ir::{IslandIr, PageArchetype, ThemeStyle, ViewNode, ViewNodeKind, IR_VERSION_V1_0};
 
+const AGENT_STARTER_SLUGS: &[(&str, PageArchetype, ThemeStyle)] = &[
+    (
+        "agent_approvals",
+        PageArchetype::HeroCockpit,
+        ThemeStyle::BlueprintArch,
+    ),
+    (
+        "eval_cockpit",
+        PageArchetype::HeroCockpit,
+        ThemeStyle::BlueprintArch,
+    ),
+    (
+        "agent_task_inbox",
+        PageArchetype::WorkbenchSplit,
+        ThemeStyle::BentoGlass,
+    ),
+    (
+        "local_knowledge_cards",
+        PageArchetype::EditorialMagazine,
+        ThemeStyle::EditorialPaper,
+    ),
+];
+
 const STARTER_GALLERY_SLUGS: &[(&str, PageArchetype, ThemeStyle)] = &[
     (
         "life_lab",
@@ -140,8 +163,9 @@ fn count_nodes(node: &ViewNode) -> usize {
 fn freeze_flagship_six_seeds_bilingual() {
     let root = repo_root();
 
-    for &(slug, expected_archetype, expected_style) in STARTER_GALLERY_SLUGS
+    for &(slug, expected_archetype, expected_style) in AGENT_STARTER_SLUGS
         .iter()
+        .chain(STARTER_GALLERY_SLUGS.iter())
         .chain(CLASSIC_STARTER_SLUGS.iter())
     {
         let seed_path = root.join(format!("seeds/{slug}.json"));
@@ -227,8 +251,9 @@ fn freeze_flagship_six_seeds_bilingual() {
 #[test]
 fn freeze_all_nine_starter_seeds_v10_source_roundtrip() {
     let root = repo_root();
-    for &(slug, expected_archetype, expected_style) in STARTER_GALLERY_SLUGS
+    for &(slug, expected_archetype, expected_style) in AGENT_STARTER_SLUGS
         .iter()
+        .chain(STARTER_GALLERY_SLUGS.iter())
         .chain(CLASSIC_STARTER_SLUGS.iter())
     {
         let seed_path = root.join(format!("seeds/{slug}.json"));

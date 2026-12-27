@@ -19,7 +19,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 echo "==> Checking seed JSON parity across seeds/, Apple HolmKit bundle, and Android assets..."
-for seed in caffeine_tracker daily_ledger habit_pulse life_lab weekend_handoff decision_journal object_afterlife temp_rule_lab user_manual; do
+for seed in agent_approvals eval_cockpit agent_task_inbox local_knowledge_cards caffeine_tracker daily_ledger habit_pulse life_lab weekend_handoff decision_journal object_afterlife temp_rule_lab user_manual; do
   diff -u "$ROOT_DIR/seeds/${seed}.json" \
     "$ROOT_DIR/apple/HolmKit/Sources/HolmKit/Resources/Seeds/${seed}.json"
   diff -u "$ROOT_DIR/seeds/${seed}.json" \

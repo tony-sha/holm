@@ -406,9 +406,9 @@ struct HolmMacAppSidebarTests {
         await appModel.newIslandShaper.discardOrCancel()
         await createTask.value
 
-        // 4. Restore all 9 built-in starter islands cleanly.
+        // 4. Restore all 4 coding-agent starter islands cleanly.
         await appModel.restoreBuiltInSeeds()
-        #expect(appModel.store.islands.count == 9)
+        #expect(appModel.store.islands.count == 4)
         #expect(appModel.store.currentIslandId != nil)
         #expect(appModel.store.arena != nil)
     }

@@ -1,0 +1,270 @@
+{
+  "ir_version": "1.0",
+  "meta": {
+    "island_id": "agent_task_inbox",
+    "name": "Agent Task Inbox",
+    "description": "Agent-fed engineering task queue with Kanban lanes, 6-dot drag-to-reorder priority stack, and quick local write-back.",
+    "icon": "sparkles",
+    "accent": "indigo",
+    "capabilities": [
+      "local_storage"
+    ]
+  },
+  "theme": {
+    "style": "bento_glass",
+    "accent": "indigo",
+    "surface": "clean",
+    "typography": "sans",
+    "density": "compact",
+    "banner": "horizon",
+    "progress_style": "bar_rounded",
+    "divider_style": "hairline",
+    "chart_geometry": "capsule",
+    "elevation_model": "flat"
+  },
+  "schema": {
+    "entities": {
+      "agent_task": {
+        "label": "Agent Task",
+        "fields": {
+          "title": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "lane": {
+            "field_type": "enum",
+            "required": true,
+            "default": "queued",
+            "enum_values": [
+              "queued",
+              "in_progress",
+              "verified"
+            ],
+            "enum_labels": {
+              "queued": "Queued",
+              "in_progress": "In Progress",
+              "verified": "Verified"
+            }
+          },
+          "priority": {
+            "field_type": "enum",
+            "required": true,
+            "default": "p0",
+            "enum_values": [
+              "p0",
+              "p1",
+              "p2"
+            ],
+            "enum_labels": {
+              "p0": "P0",
+              "p1": "P1",
+              "p2": "P2"
+            }
+          },
+          "source_agent": {
+            "field_type": "text",
+            "required": false,
+            "default": "Claude Code"
+          },
+          "order_idx": {
+            "field_type": "number",
+            "required": true,
+            "min": 1.0,
+            "index_slot": "num_1",
+            "system": true
+          },
+          "updated_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1",
+            "system": true
+          }
+        }
+      }
+    }
+  },
+  "queries": {
+    "task_stats": {
+      "entity": "agent_task",
+      "aggregate": {
+        "total_count": "count()"
+      }
+    },
+    "verified_stats": {
+      "entity": "agent_task",
+      "filter": "lane == 'verified'",
+      "aggregate": {
+        "done_count": "count()"
+      }
+    },
+    "priority_tasks": {
+      "entity": "agent_task",
+      "order_by": {
+        "expr": "order_idx",
+        "direction": "asc"
+      }
+    }
+  },
+  "views": {
+    "home": {
+      "id": "ati_home",
+      "type": "page",
+      "title": "Agent Task Inbox",
+      "subtitle": "Kanban lanes · 6-dot drag-to-reorder priority · Quick local write-back",
+      "desktop_layout": "two_column",
+      "archetype": "workbench_split",
+      "children": [
+        {
+          "id": "ati_natural_draft",
+          "type": "form",
+          "entity": "agent_task",
+          "mode": "create",
+          "presentation": "natural_draft",
+          "submit_action": "quick_add_task",
+          "submit_label": "Queue Task",
+          "sample_prompts": [
+            "P0 Verify Cask",
+            "P1 MCP cap"
+          ],
+          "children": [
+            {
+              "id": "ati_nd_title",
+              "type": "field_input",
+              "field": "title",
+              "label": "Task Title",
+              "placeholder": "Type one line to queue a local task for Claude Code or Codex…"
+            },
+            {
+              "id": "ati_nd_lane",
+              "type": "field_input",
+              "field": "lane",
+              "label": "Lane",
+              "input_style": "pills"
+            },
+            {
+              "id": "ati_nd_prio",
+              "type": "field_input",
+              "field": "priority",
+              "label": "Priority",
+              "input_style": "segmented"
+            }
+          ]
+        },
+        {
+          "id": "ati_sec_kanban",
+          "type": "section",
+          "column": "left",
+          "title": "Agent Execution Board",
+          "subtitle": "{{queries.task_stats.total_count}} active items · {{queries.verified_stats.done_count}} verified",
+          "children": [
+            {
+              "id": "ati_kanban",
+              "type": "kanban_board",
+              "data": "queries.priority_tasks",
+              "group_field": "lane",
+              "title": "{{item.title}}",
+              "subtitle": "{{item.source_agent}}",
+              "trailing": "{{item.priority}}",
+              "tone": "accent",
+              "on_move": {
+                "action": "move_lane",
+                "params": {
+                  "record_id": "{{item._id}}",
+                  "target_group": "'verified'"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "ati_sec_sortable",
+          "type": "section",
+          "column": "right",
+          "title": "Priority Queue (Drag 6-Dot Handle)",
+          "subtitle": "Reordering updates local order immediately for your next MCP poll",
+          "children": [
+            {
+              "id": "ati_sortable_list",
+              "type": "list",
+              "data": "queries.priority_tasks",
+              "sortable": true,
+              "sort_field": "order_idx",
+              "item_template": {
+                "id": "ati_row",
+                "type": "record_row",
+                "title": "{{item.title}}",
+                "subtitle": "{{item.source_agent}} · #{{item.order_idx}}",
+                "badge": "{{item.priority}}",
+                "variant": "card",
+                "tone_expr": "priority == 'p0' ? 'warning' : 'accent'"
+              },
+              "empty_state": {
+                "id": "ati_empty_tasks",
+                "type": "empty_state",
+                "icon": "sparkles",
+                "title": "Inbox clear",
+                "subtitle": "Queue a task above or let Claude Code push tasks via add_record."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "actions": {
+    "quick_add_task": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "ati_nd_title",
+          "message": "Please enter a task title"
+        },
+        {
+          "op": "insert_record",
+          "entity": "agent_task",
+          "data": {
+            "title": "form.title",
+            "lane": "coalesce(form.lane, 'queued')",
+            "priority": "coalesce(form.priority, 'p0')",
+            "source_agent": "'Human -> MCP'",
+            "order_idx": "queries.task_stats.total_count + 1",
+            "updated_at": "now()"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "Task queued",
+          "tone": "positive"
+        }
+      ]
+    },
+    "move_lane": {
+      "steps": [
+        {
+          "op": "update_record",
+          "entity": "agent_task",
+          "record_id": "args.record_id",
+          "data": {
+            "lane": "args.target_group",
+            "updated_at": "now()"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "Task lane updated",
+          "tone": "positive"
+        }
+      ]
+    }
+  }
+}

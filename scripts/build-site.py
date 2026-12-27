@@ -313,6 +313,11 @@ def main():
         )
         values = {key: html.escape(value, quote=True) for key, value in copy.items()}
         hero_media = (
+            "loop-01-mcp-bidirectional-panel-zh.webp"
+            if language == "zh"
+            else "loop-01-mcp-bidirectional-panel.webp"
+        )
+        second_media = (
             "hero-15s-a2ui-ghost-timemachine-zh.webp"
             if language == "zh"
             else "hero-15s-a2ui-ghost-timemachine-en.webp"
@@ -320,6 +325,7 @@ def main():
         values.update(
             prefix=prefix,
             hero_media=hero_media,
+            second_media=second_media,
             language_target="../" if language == "zh" else "zh/",
             site_url=SITE_URL,
             canonical_url=canonical_url,

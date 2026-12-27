@@ -2,17 +2,25 @@ import Foundation
 
 /// Loads the built-in seed IR JSON payloads bundled in `HolmKit`.
 public enum HolmSeedLoader {
-    /// The 9 built-in starter islands in canonical default order (`sort_order` 0..8).
-    public static let starterSeedNames: [String] = [
+    /// The 4 coding-agent starter workspaces installed on fresh launch (`sort_order` 0..3).
+    public static let agentStarterSeedNames: [String] = [
+        "agent_approvals",
+        "eval_cockpit",
+        "agent_task_inbox",
+        "local_knowledge_cards",
+    ]
+
+    /// The default starter islands installed on fresh launch and `restoreBuiltInSeeds()`.
+    public static let starterSeedNames: [String] = agentStarterSeedNames
+
+    /// The 6 personal life v1.0 starter islands retained on disk & in the template gallery.
+    public static let lifeStarterSeedNames: [String] = [
         "decision_journal",
         "life_lab",
         "temp_rule_lab",
         "weekend_handoff",
         "object_afterlife",
         "user_manual",
-        "caffeine_tracker",
-        "daily_ledger",
-        "habit_pulse",
     ]
 
     /// The 3 classic benchmark starter islands retained for backward compatibility with existing tests.
@@ -22,8 +30,8 @@ public enum HolmSeedLoader {
         "habit_pulse",
     ]
 
-    /// Complete ordered set of all 9 bundled built-in seeds.
-    public static let builtInSeedNames: [String] = starterSeedNames
+    /// Complete ordered set of all 13 bundled built-in seeds.
+    public static let builtInSeedNames: [String] = agentStarterSeedNames + lifeStarterSeedNames + classicSeedNames
 
     private final class BundleToken {}
 

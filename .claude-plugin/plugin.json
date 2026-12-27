@@ -1,0 +1,23 @@
+{
+  "name": "holm-mcp",
+  "version": "1.1.1",
+  "description": "Native SwiftUI decision panels and A2UI workspaces for Claude Code & Codex over local stdio MCP.",
+  "author": {
+    "name": "tony-sha",
+    "url": "https://github.com/tony-sha"
+  },
+  "homepage": "https://tony-sha.github.io/holm/",
+  "repository": "https://github.com/tony-sha/holm",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "a2ui",
+    "holm",
+    "swiftui",
+    "macos",
+    "decision-panel"
+  ],
+  "skills": [
+    "./skills/holm-mcp"
+  ]
+}

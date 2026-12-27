@@ -88,7 +88,7 @@ cask "holm" do
   url "{url_template}",
       verified: "github.com/tony-sha/holm/"
   name "Holm"
-  desc "Local-first, AI-malleable personal native tools powered by Rust and SQLite"
+  desc "Native A2UI & MCP UI shell for Claude Code & Codex"
   homepage "https://github.com/tony-sha/holm"
 
   livecheck do

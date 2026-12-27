@@ -1,0 +1,45 @@
+{
+  "name": "holm-mcp",
+  "version": "1.1.1",
+  "mcpName": "io.github.tony-sha/holm",
+  "description": "Zero-dependency stdio MCP launcher for Holm — native SwiftUI decision panels and A2UI workspaces on macOS.",
+  "type": "module",
+  "license": "MIT",
+  "author": "tony-sha",
+  "homepage": "https://tony-sha.github.io/holm/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tony-sha/holm.git",
+    "directory": "packages/holm-mcp"
+  },
+  "bugs": {
+    "url": "https://github.com/tony-sha/holm/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "a2ui",
+    "holm",
+    "claude-code",
+    "codex",
+    "macos",
+    "swiftui"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "holm-mcp": "./bin/holm-mcp.mjs"
+  },
+  "files": [
+    "bin/holm-mcp.mjs",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/holm-mcp.test.mjs"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

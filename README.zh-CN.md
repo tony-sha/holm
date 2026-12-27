@@ -6,7 +6,7 @@
 
 **面向 Claude Code 与 Codex 的真原生 A2UI / MCP 界面外壳 —— 本地优先，Apple 优先（macOS 15+ 与 iOS 18+）。**
 
-[![Release](https://img.shields.io/badge/Release-v1.1.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v1.1.1-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/tony-sha/holm/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/tony-sha/holm/actions/workflows/ci.yml)
 [![Platforms](https://img.shields.io/badge/Platforms-macOS%2015%2B%20%C2%B7%20iOS%2018%2B-0EA5E9?style=flat-square)](#3-秒快速接入)
 [![MCP](https://img.shields.io/badge/MCP-15%20%E5%B7%A5%E5%85%B7%20%2B%20ui%3A%2F%2F%20Apps-14B8A6?style=flat-square)](#agent--原生界面--人--agent)
@@ -17,15 +17,15 @@
 
 <p>
   <a href="https://tony-sha.github.io/holm/zh/">
-    <img src="./site/assets/hero-15s-a2ui-ghost-timemachine-zh.webp" alt="Holm v1.1.0 15 秒实录：一句话描述修改，进入真实数据 SwiftUI Ghost 沙箱预览，一键应用，并通过 ⌘⇧T Time Machine 无损回滚。" width="880" />
+    <img src="./site/assets/loop-01-mcp-bidirectional-panel-zh.webp" alt="Holm v1.1.1 双向 MCP 决策面板实录：编码 Agent 调用 request_human_decision，macOS 浮动 SwiftUI 原生面板呈现结构化选项与表单，人类确认后将结构化 JSON 直接回传给 Agent。" width="880" />
   </a>
 </p>
 
-*一句话描述修改 → 真实数据 SwiftUI Ghost 沙箱预览 → 一键应用 → `⌘⇧T` Time Machine 无损回滚。*
+*Agent 通过本地 stdio MCP 调用 `request_human_decision` → macOS 弹出真原生 SwiftUI 面板 → 你的确认与参数以结构化 JSON 毫秒级回传终端。*
 
 `SwiftUI + Rust · 15 工具本地 MCP + ui:// Apps · A2UI v0.8/0.9/1.0 适配 · SQLite v9 E2EE · 离线单文件 HTML · BYOK`
 
-[3 秒快速接入](#3-秒快速接入) · [Agent → 原生界面 → 人 → Agent](#agent--原生界面--人--agent) · [四大编码 Agent 工作台](#四大编码-agent-工作台) · [为什么选择真原生](#为什么选择真原生) · [内置小岛](#内置小岛开箱即用参考) · [本地优先隐私承诺](#本地优先隐私承诺) · [路线图](#路线图)
+[3 秒快速接入](#3-秒快速接入) · [Agent → 原生界面 → 人 → Agent](#agent--原生界面--人--agent) · [四大编码 Agent 工作台](#四大编码-agent-工作台) · [为什么选择真原生](#为什么选择真原生) · [默认内置工作台](#默认内置工作台开箱即用) · [本地优先隐私承诺](#本地优先隐私承诺) · [路线图](#路线图)
 
 </div>
 
@@ -41,33 +41,38 @@
 
 ```bash
 # 1. 通过 Homebrew Cask 安装 Holm.app 与内置 `holm` CLI
-brew install --cask tony-sha/holm/holm
+brew install --cask tony-sha/tap/holm
 
-# 2. 一行命令接入 Claude Code（启用 macOS 真原生双向决策面板）
-claude mcp add holm -- /Applications/Holm.app/Contents/Helpers/holm mcp --allow-ui
+# 2. 一行命令接入 Claude Code（零依赖 npm 启动器，默认启用 `mcp --allow-ui`）
+claude mcp add holm -- npx -y holm-mcp
+
+# 3. 可选：安装主动触发的 Holm Agent Skill（skills.sh / Claude Code 插件）
+npx skills add tony-sha/holm
 ```
 
-也可直接从 [GitHub 最新 Release](https://github.com/tony-sha/holm/releases/latest) 下载 `Holm-1.1.0-macos-arm64.dmg`（建议使用 `shasum -a 256 -c SHA256SUMS.txt` 校验）。
+也可直接从 [GitHub 最新 Release](https://github.com/tony-sha/holm/releases/latest) 下载 `Holm-1.1.1-macos-arm64.dmg`（建议使用 `shasum -a 256 -c SHA256SUMS.txt` 校验）。
 
-> **诚实签名说明：** `Holm-1.1.0-macos-arm64.dmg` 目前为 **ad-hoc 本地签名，未经 Developer ID 签名或公证**。首次打开前请核验 `SHA256SUMS.txt` 并阅读[安装与 Gatekeeper 指南](./docs/launch/INSTALL.md)；如遇 macOS Gatekeeper 隔离提示，可在确认校验值后执行 `xattr -cr /Applications/Holm.app`。
+> **诚实签名说明：** `Holm-1.1.1-macos-arm64.dmg` 目前为 **ad-hoc 本地签名，未经 Developer ID 签名或公证**。首次打开前请核验 `SHA256SUMS.txt` 并阅读[安装与 Gatekeeper 指南](./docs/launch/INSTALL.md)；如遇 macOS Gatekeeper 隔离提示，可在确认校验值后执行 `xattr -cr /Applications/Holm.app`。
 
 ### Codex / Cursor / Claude Desktop MCP 配置
 
-将 Holm 添加为本地 stdio MCP Server（默认只读、0 数据库写入；按需显式开启 `--allow-ui`、`--allow-write`、`--allow-shape` 或 `--allow-archive-export`）：
+通过 `npx -y holm-mcp` 添加 Holm 本地 stdio MCP Server（默认仅开启 `--allow-ui`、0 数据库写入；传入 `--read-only` 可切回纯只读，或按需显式开启 `--allow-write`、`--allow-shape`、`--allow-archive-export`）：
 
 ```json
 {
   "mcpServers": {
     "holm": {
-      "command": "/Applications/Holm.app/Contents/Helpers/holm",
-      "args": ["mcp", "--allow-ui"]
+      "command": "npx",
+      "args": ["-y", "holm-mcp"]
     }
   }
 }
 ```
 
-- **Apple 优先平台策略：** **macOS 15+（Apple 芯片）** 是 `v1.1.0` A2UI / MCP 外壳主力端；**iOS 18+** 提供仓库内置多平台 Xcode 伴侣工程（`apple/Holm.xcodeproj`，需开发者签名）。**Android**（`Holm-1.0.0-android-preview.apk`，Jetpack Compose）保持冻结在 **`v1.0.0`** 预览基线。
-- **开箱免 API Key：** 首次启动空库时，Holm 自动将 9 座内置小岛装载到本地 SQLite WAL（`~/Library/Application Support/Holm/holm.sqlite`）。外部 MCP 面板、A2UI 渲染、本地公式、搜索与离线 HTML 均无需配置模型密钥；仅在使用应用内 AI Shaper 时才需要配置 BYOK 提供方或本机 Ollama。
+*（无需 Node.js 时也可直连应用内二进制：`"command": "/Applications/Holm.app/Contents/Helpers/holm", "args": ["mcp", "--allow-ui"]`。）*
+
+- **Apple 优先平台策略：** **macOS 15+（Apple 芯片）** 是 `v1.1.1` A2UI / MCP 外壳主力端；**iOS 18+** 提供仓库内置多平台 Xcode 伴侣工程（`apple/Holm.xcodeproj`，需开发者签名）。**Android**（`Holm-1.0.0-android-preview.apk`，Jetpack Compose）保持冻结在 **`v1.0.0`** 预览基线。
+- **开箱免 API Key：** 首次启动空库时，Holm 自动将 **4 座默认编码 Agent 工作台**（`Agent 审批中心`、`评测实验舱`、`Agent 任务收件箱`、`本地知识卡片`）装载到本地 SQLite WAL（`~/Library/Application Support/Holm/holm.sqlite`）。外部 MCP 面板、A2UI 渲染、本地公式、搜索与离线 HTML 均无需配置模型密钥；仅在使用应用内 AI Shaper 时才需要配置 BYOK 提供方或本机 Ollama。
 
 <details>
 <summary>从源码构建（Xcode 16+ / Swift 6 + Rust stable）与全量校验</summary>
@@ -101,7 +106,7 @@ cargo build --release -p holm-cli --bin holm
 ./scripts/package-macos-app.sh --release
 ```
 
-`./scripts/check.sh` 会校验全部 9 座内置小岛的种子一致性、**12 个 Rust crates** 的 `cargo fmt` / `cargo clippy -D warnings` / `cargo test --workspace`（含 10 条确定性 Eval 与 20 条 Golden Eval v2）、Swift 6 严格并发测试（`-warnings-as-errors`）、`scripts/gen_xcodeproj.py --check` 及 `HolmMac` / `Holm`（iOS Simulator）的 `xcodebuild` 构建。
+`./scripts/check.sh` 会校验全部 13 份内置种子的三端一致性、**12 个 Rust crates** 的 `cargo fmt` / `cargo clippy -D warnings` / `cargo test --workspace`（含 10 条确定性 Eval 与 20 条 Golden Eval v2）、Swift 6 严格并发测试（`-warnings-as-errors`）、`scripts/gen_xcodeproj.py --check` 及 `HolmMac` / `Holm`（iOS Simulator）的 `xcodebuild` 构建。
 
 </details>
 
@@ -111,12 +116,12 @@ cargo build --release -p holm-cli --bin holm
 
 <div align="center">
 <p>
-  <img src="./site/assets/loop-01-mcp-bidirectional-panel.webp" alt="Holm v1.1.0 双向 MCP 决策面板实录：编码 Agent 调用 request_human_decision，macOS 浮动 SwiftUI 原生面板呈现结构化选项与表单，人类确认后将结构化 JSON 直接回传给 Agent。" width="880" />
+  <img src="./site/assets/hero-15s-a2ui-ghost-timemachine-zh.webp" alt="Holm v1.1.1 15 秒实录：一句话描述修改，进入真实数据 SwiftUI Ghost 沙箱预览，一键应用，并通过 ⌘⇧T Time Machine 无损回滚。" width="880" />
 </p>
-<p><em>Agent 通过本地 stdio MCP 调用 <code>request_human_decision</code> → macOS 弹出真原生 SwiftUI 面板 → 你的确认与参数以结构化 JSON 毫秒级回传终端。</em></p>
+<p><em>一句话描述修改 → 真实数据 SwiftUI Ghost 沙箱预览 → 一键应用 → <code>⌘⇧T</code> Time Machine 无损回滚。</em></p>
 </div>
 
-Holm v1.1.0 将你的本地 Mac 应用变成外部 AI 编码助手的零网络真原生界面层：
+Holm v1.1.1 将你的本地 Mac 应用变成外部 AI 编码助手的零网络真原生界面层：
 
 - **macOS 真原生双向决策面板（`request_human_decision`，`--allow-ui`）**：编码助手可直接唤起浮动 SwiftUI 面板收集结构化审批、类型化参数表单与多选确认。底层经由 SQLite v9 本地私有信箱表（`mcp_panel_requests`，零 `oplog` / 同步污染）通信，纯 `std` stdin 监听完整支持 `notifications/cancelled` 取消、EOF 自动清理、竞态安全超时、FIFO 排队与脱敏本地审计日志。
 - **纯 Rust 确定性 A2UI 适配器（`render_a2ui_island`，A2UI v0.8 / v0.9 / v1.0）**：在 `holm-ir` 内零网络将声明式 A2UI 界面确定性降级至冻结 38 原语 `IslandSpec IR v1.0`，内置环路/深度/体积 DoS 防护；同时支持临时原生决策面板与经 Gate 1–4 校验的持久化工作台（默认 `dry_run`；`mode: "create"` 需显式开启 `--allow-shape`，新建岛默认锁定 `(1,0,0)` 只读权限并校验初始行）。
@@ -147,21 +152,18 @@ Holm v1.1.0 将你的本地 Mac 应用变成外部 AI 编码助手的零网络�
 
 ---
 
-## 内置小岛（开箱即用参考）
+## 默认内置工作台（开箱即用）
 
-除外部编码 Agent 驱动的 MCP 决策面板与 A2UI 工作台外，Holm 首次启动还会在 [`./seeds/`](./seeds/) 预装 **9 座免密钥离线内置小岛**，均支持一键导出单文件离线 HTML：
+首次启动空库时，Holm 会在 [`./seeds/`](./seeds/) 预装 **4 座免密钥离线编码 Agent 工作台**，支持中英双向本地化显示并可一键导出单文件离线 HTML：
 
-| 内置小岛 | 分类 | 定义文件 | 核心能力展示 |
+| 默认工作台 | 布局与主题 | 定义文件 | 核心能力展示 |
 | --- | --- | --- | --- |
-| **选择日志 (Decision Journal)** | 生活小岛 | [`seeds/decision_journal.json`](./seeds/decision_journal.json) | 把握度 × 影响力四象限、`CompareSlider` 预期/结果对比与两周复盘提醒。 |
-| **生活试验台 (Life Lab)** | 生活小岛 | [`seeds/life_lab.json`](./seeds/life_lab.json) | 14 天实验日志，`VisualPlot` 舒适带与目标虚线、触感滑尺与快捷录入。 |
-| **交接岛 (Weekend Handoff)** | 生活小岛 | [`seeds/weekend_handoff.json`](./seeds/weekend_handoff.json) | 置顶禁忌卡、3 列任务看板、可拖拽清单与单文件离线交接卡。 |
-| **小型规则试行 (Temporary Rule Lab)** | 生活小岛 | [`seeds/temp_rule_lab.json`](./seeds/temp_rule_lab.json) | 14 天打卡印章与「保留 / 调整 / 废止」显式裁决流程。 |
-| **物品余生 (Object Afterlife)** | 生活小岛 | [`seeds/object_afterlife.json`](./seeds/object_afterlife.json) | 器物保养与流转档案，支持离线转赠档案卡（零私有附件 ID 泄漏）。 |
-| **个人说明书 (User Manual of Me)** | 生活小岛 | [`seeds/user_manual.json`](./seeds/user_manual.json) | 多视角切换、可拖拽偏好卡片与经用户显式确认才写入的偏好收件箱。 |
-| **咖啡因雷达 (Caffeine Tracker)** | 日常追踪 | [`seeds/caffeine_tracker.json`](./seeds/caffeine_tracker.json) | 实时半衰期残留（`hours_since`）、50mg 入睡曲线、近 7 日柱图与快捷 Chips。 |
-| **极简日常记账 (Daily Ledger)** | 日常追踪 | [`seeds/daily_ledger.json`](./seeds/daily_ledger.json) | 相对月份翻页（`in_month`）、120ms 防抖搜索、预算球与严格金额校验。 |
-| **习惯与健身打卡 (Habit Pulse)** | 日常追踪 | [`seeds/habit_pulse.json`](./seeds/habit_pulse.json) | 日历连续天数 `streak(checked_at)`、矿物弹珠罐、停表计时与一键打卡动作。 |
+| **Agent 审批中心 (Agent Approvals)** | `hero_cockpit` · 建筑蓝图 | [`seeds/agent_approvals.json`](./seeds/agent_approvals.json) | 结构化 MCP 审批台账、客户端筛选胶囊、可折叠 `log_approval` 表单与本地决策时间轴。 |
+| **评测实验舱 (Eval Cockpit)** | `hero_cockpit` · 建筑蓝图 | [`seeds/eval_cockpit.json`](./seeds/eval_cockpit.json) | `VisualPlot` P95 延迟舒适带与 120ms/80ms SLA 红线、`CompareSlider` 基线对比与可折叠 `log_eval_run` 表单。 |
+| **Agent 任务收件箱 (Agent Task Inbox)** | `workbench_split` · 柔光玻璃 | [`seeds/agent_task_inbox.json`](./seeds/agent_task_inbox.json) | `NaturalDraftCard` 一句话入队、动态三栏看板（待处理 / 进行中 / 已验收）与六点拖拽 `SortableList`。 |
+| **本地知识卡片 (Local Knowledge Cards)** | `editorial_magazine` · 纸墨志 | [`seeds/local_knowledge_cards.json`](./seeds/local_knowledge_cards.json) | 实时 `SearchBar` 检索架构决策与手册、MicroAtoms 时间轴卡片、可折叠 `add_card` 表单与 `ui://` 离线 HTML。 |
+
+想体验个人生活与日常追踪小岛（选择日志、生活试验台、交接岛、小型规则试行、物品余生、个人说明书、咖啡因雷达、极简日常记账、习惯与健身打卡）？原有 9 份种子均完整保留于 [`./seeds/`](./seeds/)，全部 **18 套精选个人与经典模板**（36 份离线 HTML 预览）可在 [Holm 模板画廊](https://tony-sha.github.io/holm/zh/gallery/) 一键预览与克隆。
 
 ### 实时塑形闭环
 
@@ -197,7 +199,10 @@ flowchart LR
 ```text
 holm/
 ├── LICENSE                           # MIT 许可证（Copyright (c) 2026 tony-sha）
-├── server.json                       # 官方 MCP Registry 清单（io.github.tony-sha/holm，v1.1.0）
+├── server.json                       # 官方 MCP Registry 清单（io.github.tony-sha/holm，v1.1.1）
+├── packages/holm-mcp/                # 零依赖 npm stdio MCP 启动器（`npx -y holm-mcp`）
+├── skills/holm-mcp/SKILL.md          # 主动触发 Agent Skill（`npx skills add tony-sha/holm`）
+├── .claude-plugin/                   # Claude Code 原生插件与市场清单
 ├── rust-toolchain.toml               # 跟随 stable 的 Rust 工具链与 Apple targets
 ├── Cargo.toml                        # Rust workspace 根配置（12 个 crates，MIT 许可）
 ├── crates/
@@ -222,7 +227,7 @@ holm/
 ├── android/                          # 冻结于 v1.0.0 预览基线的 Jetpack Compose Android 工程与 UniFFI Kotlin 绑定
 ├── packaging/                        # Homebrew Cask（含 `holm` binary 声明）、iOS 导出模板与 UniFFI MPL-2.0 全文
 ├── fastlane/                         # F-Droid / IzzyOnDroid 双语元数据（对应冻结 v1.0.0 Android 基线）
-├── seeds/                            # 9 座内置小岛（IR v1.0，中英双语）
+├── seeds/                            # 4 座默认编码 Agent 工作台 + 9 份生活与经典种子（IR v1.0）
 ├── evals/                            # 10 条确定性用例 + 20 条 Golden Eval v2 + 脱敏报告
 ├── site/                             # 双语静态官网源码（英文 `/` + 中文 `/zh/`，18 模板离线画廊）
 ├── scripts/                          # bootstrap、build-xcframework、package-macos-app/dmg、build/check-site、audit-launch
@@ -257,11 +262,14 @@ Holm 将本地隐私视为不可妥协的架构不变量（详见 [`SECURITY.md`
 - **v0.6.0：IR v1.0 视觉系统（38 原语）、灵动原语、问答钉首页与今日空间** *（已发布）*
 - **v1.0.0：`IslandSpec IR v1.0` 契约冻结、9 座内置小岛、18 模板画廊与全端无障碍** *（已发布）*
   - 锁定 38 原语 IR v1.0 规范（`docs/ir-v1.0-spec.md`）、9 座双语内置小岛、5 大岛内录入原语、BYOK 云端语音转写、18 模板 / 36 份离线 HTML 画廊，以及冻结的 Jetpack Compose Android 预览基线（`Holm-1.0.0-android-preview.apk`）。
-- **v1.1.0：真原生 A2UI / MCP 外壳、双向决策面板、MCP Apps `ui://` 与内置 CLI** *（当前版本）*
+- **v1.1.0：真原生 A2UI / MCP 外壳、双向决策面板、MCP Apps `ui://` 与内置 CLI** *（已发布）*
   - **macOS 真原生双向 MCP 决策面板（`request_human_decision`、`--allow-ui`）**：由 SQLite v9 本地私有信箱（16 张本地私有表）与内容水位线过滤驱动。
   - **纯 Rust A2UI（v0.8 / v0.9 / v1.0）适配器（`render_a2ui_island`）**：确定性降级至冻结 38 原语 IR v1.0，附带四道闸门校验与 DoS 防护。
   - **15 工具本地 MCP Server + MCP Apps `ui://` 资源（`resources/list`、`resources/read`）**：默认失效关闭合成数据模式，新增官方 MCP Registry [`server.json`](./server.json)（`io.github.tony-sha/holm`）。
-  - **内置 CLI 与 Homebrew Cask**：`Holm-1.1.0-macos-arm64.dmg` 内置 `Holm.app/Contents/Helpers/holm`，Homebrew Cask 自动暴露 `holm` 命令；Android 维持 `v1.0.0` 冻结预览基线。Developer ID 公证与 Intel Mac 打包留待后续版本。
+  - **内置 CLI 与 Homebrew Cask**：`Holm.app/Contents/Helpers/holm` 内置打包于 `Holm-1.1.0-macos-arm64.dmg`；Android 维持 `v1.0.0` 冻结预览基线。
+- **v1.1.1：默认编码 Agent 工作台、`holm-mcp` npm 启动器、`SKILL.md` 与 Homebrew Tap 对齐** *（当前版本）*
+  - Apple 端首次启动默认进入 **4 座编码 Agent 工作台**（`Agent 审批中心`、`评测实验舱`、`Agent 任务收件箱`、`本地知识卡片`），内置中英双向本地化显示；原有 9 份生活/经典种子完整保留于磁盘与 18 模板画廊。
+  - 新增零依赖 **`packages/holm-mcp`**（`npx -y holm-mcp`）、官方 MCP Registry `packages[]` 与 OIDC 自动发布工作流、主动触发 **`skills/holm-mcp/SKILL.md`** 与 `.claude-plugin/`，统一 `brew install --cask tony-sha/tap/holm` 及中英双语首屏双向面板实录。Developer ID 公证与 Intel Mac 打包留待后续版本。
 
 ---
 

@@ -3,12 +3,38 @@
   "name": "io.github.tony-sha/holm",
   "title": "Holm Native MCP Shell",
   "description": "Local-first native SwiftUI decision panels and A2UI workspaces for AI coding agents over MCP.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "websiteUrl": "https://tony-sha.github.io/holm/",
   "repository": {
     "url": "https://github.com/tony-sha/holm",
     "source": "github"
   },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "holm-mcp",
+      "version": "1.1.1",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "HOLM_DB_PATH",
+          "description": "Optional path to local Holm SQLite database (defaults to ~/Library/Application Support/Holm/holm.sqlite)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "HOLM_BIN",
+          "description": "Optional explicit path to the local holm CLI binary",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ],
   "_meta": {
     "io.modelcontextprotocol.registry/publisher-provided": {
       "transport": "stdio",
@@ -16,15 +42,7 @@
       "bundledMacOSCommand": "/Applications/Holm.app/Contents/Helpers/holm",
       "args": ["mcp", "--allow-ui"],
       "optionalFlags": ["--allow-write", "--allow-shape", "--allow-archive-export"],
-      "environmentVariables": [
-        {
-          "name": "HOLM_DB_PATH",
-          "description": "Optional path to local Holm SQLite database (defaults to ~/Library/Application Support/Holm/holm.sqlite)",
-          "isRequired": false,
-          "isSecret": false
-        }
-      ],
-      "homebrewCask": "tony-sha/holm/holm",
+      "homebrewCask": "tony-sha/tap/holm",
       "sourceBuild": "cargo build --release -p holm-cli --bin holm",
       "capabilities": ["tools", "resources"]
     }

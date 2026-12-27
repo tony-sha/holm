@@ -22,16 +22,15 @@ python3 scripts/render-homebrew-cask.py --sha256-file build/releases/<version>/S
 
 When `site/release.json` includes a `dmg_sha256` field (64 lowercase hex characters), `render-homebrew-cask.py` pins it automatically. Otherwise it emits `sha256 :no_check` with an explicit comment and keeps the release checksum URL in `caveats`.
 
-## Publishing a Homebrew Tap (`tony-sha/homebrew-holm`)
+## Publishing a Homebrew Tap (`tony-sha/homebrew-tap`)
 
-1. Create a public GitHub repository named `homebrew-holm` with a `Casks/` directory.
+1. Publish in the public GitHub repository `tony-sha/homebrew-tap` under `Casks/holm.rb`.
 2. Copy the rendered `packaging/homebrew/Casks/holm.rb` (with a pinned 64-hex `sha256` from the verified release `SHA256SUMS.txt`) into `Casks/holm.rb`.
 3. Run `brew style --fix Casks/holm.rb` and `brew audit --cask --strict Casks/holm.rb` before tagging or merging.
 4. Users can then install via:
 
 ```bash
-brew tap tony-sha/holm
-brew install --cask holm
+brew install --cask tony-sha/tap/holm
 ```
 
 ## Signing Status Note

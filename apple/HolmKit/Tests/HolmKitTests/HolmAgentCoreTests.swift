@@ -1413,6 +1413,7 @@ final class HolmAgentCoreTests: XCTestCase {
             tzOffsetProvider: { 8 * 3600 }
         )
         _ = try await live.seedMissingStarterIslandsOnce()
+        _ = try await live.installSeedIfEmpty(seedJson: HolmSeedLoader.loadSeedJson(named: "decision_journal"))
 
         let createdOutcome = try await live.executeAction(
             islandId: "decision_journal",

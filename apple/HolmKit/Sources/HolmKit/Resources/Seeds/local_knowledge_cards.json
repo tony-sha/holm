@@ -1,0 +1,312 @@
+{
+  "ir_version": "1.0",
+  "meta": {
+    "island_id": "local_knowledge_cards",
+    "name": "Local Knowledge Cards",
+    "description": "Architecture decisions, MCP runbooks, and zero-network single-file HTML snapshots served over ui://holm/islands/local_knowledge_cards.",
+    "icon": "book",
+    "accent": "brown",
+    "capabilities": [
+      "local_storage"
+    ]
+  },
+  "theme": {
+    "style": "editorial_paper",
+    "accent": "brown",
+    "surface": "textured",
+    "typography": "serif",
+    "density": "comfortable",
+    "banner": "dots",
+    "progress_style": "ink_brush",
+    "divider_style": "double_rule",
+    "chart_geometry": "smooth",
+    "elevation_model": "flat"
+  },
+  "schema": {
+    "entities": {
+      "knowledge_card": {
+        "label": "Knowledge Card",
+        "fields": {
+          "title": {
+            "field_type": "text",
+            "required": true,
+            "index_slot": "text_1"
+          },
+          "category": {
+            "field_type": "enum",
+            "required": true,
+            "default": "adr",
+            "enum_values": [
+              "adr",
+              "protocol",
+              "security",
+              "release"
+            ],
+            "enum_labels": {
+              "adr": "ADR",
+              "protocol": "A2UI / MCP",
+              "security": "Guardrail",
+              "release": "Runbook"
+            }
+          },
+          "summary": {
+            "field_type": "text",
+            "required": true,
+            "default": ""
+          },
+          "doc_code": {
+            "field_type": "text",
+            "required": true,
+            "default": "NOTE-001"
+          },
+          "updated_at": {
+            "field_type": "timestamp",
+            "required": true,
+            "index_slot": "ts_1",
+            "system": true
+          }
+        }
+      }
+    }
+  },
+  "state": {
+    "search_text": {
+      "field_type": "text",
+      "default": ""
+    }
+  },
+  "queries": {
+    "card_stats": {
+      "entity": "knowledge_card",
+      "aggregate": {
+        "total_cards": "count()"
+      }
+    },
+    "all_cards": {
+      "entity": "knowledge_card",
+      "filter": "state.search_text == '' || contains(lower(title), lower(state.search_text)) || contains(lower(summary), lower(state.search_text)) || contains(lower(doc_code), lower(state.search_text)) || contains(lower(category), lower(state.search_text))",
+      "order_by": {
+        "expr": "updated_at",
+        "direction": "desc"
+      }
+    }
+  },
+  "views": {
+    "home": {
+      "id": "lkc_home",
+      "type": "page",
+      "title": "Local Knowledge Cards",
+      "subtitle": "ui://holm/islands/local_knowledge_cards · Zero-Network Single-File Offline HTML",
+      "desktop_layout": "two_column",
+      "archetype": "editorial_magazine",
+      "children": [
+        {
+          "id": "lkc_main_header",
+          "type": "v_stack",
+          "spacing": 12,
+          "alignment": "leading",
+          "children": [
+            {
+              "id": "lkc_metrics",
+              "type": "metric_grid",
+              "columns": 2,
+              "children": [
+                {
+                  "id": "lkc_m_count",
+                  "type": "metric_card",
+                  "label": "Indexed Architecture Cards",
+                  "value": "{{queries.card_stats.total_cards}}",
+                  "subtitle": "Editorial Paper & Film Studio themes",
+                  "tone": "accent",
+                  "variant": "tile"
+                },
+                {
+                  "id": "lkc_m_mcp_app",
+                  "type": "metric_card",
+                  "label": "MCP Apps URI & Offline Export",
+                  "value": "0 KB CDN",
+                  "subtitle": "text/html;profile=mcp-app · <= 1 MiB cap",
+                  "tone": "positive",
+                  "variant": "tile"
+                }
+              ]
+            },
+            {
+              "id": "lkc_inline_form",
+              "type": "form",
+              "column": "full",
+              "entity": "knowledge_card",
+              "mode": "create",
+              "presentation": "inline_composer",
+              "collapsible": true,
+              "trigger_label": "+ Add Knowledge Card",
+              "submit_action": "add_card",
+              "submit_label": "Save Card",
+              "children": [
+                {
+                  "id": "lkc_in_doc_code",
+                  "type": "field_input",
+                  "field": "doc_code",
+                  "label": "Code",
+                  "placeholder": "e.g. ADR-015",
+                  "role": "meta"
+                },
+                {
+                  "id": "lkc_in_title",
+                  "type": "field_input",
+                  "field": "title",
+                  "label": "Card Title",
+                  "placeholder": "e.g. Deterministic MCP Permission Matrix",
+                  "role": "title"
+                },
+                {
+                  "id": "lkc_in_category",
+                  "type": "field_input",
+                  "field": "category",
+                  "label": "Category",
+                  "input_style": "pills",
+                  "role": "meta"
+                },
+                {
+                  "id": "lkc_in_summary",
+                  "type": "field_input",
+                  "field": "summary",
+                  "label": "Summary",
+                  "placeholder": "Concise architectural invariant or offline runbook summary",
+                  "input_style": "multiline"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "lkc_sec_shelf",
+          "type": "section",
+          "column": "left",
+          "title": "Architecture & Protocol Timeline",
+          "subtitle": "100% local storage · zero external URLs or cloud fonts",
+          "children": [
+            {
+              "id": "lkc_search",
+              "type": "search_bar",
+              "state_key": "search_text",
+              "placeholder": "Search ADRs, specs, or MCP"
+            },
+            {
+              "id": "lkc_timeline",
+              "type": "list",
+              "data": "queries.all_cards",
+              "card_layout": {
+                "atom": "col",
+                "spacing": 4,
+                "children": [
+                  {
+                    "atom": "row",
+                    "spacing": 6,
+                    "children": [
+                      {
+                        "atom": "micro_badge",
+                        "label": "{{item.doc_code}}",
+                        "tone_expr": "category == 'security' ? 'warning' : 'accent'"
+                      },
+                      {
+                        "atom": "micro_text",
+                        "value": "{{item.title}}",
+                        "style": "headline",
+                        "max_lines": 1
+                      }
+                    ]
+                  },
+                  {
+                    "atom": "micro_text",
+                    "value": "{{item.summary}}",
+                    "style": "body",
+                    "max_lines": 2
+                  }
+                ]
+              },
+              "item_template": {
+                "id": "lkc_tl_row",
+                "type": "record_row",
+                "title": "{{item.title}}",
+                "subtitle": "{{item.summary}}",
+                "badge": "{{item.doc_code}}",
+                "variant": "ticket",
+                "tone": "accent"
+              },
+              "empty_state": {
+                "id": "lkc_empty_shelf",
+                "type": "empty_state",
+                "icon": "book",
+                "title": "No knowledge cards",
+                "subtitle": "Sync ADRs via MCP or add your first card above."
+              }
+            }
+          ]
+        },
+        {
+          "id": "lkc_sec_list",
+          "type": "section",
+          "column": "right",
+          "title": "Engineering Digest",
+          "subtitle": "Readable by Claude Code / Codex via query_records & ui://",
+          "children": [
+            {
+              "id": "lkc_list",
+              "type": "list",
+              "data": "queries.all_cards",
+              "item_template": {
+                "id": "lkc_row",
+                "type": "record_row",
+                "title": "{{item.doc_code}} · {{item.title}}",
+                "subtitle": "{{item.summary}}",
+                "badge": "{{item.category}}",
+                "variant": "card",
+                "tone": "accent"
+              },
+              "empty_state": {
+                "id": "lkc_empty_list",
+                "type": "empty_state",
+                "icon": "book",
+                "title": "No digest notes",
+                "subtitle": "Local-only engineering notes ready for single-file HTML export."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "actions": {
+    "add_card": {
+      "steps": [
+        {
+          "op": "validate",
+          "condition": "len(form.title) > 0",
+          "field_id": "lkc_in_title",
+          "message": "Please enter a card title"
+        },
+        {
+          "op": "insert_record",
+          "entity": "knowledge_card",
+          "data": {
+            "doc_code": "coalesce(form.doc_code, 'NOTE-001')",
+            "title": "form.title",
+            "category": "coalesce(form.category, 'adr')",
+            "summary": "coalesce(form.summary, '')",
+            "updated_at": "now()"
+          }
+        },
+        {
+          "op": "haptic",
+          "style": "success"
+        },
+        {
+          "op": "toast",
+          "message": "Knowledge card saved",
+          "tone": "positive"
+        }
+      ]
+    }
+  }
+}

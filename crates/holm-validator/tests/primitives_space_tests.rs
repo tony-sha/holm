@@ -174,6 +174,22 @@ fn gate2_requires_enum_group_field_and_numeric_quadrant_axes() {
 fn all_nine_starter_seeds_pass_gates_1_to_4() {
     let seeds = [
         (
+            "agent_approvals",
+            include_str!("../../../seeds/agent_approvals.json"),
+        ),
+        (
+            "eval_cockpit",
+            include_str!("../../../seeds/eval_cockpit.json"),
+        ),
+        (
+            "agent_task_inbox",
+            include_str!("../../../seeds/agent_task_inbox.json"),
+        ),
+        (
+            "local_knowledge_cards",
+            include_str!("../../../seeds/local_knowledge_cards.json"),
+        ),
+        (
             "decision_journal",
             include_str!("../../../seeds/decision_journal.json"),
         ),

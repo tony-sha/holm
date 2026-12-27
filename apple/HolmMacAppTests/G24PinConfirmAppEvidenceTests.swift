@@ -86,7 +86,7 @@ struct G24PinConfirmAppEvidenceTests {
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         let dbPath = tmp.appendingPathComponent("holm.sqlite").path
         let engine = try LiveHolmEngineClient(dbPath: dbPath)
-        _ = try await engine.restoreBuiltInSeeds()
+        _ = try await engine.installBundledSeedsIfEmpty()
 
         // MARK: 2. Seed the exact five G24 records through the REAL add_record FFI tool.
         let ctx = AgentToolContextModel(

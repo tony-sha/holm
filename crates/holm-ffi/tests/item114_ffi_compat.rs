@@ -1014,7 +1014,7 @@ fn ffi_keeps_cross_island_readonly_list_and_all_curated_seeds_free_of_compat_but
         );
         installed_seeds += 1;
     }
-    assert_eq!(installed_seeds, 9, "all 9 curated seeds must be verified");
+    assert_eq!(installed_seeds, 13, "all 13 curated seeds must be verified");
 
     // 2. Seed one transaction in `daily_ledger`, then install a cross-island read-only
     //    overview island (`source_island_id: "daily_ledger"`) and confirm its list row

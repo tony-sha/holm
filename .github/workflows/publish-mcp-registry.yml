@@ -1,0 +1,69 @@
+name: Publish to Official MCP Registry
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish-mcp-registry:
+    name: Validate & Publish io.github.tony-sha/holm
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Download and verify mcp-publisher v1.8.41
+        env:
+          PUBLISHER_VERSION: v1.8.41
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/modelcontextprotocol/registry/releases/download/${PUBLISHER_VERSION}"
+          ARCHIVE="mcp-publisher_linux_amd64.tar.gz"
+          curl -fsSLO "${BASE}/${ARCHIVE}"
+          curl -fsSLO "${BASE}/checksums.txt"
+          curl -fsSLO "${BASE}/checksums.txt.sig"
+          curl -fsSLO "${BASE}/checksums.txt.pem"
+          cosign verify-blob \
+            --certificate checksums.txt.pem \
+            --signature checksums.txt.sig \
+            --certificate-identity-regexp "^https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${PUBLISHER_VERSION}$" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            checksums.txt
+          grep " ${ARCHIVE}$" checksums.txt | sha256sum -c -
+          tar -xzf "${ARCHIVE}" mcp-publisher
+          chmod +x ./mcp-publisher
+          ./mcp-publisher --version
+
+      - name: Validate server.json
+        run: ./mcp-publisher validate server.json
+
+      - name: Wait for holm-mcp version on npm registry
+        run: |
+          set -euo pipefail
+          VERSION="$(python3 -c 'import json; print(json.load(open("server.json"))["version"])')"
+          URL="https://registry.npmjs.org/holm-mcp/${VERSION}"
+          echo "Polling ${URL}..."
+          for i in $(seq 1 30); do
+            STATUS="$(curl -s -o /dev/null -w '%{http_code}' "${URL}")"
+            if [ "${STATUS}" = "200" ]; then
+              echo "Confirmed holm-mcp@${VERSION} is live on npm (HTTP 200)."
+              exit 0
+            fi
+            echo "Attempt ${i}/30: HTTP ${STATUS}, retrying in 10s..."
+            sleep 10
+          done
+          echo "ERROR: Timed out waiting for ${URL}" >&2
+          exit 1
+
+      - name: Authenticate via GitHub OIDC and publish
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

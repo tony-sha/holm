@@ -83,7 +83,7 @@
           <button type="button" data-scene="preview" aria-pressed="false" aria-controls="scene-mcp scene-original scene-preview">${scene_preview}</button>
         </div>
         <figure id="scene-mcp" class="demo-figure" data-scene-panel="mcp">
-          <a href="${prefix}assets/loop-01-mcp-bidirectional-panel.webp" aria-label="${open_mcp}"><picture><source media="(prefers-reduced-motion: reduce)" srcset="${prefix}assets/local-island.svg"><img src="${prefix}assets/loop-01-mcp-bidirectional-panel.webp" width="1280" height="720" alt="${mcp_alt}" loading="lazy"></picture></a>
+          <a href="${prefix}assets/${second_media}" aria-label="${open_mcp}"><picture><source media="(prefers-reduced-motion: reduce)" srcset="${prefix}assets/local-island.svg"><img src="${prefix}assets/${second_media}" width="1280" height="720" alt="${mcp_alt}" loading="lazy"></picture></a>
           <figcaption>${mcp_caption}</figcaption>
         </figure>
         <figure id="scene-original" class="demo-figure" data-scene-panel="original">
@@ -118,8 +118,9 @@
     <section id="install" class="install-section section-pad" aria-labelledby="install-title">
       <div class="wrap install-grid">
         <div><p class="eyebrow">04 / ${install_eyebrow}</p><h2 id="install-title">${install_title}</h2><p class="section-copy">${install_description}</p><div class="download-state">${download_block}</div><p class="fine-print">${license_note}</p></div>
-        <div class="quickstart"><p class="code-label">${mcp_code_label}</p><pre tabindex="0" role="region" aria-label="${mcp_code_aria}"><code>brew install --cask tony-sha/holm/holm
-claude mcp add holm -- /Applications/Holm.app/Contents/Helpers/holm mcp --allow-ui</code></pre><p class="code-label">${code_label}</p><pre tabindex="0" role="region" aria-label="${code_aria}"><code>git clone https://github.com/tony-sha/holm.git
+        <div class="quickstart"><p class="code-label">${mcp_code_label}</p><pre tabindex="0" role="region" aria-label="${mcp_code_aria}"><code>brew install --cask tony-sha/tap/holm
+claude mcp add holm -- npx -y holm-mcp
+npx skills add tony-sha/holm</code></pre><p class="code-label">${code_label}</p><pre tabindex="0" role="region" aria-label="${code_aria}"><code>git clone https://github.com/tony-sha/holm.git
 cd holm
 ./scripts/bootstrap-env.sh
 ./scripts/build-xcframework.sh

@@ -697,8 +697,8 @@ struct LiveEngineIntegrationTests {
         }
     }
 
-    @Test("Fresh cold start seeds all 9 starter islands once in canonical order")
-    func testFreshColdStartSeedsNineStarterIslandsOnce() async throws {
+    @Test("Fresh cold start seeds all 4 coding-agent starter islands once in canonical order")
+    func testFreshColdStartSeedsFourStarterIslandsOnce() async throws {
         let client = try LiveHolmEngineClient.inMemory(
             nowMsProvider: { Self.fixedNowMs },
             tzOffsetProvider: { Self.tzOffsetSecs }
@@ -706,7 +706,7 @@ struct LiveEngineIntegrationTests {
 
         let installed = try await client.seedMissingStarterIslandsOnce()
         #expect(installed == HolmSeedLoader.starterSeedNames)
-        #expect(installed.count == 9)
+        #expect(installed.count == 4)
         #expect(await client.hasSeededStarterIslandsOnce() == true)
 
         let islands = try await client.listIslands()
@@ -725,7 +725,7 @@ struct LiveEngineIntegrationTests {
         defer { try? FileManager.default.removeItem(at: tempDir) }
         let dbPath = tempDir.appendingPathComponent("legacy.sqlite").path
 
-        // 1. Construct a legacy DB with 3 classic islands + 1 real user record + 1 deleted pre-upgrade tombstone (`weekend_handoff`).
+        // 1. Construct a legacy DB with 3 classic islands + 1 real user record + 1 deleted pre-upgrade tombstone (`agent_task_inbox`).
         do {
             let legacy = try LiveHolmEngineClient(
                 dbPath: dbPath,
@@ -754,13 +754,13 @@ struct LiveEngineIntegrationTests {
             )
             #expect(addOutcome.succeeded == true)
 
-            // Install and explicitly delete `weekend_handoff` before upgrade.
-            _ = try await legacy.installSeedIfEmpty(seedJson: try HolmSeedLoader.loadSeedJson(named: "weekend_handoff"))
-            try await legacy.deleteIsland(islandId: "weekend_handoff", nowMs: Self.fixedNowMs + 100)
+            // Install and explicitly delete `agent_task_inbox` before upgrade.
+            _ = try await legacy.installSeedIfEmpty(seedJson: try HolmSeedLoader.loadSeedJson(named: "agent_task_inbox"))
+            try await legacy.deleteIsland(islandId: "agent_task_inbox", nowMs: Self.fixedNowMs + 100)
             #expect(await legacy.hasSeededStarterIslandsOnce() == false)
         }
 
-        // 2. Reopen upgraded app: lossless one-time migration adds 5 missing islands, keeps user record, skips tombstoned `weekend_handoff`.
+        // 2. Reopen upgraded app: lossless one-time migration adds 3 missing coding-agent islands, keeps user record, skips tombstoned `agent_task_inbox`.
         do {
             let upgraded = try LiveHolmEngineClient(
                 dbPath: dbPath,
@@ -768,21 +768,21 @@ struct LiveEngineIntegrationTests {
                 tzOffsetProvider: { Self.tzOffsetSecs }
             )
             let newlyAdded = try await upgraded.seedMissingStarterIslandsOnce()
-            #expect(newlyAdded.count == 5)
-            #expect(!newlyAdded.contains("weekend_handoff"))
+            #expect(newlyAdded.count == 3)
+            #expect(!newlyAdded.contains("agent_task_inbox"))
             #expect(!newlyAdded.contains("caffeine_tracker"))
 
             let islands = try await upgraded.listIslands()
-            #expect(islands.count == 8)
+            #expect(islands.count == 6)
             #expect(islands.first(where: { $0.islandId == "caffeine_tracker" })?.recordCount == 1)
-            #expect(!islands.contains(where: { $0.islandId == "weekend_handoff" }))
+            #expect(!islands.contains(where: { $0.islandId == "agent_task_inbox" }))
 
-            // User deletes `object_afterlife` after upgrade.
-            try await upgraded.deleteIsland(islandId: "object_afterlife", nowMs: Self.fixedNowMs + 300)
-            #expect(try await upgraded.listIslands().count == 7)
+            // User deletes `eval_cockpit` after upgrade.
+            try await upgraded.deleteIsland(islandId: "eval_cockpit", nowMs: Self.fixedNowMs + 300)
+            #expect(try await upgraded.listIslands().count == 5)
         }
 
-        // 3. Reopen again (simulating next app launch): deleted `object_afterlife` and `weekend_handoff` NEVER resurrect.
+        // 3. Reopen again (simulating next app launch): deleted `eval_cockpit` and `agent_task_inbox` NEVER resurrect.
         do {
             let relaunched = try LiveHolmEngineClient(
                 dbPath: dbPath,
@@ -792,9 +792,9 @@ struct LiveEngineIntegrationTests {
             let addedOnRelaunch = try await relaunched.seedMissingStarterIslandsOnce()
             #expect(addedOnRelaunch.isEmpty)
             let islands = try await relaunched.listIslands()
-            #expect(islands.count == 7)
-            #expect(!islands.contains(where: { $0.islandId == "object_afterlife" }))
-            #expect(!islands.contains(where: { $0.islandId == "weekend_handoff" }))
+            #expect(islands.count == 5)
+            #expect(!islands.contains(where: { $0.islandId == "eval_cockpit" }))
+            #expect(!islands.contains(where: { $0.islandId == "agent_task_inbox" }))
 
             // Delete all remaining islands to enter 0-island empty state -> relaunch still stays at 0.
             for island in islands {
@@ -804,10 +804,10 @@ struct LiveEngineIntegrationTests {
             #expect(try await relaunched.seedMissingStarterIslandsOnce().isEmpty)
             #expect(try await relaunched.listIslands().isEmpty)
 
-            // Explicit user restore brings back all 9 built-in starter islands.
+            // Explicit user restore brings back all 4 coding-agent starter islands.
             let restored = try await relaunched.restoreBuiltInSeeds()
-            #expect(restored.count == 9)
-            #expect(try await relaunched.listIslands().count == 9)
+            #expect(restored.count == 4)
+            #expect(try await relaunched.listIslands().count == 4)
         }
     }
 }
