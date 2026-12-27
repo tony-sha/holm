@@ -1356,3 +1356,139 @@ fn tc_v050_32_template_synthetic_strips_pinboard_base_attachment_id() {
         "TemplateSynthetic HTML must contain zero occurrences of real 64-hex base_attachment_id"
     );
 }
+
+#[test]
+fn dev_primitives_offline_html_escapes_xss_and_stays_under_caps() {
+    let xss = "<script>alert(1)</script><img src=x onerror=alert(2)>";
+    let mut views = BTreeMap::new();
+    views.insert(
+        "home".to_string(),
+        ViewNode {
+            id: "dev_page".to_string(),
+            column: None,
+            node_style: None,
+            tone_expr: None,
+            cross_filter: None,
+            kind: ViewNodeKind::Page {
+                title: "Dev Primitives".to_string(),
+                subtitle: None,
+                desktop_layout: None,
+                archetype: None,
+                layout_explicit: false,
+                toolbar: Vec::new(),
+                children: vec![
+                    ViewNode {
+                        id: "n_diff".to_string(),
+                        column: None,
+                        node_style: None,
+                        tone_expr: None,
+                        cross_filter: None,
+                        kind: ViewNodeKind::CodeDiff {
+                            title: Some(format!("Diff {xss}")),
+                            file_path: Some("src/lib.rs".to_string()),
+                            language: Some("rust".to_string()),
+                            view_mode: Some("unified".to_string()),
+                            source_query: None,
+                            diff_text: Some(format!("@@ -1,1 +1,1 @@\n-old {xss}\n+new {xss}\n")),
+                            before_text: None,
+                            after_text: None,
+                            diff_field: None,
+                            before_field: None,
+                            after_field: None,
+                            file_path_field: None,
+                            language_field: None,
+                            max_lines: Some(120),
+                            empty_message: None,
+                        },
+                    },
+                    ViewNode {
+                        id: "n_log".to_string(),
+                        column: None,
+                        node_style: None,
+                        tone_expr: None,
+                        cross_filter: None,
+                        kind: ViewNodeKind::LogStream {
+                            title: Some("Logs".to_string()),
+                            source_query: None,
+                            entries: Vec::new(),
+                            raw_log: Some(format!(
+                                "::group::Run {xss}\n12:00:00 [ERROR] {xss}\n::endgroup::"
+                            )),
+                            log_field: None,
+                            timestamp_field: None,
+                            level_field: None,
+                            group_field: None,
+                            message_field: None,
+                            detail_field: None,
+                            default_collapsed: Some(false),
+                            show_level_filter: Some(true),
+                            max_lines: Some(200),
+                            empty_message: None,
+                        },
+                    },
+                    ViewNode {
+                        id: "n_json".to_string(),
+                        column: None,
+                        node_style: None,
+                        tone_expr: None,
+                        cross_filter: None,
+                        kind: ViewNodeKind::JsonTree {
+                            title: Some("JSON".to_string()),
+                            source_query: None,
+                            json_field: None,
+                            json_text: Some(
+                                serde_json::json!({"payload": xss, "ok": true}).to_string(),
+                            ),
+                            initial_expand_depth: Some(2),
+                            searchable: Some(true),
+                            max_nodes: Some(200),
+                            empty_message: None,
+                        },
+                    },
+                ],
+            },
+        },
+    );
+    let ir = IslandIr {
+        ir_version: holm_ir::IR_VERSION_V1_1.to_string(),
+        meta: IslandMeta {
+            island_id: "dev_html_xss".to_string(),
+            name: "Dev HTML XSS".to_string(),
+            description: None,
+            icon: "sparkles".to_string(),
+            accent: "pine".to_string(),
+            capabilities: vec!["local_storage".to_string()],
+            cover_attachment_id: None,
+        },
+        theme: None,
+        integrations: None,
+        schema: SchemaSpec {
+            entities: BTreeMap::new(),
+        },
+        state: BTreeMap::new(),
+        queries: BTreeMap::new(),
+        actions: BTreeMap::new(),
+        reminders: Vec::new(),
+        views,
+    };
+
+    let exported = export_island_html_from_ir(
+        &ir,
+        None,
+        HtmlExportOptions::template(HtmlLocale::En, TEST_NOW_MS, TEST_TZ_SECS),
+    )
+    .expect("export v1.1 dev primitives html");
+    let html = &exported.html_content;
+    assert!(html.contains("holm-diff"));
+    assert!(html.contains("holm-log"));
+    assert!(html.contains("holm-json"));
+    assert!(html.contains("accent-pine"));
+    assert!(!html.contains("<script>alert(1)</script>"));
+    assert!(!html.contains("<img src=x onerror=alert(2)>"));
+    assert!(!html.contains("style=\""));
+    assert!(!html.contains("http://"));
+    assert!(!html.contains("https://"));
+    assert!(exported.byte_len < 150 * 1024);
+    let roundtrip = parse_import_payload(html).expect("import v1.1 html");
+    assert_eq!(roundtrip.ir_version, holm_ir::IR_VERSION_V1_1);
+}

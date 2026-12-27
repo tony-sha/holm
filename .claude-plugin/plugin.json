@@ -1,6 +1,6 @@
 {
   "name": "holm-mcp",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Native SwiftUI decision panels and A2UI workspaces for Claude Code & Codex over local stdio MCP.",
   "author": {
     "name": "tony-sha",

@@ -101,7 +101,10 @@ public enum DirectLayoutBlockInfoFactory {
              .visualPlot,
              .pebbleJar,
              .livingScene,
-             .creativeCanvas:
+             .creativeCanvas,
+             .codeDiff,
+             .logStream,
+             .jsonTree:
             return true
         case .vStack,
              .hStack,
@@ -169,6 +172,9 @@ public enum DirectLayoutBlockInfoFactory {
         case let .pebbleJar(props, _): return props.title
         case let .livingScene(props): return props.title
         case let .creativeCanvas(props, _, _): return props.title
+        case let .codeDiff(props): return props.title
+        case let .logStream(props): return props.title
+        case let .jsonTree(props): return props.title
         // Kinds without a renderable title/label/content field. Timeline and
         // cover shelf now carry the raw IR title (often a row-title template)
         // so rename prefills the exact current value.
@@ -220,6 +226,9 @@ public enum DirectLayoutBlockInfoFactory {
         case .pebbleJar: return isEnglish ? "Pebble jar" : "弹珠罐"
         case .livingScene: return isEnglish ? "Living scene" : "灵动场景"
         case .creativeCanvas: return isEnglish ? "Creative canvas" : "创意画布"
+        case .codeDiff: return isEnglish ? "Code diff" : "代码差异"
+        case .logStream: return isEnglish ? "Log stream" : "日志流"
+        case .jsonTree: return isEnglish ? "JSON tree" : "结构化树"
         }
     }
 }

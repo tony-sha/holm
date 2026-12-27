@@ -139,10 +139,10 @@ public struct McpDecisionPanelView: View {
                 .font(.caption.weight(.medium))
                 .lineLimit(1)
         }
-        .foregroundStyle(Color.accentColor)
+        .foregroundStyle(DesignTokens.Brand.pineAccent)
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
-        .background(Color.accentColor.opacity(0.12), in: Capsule())
+        .background(DesignTokens.Brand.pineMist, in: Capsule())
     }
 
     private func panelKindBadge(kind: String) -> some View {
@@ -217,37 +217,66 @@ public struct McpDecisionPanelView: View {
 
     // MARK: - Structured Sections
 
+    @ViewBuilder
     private func sectionCard(_ section: McpPanelSection) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !section.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text(section.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-            }
+        let sectionKind = section.kind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if sectionKind == "code_diff", let spec = section.codeDiff {
+            let props = DevPrimitivePayloadParser.parseCodeDiff(
+                title: section.title.isEmpty ? nil : section.title,
+                filePath: spec.filePath,
+                language: spec.language,
+                diffText: spec.diffText,
+                beforeText: spec.beforeText,
+                afterText: spec.afterText
+            )
+            HolmCodeDiffView(props: props)
+        } else if sectionKind == "log_stream", let spec = section.logStream {
+            let props = DevPrimitivePayloadParser.parseLogStream(
+                title: section.title.isEmpty ? nil : section.title,
+                entries: spec.entries,
+                rawLog: spec.rawLog,
+                defaultCollapsed: spec.defaultCollapsed ?? false
+            )
+            HolmLogStreamView(props: props)
+        } else if sectionKind == "json_tree", let spec = section.jsonTree {
+            let props = DevPrimitivePayloadParser.parseJsonTree(
+                title: section.title.isEmpty ? nil : section.title,
+                jsonText: spec.jsonText,
+                initialExpandDepth: spec.initialExpandDepth ?? 2
+            )
+            HolmJsonTreeView(props: props)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                if !section.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(section.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(DesignTokens.Brand.inkPrimary)
+                }
 
-            VStack(spacing: 6) {
-                ForEach(Array(section.items.enumerated()), id: \.offset) { idx, item in
-                    if idx > 0 {
-                        Divider().opacity(0.5)
-                    }
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(item.label)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .frame(minWidth: 96, alignment: .leading)
-                        Spacer(minLength: 8)
-                        toneValueView(value: item.value, tone: item.tone)
+                VStack(spacing: 6) {
+                    ForEach(Array(section.items.enumerated()), id: \.offset) { idx, item in
+                        if idx > 0 {
+                            Divider().opacity(0.5)
+                        }
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(item.label)
+                                .font(.callout)
+                                .foregroundStyle(DesignTokens.Brand.inkSecondary)
+                                .frame(minWidth: 96, alignment: .leading)
+                            Spacer(minLength: 8)
+                            toneValueView(value: item.value, tone: item.tone)
+                        }
                     }
                 }
             }
+            .padding(13)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(cardBackgroundColor, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(hairlineBorderColor, lineWidth: 1)
+            )
         }
-        .padding(13)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(cardBackgroundColor, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(hairlineBorderColor, lineWidth: 1)
-        )
     }
 
     private func toneValueView(value: String, tone: McpPanelTone) -> some View {
@@ -363,7 +392,7 @@ public struct McpDecisionPanelView: View {
                     Toggle("", isOn: boolBinding(requestId: requestId, field: field))
                         .labelsHidden()
                         .toggleStyle(.switch)
-                        .tint(Color.accentColor)
+                        .tint(DesignTokens.Brand.pineAccent)
                 }
 
             case .enum:
@@ -409,14 +438,14 @@ public struct McpDecisionPanelView: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
                             .background(
-                                isSelected ? Color.accentColor : panelBackgroundColor,
+                                isSelected ? DesignTokens.Brand.pineAccent : panelBackgroundColor,
                                 in: RoundedRectangle(cornerRadius: 8)
                             )
-                            .foregroundStyle(isSelected ? Color.white : Color.primary)
+                            .foregroundStyle(isSelected ? DesignTokens.Brand.pineForeground : DesignTokens.Brand.inkPrimary)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 8)
                                     .strokeBorder(
-                                        isSelected ? Color.accentColor : hairlineBorderColor,
+                                        isSelected ? DesignTokens.Brand.pineAccent : hairlineBorderColor,
                                         lineWidth: 1
                                     )
                             )
@@ -493,11 +522,11 @@ public struct McpDecisionPanelView: View {
                         .font(.caption2.monospaced())
                         .opacity(0.88)
                 }
-                .foregroundStyle(Color.white)
+                .foregroundStyle(DesignTokens.Brand.pineForeground)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
                 .background(
-                    Color.accentColor.opacity(coordinator.isSubmitting ? 0.55 : 1.0),
+                    DesignTokens.Brand.pineAccent.opacity(coordinator.isSubmitting ? 0.55 : 1.0),
                     in: RoundedRectangle(cornerRadius: 7)
                 )
             }
@@ -573,13 +602,13 @@ public struct McpDecisionPanelView: View {
         case "approval":
             return (isEnglish ? "Approval" : "审批确认", .orange)
         case "form":
-            return (isEnglish ? "Parameters" : "参数输入", .blue)
+            return (isEnglish ? "Parameters" : "参数输入", DesignTokens.Brand.pineAccent)
         case "decision":
-            return (isEnglish ? "Decision" : "方案选择", .purple)
+            return (isEnglish ? "Decision" : "方案选择", DesignTokens.Brand.slateAccent)
         case "a2ui_panel":
-            return (isEnglish ? "Card Panel" : "交互卡片", .teal)
+            return (isEnglish ? "Card Panel" : "交互卡片", DesignTokens.Brand.pineAccent)
         default:
-            return (isEnglish ? "Decision" : "人工确认", .blue)
+            return (isEnglish ? "Decision" : "人工确认", DesignTokens.Brand.pineAccent)
         }
     }
 
@@ -609,22 +638,14 @@ public struct McpDecisionPanelView: View {
     }
 
     private var panelBackgroundColor: Color {
-        #if os(macOS)
-        Color(nsColor: .windowBackgroundColor)
-        #else
-        Color(uiColor: .systemBackground)
-        #endif
+        DesignTokens.Brand.porcelainCanvas
     }
 
     private var cardBackgroundColor: Color {
-        #if os(macOS)
-        Color(nsColor: .controlBackgroundColor)
-        #else
-        Color(uiColor: .secondarySystemBackground)
-        #endif
+        DesignTokens.Brand.cardSurface
     }
 
     private var hairlineBorderColor: Color {
-        Color.primary.opacity(0.10)
+        DesignTokens.Brand.hairlineBorder
     }
 }

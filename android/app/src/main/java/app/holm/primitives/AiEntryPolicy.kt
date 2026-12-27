@@ -38,11 +38,11 @@ enum class LivingSceneRoute {
 }
 
 object AiEntryPolicy {
-    /** Total number of `FfiFlatNodeKind` variants at the time Item 101 was written. */
-    const val KIND_COUNT: Int = 39
+    /** Total number of `FfiFlatNodeKind` variants (IR v1.1 / v1.2.0). */
+    const val KIND_COUNT: Int = 42
 
     const val SELF_ATTACHED_COUNT: Int = 13
-    const val MODULE_HEADER_COUNT: Int = 12
+    const val MODULE_HEADER_COUNT: Int = 15
     const val INHERITED_FROM_PARENT_COUNT: Int = 14
 
     /** Exhaustive classification of every [FfiFlatNodeKind] case. */
@@ -63,7 +63,7 @@ object AiEntryPolicy {
         is FfiFlatNodeKind.CreativeCanvas,
         -> AiEntryAttachment.SELF_ATTACHED
 
-        // Item 101 semantic modules (12 kinds; livingScene = live_vector + living_diorama).
+        // Item 101 + v1.2.0 semantic modules (15 kinds; livingScene = live_vector + living_diorama).
         is FfiFlatNodeKind.LivingScene,
         is FfiFlatNodeKind.HeatmapGrid,
         is FfiFlatNodeKind.LiveTimer,
@@ -76,6 +76,9 @@ object AiEntryPolicy {
         is FfiFlatNodeKind.QuadrantBoard,
         is FfiFlatNodeKind.Form,
         is FfiFlatNodeKind.LayoutFrame,
+        is FfiFlatNodeKind.CodeDiff,
+        is FfiFlatNodeKind.LogStream,
+        is FfiFlatNodeKind.JsonTree,
         -> AiEntryAttachment.MODULE_HEADER
 
         // Micro-controls and pure layout containers (13 mandated kinds) plus the root page.
@@ -136,6 +139,9 @@ object AiEntryPolicy {
         is FfiFlatNodeKind.QuadrantBoard -> if (isChinese) "四象限" else "Quadrant board"
         is FfiFlatNodeKind.Form -> if (isChinese) "表单" else "Form"
         is FfiFlatNodeKind.LayoutFrame -> if (isChinese) "布局框架" else "Layout frame"
+        is FfiFlatNodeKind.CodeDiff -> if (isChinese) "代码差异" else "Code diff"
+        is FfiFlatNodeKind.LogStream -> if (isChinese) "日志流" else "Log stream"
+        is FfiFlatNodeKind.JsonTree -> if (isChinese) "结构化树" else "JSON tree"
         else -> if (isChinese) "模块" else "Module"
     }
 }

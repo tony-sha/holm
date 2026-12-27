@@ -1359,17 +1359,17 @@ public struct ChangeSummaryRow: View {
 
     private var badgeText: String {
         switch item.kind {
-        case .added: return "新增"
-        case .modified: return "修改"
-        case .removed: return "移除"
-        case .schemaChanged: return "结构"
+        case .added: return HolmKitL10n.pick(en: "Added", zhHans: "新增")
+        case .modified: return HolmKitL10n.pick(en: "Updated", zhHans: "修改")
+        case .removed: return HolmKitL10n.pick(en: "Removed", zhHans: "移除")
+        case .schemaChanged: return HolmKitL10n.pick(en: "Fields", zhHans: "结构")
         }
     }
 
     private var badgeColor: Color {
         switch item.kind {
         case .added: return .green
-        case .modified: return .blue
+        case .modified: return DesignTokens.Brand.pineAccent
         case .removed: return .red
         case .schemaChanged: return .orange
         }

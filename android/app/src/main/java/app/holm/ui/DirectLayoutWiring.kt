@@ -85,6 +85,9 @@ object DirectLayoutBlockInfoFactory {
         is FfiFlatNodeKind.PebbleJar,
         is FfiFlatNodeKind.LivingScene,
         is FfiFlatNodeKind.CreativeCanvas,
+        is FfiFlatNodeKind.CodeDiff,
+        is FfiFlatNodeKind.LogStream,
+        is FfiFlatNodeKind.JsonTree,
         -> true
 
         is FfiFlatNodeKind.VStack,
@@ -147,6 +150,9 @@ object DirectLayoutBlockInfoFactory {
         is FfiFlatNodeKind.PebbleJar -> kind.title
         is FfiFlatNodeKind.LivingScene -> kind.title
         is FfiFlatNodeKind.CreativeCanvas -> kind.title
+        is FfiFlatNodeKind.CodeDiff -> kind.title
+        is FfiFlatNodeKind.LogStream -> kind.title
+        is FfiFlatNodeKind.JsonTree -> kind.title
 
         // Timeline / cover shelf now carry the raw IR title (often a row-title
         // template) so rename prefills the exact current value.
@@ -205,6 +211,9 @@ object DirectLayoutBlockInfoFactory {
         is FfiFlatNodeKind.PebbleJar -> if (isChinese) "弹珠罐" else "Pebble jar"
         is FfiFlatNodeKind.LivingScene -> if (isChinese) "灵动场景" else "Living scene"
         is FfiFlatNodeKind.CreativeCanvas -> if (isChinese) "创意画布" else "Creative canvas"
+        is FfiFlatNodeKind.CodeDiff -> if (isChinese) "代码差异" else "Code diff"
+        is FfiFlatNodeKind.LogStream -> if (isChinese) "日志流" else "Log stream"
+        is FfiFlatNodeKind.JsonTree -> if (isChinese) "结构化树" else "JSON tree"
     }
 }
 

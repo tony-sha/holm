@@ -1211,6 +1211,64 @@ struct Item149McpDecisionPanelTests {
         }
     }
 
+    @Test("v1.2.0 McpPanelSection decodes code_diff, log_stream, json_tree without items and keeps unique stable ids")
+    func devPrimitiveSectionsDecodeAndKeepLegacyKvCompatible() throws {
+        let json = """
+        {
+          "schema_version": 1,
+          "kind": "approval",
+          "title": "Approve v1.2.0 Release",
+          "summary": "Review patch diff, check logs, and confirm payload.",
+          "sections": [
+            {
+              "title": "Gate Summary",
+              "items": [{ "label": "Suite", "value": "100% green", "tone": "positive" }]
+            },
+            {
+              "title": "IR Patch",
+              "kind": "code_diff",
+              "code_diff": {
+                "file_path": "crates/holm-ir/src/ir.rs",
+                "language": "rust",
+                "diff_text": "@@ -1,2 +1,3 @@\\n pub const IR_VERSION_V1_0: &str = \\"1.0\\";\\n+pub const IR_VERSION_V1_1: &str = \\"1.1\\";"
+              }
+            },
+            {
+              "title": "Gate Log",
+              "kind": "log_stream",
+              "log_stream": {
+                "raw_log": "14:20:01 [OK] All 41 primitives validated"
+              }
+            },
+            {
+              "title": "Decision Payload",
+              "kind": "json_tree",
+              "json_tree": {
+                "json_text": "{\\"channel\\":\\"canary\\",\\"rollout_pct\\":10}",
+                "initial_expand_depth": 2
+              }
+            }
+          ],
+          "fields": [],
+          "actions": [{ "id": "approve", "label": "Approve", "style": "primary" }]
+        }
+        """
+        let payload = try JSONDecoder().decode(McpPanelPayload.self, from: Data(json.utf8))
+        #expect(payload.sections.count == 4)
+        #expect(payload.sections[0].kind == nil)
+        #expect(payload.sections[0].items.count == 1)
+        #expect(payload.sections[1].kind == "code_diff")
+        #expect(payload.sections[1].items.isEmpty)
+        #expect(payload.sections[1].codeDiff?.filePath == "crates/holm-ir/src/ir.rs")
+        #expect(payload.sections[2].kind == "log_stream")
+        #expect(payload.sections[2].logStream?.rawLog?.contains("41 primitives") == true)
+        #expect(payload.sections[3].kind == "json_tree")
+        #expect(payload.sections[3].jsonTree?.initialExpandDepth == 2)
+        // Ensure zero ForEach ID collisions even when items is empty across multiple sections
+        let uniqueIds = Set(payload.sections.map(\.id))
+        #expect(uniqueIds.count == 4)
+    }
+
     @MainActor
     private static func renderOffscreen2xPng<V: View>(
         _ view: V,

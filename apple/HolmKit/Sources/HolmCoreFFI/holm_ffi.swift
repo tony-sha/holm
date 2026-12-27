@@ -7540,6 +7540,92 @@ public func FfiConverterTypeFfiDiagnosticError_lower(_ value: FfiDiagnosticError
 }
 
 
+public struct FfiDiffLine {
+    public var kind: FfiDiffLineKind
+    public var oldLine: UInt32?
+    public var newLine: UInt32?
+    public var text: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: FfiDiffLineKind, oldLine: UInt32?, newLine: UInt32?, text: String) {
+        self.kind = kind
+        self.oldLine = oldLine
+        self.newLine = newLine
+        self.text = text
+    }
+}
+
+#if compiler(>=6)
+extension FfiDiffLine: Sendable {}
+#endif
+
+
+extension FfiDiffLine: Equatable, Hashable {
+    public static func ==(lhs: FfiDiffLine, rhs: FfiDiffLine) -> Bool {
+        if lhs.kind != rhs.kind {
+            return false
+        }
+        if lhs.oldLine != rhs.oldLine {
+            return false
+        }
+        if lhs.newLine != rhs.newLine {
+            return false
+        }
+        if lhs.text != rhs.text {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(kind)
+        hasher.combine(oldLine)
+        hasher.combine(newLine)
+        hasher.combine(text)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiDiffLine: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiDiffLine {
+        return
+            try FfiDiffLine(
+                kind: FfiConverterTypeFfiDiffLineKind.read(from: &buf), 
+                oldLine: FfiConverterOptionUInt32.read(from: &buf), 
+                newLine: FfiConverterOptionUInt32.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiDiffLine, into buf: inout [UInt8]) {
+        FfiConverterTypeFfiDiffLineKind.write(value.kind, into: &buf)
+        FfiConverterOptionUInt32.write(value.oldLine, into: &buf)
+        FfiConverterOptionUInt32.write(value.newLine, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiDiffLine_lift(_ buf: RustBuffer) throws -> FfiDiffLine {
+    return try FfiConverterTypeFfiDiffLine.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiDiffLine_lower(_ value: FfiDiffLine) -> RustBuffer {
+    return FfiConverterTypeFfiDiffLine.lower(value)
+}
+
+
 public struct FfiDiffSummaryCounts {
     public var added: UInt32
     public var modified: UInt32
@@ -10115,6 +10201,124 @@ public func FfiConverterTypeFfiIslandSummary_lower(_ value: FfiIslandSummary) ->
 }
 
 
+public struct FfiJsonTreeNode {
+    public var id: UInt32
+    public var parentId: UInt32?
+    public var depth: UInt32
+    public var path: String
+    public var key: String?
+    public var valueKind: FfiJsonValueKind
+    public var valueText: String
+    public var childCount: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: UInt32, parentId: UInt32?, depth: UInt32, path: String, key: String?, valueKind: FfiJsonValueKind, valueText: String, childCount: UInt32) {
+        self.id = id
+        self.parentId = parentId
+        self.depth = depth
+        self.path = path
+        self.key = key
+        self.valueKind = valueKind
+        self.valueText = valueText
+        self.childCount = childCount
+    }
+}
+
+#if compiler(>=6)
+extension FfiJsonTreeNode: Sendable {}
+#endif
+
+
+extension FfiJsonTreeNode: Equatable, Hashable {
+    public static func ==(lhs: FfiJsonTreeNode, rhs: FfiJsonTreeNode) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.parentId != rhs.parentId {
+            return false
+        }
+        if lhs.depth != rhs.depth {
+            return false
+        }
+        if lhs.path != rhs.path {
+            return false
+        }
+        if lhs.key != rhs.key {
+            return false
+        }
+        if lhs.valueKind != rhs.valueKind {
+            return false
+        }
+        if lhs.valueText != rhs.valueText {
+            return false
+        }
+        if lhs.childCount != rhs.childCount {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(parentId)
+        hasher.combine(depth)
+        hasher.combine(path)
+        hasher.combine(key)
+        hasher.combine(valueKind)
+        hasher.combine(valueText)
+        hasher.combine(childCount)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiJsonTreeNode: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiJsonTreeNode {
+        return
+            try FfiJsonTreeNode(
+                id: FfiConverterUInt32.read(from: &buf), 
+                parentId: FfiConverterOptionUInt32.read(from: &buf), 
+                depth: FfiConverterUInt32.read(from: &buf), 
+                path: FfiConverterString.read(from: &buf), 
+                key: FfiConverterOptionString.read(from: &buf), 
+                valueKind: FfiConverterTypeFfiJsonValueKind.read(from: &buf), 
+                valueText: FfiConverterString.read(from: &buf), 
+                childCount: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiJsonTreeNode, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.id, into: &buf)
+        FfiConverterOptionUInt32.write(value.parentId, into: &buf)
+        FfiConverterUInt32.write(value.depth, into: &buf)
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterOptionString.write(value.key, into: &buf)
+        FfiConverterTypeFfiJsonValueKind.write(value.valueKind, into: &buf)
+        FfiConverterString.write(value.valueText, into: &buf)
+        FfiConverterUInt32.write(value.childCount, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiJsonTreeNode_lift(_ buf: RustBuffer) throws -> FfiJsonTreeNode {
+    return try FfiConverterTypeFfiJsonTreeNode.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiJsonTreeNode_lower(_ value: FfiJsonTreeNode) -> RustBuffer {
+    return FfiConverterTypeFfiJsonTreeNode.lower(value)
+}
+
+
 public struct FfiKanbanColumnMeta {
     public var key: String
     public var label: String
@@ -10881,6 +11085,108 @@ public func FfiConverterTypeFfiLocalQaAnswer_lift(_ buf: RustBuffer) throws -> F
 #endif
 public func FfiConverterTypeFfiLocalQaAnswer_lower(_ value: FfiLocalQaAnswer) -> RustBuffer {
     return FfiConverterTypeFfiLocalQaAnswer.lower(value)
+}
+
+
+public struct FfiLogStreamEntry {
+    public var id: String
+    public var timestamp: String?
+    public var level: FfiLogLevel
+    public var group: String?
+    public var message: String
+    public var detail: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, timestamp: String?, level: FfiLogLevel, group: String?, message: String, detail: String?) {
+        self.id = id
+        self.timestamp = timestamp
+        self.level = level
+        self.group = group
+        self.message = message
+        self.detail = detail
+    }
+}
+
+#if compiler(>=6)
+extension FfiLogStreamEntry: Sendable {}
+#endif
+
+
+extension FfiLogStreamEntry: Equatable, Hashable {
+    public static func ==(lhs: FfiLogStreamEntry, rhs: FfiLogStreamEntry) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.timestamp != rhs.timestamp {
+            return false
+        }
+        if lhs.level != rhs.level {
+            return false
+        }
+        if lhs.group != rhs.group {
+            return false
+        }
+        if lhs.message != rhs.message {
+            return false
+        }
+        if lhs.detail != rhs.detail {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(timestamp)
+        hasher.combine(level)
+        hasher.combine(group)
+        hasher.combine(message)
+        hasher.combine(detail)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiLogStreamEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiLogStreamEntry {
+        return
+            try FfiLogStreamEntry(
+                id: FfiConverterString.read(from: &buf), 
+                timestamp: FfiConverterOptionString.read(from: &buf), 
+                level: FfiConverterTypeFfiLogLevel.read(from: &buf), 
+                group: FfiConverterOptionString.read(from: &buf), 
+                message: FfiConverterString.read(from: &buf), 
+                detail: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiLogStreamEntry, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterOptionString.write(value.timestamp, into: &buf)
+        FfiConverterTypeFfiLogLevel.write(value.level, into: &buf)
+        FfiConverterOptionString.write(value.group, into: &buf)
+        FfiConverterString.write(value.message, into: &buf)
+        FfiConverterOptionString.write(value.detail, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiLogStreamEntry_lift(_ buf: RustBuffer) throws -> FfiLogStreamEntry {
+    return try FfiConverterTypeFfiLogStreamEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiLogStreamEntry_lower(_ value: FfiLogStreamEntry) -> RustBuffer {
+    return FfiConverterTypeFfiLogStreamEntry.lower(value)
 }
 
 
@@ -19274,6 +19580,100 @@ extension FfiDesktopLayoutMode: Equatable, Hashable {}
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Flat resolved node kind exported across UniFFI (zero recursion).
+ */
+
+public enum FfiDiffLineKind {
+    
+    case context
+    case added
+    case removed
+    case hunkHeader
+    case fileHeader
+}
+
+
+#if compiler(>=6)
+extension FfiDiffLineKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiDiffLineKind: FfiConverterRustBuffer {
+    typealias SwiftType = FfiDiffLineKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiDiffLineKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .context
+        
+        case 2: return .added
+        
+        case 3: return .removed
+        
+        case 4: return .hunkHeader
+        
+        case 5: return .fileHeader
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiDiffLineKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .context:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .added:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .removed:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .hunkHeader:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .fileHeader:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiDiffLineKind_lift(_ buf: RustBuffer) throws -> FfiDiffLineKind {
+    return try FfiConverterTypeFfiDiffLineKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiDiffLineKind_lower(_ value: FfiDiffLineKind) -> RustBuffer {
+    return FfiConverterTypeFfiDiffLineKind.lower(value)
+}
+
+
+extension FfiDiffLineKind: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum FfiDiffStatus {
     
@@ -19795,9 +20195,6 @@ extension FfiFieldType: Equatable, Hashable {}
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
-/**
- * Flat resolved node kind exported across UniFFI (zero recursion).
- */
 
 public enum FfiFlatNodeKind {
     
@@ -19876,6 +20273,12 @@ public enum FfiFlatNodeKind {
     case livingScene(sceneKind: String, vectorFrame: FfiResolvedLiveVectorFrame?, dioramaState: FfiResolvedDioramaState?, title: String?, caption: String?, tone: FfiTone?
     )
     case creativeCanvas(canvasKind: String, title: String?, baseAttachmentId: String?, onSaveSketch: FfiActionBinding?, onMoveItem: FfiActionBinding?
+    )
+    case codeDiff(title: String?, filePath: String?, language: String, viewMode: String, lines: [FfiDiffLine], additions: UInt32, deletions: UInt32, totalLines: UInt32, truncated: Bool, rawDiff: String, emptyMessage: String?
+    )
+    case logStream(title: String?, entries: [FfiLogStreamEntry], defaultCollapsed: Bool, showLevelFilter: Bool, infoCount: UInt32, warnCount: UInt32, errorCount: UInt32, successCount: UInt32, truncated: Bool, rawLog: String, emptyMessage: String?
+    )
+    case jsonTree(title: String?, nodes: [FfiJsonTreeNode], initialExpandDepth: UInt32, searchable: Bool, rootSummary: String, rawJson: String, parseError: String?, truncated: Bool, emptyMessage: String?
     )
     case errorPlaceholder(code: String, message: String, suggestedFixPrompt: String
     )
@@ -20010,7 +20413,16 @@ public struct FfiConverterTypeFfiFlatNodeKind: FfiConverterRustBuffer {
         case 38: return .creativeCanvas(canvasKind: try FfiConverterString.read(from: &buf), title: try FfiConverterOptionString.read(from: &buf), baseAttachmentId: try FfiConverterOptionString.read(from: &buf), onSaveSketch: try FfiConverterOptionTypeFfiActionBinding.read(from: &buf), onMoveItem: try FfiConverterOptionTypeFfiActionBinding.read(from: &buf)
         )
         
-        case 39: return .errorPlaceholder(code: try FfiConverterString.read(from: &buf), message: try FfiConverterString.read(from: &buf), suggestedFixPrompt: try FfiConverterString.read(from: &buf)
+        case 39: return .codeDiff(title: try FfiConverterOptionString.read(from: &buf), filePath: try FfiConverterOptionString.read(from: &buf), language: try FfiConverterString.read(from: &buf), viewMode: try FfiConverterString.read(from: &buf), lines: try FfiConverterSequenceTypeFfiDiffLine.read(from: &buf), additions: try FfiConverterUInt32.read(from: &buf), deletions: try FfiConverterUInt32.read(from: &buf), totalLines: try FfiConverterUInt32.read(from: &buf), truncated: try FfiConverterBool.read(from: &buf), rawDiff: try FfiConverterString.read(from: &buf), emptyMessage: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 40: return .logStream(title: try FfiConverterOptionString.read(from: &buf), entries: try FfiConverterSequenceTypeFfiLogStreamEntry.read(from: &buf), defaultCollapsed: try FfiConverterBool.read(from: &buf), showLevelFilter: try FfiConverterBool.read(from: &buf), infoCount: try FfiConverterUInt32.read(from: &buf), warnCount: try FfiConverterUInt32.read(from: &buf), errorCount: try FfiConverterUInt32.read(from: &buf), successCount: try FfiConverterUInt32.read(from: &buf), truncated: try FfiConverterBool.read(from: &buf), rawLog: try FfiConverterString.read(from: &buf), emptyMessage: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 41: return .jsonTree(title: try FfiConverterOptionString.read(from: &buf), nodes: try FfiConverterSequenceTypeFfiJsonTreeNode.read(from: &buf), initialExpandDepth: try FfiConverterUInt32.read(from: &buf), searchable: try FfiConverterBool.read(from: &buf), rootSummary: try FfiConverterString.read(from: &buf), rawJson: try FfiConverterString.read(from: &buf), parseError: try FfiConverterOptionString.read(from: &buf), truncated: try FfiConverterBool.read(from: &buf), emptyMessage: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 42: return .errorPlaceholder(code: try FfiConverterString.read(from: &buf), message: try FfiConverterString.read(from: &buf), suggestedFixPrompt: try FfiConverterString.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -20382,8 +20794,51 @@ public struct FfiConverterTypeFfiFlatNodeKind: FfiConverterRustBuffer {
             FfiConverterOptionTypeFfiActionBinding.write(onMoveItem, into: &buf)
             
         
-        case let .errorPlaceholder(code,message,suggestedFixPrompt):
+        case let .codeDiff(title,filePath,language,viewMode,lines,additions,deletions,totalLines,truncated,rawDiff,emptyMessage):
             writeInt(&buf, Int32(39))
+            FfiConverterOptionString.write(title, into: &buf)
+            FfiConverterOptionString.write(filePath, into: &buf)
+            FfiConverterString.write(language, into: &buf)
+            FfiConverterString.write(viewMode, into: &buf)
+            FfiConverterSequenceTypeFfiDiffLine.write(lines, into: &buf)
+            FfiConverterUInt32.write(additions, into: &buf)
+            FfiConverterUInt32.write(deletions, into: &buf)
+            FfiConverterUInt32.write(totalLines, into: &buf)
+            FfiConverterBool.write(truncated, into: &buf)
+            FfiConverterString.write(rawDiff, into: &buf)
+            FfiConverterOptionString.write(emptyMessage, into: &buf)
+            
+        
+        case let .logStream(title,entries,defaultCollapsed,showLevelFilter,infoCount,warnCount,errorCount,successCount,truncated,rawLog,emptyMessage):
+            writeInt(&buf, Int32(40))
+            FfiConverterOptionString.write(title, into: &buf)
+            FfiConverterSequenceTypeFfiLogStreamEntry.write(entries, into: &buf)
+            FfiConverterBool.write(defaultCollapsed, into: &buf)
+            FfiConverterBool.write(showLevelFilter, into: &buf)
+            FfiConverterUInt32.write(infoCount, into: &buf)
+            FfiConverterUInt32.write(warnCount, into: &buf)
+            FfiConverterUInt32.write(errorCount, into: &buf)
+            FfiConverterUInt32.write(successCount, into: &buf)
+            FfiConverterBool.write(truncated, into: &buf)
+            FfiConverterString.write(rawLog, into: &buf)
+            FfiConverterOptionString.write(emptyMessage, into: &buf)
+            
+        
+        case let .jsonTree(title,nodes,initialExpandDepth,searchable,rootSummary,rawJson,parseError,truncated,emptyMessage):
+            writeInt(&buf, Int32(41))
+            FfiConverterOptionString.write(title, into: &buf)
+            FfiConverterSequenceTypeFfiJsonTreeNode.write(nodes, into: &buf)
+            FfiConverterUInt32.write(initialExpandDepth, into: &buf)
+            FfiConverterBool.write(searchable, into: &buf)
+            FfiConverterString.write(rootSummary, into: &buf)
+            FfiConverterString.write(rawJson, into: &buf)
+            FfiConverterOptionString.write(parseError, into: &buf)
+            FfiConverterBool.write(truncated, into: &buf)
+            FfiConverterOptionString.write(emptyMessage, into: &buf)
+            
+        
+        case let .errorPlaceholder(code,message,suggestedFixPrompt):
+            writeInt(&buf, Int32(42))
             FfiConverterString.write(code, into: &buf)
             FfiConverterString.write(message, into: &buf)
             FfiConverterString.write(suggestedFixPrompt, into: &buf)
@@ -20992,6 +21447,104 @@ extension FfiIntentConfidence: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum FfiJsonValueKind {
+    
+    case object
+    case array
+    case string
+    case number
+    case bool
+    case null
+}
+
+
+#if compiler(>=6)
+extension FfiJsonValueKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiJsonValueKind: FfiConverterRustBuffer {
+    typealias SwiftType = FfiJsonValueKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiJsonValueKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .object
+        
+        case 2: return .array
+        
+        case 3: return .string
+        
+        case 4: return .number
+        
+        case 5: return .bool
+        
+        case 6: return .null
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiJsonValueKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .object:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .array:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .string:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .number:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .bool:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .null:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiJsonValueKind_lift(_ buf: RustBuffer) throws -> FfiJsonValueKind {
+    return try FfiConverterTypeFfiJsonValueKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiJsonValueKind_lower(_ value: FfiJsonValueKind) -> RustBuffer {
+    return FfiConverterTypeFfiJsonValueKind.lower(value)
+}
+
+
+extension FfiJsonValueKind: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum FfiKeySniffMatch {
     
     case empty
@@ -21451,6 +22004,97 @@ public func FfiConverterTypeFfiLlmErrorCategory_lower(_ value: FfiLlmErrorCatego
 
 
 extension FfiLlmErrorCategory: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FfiLogLevel {
+    
+    case debug
+    case info
+    case warn
+    case error
+    case success
+}
+
+
+#if compiler(>=6)
+extension FfiLogLevel: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiLogLevel: FfiConverterRustBuffer {
+    typealias SwiftType = FfiLogLevel
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiLogLevel {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .debug
+        
+        case 2: return .info
+        
+        case 3: return .warn
+        
+        case 4: return .error
+        
+        case 5: return .success
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FfiLogLevel, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .debug:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .info:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .warn:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .error:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .success:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiLogLevel_lift(_ buf: RustBuffer) throws -> FfiLogLevel {
+    return try FfiConverterTypeFfiLogLevel.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiLogLevel_lower(_ value: FfiLogLevel) -> RustBuffer {
+    return FfiConverterTypeFfiLogLevel.lower(value)
+}
+
+
+extension FfiLogLevel: Equatable, Hashable {}
 
 
 
@@ -27113,6 +27757,31 @@ fileprivate struct FfiConverterSequenceTypeFfiDiagnosticError: FfiConverterRustB
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiDiffLine: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiDiffLine]
+
+    public static func write(_ value: [FfiDiffLine], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiDiffLine.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiDiffLine] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiDiffLine]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiDiffLine.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiDiscoveredModelRaw: FfiConverterRustBuffer {
     typealias SwiftType = [FfiDiscoveredModelRaw]
 
@@ -27538,6 +28207,31 @@ fileprivate struct FfiConverterSequenceTypeFfiIslandSummary: FfiConverterRustBuf
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiJsonTreeNode: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiJsonTreeNode]
+
+    public static func write(_ value: [FfiJsonTreeNode], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiJsonTreeNode.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiJsonTreeNode] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiJsonTreeNode]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiJsonTreeNode.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiKanbanColumnMeta: FfiConverterRustBuffer {
     typealias SwiftType = [FfiKanbanColumnMeta]
 
@@ -27580,6 +28274,31 @@ fileprivate struct FfiConverterSequenceTypeFfiKanbanItem: FfiConverterRustBuffer
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeFfiKanbanItem.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiLogStreamEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiLogStreamEntry]
+
+    public static func write(_ value: [FfiLogStreamEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiLogStreamEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiLogStreamEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiLogStreamEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiLogStreamEntry.read(from: &buf))
         }
         return seq
     }

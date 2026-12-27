@@ -5,20 +5,20 @@
     "name": "Agent Approvals",
     "description": "Human-in-the-loop release gates, rollout parameters, and structured MCP decisions for Claude Code & Codex.",
     "icon": "checkmark.circle",
-    "accent": "blue",
+    "accent": "pine",
     "capabilities": [
       "local_storage"
     ]
   },
   "theme": {
-    "style": "blueprint_arch",
-    "accent": "blue",
-    "surface": "flat",
-    "typography": "mono",
+    "style": "native",
+    "accent": "pine",
+    "surface": "clean",
+    "typography": "sans",
     "density": "compact",
-    "banner": "grid",
-    "progress_style": "ticks",
-    "divider_style": "dotted",
+    "banner": "none",
+    "progress_style": "bar_rounded",
+    "divider_style": "hairline",
     "chart_geometry": "crisp",
     "elevation_model": "flat"
   },
@@ -95,6 +95,16 @@
             "field_type": "text",
             "required": false,
             "default": ""
+          },
+          "diff_patch": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "decision_json": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
           }
         }
       }
@@ -129,6 +139,14 @@
         "direction": "desc"
       },
       "limit": 20
+    },
+    "latest_approval": {
+      "entity": "approval_gate",
+      "order_by": {
+        "expr": "decided_at",
+        "direction": "desc"
+      },
+      "limit": 1
     }
   },
   "views": {
@@ -330,6 +348,47 @@
               }
             }
           ]
+        },
+        {
+          "id": "aa_sec_diff",
+          "type": "section",
+          "column": "left",
+          "title": "Patch Diff Preview",
+          "subtitle": "Syntax-highlighted unified or split diff attached to the latest approval gate",
+          "children": [
+            {
+              "id": "aa_code_diff",
+              "type": "code_diff",
+              "title": "Latest Release Patch Diff",
+              "file_path": "crates/holm-ir/src/ir.rs",
+              "language": "rust",
+              "view_mode": "unified",
+              "source_query": "queries.latest_approval",
+              "diff_field": "diff_patch",
+              "max_lines": 120,
+              "empty_message": "Attach a unified diff when logging an approval gate to inspect changes here."
+            }
+          ]
+        },
+        {
+          "id": "aa_sec_json",
+          "type": "section",
+          "column": "right",
+          "title": "Structured Decision Payload",
+          "subtitle": "Searchable JSON tree returned directly to Claude Code & Codex over stdio",
+          "children": [
+            {
+              "id": "aa_json_tree",
+              "type": "json_tree",
+              "title": "Decision Audit JSON",
+              "source_query": "queries.latest_approval",
+              "json_field": "decision_json",
+              "initial_expand_depth": 2,
+              "searchable": true,
+              "max_nodes": 200,
+              "empty_message": "Structured MCP JSON return payloads appear here automatically."
+            }
+          ]
         }
       ]
     }
@@ -362,7 +421,9 @@
             "verdict": "coalesce(form.verdict, 'approved')",
             "latency_sec": "4.2",
             "decided_at": "now()",
-            "summary": "coalesce(form.summary, '')"
+            "summary": "coalesce(form.summary, '')",
+            "diff_patch": "''",
+            "decision_json": "''"
           }
         },
         {

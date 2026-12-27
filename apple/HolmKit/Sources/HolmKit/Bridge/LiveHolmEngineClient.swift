@@ -2680,6 +2680,101 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                 onSaveSketch: onSaveSketch.map(Self.mapActionBinding),
                 onMoveItem: onMoveItem.map(Self.mapActionBinding)
             )
+        case let .codeDiff(title, filePath, language, viewMode, lines, additions, deletions, totalLines, truncated, rawDiff, emptyMessage):
+            kind = .codeDiff(
+                CodeDiffProps(
+                    title: title,
+                    filePath: filePath,
+                    language: language,
+                    viewMode: viewMode,
+                    lines: lines.map { line in
+                        let mappedKind: DiffLineKind = switch line.kind {
+                        case .context: .context
+                        case .added: .added
+                        case .removed: .removed
+                        case .hunkHeader: .hunkHeader
+                        case .fileHeader: .fileHeader
+                        }
+                        return DiffLine(
+                            kind: mappedKind,
+                            oldLine: line.oldLine,
+                            newLine: line.newLine,
+                            text: line.text
+                        )
+                    },
+                    additions: additions,
+                    deletions: deletions,
+                    totalLines: totalLines,
+                    truncated: truncated,
+                    rawDiff: rawDiff,
+                    emptyMessage: emptyMessage
+                )
+            )
+        case let .logStream(title, entries, defaultCollapsed, showLevelFilter, infoCount, warnCount, errorCount, successCount, truncated, rawLog, emptyMessage):
+            kind = .logStream(
+                LogStreamProps(
+                    title: title,
+                    entries: entries.map { entry in
+                        let mappedLevel: LogLevelKind = switch entry.level {
+                        case .debug: .debug
+                        case .info: .info
+                        case .warn: .warn
+                        case .error: .error
+                        case .success: .success
+                        }
+                        return LogStreamEntry(
+                            id: entry.id,
+                            timestamp: entry.timestamp,
+                            level: mappedLevel,
+                            group: entry.group,
+                            message: entry.message,
+                            detail: entry.detail
+                        )
+                    },
+                    defaultCollapsed: defaultCollapsed,
+                    showLevelFilter: showLevelFilter,
+                    infoCount: infoCount,
+                    warnCount: warnCount,
+                    errorCount: errorCount,
+                    successCount: successCount,
+                    truncated: truncated,
+                    rawLog: rawLog,
+                    emptyMessage: emptyMessage
+                )
+            )
+        case let .jsonTree(title, nodes, initialExpandDepth, searchable, rootSummary, rawJson, parseError, truncated, emptyMessage):
+            kind = .jsonTree(
+                JsonTreeProps(
+                    title: title,
+                    nodes: nodes.map { item in
+                        let mappedKind: JsonValueKind = switch item.valueKind {
+                        case .object: .object
+                        case .array: .array
+                        case .string: .string
+                        case .number: .number
+                        case .bool: .bool
+                        case .null: .null
+                        }
+                        return JsonTreeNode(
+                            id: item.id,
+                            parentId: item.parentId,
+                            depth: item.depth,
+                            path: item.path,
+                            key: item.key,
+                            valueKind: mappedKind,
+                            valueText: item.valueText,
+                            childCount: item.childCount
+                        )
+                    },
+                    initialExpandDepth: initialExpandDepth,
+                    searchable: searchable,
+                    rootSummary: rootSummary,
+                    rawJson: rawJson,
+                    parseError: parseError,
+                    truncated: truncated,
+                    emptyMessage: emptyMessage
+                )
+            )
         }
 
         let mappedNodeStyle: NodeStyle? = node.nodeStyle.map { ns in

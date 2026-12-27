@@ -1107,6 +1107,8 @@ object HolmThemeCatalog {
         if (name.isNullOrBlank()) return null
         if (style == ThemeStyle.EINK_MONO) return null // E-Ink strictly zero-color
         return when (name.lowercase()) {
+            "pine" -> if (isDark) 0xFF4FB89C else 0xFF15584D
+            "slate" -> if (isDark) 0xFF8FA6A0 else 0xFF3E544E
             "blue", "sky" -> if (isDark) 0xFF409CFF else 0xFF164E87
             "amber", "orange" -> if (isDark) 0xFFFFB340 else 0xFFB45309
             "brown", "clay", "caramel" -> if (isDark) 0xFFE79D7F else 0xFF9C4E26

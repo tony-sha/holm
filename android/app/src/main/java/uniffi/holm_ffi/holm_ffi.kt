@@ -8263,6 +8263,46 @@ public object FfiConverterTypeFfiDiagnosticError: FfiConverterRustBuffer<FfiDiag
 
 
 
+data class FfiDiffLine (
+    var `kind`: FfiDiffLineKind, 
+    var `oldLine`: kotlin.UInt?, 
+    var `newLine`: kotlin.UInt?, 
+    var `text`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiDiffLine: FfiConverterRustBuffer<FfiDiffLine> {
+    override fun read(buf: ByteBuffer): FfiDiffLine {
+        return FfiDiffLine(
+            FfiConverterTypeFfiDiffLineKind.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiDiffLine) = (
+            FfiConverterTypeFfiDiffLineKind.allocationSize(value.`kind`) +
+            FfiConverterOptionalUInt.allocationSize(value.`oldLine`) +
+            FfiConverterOptionalUInt.allocationSize(value.`newLine`) +
+            FfiConverterString.allocationSize(value.`text`)
+    )
+
+    override fun write(value: FfiDiffLine, buf: ByteBuffer) {
+            FfiConverterTypeFfiDiffLineKind.write(value.`kind`, buf)
+            FfiConverterOptionalUInt.write(value.`oldLine`, buf)
+            FfiConverterOptionalUInt.write(value.`newLine`, buf)
+            FfiConverterString.write(value.`text`, buf)
+    }
+}
+
+
+
 data class FfiDiffSummaryCounts (
     var `added`: kotlin.UInt, 
     var `modified`: kotlin.UInt, 
@@ -9486,6 +9526,62 @@ public object FfiConverterTypeFfiIslandSummary: FfiConverterRustBuffer<FfiIsland
 
 
 
+data class FfiJsonTreeNode (
+    var `id`: kotlin.UInt, 
+    var `parentId`: kotlin.UInt?, 
+    var `depth`: kotlin.UInt, 
+    var `path`: kotlin.String, 
+    var `key`: kotlin.String?, 
+    var `valueKind`: FfiJsonValueKind, 
+    var `valueText`: kotlin.String, 
+    var `childCount`: kotlin.UInt
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiJsonTreeNode: FfiConverterRustBuffer<FfiJsonTreeNode> {
+    override fun read(buf: ByteBuffer): FfiJsonTreeNode {
+        return FfiJsonTreeNode(
+            FfiConverterUInt.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterTypeFfiJsonValueKind.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiJsonTreeNode) = (
+            FfiConverterUInt.allocationSize(value.`id`) +
+            FfiConverterOptionalUInt.allocationSize(value.`parentId`) +
+            FfiConverterUInt.allocationSize(value.`depth`) +
+            FfiConverterString.allocationSize(value.`path`) +
+            FfiConverterOptionalString.allocationSize(value.`key`) +
+            FfiConverterTypeFfiJsonValueKind.allocationSize(value.`valueKind`) +
+            FfiConverterString.allocationSize(value.`valueText`) +
+            FfiConverterUInt.allocationSize(value.`childCount`)
+    )
+
+    override fun write(value: FfiJsonTreeNode, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`id`, buf)
+            FfiConverterOptionalUInt.write(value.`parentId`, buf)
+            FfiConverterUInt.write(value.`depth`, buf)
+            FfiConverterString.write(value.`path`, buf)
+            FfiConverterOptionalString.write(value.`key`, buf)
+            FfiConverterTypeFfiJsonValueKind.write(value.`valueKind`, buf)
+            FfiConverterString.write(value.`valueText`, buf)
+            FfiConverterUInt.write(value.`childCount`, buf)
+    }
+}
+
+
+
 data class FfiKanbanColumnMeta (
     var `key`: kotlin.String, 
     var `label`: kotlin.String, 
@@ -9846,6 +9942,54 @@ public object FfiConverterTypeFfiLocalQaAnswer: FfiConverterRustBuffer<FfiLocalQ
             FfiConverterString.write(value.`timeWindowLabel`, buf)
             FfiConverterSequenceTypeFfiQaBreakdownItem.write(value.`breakdown`, buf)
             FfiConverterString.write(value.`sourceQuerySummary`, buf)
+    }
+}
+
+
+
+data class FfiLogStreamEntry (
+    var `id`: kotlin.String, 
+    var `timestamp`: kotlin.String?, 
+    var `level`: FfiLogLevel, 
+    var `group`: kotlin.String?, 
+    var `message`: kotlin.String, 
+    var `detail`: kotlin.String?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiLogStreamEntry: FfiConverterRustBuffer<FfiLogStreamEntry> {
+    override fun read(buf: ByteBuffer): FfiLogStreamEntry {
+        return FfiLogStreamEntry(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterTypeFfiLogLevel.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiLogStreamEntry) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterOptionalString.allocationSize(value.`timestamp`) +
+            FfiConverterTypeFfiLogLevel.allocationSize(value.`level`) +
+            FfiConverterOptionalString.allocationSize(value.`group`) +
+            FfiConverterString.allocationSize(value.`message`) +
+            FfiConverterOptionalString.allocationSize(value.`detail`)
+    )
+
+    override fun write(value: FfiLogStreamEntry, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterOptionalString.write(value.`timestamp`, buf)
+            FfiConverterTypeFfiLogLevel.write(value.`level`, buf)
+            FfiConverterOptionalString.write(value.`group`, buf)
+            FfiConverterString.write(value.`message`, buf)
+            FfiConverterOptionalString.write(value.`detail`, buf)
     }
 }
 
@@ -13963,6 +14107,42 @@ public object FfiConverterTypeFfiDesktopLayoutMode: FfiConverterRustBuffer<FfiDe
 
 
 
+/**
+ * Flat resolved node kind exported across UniFFI (zero recursion).
+ */
+
+enum class FfiDiffLineKind {
+    
+    CONTEXT,
+    ADDED,
+    REMOVED,
+    HUNK_HEADER,
+    FILE_HEADER;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiDiffLineKind: FfiConverterRustBuffer<FfiDiffLineKind> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiDiffLineKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiDiffLineKind) = 4UL
+
+    override fun write(value: FfiDiffLineKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 
 enum class FfiDiffStatus {
     
@@ -14160,9 +14340,6 @@ public object FfiConverterTypeFfiFieldType: FfiConverterRustBuffer<FfiFieldType>
 
 
 
-/**
- * Flat resolved node kind exported across UniFFI (zero recursion).
- */
 sealed class FfiFlatNodeKind {
     
     data class Page(
@@ -14526,6 +14703,49 @@ sealed class FfiFlatNodeKind {
         companion object
     }
     
+    data class CodeDiff(
+        val `title`: kotlin.String?, 
+        val `filePath`: kotlin.String?, 
+        val `language`: kotlin.String, 
+        val `viewMode`: kotlin.String, 
+        val `lines`: kotlin.collections.List<FfiDiffLine>, 
+        val `additions`: kotlin.UInt, 
+        val `deletions`: kotlin.UInt, 
+        val `totalLines`: kotlin.UInt, 
+        val `truncated`: kotlin.Boolean, 
+        val `rawDiff`: kotlin.String, 
+        val `emptyMessage`: kotlin.String?) : FfiFlatNodeKind() {
+        companion object
+    }
+    
+    data class LogStream(
+        val `title`: kotlin.String?, 
+        val `entries`: kotlin.collections.List<FfiLogStreamEntry>, 
+        val `defaultCollapsed`: kotlin.Boolean, 
+        val `showLevelFilter`: kotlin.Boolean, 
+        val `infoCount`: kotlin.UInt, 
+        val `warnCount`: kotlin.UInt, 
+        val `errorCount`: kotlin.UInt, 
+        val `successCount`: kotlin.UInt, 
+        val `truncated`: kotlin.Boolean, 
+        val `rawLog`: kotlin.String, 
+        val `emptyMessage`: kotlin.String?) : FfiFlatNodeKind() {
+        companion object
+    }
+    
+    data class JsonTree(
+        val `title`: kotlin.String?, 
+        val `nodes`: kotlin.collections.List<FfiJsonTreeNode>, 
+        val `initialExpandDepth`: kotlin.UInt, 
+        val `searchable`: kotlin.Boolean, 
+        val `rootSummary`: kotlin.String, 
+        val `rawJson`: kotlin.String, 
+        val `parseError`: kotlin.String?, 
+        val `truncated`: kotlin.Boolean, 
+        val `emptyMessage`: kotlin.String?) : FfiFlatNodeKind() {
+        companion object
+    }
+    
     data class ErrorPlaceholder(
         val `code`: kotlin.String, 
         val `message`: kotlin.String, 
@@ -14829,7 +15049,44 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalTypeFfiActionBinding.read(buf),
                 FfiConverterOptionalTypeFfiActionBinding.read(buf),
                 )
-            39 -> FfiFlatNodeKind.ErrorPlaceholder(
+            39 -> FfiFlatNodeKind.CodeDiff(
+                FfiConverterOptionalString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterSequenceTypeFfiDiffLine.read(buf),
+                FfiConverterUInt.read(buf),
+                FfiConverterUInt.read(buf),
+                FfiConverterUInt.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                )
+            40 -> FfiFlatNodeKind.LogStream(
+                FfiConverterOptionalString.read(buf),
+                FfiConverterSequenceTypeFfiLogStreamEntry.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterUInt.read(buf),
+                FfiConverterUInt.read(buf),
+                FfiConverterUInt.read(buf),
+                FfiConverterUInt.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                )
+            41 -> FfiFlatNodeKind.JsonTree(
+                FfiConverterOptionalString.read(buf),
+                FfiConverterSequenceTypeFfiJsonTreeNode.read(buf),
+                FfiConverterUInt.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterOptionalString.read(buf),
+                )
+            42 -> FfiFlatNodeKind.ErrorPlaceholder(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
@@ -15276,6 +15533,55 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 + FfiConverterOptionalTypeFfiActionBinding.allocationSize(value.`onMoveItem`)
             )
         }
+        is FfiFlatNodeKind.CodeDiff -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`title`)
+                + FfiConverterOptionalString.allocationSize(value.`filePath`)
+                + FfiConverterString.allocationSize(value.`language`)
+                + FfiConverterString.allocationSize(value.`viewMode`)
+                + FfiConverterSequenceTypeFfiDiffLine.allocationSize(value.`lines`)
+                + FfiConverterUInt.allocationSize(value.`additions`)
+                + FfiConverterUInt.allocationSize(value.`deletions`)
+                + FfiConverterUInt.allocationSize(value.`totalLines`)
+                + FfiConverterBoolean.allocationSize(value.`truncated`)
+                + FfiConverterString.allocationSize(value.`rawDiff`)
+                + FfiConverterOptionalString.allocationSize(value.`emptyMessage`)
+            )
+        }
+        is FfiFlatNodeKind.LogStream -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`title`)
+                + FfiConverterSequenceTypeFfiLogStreamEntry.allocationSize(value.`entries`)
+                + FfiConverterBoolean.allocationSize(value.`defaultCollapsed`)
+                + FfiConverterBoolean.allocationSize(value.`showLevelFilter`)
+                + FfiConverterUInt.allocationSize(value.`infoCount`)
+                + FfiConverterUInt.allocationSize(value.`warnCount`)
+                + FfiConverterUInt.allocationSize(value.`errorCount`)
+                + FfiConverterUInt.allocationSize(value.`successCount`)
+                + FfiConverterBoolean.allocationSize(value.`truncated`)
+                + FfiConverterString.allocationSize(value.`rawLog`)
+                + FfiConverterOptionalString.allocationSize(value.`emptyMessage`)
+            )
+        }
+        is FfiFlatNodeKind.JsonTree -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`title`)
+                + FfiConverterSequenceTypeFfiJsonTreeNode.allocationSize(value.`nodes`)
+                + FfiConverterUInt.allocationSize(value.`initialExpandDepth`)
+                + FfiConverterBoolean.allocationSize(value.`searchable`)
+                + FfiConverterString.allocationSize(value.`rootSummary`)
+                + FfiConverterString.allocationSize(value.`rawJson`)
+                + FfiConverterOptionalString.allocationSize(value.`parseError`)
+                + FfiConverterBoolean.allocationSize(value.`truncated`)
+                + FfiConverterOptionalString.allocationSize(value.`emptyMessage`)
+            )
+        }
         is FfiFlatNodeKind.ErrorPlaceholder -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
@@ -15650,8 +15956,51 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalTypeFfiActionBinding.write(value.`onMoveItem`, buf)
                 Unit
             }
-            is FfiFlatNodeKind.ErrorPlaceholder -> {
+            is FfiFlatNodeKind.CodeDiff -> {
                 buf.putInt(39)
+                FfiConverterOptionalString.write(value.`title`, buf)
+                FfiConverterOptionalString.write(value.`filePath`, buf)
+                FfiConverterString.write(value.`language`, buf)
+                FfiConverterString.write(value.`viewMode`, buf)
+                FfiConverterSequenceTypeFfiDiffLine.write(value.`lines`, buf)
+                FfiConverterUInt.write(value.`additions`, buf)
+                FfiConverterUInt.write(value.`deletions`, buf)
+                FfiConverterUInt.write(value.`totalLines`, buf)
+                FfiConverterBoolean.write(value.`truncated`, buf)
+                FfiConverterString.write(value.`rawDiff`, buf)
+                FfiConverterOptionalString.write(value.`emptyMessage`, buf)
+                Unit
+            }
+            is FfiFlatNodeKind.LogStream -> {
+                buf.putInt(40)
+                FfiConverterOptionalString.write(value.`title`, buf)
+                FfiConverterSequenceTypeFfiLogStreamEntry.write(value.`entries`, buf)
+                FfiConverterBoolean.write(value.`defaultCollapsed`, buf)
+                FfiConverterBoolean.write(value.`showLevelFilter`, buf)
+                FfiConverterUInt.write(value.`infoCount`, buf)
+                FfiConverterUInt.write(value.`warnCount`, buf)
+                FfiConverterUInt.write(value.`errorCount`, buf)
+                FfiConverterUInt.write(value.`successCount`, buf)
+                FfiConverterBoolean.write(value.`truncated`, buf)
+                FfiConverterString.write(value.`rawLog`, buf)
+                FfiConverterOptionalString.write(value.`emptyMessage`, buf)
+                Unit
+            }
+            is FfiFlatNodeKind.JsonTree -> {
+                buf.putInt(41)
+                FfiConverterOptionalString.write(value.`title`, buf)
+                FfiConverterSequenceTypeFfiJsonTreeNode.write(value.`nodes`, buf)
+                FfiConverterUInt.write(value.`initialExpandDepth`, buf)
+                FfiConverterBoolean.write(value.`searchable`, buf)
+                FfiConverterString.write(value.`rootSummary`, buf)
+                FfiConverterString.write(value.`rawJson`, buf)
+                FfiConverterOptionalString.write(value.`parseError`, buf)
+                FfiConverterBoolean.write(value.`truncated`, buf)
+                FfiConverterOptionalString.write(value.`emptyMessage`, buf)
+                Unit
+            }
+            is FfiFlatNodeKind.ErrorPlaceholder -> {
+                buf.putInt(42)
                 FfiConverterString.write(value.`code`, buf)
                 FfiConverterString.write(value.`message`, buf)
                 FfiConverterString.write(value.`suggestedFixPrompt`, buf)
@@ -15992,6 +16341,40 @@ public object FfiConverterTypeFfiIntentConfidence: FfiConverterRustBuffer<FfiInt
     override fun allocationSize(value: FfiIntentConfidence) = 4UL
 
     override fun write(value: FfiIntentConfidence, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class FfiJsonValueKind {
+    
+    OBJECT,
+    ARRAY,
+    STRING,
+    NUMBER,
+    BOOL,
+    NULL;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiJsonValueKind: FfiConverterRustBuffer<FfiJsonValueKind> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiJsonValueKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiJsonValueKind) = 4UL
+
+    override fun write(value: FfiJsonValueKind, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -16389,6 +16772,39 @@ public object FfiConverterTypeFfiLlmErrorCategory: FfiConverterRustBuffer<FfiLlm
     override fun allocationSize(value: FfiLlmErrorCategory) = 4UL
 
     override fun write(value: FfiLlmErrorCategory, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class FfiLogLevel {
+    
+    DEBUG,
+    INFO,
+    WARN,
+    ERROR,
+    SUCCESS;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiLogLevel: FfiConverterRustBuffer<FfiLogLevel> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiLogLevel.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiLogLevel) = 4UL
+
+    override fun write(value: FfiLogLevel, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -20084,6 +20500,34 @@ public object FfiConverterSequenceTypeFfiDiagnosticError: FfiConverterRustBuffer
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeFfiDiffLine: FfiConverterRustBuffer<List<FfiDiffLine>> {
+    override fun read(buf: ByteBuffer): List<FfiDiffLine> {
+        val len = buf.getInt()
+        return List<FfiDiffLine>(len) {
+            FfiConverterTypeFfiDiffLine.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiDiffLine>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiDiffLine.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiDiffLine>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiDiffLine.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeFfiDiscoveredModelRaw: FfiConverterRustBuffer<List<FfiDiscoveredModelRaw>> {
     override fun read(buf: ByteBuffer): List<FfiDiscoveredModelRaw> {
         val len = buf.getInt()
@@ -20560,6 +21004,34 @@ public object FfiConverterSequenceTypeFfiIslandSummary: FfiConverterRustBuffer<L
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeFfiJsonTreeNode: FfiConverterRustBuffer<List<FfiJsonTreeNode>> {
+    override fun read(buf: ByteBuffer): List<FfiJsonTreeNode> {
+        val len = buf.getInt()
+        return List<FfiJsonTreeNode>(len) {
+            FfiConverterTypeFfiJsonTreeNode.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiJsonTreeNode>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiJsonTreeNode.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiJsonTreeNode>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiJsonTreeNode.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeFfiKanbanColumnMeta: FfiConverterRustBuffer<List<FfiKanbanColumnMeta>> {
     override fun read(buf: ByteBuffer): List<FfiKanbanColumnMeta> {
         val len = buf.getInt()
@@ -20606,6 +21078,34 @@ public object FfiConverterSequenceTypeFfiKanbanItem: FfiConverterRustBuffer<List
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiKanbanItem.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiLogStreamEntry: FfiConverterRustBuffer<List<FfiLogStreamEntry>> {
+    override fun read(buf: ByteBuffer): List<FfiLogStreamEntry> {
+        val len = buf.getInt()
+        return List<FfiLogStreamEntry>(len) {
+            FfiConverterTypeFfiLogStreamEntry.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiLogStreamEntry>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiLogStreamEntry.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiLogStreamEntry>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiLogStreamEntry.write(it, buf)
         }
     }
 }

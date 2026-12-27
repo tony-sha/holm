@@ -5,6 +5,7 @@ pub mod agent_activity;
 pub mod arena;
 pub mod color_extract;
 pub mod compat_item114;
+pub mod dev_primitives;
 pub mod dry_run_preview;
 pub mod error;
 pub mod evolution;
@@ -43,6 +44,12 @@ pub use arena::{
     QuadrantPoint, ResolvedActionBinding, ResolvedArena, ResolvedPromptStarterItem, StampCell,
     TimelineEntry, CROSS_ISLAND_ENTITY_MISSING_CODE, CROSS_ISLAND_FIELD_MISSING_CODE,
     CROSS_ISLAND_SCHEMA_INCOMPATIBLE_CODE, CROSS_ISLAND_TARGET_MISSING_CODE,
+};
+pub use dev_primitives::{
+    compute_text_diff, flatten_json_value, parse_json_tree, parse_log_level, parse_raw_log_stream,
+    parse_unified_diff, resolve_static_log_entries, DiffLineKind, JsonValueKind, LogLevel,
+    ResolvedCodeDiff, ResolvedDiffLine, ResolvedJsonTree, ResolvedJsonTreeNode, ResolvedLogStream,
+    ResolvedLogStreamEntry,
 };
 pub use dry_run_preview::{
     run_dry_run_preview, DryRunPreviewReport, EnumFilterMismatch, ViewHitSummary,

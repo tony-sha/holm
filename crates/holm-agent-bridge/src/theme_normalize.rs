@@ -12,8 +12,8 @@ use serde_json::{Map, Value};
 
 /// Curated accent names allowed inside `ThemeSpec::accent` (never arbitrary hex/CSS strings).
 pub const CURATED_THEME_ACCENTS: &[&str] = &[
-    "amber", "emerald", "indigo", "blue", "teal", "cyan", "mint", "green", "yellow", "orange",
-    "red", "pink", "purple", "brown", "gray", "neutral",
+    "pine", "slate", "amber", "emerald", "indigo", "blue", "teal", "cyan", "mint", "green",
+    "yellow", "orange", "red", "pink", "purple", "brown", "gray", "neutral",
 ];
 
 /// Compact aesthetic selection guide injected only on demand into user prompts (0 tokens added to

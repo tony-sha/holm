@@ -3132,6 +3132,7 @@ public struct HolmApp: App {
         #if os(macOS)
         Window("Holm", id: "main") {
             HolmMacRootView(appModel: appModel)
+                .tint(DesignTokens.Brand.pineAccent)
                 .environment(\.locale, appModel.appLanguage.effectiveLocale)
                 .task {
                     await appModel.bootstrapAndLoad()
@@ -3221,11 +3222,13 @@ public struct HolmApp: App {
                     .tabItem { Label(isEnglish ? "External Assistants" : "外部助手接入", systemImage: "terminal") }
             }
             .frame(minWidth: 640, minHeight: 560)
+            .tint(DesignTokens.Brand.pineAccent)
             .environment(\.locale, appModel.appLanguage.effectiveLocale)
         }
 
         MenuBarExtra(isInserted: $appModel.isMenuBarEnabled) {
             HolmMenuBarExtraView(appModel: appModel)
+                .tint(DesignTokens.Brand.pineAccent)
                 .environment(\.locale, appModel.appLanguage.effectiveLocale)
                 .task {
                     await appModel.bootstrapAndLoad()
@@ -3237,6 +3240,7 @@ public struct HolmApp: App {
         #else
         WindowGroup {
             HolmIOSRootView(appModel: appModel)
+                .tint(DesignTokens.Brand.pineAccent)
                 .environment(\.locale, appModel.appLanguage.effectiveLocale)
                 .task {
                     await appModel.bootstrapAndLoad()

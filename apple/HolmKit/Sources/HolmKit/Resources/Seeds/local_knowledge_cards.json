@@ -5,14 +5,14 @@
     "name": "Local Knowledge Cards",
     "description": "Architecture decisions, MCP runbooks, and zero-network single-file HTML snapshots served over ui://holm/islands/local_knowledge_cards.",
     "icon": "book",
-    "accent": "brown",
+    "accent": "slate",
     "capabilities": [
       "local_storage"
     ]
   },
   "theme": {
     "style": "editorial_paper",
-    "accent": "brown",
+    "accent": "slate",
     "surface": "textured",
     "typography": "serif",
     "density": "comfortable",

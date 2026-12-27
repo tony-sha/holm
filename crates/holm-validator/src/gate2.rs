@@ -2769,6 +2769,113 @@ fn validate_view_node_gate2(
                 );
             }
         }
+        ViewNodeKind::CodeDiff {
+            title,
+            file_path,
+            diff_text,
+            before_text,
+            after_text,
+            ..
+        } => {
+            crate::primitives_dev::validate_dev_primitive_fields_gate2(
+                &path, ir, &node.kind, query_cols, errors,
+            );
+            for (prop, tmpl) in [("title", title), ("file_path", file_path)] {
+                if let Some(t) = tmpl {
+                    check_view_template(
+                        &format!("{path}.{prop}"),
+                        t,
+                        ir,
+                        query_cols,
+                        list_item_cols,
+                        view_used_params,
+                        errors,
+                    );
+                }
+            }
+            for (prop, tmpl) in [
+                ("diff_text", diff_text),
+                ("before_text", before_text),
+                ("after_text", after_text),
+            ] {
+                if let Some(t) = tmpl {
+                    let trimmed = t.trim();
+                    if trimmed.starts_with("{{") && trimmed.ends_with("}}") {
+                        check_view_template(
+                            &format!("{path}.{prop}"),
+                            trimmed,
+                            ir,
+                            query_cols,
+                            list_item_cols,
+                            view_used_params,
+                            errors,
+                        );
+                    }
+                }
+            }
+        }
+        ViewNodeKind::LogStream { title, raw_log, .. } => {
+            crate::primitives_dev::validate_dev_primitive_fields_gate2(
+                &path, ir, &node.kind, query_cols, errors,
+            );
+            if let Some(t) = title {
+                check_view_template(
+                    &format!("{path}.title"),
+                    t,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(t) = raw_log {
+                let trimmed = t.trim();
+                if trimmed.starts_with("{{") && trimmed.ends_with("}}") {
+                    check_view_template(
+                        &format!("{path}.raw_log"),
+                        trimmed,
+                        ir,
+                        query_cols,
+                        list_item_cols,
+                        view_used_params,
+                        errors,
+                    );
+                }
+            }
+        }
+        ViewNodeKind::JsonTree {
+            title, json_text, ..
+        } => {
+            crate::primitives_dev::validate_dev_primitive_fields_gate2(
+                &path, ir, &node.kind, query_cols, errors,
+            );
+            if let Some(t) = title {
+                check_view_template(
+                    &format!("{path}.title"),
+                    t,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+            if let Some(t) = json_text {
+                let trimmed = t.trim();
+                if trimmed.starts_with("{{") && trimmed.ends_with("}}") {
+                    check_view_template(
+                        &format!("{path}.json_text"),
+                        trimmed,
+                        ir,
+                        query_cols,
+                        list_item_cols,
+                        view_used_params,
+                        errors,
+                    );
+                }
+            }
+        }
     }
 }
 

@@ -23,12 +23,14 @@ public struct ArenaRootView: View {
     @State private var crossFilterStore = HolmCrossFilterStore()
     /// Ephemeral canvas-level coordinator for `PromptStarter` -> `InlineComposer` expand & prefill.
     @State private var formPrefillCoordinator = HolmFormPrefillCoordinator()
+    @Environment(\.holmThemeSpec) private var envThemeSpec
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(
         arena: ResolvedArena,
         store: IslandStore,
         viewId: String = "home",
-        accentColor: Color = .accentColor,
+        accentColor: Color = DesignTokens.Brand.pineAccent,
         isPreviewMode: Bool = false,
         allowPointToEditInPreview: Bool = false,
         isShortcutSuppressed: Bool = false,
@@ -64,12 +66,30 @@ public struct ArenaRootView: View {
         return SeedLocalizationOverlay.localizedArena(arena, islandId: islandId)
     }
 
+    private var resolvedThemeSpec: HolmThemeSpec {
+        if envThemeSpec != .default {
+            return envThemeSpec
+        }
+        return arena.theme ?? .default
+    }
+
+    private var effectiveAccentColor: Color {
+        if let explicitAccent = resolvedThemeSpec.accent,
+           let sanitized = HolmThemeSpec.sanitizeAccent(explicitAccent) {
+            return DesignTokens.accentColor(named: sanitized)
+        }
+        if resolvedThemeSpec != .default {
+            return DesignTokens.resolveTheme(resolvedThemeSpec, isDark: colorScheme == .dark).accentColor
+        }
+        return accentColor
+    }
+
     private var context: RenderContext {
         RenderContext(
             arena: localizedArena,
             store: store,
             viewId: viewId,
-            accentColor: accentColor,
+            accentColor: effectiveAccentColor,
             isPreviewMode: isPreviewMode,
             allowPointToEditInPreview: allowPointToEditInPreview,
             isShortcutSuppressed: isShortcutSuppressed,
@@ -104,7 +124,7 @@ public struct ArenaRootView: View {
         PointToEditHost(
             viewId: viewId,
             controller: (!isPreviewMode || allowPointToEditInPreview) ? pointToEdit : nil,
-            accentColor: accentColor,
+            accentColor: effectiveAccentColor,
             isShortcutSuppressed: isShortcutSuppressed,
             onRequestAiModify: onRequestAiModify
         ) {
@@ -118,6 +138,8 @@ public struct ArenaRootView: View {
             formPrefillCoordinator.clear()
         }
         .holmDismissKeyboardOnOutsideTap()
+        .holmTheme(resolvedThemeSpec)
+        .tint(effectiveAccentColor)
         .environment(\.holmCrossFilterStore, crossFilterStore)
         .environment(\.holmFormPrefillCoordinator, formPrefillCoordinator)
         .environment(\.directLayoutEditingScope, layoutScope)
@@ -227,7 +249,16 @@ public struct ArenaNodeView: View {
         case let .section(props):
             HolmSectionView(node: node, props: props, context: context)
         case let .vStack(props):
-            HolmVStackView(node: node, props: props, context: context)
+            if node.irNodeId.hasPrefix("it114_cluster_"),
+               let pair = Self.extractHoverActionCluster(node: node, context: context) {
+                HolmHoverActionClusterView(
+                    rowNode: pair.rowNode,
+                    actionNodes: pair.actionNodes,
+                    context: context.entering(node)
+                )
+            } else {
+                HolmVStackView(node: node, props: props, context: context)
+            }
         case let .hStack(props):
             HolmHStackView(node: node, props: props, context: context)
         case let .metricGrid(props):
@@ -665,6 +696,118 @@ public struct ArenaNodeView: View {
                     }
                 )
             }
+        case let .codeDiff(props):
+            HolmCodeDiffView(props: props, irNodeId: node.irNodeId, context: context)
+        case let .logStream(props):
+            HolmLogStreamView(props: props, irNodeId: node.irNodeId, context: context)
+        case let .jsonTree(props):
+            HolmJsonTreeView(props: props, irNodeId: node.irNodeId, context: context)
+        }
+    }
+
+    private static func extractHoverActionCluster(
+        node: FlatResolvedNode,
+        context: RenderContext
+    ) -> (rowNode: FlatResolvedNode, actionNodes: [FlatResolvedNode])? {
+        let children = context.children(of: node)
+        guard children.count == 2,
+              case .recordRow = children[0].kind,
+              case .hStack = children[1].kind,
+              children[1].irNodeId.hasPrefix("it114_actions_") else {
+            return nil
+        }
+        let actions = context.children(of: children[1])
+        guard !actions.isEmpty else { return nil }
+        return (children[0], actions)
+    }
+}
+
+/// Renders `compat_item114` synthesized row clusters as a single compact row with trailing
+/// ghost action icons revealed only on hover (macOS) or inside a subtle `⋯` menu (iOS),
+/// eliminating stacked blue `[✏️][🗑️]` row buttons while keeping `compat_item114.rs` intact.
+public struct HolmHoverActionClusterView: View {
+    public let rowNode: FlatResolvedNode
+    public let actionNodes: [FlatResolvedNode]
+    public let context: RenderContext
+
+    @State private var isHovered: Bool = false
+
+    public init(
+        rowNode: FlatResolvedNode,
+        actionNodes: [FlatResolvedNode],
+        context: RenderContext
+    ) {
+        self.rowNode = rowNode
+        self.actionNodes = actionNodes
+        self.context = context
+    }
+
+    public var body: some View {
+        ZStack(alignment: .trailing) {
+            ArenaNodeView(node: rowNode, context: context)
+
+            if !context.blocksBusinessInteraction {
+                #if os(macOS)
+                HStack(spacing: 4) {
+                    ForEach(actionNodes, id: \.renderId) { actionNode in
+                        ArenaNodeView(node: actionNode, context: context)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(
+                    DesignTokens.Brand.cardSurface.opacity(0.94),
+                    in: RoundedRectangle(cornerRadius: 7)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7)
+                        .strokeBorder(DesignTokens.Brand.hairlineBorder, lineWidth: 0.75)
+                )
+                .padding(.trailing, 8)
+                .opacity(isHovered ? 1 : 0)
+                .allowsHitTesting(isHovered)
+                .animation(.easeOut(duration: 0.12), value: isHovered)
+                #else
+                Menu {
+                    ForEach(actionNodes, id: \.renderId) { actionNode in
+                        menuButton(for: actionNode)
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(DesignTokens.Brand.inkSecondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 8)
+                #endif
+            }
+        }
+        #if os(macOS)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private func menuButton(for actionNode: FlatResolvedNode) -> some View {
+        switch actionNode.kind {
+        case let .iconButton(p):
+            Button(role: p.tone == .critical ? .destructive : nil) {
+                Task { await context.triggerAction(p.action) }
+            } label: {
+                Label(p.accessibilityLabel, systemImage: IconRegistry.symbolName(for: p.icon))
+            }
+        case let .button(p):
+            Button(role: p.variant == .destructive ? .destructive : nil) {
+                Task { await context.triggerAction(p.action) }
+            } label: {
+                Label(p.label, systemImage: p.icon.map { IconRegistry.symbolName(for: $0) } ?? "bolt")
+            }
+        default:
+            EmptyView()
         }
     }
 }

@@ -241,6 +241,14 @@ public enum SeedLocalizationOverlay {
             ("已批准或暂缓的 Agent 参数记录将自动汇总在此。", "Approved and deferred agent parameters will appear here automatically."),
             ("请填写审批标题", "Please enter a decision title"),
             ("审批已记录", "Approval logged"),
+            ("补丁差异预览", "Patch Diff Preview"),
+            ("展示最新审批门禁附带的语法高亮代码差异（支持合并与分栏视图）", "Syntax-highlighted unified or split diff attached to the latest approval gate"),
+            ("最新发布补丁差异", "Latest Release Patch Diff"),
+            ("在记录审批门禁时附带统一差异补丁，即可在此实时检视代码变更。", "Attach a unified diff when logging an approval gate to inspect changes here."),
+            ("结构化决策载荷", "Structured Decision Payload"),
+            ("可检索的 JSON 树视图，直连回传给 Claude Code 与 Codex 终端", "Searchable JSON tree returned directly to Claude Code & Codex over stdio"),
+            ("决策审计 JSON", "Decision Audit JSON"),
+            ("结构化 MCP 决策回传载荷将自动呈现在此。", "Structured MCP JSON return payloads appear here automatically."),
         ],
         "eval_cockpit": [
             ("评测实验舱", "Eval Cockpit"),
@@ -271,6 +279,10 @@ public enum SeedLocalizationOverlay {
             ("通过 holm mcp --allow-write 写入评测批次，或在上方手动记一笔。", "Stream benchmark runs via holm mcp --allow-write, or log your first run above."),
             ("请填写评测套件名称", "Please enter a benchmark suite name"),
             ("评测批次已记录", "Eval run logged"),
+            ("实时评测运行日志", "Live Benchmark Trace"),
+            ("支持按日志级别筛选与分组折叠的最新评测终端输出流", "Collapsible level-filtered runner output from the latest eval run"),
+            ("最新评测终端追踪", "Latest Benchmark Trace"),
+            ("通过 holm mcp --allow-write 写入评测输出，即可在此查看实时日志流。", "Stream benchmark runner output via holm mcp --allow-write to inspect live logs."),
         ],
         "agent_task_inbox": [
             ("Agent 任务收件箱", "Agent Task Inbox"),
@@ -1610,6 +1622,52 @@ public enum SeedLocalizationOverlay {
                     quadrantLabels: p.quadrantLabels.map(tr),
                     tone: p.tone,
                     points: p.points
+                )
+            )
+        case let .codeDiff(p):
+            return .codeDiff(
+                CodeDiffProps(
+                    title: trOpt(p.title),
+                    filePath: p.filePath,
+                    language: p.language,
+                    viewMode: p.viewMode,
+                    lines: p.lines,
+                    additions: p.additions,
+                    deletions: p.deletions,
+                    totalLines: p.totalLines,
+                    truncated: p.truncated,
+                    rawDiff: p.rawDiff,
+                    emptyMessage: trOpt(p.emptyMessage)
+                )
+            )
+        case let .logStream(p):
+            return .logStream(
+                LogStreamProps(
+                    title: trOpt(p.title),
+                    entries: p.entries,
+                    defaultCollapsed: p.defaultCollapsed,
+                    showLevelFilter: p.showLevelFilter,
+                    infoCount: p.infoCount,
+                    warnCount: p.warnCount,
+                    errorCount: p.errorCount,
+                    successCount: p.successCount,
+                    truncated: p.truncated,
+                    rawLog: p.rawLog,
+                    emptyMessage: trOpt(p.emptyMessage)
+                )
+            )
+        case let .jsonTree(p):
+            return .jsonTree(
+                JsonTreeProps(
+                    title: trOpt(p.title),
+                    nodes: p.nodes,
+                    initialExpandDepth: p.initialExpandDepth,
+                    searchable: p.searchable,
+                    rootSummary: p.rootSummary,
+                    rawJson: p.rawJson,
+                    parseError: p.parseError,
+                    truncated: p.truncated,
+                    emptyMessage: trOpt(p.emptyMessage)
                 )
             )
         case .vStack, .hStack, .metricGrid, .list, .errorPlaceholder,

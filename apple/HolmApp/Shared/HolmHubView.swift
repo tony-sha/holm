@@ -73,11 +73,11 @@ public struct HolmHubListView: View {
                     HStack(spacing: DesignTokens.Spacing.sm) {
                         Image(systemName: "square.grid.2x2.fill")
                             .font(.body)
-                            .foregroundStyle(isTodaySpaceActive ? Color.accentColor : Color.secondary)
+                            .foregroundStyle(isTodaySpaceActive ? DesignTokens.Brand.pineAccent : Color.secondary)
                             .frame(width: 24, height: 24)
                         Text(isEnglish ? "Today" : "今天")
                             .font(.body.weight(isTodaySpaceActive ? .semibold : .regular))
-                            .foregroundStyle(isTodaySpaceActive ? Color.accentColor : Color.primary)
+                            .foregroundStyle(isTodaySpaceActive ? DesignTokens.Brand.pineAccent : Color.primary)
                         Spacer(minLength: 4)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

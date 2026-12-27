@@ -6,8 +6,8 @@ use holm_ir::{FieldSpec, FieldType, HolmValue, IndexSlot, IslandIr, ViewNode, Vi
 use crate::diagnostic::{field_type_label, DiagnosticError};
 
 const ACCENT_WHITELIST: &[&str] = &[
-    "amber", "emerald", "indigo", "blue", "teal", "cyan", "mint", "green", "yellow", "orange",
-    "red", "pink", "purple", "brown", "gray", "neutral",
+    "pine", "slate", "amber", "emerald", "indigo", "blue", "teal", "cyan", "mint", "green",
+    "yellow", "orange", "red", "pink", "purple", "brown", "gray", "neutral",
 ];
 
 const ICON_WHITELIST: &[&str] = &[
@@ -148,14 +148,14 @@ pub fn is_whitelisted_accent(accent: &str) -> bool {
 /// Runs Gate 1: syntax, version, whitelists, unique IDs, numeric bounds, enum values, and index slot uniqueness.
 pub fn run_gate1(ir: &IslandIr, errors: &mut Vec<DiagnosticError>) {
     // 1. IR Version
-    if ir.ir_version != "0.5" && ir.ir_version != "1.0" {
+    if ir.ir_version != "0.5" && ir.ir_version != "1.0" && ir.ir_version != "1.1" {
         errors.push(DiagnosticError::sanitized(
             1,
             "ir_version",
             "unsupported_ir_version",
-            "\"0.5\" or \"1.0\"",
+            "\"0.5\", \"1.0\", or \"1.1\"",
             ir.ir_version.clone(),
-            "Set `ir_version` to \"0.5\" or \"1.0\"",
+            "Set `ir_version` to \"0.5\", \"1.0\", or \"1.1\"",
         ));
     }
 
@@ -818,6 +818,11 @@ fn validate_view_node_gate1(
         }
         ViewNodeKind::TactileDial { .. } => {
             crate::primitives_tactile::validate_tactile_node_gate1(&path, &node.kind, errors);
+        }
+        ViewNodeKind::CodeDiff { .. }
+        | ViewNodeKind::LogStream { .. }
+        | ViewNodeKind::JsonTree { .. } => {
+            crate::primitives_dev::validate_dev_primitive_gate1(&path, &node.kind, errors);
         }
         _ => {}
     }

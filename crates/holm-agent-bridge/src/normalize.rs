@@ -1738,6 +1738,9 @@ const PRIMITIVE_TYPES: &[&str] = &[
     "pebble_jar",
     "living_scene",
     "creative_canvas",
+    "code_diff",
+    "log_stream",
+    "json_tree",
 ];
 
 type PrimitiveAliasEntry = (

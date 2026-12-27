@@ -3,7 +3,7 @@
   "name": "io.github.tony-sha/holm",
   "title": "Holm Native MCP Shell",
   "description": "Local-first native SwiftUI decision panels and A2UI workspaces for AI coding agents over MCP.",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "websiteUrl": "https://tony-sha.github.io/holm/",
   "repository": {
     "url": "https://github.com/tony-sha/holm",
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "holm-mcp",
-      "version": "1.1.1",
+      "version": "1.2.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

@@ -200,6 +200,9 @@ extension FlatNodeKind {
         case .pebbleJar: "pebble_jar"
         case .livingScene: "living_scene"
         case .creativeCanvas: "creative_canvas"
+        case .codeDiff: "code_diff"
+        case .logStream: "log_stream"
+        case .jsonTree: "json_tree"
         }
     }
 
@@ -254,6 +257,9 @@ extension FlatNodeKind {
         case let .pebbleJar(props, _): return pick(props.title, fallback: "弹珠罐")
         case let .livingScene(props): return pick(props.title, fallback: "灵动场景")
         case let .creativeCanvas(props, _, _): return pick(props.title, fallback: "创意画布")
+        case let .codeDiff(props): return pick(props.title, fallback: "代码差异")
+        case let .logStream(props): return pick(props.title, fallback: "日志流")
+        case let .jsonTree(props): return pick(props.title, fallback: "结构化树")
         }
     }
 }

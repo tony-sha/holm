@@ -9,9 +9,10 @@ pub mod value;
 
 pub use a2ui_adapter::{
     lower_a2ui_to_island_ir, lower_a2ui_to_panel_spec, slugify_island_id, A2uiError,
-    A2uiIslandLowering, A2uiIslandOptions, CanonicalPanelSpec, PanelAction, PanelField,
-    PanelFieldOption, PanelSection, PanelSectionItem, CANONICAL_PANEL_SCHEMA_VERSION,
-    MAX_A2UI_COMPONENTS, MAX_A2UI_DEPTH, MAX_A2UI_STRING_CHARS,
+    A2uiIslandLowering, A2uiIslandOptions, CanonicalPanelSpec, PanelAction, PanelCodeDiffSpec,
+    PanelField, PanelFieldOption, PanelJsonTreeSpec, PanelLogStreamSpec, PanelSection,
+    PanelSectionItem, CANONICAL_PANEL_SCHEMA_VERSION, MAX_A2UI_COMPONENTS, MAX_A2UI_DEPTH,
+    MAX_A2UI_STRING_CHARS,
 };
 pub use diff::{
     count_diff_summary, diff_ir, format_one_line_summary, ChangeScope, ChangeSummaryItem,
@@ -23,16 +24,17 @@ pub use ir::{
     DesktopLayout, DioramaAspect, DioramaRule, EntitySpec, FieldInputRole, FieldInputStyle,
     FieldSpec, FieldType, FormMode, FormPresentation, FrameTabSpec, HapticStyle, IndexSlot,
     IslandIr, IslandMeta, JarShape, LayoutFrameKind, LiveVectorPreset, LivingSceneKind,
-    MetricCardVariant, MicroAtomNode, MicroMeterKind, MicroThumbAspect, NodeEmphasis, NodeMotion,
-    NodePattern, NodeShape, NodeSpan, NodeStyle, NodeSurface, OrderSpec, PageArchetype,
-    PickerStyle, PlotAnnotation, PlotMark, PlotReferenceLine, PresentationMode, PromptStarterItem,
-    QuerySpec, RecordRowVariant, ReminderRule, ReminderSpec, ResolvedThemeMorphology, SchemaSpec,
-    SectionVariant, SortDirection, SparkMark, StackAlignment, StateFieldSpec, TextStyle,
-    ThemeAppearance, ThemeBanner, ThemeChartGeometry, ThemeDensity, ThemeDividerStyle,
-    ThemeElevationModel, ThemeProgressStyle, ThemeSpec, ThemeStyle, ThemeSurface, ThemeTypography,
-    ThresholdLine, ThresholdOperator, TimerMode, Tone, ViewLensMode, ViewLensSpec, ViewNode,
-    ViewNodeKind, IR_VERSION_V0_5, IR_VERSION_V1_0, MAX_MICRO_ATOM_CHILDREN, MAX_MICRO_ATOM_DEPTH,
-    MAX_MICRO_ATOM_NODES, MAX_PEBBLES, MAX_TONE_EXPR_LEN, STICKER_WHITELIST,
+    LogStreamStaticEntry, MetricCardVariant, MicroAtomNode, MicroMeterKind, MicroThumbAspect,
+    NodeEmphasis, NodeMotion, NodePattern, NodeShape, NodeSpan, NodeStyle, NodeSurface, OrderSpec,
+    PageArchetype, PickerStyle, PlotAnnotation, PlotMark, PlotReferenceLine, PresentationMode,
+    PromptStarterItem, QuerySpec, RecordRowVariant, ReminderRule, ReminderSpec,
+    ResolvedThemeMorphology, SchemaSpec, SectionVariant, SortDirection, SparkMark, StackAlignment,
+    StateFieldSpec, TextStyle, ThemeAppearance, ThemeBanner, ThemeChartGeometry, ThemeDensity,
+    ThemeDividerStyle, ThemeElevationModel, ThemeProgressStyle, ThemeSpec, ThemeStyle,
+    ThemeSurface, ThemeTypography, ThresholdLine, ThresholdOperator, TimerMode, Tone, ViewLensMode,
+    ViewLensSpec, ViewNode, ViewNodeKind, CODE_DIFF_LANGUAGES, IR_VERSION_V0_5, IR_VERSION_V1_0,
+    IR_VERSION_V1_1, MAX_MICRO_ATOM_CHILDREN, MAX_MICRO_ATOM_DEPTH, MAX_MICRO_ATOM_NODES,
+    MAX_PEBBLES, MAX_TONE_EXPR_LEN, STICKER_WHITELIST,
 };
 pub use patch::{
     apply_patch_bundle, PatchBundle, PatchDiagnostic, PatchErrorCode, PatchOp, PositionAnchor,

@@ -121,27 +121,148 @@ public struct McpPanelSectionItem: Sendable, Equatable, Hashable, Codable, Ident
     }
 }
 
+public struct McpPanelCodeDiffSpec: Sendable, Equatable, Hashable, Codable {
+    public let filePath: String?
+    public let language: String?
+    public let diffText: String?
+    public let beforeText: String?
+    public let afterText: String?
+
+    public init(
+        filePath: String? = nil,
+        language: String? = nil,
+        diffText: String? = nil,
+        beforeText: String? = nil,
+        afterText: String? = nil
+    ) {
+        self.filePath = filePath
+        self.language = language
+        self.diffText = diffText
+        self.beforeText = beforeText
+        self.afterText = afterText
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case filePath = "file_path"
+        case language
+        case diffText = "diff_text"
+        case beforeText = "before_text"
+        case afterText = "after_text"
+    }
+}
+
+public struct McpPanelLogEntry: Sendable, Equatable, Hashable, Codable {
+    public let timestamp: String?
+    public let level: String?
+    public let group: String?
+    public let message: String
+    public let detail: String?
+
+    public init(
+        timestamp: String? = nil,
+        level: String? = nil,
+        group: String? = nil,
+        message: String,
+        detail: String? = nil
+    ) {
+        self.timestamp = timestamp
+        self.level = level
+        self.group = group
+        self.message = message
+        self.detail = detail
+    }
+}
+
+public struct McpPanelLogStreamSpec: Sendable, Equatable, Hashable, Codable {
+    public let entries: [McpPanelLogEntry]
+    public let rawLog: String?
+    public let defaultCollapsed: Bool?
+
+    public init(
+        entries: [McpPanelLogEntry] = [],
+        rawLog: String? = nil,
+        defaultCollapsed: Bool? = nil
+    ) {
+        self.entries = entries
+        self.rawLog = rawLog
+        self.defaultCollapsed = defaultCollapsed
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case entries
+        case rawLog = "raw_log"
+        case defaultCollapsed = "default_collapsed"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        entries = (try? c.decode([McpPanelLogEntry].self, forKey: .entries)) ?? []
+        rawLog = try? c.decodeIfPresent(String.self, forKey: .rawLog)
+        defaultCollapsed = try? c.decodeIfPresent(Bool.self, forKey: .defaultCollapsed)
+    }
+}
+
+public struct McpPanelJsonTreeSpec: Sendable, Equatable, Hashable, Codable {
+    public let jsonText: String
+    public let initialExpandDepth: UInt32?
+
+    public init(jsonText: String, initialExpandDepth: UInt32? = nil) {
+        self.jsonText = jsonText
+        self.initialExpandDepth = initialExpandDepth
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case jsonText = "json_text"
+        case initialExpandDepth = "initial_expand_depth"
+    }
+}
+
 public struct McpPanelSection: Sendable, Equatable, Hashable, Codable, Identifiable {
-    public var id: String { "\(title)::\(items.count)" }
+    public var id: String {
+        let kindTag = kind ?? "kv"
+        let payloadTag = codeDiff?.filePath ?? codeDiff?.diffText?.prefix(24).description
+            ?? logStream?.rawLog?.prefix(24).description
+            ?? jsonTree?.jsonText.prefix(24).description
+            ?? "\(items.count)"
+        return "\(kindTag)::\(title)::\(payloadTag)"
+    }
     public let title: String
     public let items: [McpPanelSectionItem]
+    public let kind: String?
+    public let codeDiff: McpPanelCodeDiffSpec?
+    public let logStream: McpPanelLogStreamSpec?
+    public let jsonTree: McpPanelJsonTreeSpec?
 
     public var heading: String { title }
 
-    public init(title: String, items: [McpPanelSectionItem]) {
+    public init(
+        title: String,
+        items: [McpPanelSectionItem] = [],
+        kind: String? = nil,
+        codeDiff: McpPanelCodeDiffSpec? = nil,
+        logStream: McpPanelLogStreamSpec? = nil,
+        jsonTree: McpPanelJsonTreeSpec? = nil
+    ) {
         self.title = title
         self.items = items
+        self.kind = kind
+        self.codeDiff = codeDiff
+        self.logStream = logStream
+        self.jsonTree = jsonTree
     }
 
     public init(heading: String, items: [McpPanelSectionItem]) {
-        self.title = heading
-        self.items = items
+        self.init(title: heading, items: items)
     }
 
     private enum CodingKeys: String, CodingKey {
         case title
         case heading
         case items
+        case kind
+        case codeDiff = "code_diff"
+        case logStream = "log_stream"
+        case jsonTree = "json_tree"
     }
 
     public init(from decoder: Decoder) throws {
@@ -153,12 +274,20 @@ public struct McpPanelSection: Sendable, Equatable, Hashable, Codable, Identifia
             title = (try? c.decodeIfPresent(String.self, forKey: .heading)) ?? ""
         }
         items = (try? c.decode([McpPanelSectionItem].self, forKey: .items)) ?? []
+        kind = try? c.decodeIfPresent(String.self, forKey: .kind)
+        codeDiff = try? c.decodeIfPresent(McpPanelCodeDiffSpec.self, forKey: .codeDiff)
+        logStream = try? c.decodeIfPresent(McpPanelLogStreamSpec.self, forKey: .logStream)
+        jsonTree = try? c.decodeIfPresent(McpPanelJsonTreeSpec.self, forKey: .jsonTree)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(title, forKey: .title)
         try c.encode(items, forKey: .items)
+        try c.encodeIfPresent(kind, forKey: .kind)
+        try c.encodeIfPresent(codeDiff, forKey: .codeDiff)
+        try c.encodeIfPresent(logStream, forKey: .logStream)
+        try c.encodeIfPresent(jsonTree, forKey: .jsonTree)
     }
 }
 

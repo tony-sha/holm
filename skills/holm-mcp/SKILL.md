@@ -12,11 +12,24 @@ Holm gives coding agents (Claude Code, Codex, Cursor, Claude Desktop) a local-fi
 
 1. **Structured Human Approvals & Parameter Confirmation (`request_human_decision`)**:
    - Trigger whenever a task reaches a high-impact decision, release gate, destructive migration, rollout channel choice, or multi-parameter configuration where terminal scrollback is error-prone.
-   - Pass structured `sections` (concise verification summary), typed `fields` (`enum`, `bool`, `text`, `multiline`, `number`), and explicit `actions` (`approve` primary / `reject` destructive).
+   - Pass structured `sections` (concise `kv` verification summary, or rich developer-primitive sections with `kind: "code_diff"`, `kind: "log_stream"`, or `kind: "json_tree"` — omitting `items` when using a rich developer section, capped at 24 KiB per section text), typed `fields` (`enum`, `bool`, `text`, `multiline`, `number`), and explicit `actions` (`approve` primary / `reject` destructive).
+   - Example `code_diff` section inside `request_human_decision`:
+     ```json
+     {
+       "title": "Migration Diff",
+       "kind": "code_diff",
+       "code_diff": {
+         "file_path": "crates/holm-storage/src/schema.rs",
+         "language": "rust",
+         "diff_text": "@@ -10,2 +10,3 @@\n fn migrate() {\n+    add_index();\n }"
+       }
+     }
+     ```
    - Wait for the native floating SwiftUI panel's structured JSON response (`status: "submitted"`, `action_id`, `values`, optional `comment`) before continuing.
 
 2. **Live Native Dashboards & Custom Workspaces (`render_a2ui_island`)**:
-   - Trigger when the user wants a persistent or visual workspace (benchmark telemetry, approval ledger, Kanban task queue, knowledge archive) instead of raw markdown tables.
+   - Trigger when the user wants a persistent or visual workspace (benchmark telemetry, approval ledger, Kanban task queue, knowledge archive, code review diff, CI log trace, or structured JSON inspector) instead of raw markdown tables.
+   - Holm IR v1.1 supports **41 native SwiftUI primitives** (including `code_diff`, `log_stream`, and `json_tree` via A2UI component types `CodeDiff`, `LogStream`, and `JsonTree`, and curated `"pine"` / `"slate"` brand accents).
    - Always preview with `mode: "dry_run"` (the default) first unless creating an explicit new workspace (`mode: "create"`, requires `--allow-shape`).
    - Remember that newly created A2UI islands are automatically permission-locked to `(can_read=1, can_write_data=0, can_shape_island=0)` until the human enables writes in Holm.
 

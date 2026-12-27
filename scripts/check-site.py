@@ -286,11 +286,14 @@ def main():
             "hero-15s-a2ui-ghost-timemachine-zh.webp",
             "loop-01-mcp-bidirectional-panel.webp",
             "loop-01-mcp-bidirectional-panel-zh.webp",
+            "loop-dev-primitives.webp",
         )
     )
+    dev_webp_size = (SITE / "assets/loop-dev-primitives.webp").stat().st_size
+    assert dev_webp_size < 450 * 1024, f"loop-dev-primitives.webp exceeds 450 KiB budget: {dev_webp_size}"
     print(
         f"Checked {len(seo_pages)} SEO pages, {len(template_files)} offline template previews (CSP + #holm-spec), "
-        f"{link_count} local URLs, robots.txt, sitemap.xml, og-card.png (1280x640), and translation parity."
+        f"{link_count} local URLs, robots.txt, sitemap.xml, og-card.png (1280x640), loop-dev-primitives.webp, and translation parity."
     )
 
 

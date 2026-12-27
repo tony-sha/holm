@@ -62,6 +62,18 @@
       </div>
       <div class="principles" role="group" aria-label="${principles_label}"><span>${principle_native}</span><span>${principle_local}</span><span>${principle_key}</span></div>
     </section>
+    <section id="developer-primitives" class="wrap section-pad dev-section" aria-labelledby="dev-title">
+      <div class="section-heading"><div><p class="eyebrow">${dev_eyebrow}</p><h2 id="dev-title">${dev_title}</h2></div><p>${dev_intro}</p></div>
+      <figure class="demo-figure dev-figure">
+        <a href="${prefix}assets/${dev_primitives_media}" aria-label="${dev_open}"><picture><source media="(prefers-reduced-motion: reduce)" srcset="${prefix}assets/local-island.svg"><img src="${prefix}assets/${dev_primitives_media}" width="1280" height="720" alt="${dev_alt}" loading="lazy"></picture></a>
+        <figcaption>${dev_caption}</figcaption>
+      </figure>
+      <div class="dev-grid">
+        <article class="dev-card"><span class="starter-style">code_diff</span><h3>${dev_card_diff_title}</h3><p>${dev_card_diff_body}</p></article>
+        <article class="dev-card"><span class="starter-style">log_stream</span><h3>${dev_card_log_title}</h3><p>${dev_card_log_body}</p></article>
+        <article class="dev-card"><span class="starter-style">json_tree</span><h3>${dev_card_json_title}</h3><p>${dev_card_json_body}</p></article>
+      </div>
+    </section>
     <section id="starter-islands" class="wrap section-pad starter-section" aria-labelledby="starter-title">
       <div class="section-heading"><div><p class="eyebrow">${starter_eyebrow}</p><h2 id="starter-title">${starter_title}</h2></div><p>${starter_intro}</p></div>
       <div class="starter-grid">

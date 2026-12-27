@@ -1,4 +1,9 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 
 // MARK: - Holm v0.3.0 Theme Specification (mirrors crates/holm-ir ThemeSpec)
 
@@ -563,6 +568,7 @@ public struct HolmThemeSpec: Sendable, Equatable, Hashable, Codable {
 
     /// Safe allowlist of curated accent names (never arbitrary hex or CSS).
     public static let curatedAccents: [String] = [
+        "pine", "slate",
         "amber", "emerald", "indigo", "blue", "teal", "cyan", "mint", "green",
         "yellow", "orange", "red", "pink", "purple", "brown", "gray", "neutral",
     ]
@@ -1030,24 +1036,49 @@ public enum DesignTokens {
         public static let pill: CGFloat = 999
     }
 
+    /// Nordic Deep Pine Green + Warm Porcelain + Slate Gray canonical brand palette (v1.2.0).
+    public enum Brand {
+        public static func adaptive(lightHex: String, darkHex: String) -> Color {
+            let light = HolmRGB(hex: lightHex)
+            let dark = HolmRGB(hex: darkHex)
+            #if os(macOS)
+            return Color(nsColor: NSColor(name: nil) { appearance in
+                let best = appearance.bestMatch(from: [.darkAqua, .aqua])
+                let rgb = (best == .darkAqua) ? dark : light
+                return NSColor(srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: rgb.alpha)
+            })
+            #elseif canImport(UIKit)
+            return Color(uiColor: UIColor { traits in
+                let rgb = (traits.userInterfaceStyle == .dark) ? dark : light
+                return UIColor(red: rgb.red, green: rgb.green, blue: rgb.blue, alpha: rgb.alpha)
+            })
+            #else
+            return light.color
+            #endif
+        }
+
+        public static let pineAccent: Color = adaptive(lightHex: "#15584D", darkHex: "#4FB89C")
+        public static let pineHover: Color = adaptive(lightHex: "#0F463D", darkHex: "#63C9AE")
+        public static let pineMist: Color = adaptive(lightHex: "#E4EDE5", darkHex: "#182924")
+        public static let pineForeground: Color = adaptive(lightHex: "#FFFFFF", darkHex: "#0B1A16")
+        public static let slateAccent: Color = adaptive(lightHex: "#3E544E", darkHex: "#8FA6A0")
+        public static let porcelainCanvas: Color = adaptive(lightHex: "#F6F7F2", darkHex: "#111513")
+        public static let cardSurface: Color = adaptive(lightHex: "#FFFFFF", darkHex: "#191F1D")
+        public static let inkPrimary: Color = adaptive(lightHex: "#172E2B", darkHex: "#ECF2EF")
+        public static let inkSecondary: Color = adaptive(lightHex: "#52645E", darkHex: "#94A8A0")
+        public static let hairlineBorder: Color = adaptive(lightHex: "#D8E0D8", darkHex: "#293430")
+    }
+
     public static var cardBackground: Color {
-        #if os(macOS)
-        return Color(nsColor: .controlBackgroundColor)
-        #else
-        return Color(uiColor: .secondarySystemGroupedBackground)
-        #endif
+        Brand.cardSurface
     }
 
     public static var surfaceBackground: Color {
-        #if os(macOS)
-        return Color(nsColor: .windowBackgroundColor)
-        #else
-        return Color(uiColor: .systemGroupedBackground)
-        #endif
+        Brand.porcelainCanvas
     }
 
     public static var subtleBorder: Color {
-        Color.primary.opacity(0.08)
+        Brand.hairlineBorder
     }
 
     /// Resolves any `HolmThemeSpec` + `isDark` pair into exact WCAG AA tokens matching `crates/holm-html`.
@@ -1093,15 +1124,15 @@ public enum DesignTokens {
             pieHex: [String]
         ) = switch (spec.style, effectiveIsDark) {
         case (.native, false):
-            ("#F5F7F3", "#FFFFFF", 1.0, "#ECF0E9", "#1C1E1B", "#4D534B", "#565D54",
-             "#1F6F50", "#FFFFFF", "#1C1E1B", 0.11, 1.0, "#1C1E1B", 0.08,
+            ("#F6F7F2", "#FFFFFF", 1.0, "#E4EDE5", "#172E2B", "#52645E", "#52645E",
+             "#15584D", "#FFFFFF", "#D8E0D8", 1.0, 1.0, "#172E2B", 0.08,
              6, 10, 14, 0, 0, false, false, false, false, false, .default, .default,
-             ["#1F6F50", "#1D4E89", "#A44A1A", "#4F46E5", "#B8292F", "#6D28D9", "#4B5563"])
+             ["#15584D", "#3E544E", "#A44A1A", "#4F46E5", "#B8292F", "#6D28D9", "#52645E"])
         case (.native, true):
-            ("#111311", "#1B1E1B", 1.0, "#242824", "#F4F6F2", "#C9D0C7", "#A3ACA1",
-             "#52C997", "#0B1D15", "#FFFFFF", 0.10, 1.0, "#FFFFFF", 0.08,
+            ("#111513", "#191F1D", 1.0, "#182924", "#ECF2EF", "#94A8A0", "#94A8A0",
+             "#4FB89C", "#0B1A16", "#293430", 1.0, 1.0, "#ECF2EF", 0.08,
              6, 10, 14, 0, 0, false, false, false, false, false, .default, .default,
-             ["#52C997", "#60A5FA", "#FBBF24", "#818CF8", "#FB7185", "#A78BFA", "#A1A1AA"])
+             ["#4FB89C", "#8FA6A0", "#FBBF24", "#818CF8", "#FB7185", "#A78BFA", "#94A8A0"])
         case (.editorialPaper, false):
             ("#F8F4EC", "#FCF9F2", 1.0, "#EFE9DC", "#221D18", "#574D43", "#5F554A",
              "#B8292F", "#FFFFFF", "#D8CEBD", 1.0, 1.0, "#574D43", 0.16,
@@ -1571,6 +1602,8 @@ public enum DesignTokens {
     public static func curatedAccentHexPair(named name: String, isDark: Bool) -> (accent: String, fg: String) {
         if isDark {
             switch name.lowercased() {
+            case "pine": return ("#4FB89C", "#0B1A16")
+            case "slate": return ("#8FA6A0", "#111513")
             case "amber": return ("#F59E0B", "#14120A")
             case "orange": return ("#FB923C", "#141414")
             case "emerald", "green": return ("#34D399", "#0A1410")
@@ -1585,10 +1618,12 @@ public enum DesignTokens {
             case "brown": return ("#D6A47C", "#1B140F")
             case "gray": return ("#A1A1AA", "#141416")
             case "neutral": return ("#E4E4E7", "#141416")
-            default: return ("#409CFF", "#0B1929")
+            default: return ("#4FB89C", "#0B1A16")
             }
         } else {
             switch name.lowercased() {
+            case "pine": return ("#15584D", "#FFFFFF")
+            case "slate": return ("#3E544E", "#FFFFFF")
             case "amber": return ("#8F5C00", "#FFFFFF")
             case "orange": return ("#C2410C", "#FFFFFF")
             case "emerald": return ("#047857", "#FFFFFF")
@@ -1604,12 +1639,12 @@ public enum DesignTokens {
             case "brown": return ("#78350F", "#FFFFFF")
             case "gray": return ("#52525B", "#FFFFFF")
             case "neutral": return ("#1F2937", "#FFFFFF")
-            default: return ("#0066CC", "#FFFFFF")
+            default: return ("#15584D", "#FFFFFF")
             }
         }
     }
 
-    public static func toneColor(_ tone: SemanticTone, accent: Color = .accentColor) -> Color {
+    public static func toneColor(_ tone: SemanticTone, accent: Color = Brand.pineAccent) -> Color {
         switch tone {
         case .neutral:
             return .primary
@@ -1633,6 +1668,10 @@ public enum DesignTokens {
 
     public static func accentColor(named name: String) -> Color {
         switch name.lowercased() {
+        case "pine":
+            return Brand.pineAccent
+        case "slate":
+            return Brand.slateAccent
         case "amber", "orange":
             return .orange
         case "emerald", "green":
@@ -1662,7 +1701,7 @@ public enum DesignTokens {
         case "neutral":
             return .primary
         default:
-            return .accentColor
+            return Brand.pineAccent
         }
     }
 

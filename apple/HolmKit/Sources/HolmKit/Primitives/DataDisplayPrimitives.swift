@@ -948,6 +948,7 @@ public struct HolmRecordRowView: View {
     public let props: RecordRowProps
     public let context: RenderContext
 
+    @State private var isRowHovered: Bool = false
     @Environment(\.holmThemeSpec) private var themeSpec
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1102,22 +1103,86 @@ public struct HolmRecordRowView: View {
                   }
                 }
 
-                if !context.isPreviewMode, let del = props.onDeleteAction {
-                    Button(role: .destructive) {
-                        guard !context.blocksBusinessInteraction else { return }
-                        Task {
-                            await context.triggerAction(del)
+                if !context.isPreviewMode, (props.onDeleteAction != nil || props.onTapAction != nil) {
+                    #if os(macOS)
+                    if isRowHovered {
+                        HStack(spacing: 2) {
+                            if let del = props.onDeleteAction {
+                                Button(role: .destructive) {
+                                    guard !context.blocksBusinessInteraction else { return }
+                                    Task {
+                                        await context.triggerAction(del)
+                                    }
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.caption)
+                                        .foregroundStyle(usesCustomTheme ? DesignTokens.toneColor(.critical, theme: theme).opacity(0.85) : .red.opacity(0.8))
+                                        .frame(width: 24, height: 24)
+                                        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                                }
+                                .buttonStyle(.plain)
+                                .allowsHitTesting(!context.isSelectionMode)
+                                .accessibilityLabel(HolmKitL10n.pick(en: "Delete", zhHans: "删除"))
+                                .help(HolmKitL10n.pick(en: "Delete this entry", zhHans: "删除此记录"))
+                            }
+
+                            Menu {
+                                if let tap = props.onTapAction {
+                                    Button {
+                                        Task { await context.triggerAction(tap) }
+                                    } label: {
+                                        Label(HolmKitL10n.pick(en: "Edit", zhHans: "编辑"), systemImage: "pencil")
+                                    }
+                                }
+                                if let del = props.onDeleteAction {
+                                    Button(role: .destructive) {
+                                        Task { await context.triggerAction(del) }
+                                    } label: {
+                                        Label(HolmKitL10n.pick(en: "Delete", zhHans: "删除"), systemImage: "trash")
+                                    }
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(DesignTokens.Brand.inkSecondary)
+                                    .frame(width: 24, height: 24)
+                                    .background(DesignTokens.Brand.pineMist.opacity(0.7), in: RoundedRectangle(cornerRadius: 6))
+                            }
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
+                            .fixedSize()
+                            .allowsHitTesting(!context.isSelectionMode)
+                            .accessibilityLabel(HolmKitL10n.pick(en: "Row actions", zhHans: "记录操作"))
+                        }
+                        .transition(.opacity)
+                    }
+                    #else
+                    Menu {
+                        if let tap = props.onTapAction {
+                            Button {
+                                Task { await context.triggerAction(tap) }
+                            } label: {
+                                Label(HolmKitL10n.pick(en: "Edit", zhHans: "编辑"), systemImage: "pencil")
+                            }
+                        }
+                        if let del = props.onDeleteAction {
+                            Button(role: .destructive) {
+                                Task { await context.triggerAction(del) }
+                            } label: {
+                                Label(HolmKitL10n.pick(en: "Delete", zhHans: "删除"), systemImage: "trash")
+                            }
                         }
                     } label: {
-                        Image(systemName: "trash")
-                            .font(.caption)
-                            .foregroundStyle(usesCustomTheme ? DesignTokens.toneColor(.critical, theme: theme).opacity(0.85) : .red.opacity(0.8))
-                            .padding(6)
+                        Image(systemName: "ellipsis")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(DesignTokens.Brand.inkSecondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.plain)
                     .allowsHitTesting(!context.isSelectionMode)
-                    .accessibilityLabel("删除")
-                    .help("删除此记录")
+                    .accessibilityLabel(HolmKitL10n.pick(en: "Row actions", zhHans: "记录操作"))
+                    #endif
                 }
             }
 
@@ -1164,6 +1229,13 @@ public struct HolmRecordRowView: View {
 
         rowContent
             .contentShape(Rectangle())
+            #if os(macOS)
+            .onHover { hovering in
+                withAnimation(.easeOut(duration: 0.12)) {
+                    isRowHovered = hovering
+                }
+            }
+            #endif
             .onTapGesture {
                 guard !context.blocksBusinessInteraction, let action = props.onTapAction else { return }
                 Task {

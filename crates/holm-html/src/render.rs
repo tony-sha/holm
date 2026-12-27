@@ -315,7 +315,10 @@ pub fn export_island_html_from_ir_with_media(
 
     let title = localize_seed_text(&ir.meta.island_id, opts.locale, &ir.meta.name);
     let mut root_classes = build_root_theme_classes(&ir.meta.accent, ir.theme.as_ref());
-    if ir.ir_version == holm_ir::IR_VERSION_V1_0 {
+    if matches!(
+        ir.ir_version.as_str(),
+        holm_ir::IR_VERSION_V1_0 | holm_ir::IR_VERSION_V1_1
+    ) {
         let theme = ir.theme.clone().unwrap_or_default();
         root_classes.push(' ');
         root_classes.push_str(&crate::primitives_v10::morphology_classes(&theme));
@@ -2105,8 +2108,374 @@ impl<'a> NodeCtx<'a> {
                     self.locale,
                 )
             }
+            FlatNodeKind::CodeDiff {
+                title,
+                file_path,
+                language,
+                lines,
+                additions,
+                deletions,
+                truncated,
+                empty_message,
+                ..
+            } => render_code_diff_html(
+                title.as_deref().map(|t| self.loc(t)).as_deref(),
+                file_path.as_deref(),
+                language,
+                lines,
+                *additions,
+                *deletions,
+                *truncated,
+                empty_message.as_deref().map(|m| self.loc(m)).as_deref(),
+                self.locale,
+            ),
+            FlatNodeKind::LogStream {
+                title,
+                entries,
+                default_collapsed,
+                info_count,
+                warn_count,
+                error_count,
+                success_count,
+                truncated,
+                empty_message,
+                ..
+            } => render_log_stream_html(
+                title.as_deref().map(|t| self.loc(t)).as_deref(),
+                entries,
+                *default_collapsed,
+                *info_count,
+                *warn_count,
+                *error_count,
+                *success_count,
+                *truncated,
+                empty_message.as_deref().map(|m| self.loc(m)).as_deref(),
+                self.locale,
+            ),
+            FlatNodeKind::JsonTree {
+                title,
+                nodes,
+                initial_expand_depth,
+                root_summary,
+                parse_error,
+                truncated,
+                empty_message,
+                ..
+            } => render_json_tree_html(
+                title.as_deref().map(|t| self.loc(t)).as_deref(),
+                nodes,
+                *initial_expand_depth,
+                root_summary,
+                parse_error.as_deref(),
+                *truncated,
+                empty_message.as_deref().map(|m| self.loc(m)).as_deref(),
+                self.locale,
+            ),
         }
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_code_diff_html(
+    title: Option<&str>,
+    file_path: Option<&str>,
+    language: &str,
+    lines: &[holm_runtime::ResolvedDiffLine],
+    additions: u32,
+    deletions: u32,
+    truncated: bool,
+    empty_message: Option<&str>,
+    locale: HtmlLocale,
+) -> String {
+    let mut out = String::from("<section class=\"holm-card holm-diff\">");
+    out.push_str("<div class=\"holm-dev-hd\"><div class=\"holm-dev-title\">");
+    if let Some(t) = title.filter(|s| !s.trim().is_empty()) {
+        out.push_str("<strong>");
+        out.push_str(&escape_html(t));
+        out.push_str("</strong>");
+    }
+    if let Some(fp) = file_path.filter(|s| !s.trim().is_empty()) {
+        out.push_str("<code class=\"holm-dev-path\">");
+        out.push_str(&escape_html(fp));
+        out.push_str("</code>");
+    }
+    out.push_str("</div><div class=\"holm-dev-meta\">");
+    if !language.is_empty() && language != "plain" {
+        out.push_str("<span class=\"holm-dev-chip\">");
+        out.push_str(&escape_html(language));
+        out.push_str("</span>");
+    }
+    out.push_str(&format!(
+        "<span class=\"holm-diff-add\">+{additions}</span><span class=\"holm-diff-del\">-{deletions}</span>"
+    ));
+    out.push_str("</div></div>");
+
+    if lines.is_empty() {
+        let msg = empty_message.unwrap_or(match locale {
+            HtmlLocale::En => "No diff lines",
+            HtmlLocale::ZhHans => "暂无代码差异",
+        });
+        out.push_str("<p class=\"holm-empty-msg\">");
+        out.push_str(&escape_html(msg));
+        out.push_str("</p></section>");
+        return out;
+    }
+
+    out.push_str("<div class=\"holm-diff-body\" role=\"region\">");
+    for line in lines {
+        let (cls, prefix) = match line.kind {
+            holm_runtime::DiffLineKind::Added => ("is-add", "+"),
+            holm_runtime::DiffLineKind::Removed => ("is-del", "-"),
+            holm_runtime::DiffLineKind::HunkHeader => ("is-hunk", ""),
+            holm_runtime::DiffLineKind::FileHeader => ("is-file", ""),
+            holm_runtime::DiffLineKind::Context => ("is-ctx", " "),
+        };
+        let old_s = line.old_line.map_or_else(String::new, |n| n.to_string());
+        let new_s = line.new_line.map_or_else(String::new, |n| n.to_string());
+        out.push_str("<div class=\"holm-diff-row ");
+        out.push_str(cls);
+        out.push_str("\"><span class=\"holm-diff-ln\">");
+        out.push_str(&old_s);
+        out.push_str("</span><span class=\"holm-diff-ln\">");
+        out.push_str(&new_s);
+        out.push_str("</span><code class=\"holm-diff-code\">");
+        out.push_str(prefix);
+        out.push_str(&escape_html(&line.text));
+        out.push_str("</code></div>");
+    }
+    out.push_str("</div>");
+    if truncated {
+        out.push_str("<div class=\"holm-dev-foot\">");
+        out.push_str(match locale {
+            HtmlLocale::En => "Truncated for display",
+            HtmlLocale::ZhHans => "已按上限截断展示",
+        });
+        out.push_str("</div>");
+    }
+    out.push_str("</section>");
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_log_stream_html(
+    title: Option<&str>,
+    entries: &[holm_runtime::ResolvedLogStreamEntry],
+    default_collapsed: bool,
+    info_count: u32,
+    warn_count: u32,
+    error_count: u32,
+    success_count: u32,
+    truncated: bool,
+    empty_message: Option<&str>,
+    locale: HtmlLocale,
+) -> String {
+    let mut out = String::from("<section class=\"holm-card holm-log\">");
+    out.push_str("<div class=\"holm-dev-hd\"><div class=\"holm-dev-title\"><strong>");
+    out.push_str(&escape_html(title.unwrap_or(match locale {
+        HtmlLocale::En => "Log Stream",
+        HtmlLocale::ZhHans => "日志流",
+    })));
+    out.push_str("</strong></div><div class=\"holm-dev-meta\">");
+    out.push_str(&format!(
+        "<span class=\"holm-dev-chip\">INFO {info_count}</span><span class=\"holm-dev-chip is-ok\">OK {success_count}</span><span class=\"holm-dev-chip is-warn\">WARN {warn_count}</span><span class=\"holm-dev-chip is-err\">ERR {error_count}</span>"
+    ));
+    out.push_str("</div></div>");
+
+    if entries.is_empty() {
+        let msg = empty_message.unwrap_or(match locale {
+            HtmlLocale::En => "No log entries",
+            HtmlLocale::ZhHans => "暂无日志记录",
+        });
+        out.push_str("<p class=\"holm-empty-msg\">");
+        out.push_str(&escape_html(msg));
+        out.push_str("</p></section>");
+        return out;
+    }
+
+    let open_attr = if default_collapsed { "" } else { " open" };
+    let mut current_group: Option<&str> = None;
+    let mut in_group = false;
+
+    out.push_str("<div class=\"holm-log-body\">");
+    for entry in entries {
+        let grp = entry.group.as_deref();
+        if grp != current_group {
+            if in_group {
+                out.push_str("</div></details>");
+                in_group = false;
+            }
+            if let Some(g) = grp {
+                out.push_str("<details class=\"holm-log-grp\"");
+                out.push_str(open_attr);
+                out.push_str("><summary>");
+                out.push_str(&escape_html(g));
+                out.push_str("</summary><div class=\"holm-log-grp-rows\">");
+                in_group = true;
+            }
+            current_group = grp;
+        }
+        let (lvl_cls, lvl_txt) = match entry.level {
+            holm_runtime::LogLevel::Debug => ("is-dbg", "DBG"),
+            holm_runtime::LogLevel::Info => ("is-info", "INF"),
+            holm_runtime::LogLevel::Warn => ("is-warn", "WRN"),
+            holm_runtime::LogLevel::Error => ("is-err", "ERR"),
+            holm_runtime::LogLevel::Success => ("is-ok", "OK"),
+        };
+        out.push_str("<div class=\"holm-log-row ");
+        out.push_str(lvl_cls);
+        out.push_str("\">");
+        if let Some(ts) = entry.timestamp.as_deref() {
+            out.push_str("<span class=\"holm-log-ts\">");
+            out.push_str(&escape_html(ts));
+            out.push_str("</span>");
+        }
+        out.push_str("<span class=\"holm-log-lvl ");
+        out.push_str(lvl_cls);
+        out.push_str("\">");
+        out.push_str(lvl_txt);
+        out.push_str("</span><span class=\"holm-log-msg\">");
+        out.push_str(&escape_html(&entry.message));
+        out.push_str("</span>");
+        if let Some(det) = entry.detail.as_deref().filter(|s| !s.trim().is_empty()) {
+            out.push_str("<details class=\"holm-log-det\"><summary>…</summary><pre>");
+            out.push_str(&escape_html(det));
+            out.push_str("</pre></details>");
+        }
+        out.push_str("</div>");
+    }
+    if in_group {
+        out.push_str("</div></details>");
+    }
+    out.push_str("</div>");
+    if truncated {
+        out.push_str("<div class=\"holm-dev-foot\">");
+        out.push_str(match locale {
+            HtmlLocale::En => "Truncated for display",
+            HtmlLocale::ZhHans => "已按上限截断展示",
+        });
+        out.push_str("</div>");
+    }
+    out.push_str("</section>");
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_json_tree_html(
+    title: Option<&str>,
+    nodes: &[holm_runtime::ResolvedJsonTreeNode],
+    initial_expand_depth: u32,
+    root_summary: &str,
+    parse_error: Option<&str>,
+    truncated: bool,
+    empty_message: Option<&str>,
+    locale: HtmlLocale,
+) -> String {
+    let mut out = String::from("<section class=\"holm-card holm-json\">");
+    out.push_str("<div class=\"holm-dev-hd\"><div class=\"holm-dev-title\"><strong>");
+    out.push_str(&escape_html(title.unwrap_or(match locale {
+        HtmlLocale::En => "JSON Tree",
+        HtmlLocale::ZhHans => "结构化树",
+    })));
+    out.push_str("</strong></div>");
+    if !root_summary.is_empty() {
+        out.push_str("<div class=\"holm-dev-meta\"><span class=\"holm-dev-chip\">");
+        out.push_str(&escape_html(root_summary));
+        out.push_str("</span></div>");
+    }
+    out.push_str("</div>");
+
+    if let Some(err) = parse_error {
+        out.push_str("<div class=\"holm-json-err\">");
+        out.push_str(&escape_html(err));
+        out.push_str("</div></section>");
+        return out;
+    }
+    if nodes.is_empty() {
+        let msg = empty_message.unwrap_or(match locale {
+            HtmlLocale::En => "Empty JSON payload",
+            HtmlLocale::ZhHans => "暂无结构化数据",
+        });
+        out.push_str("<p class=\"holm-empty-msg\">");
+        out.push_str(&escape_html(msg));
+        out.push_str("</p></section>");
+        return out;
+    }
+
+    let mut children_map: std::collections::BTreeMap<
+        Option<u32>,
+        Vec<&holm_runtime::ResolvedJsonTreeNode>,
+    > = std::collections::BTreeMap::new();
+    for n in nodes {
+        children_map.entry(n.parent_id).or_default().push(n);
+    }
+
+    fn emit_json_node(
+        node: &holm_runtime::ResolvedJsonTreeNode,
+        children_map: &std::collections::BTreeMap<
+            Option<u32>,
+            Vec<&holm_runtime::ResolvedJsonTreeNode>,
+        >,
+        expand_depth: u32,
+        out: &mut String,
+    ) {
+        let kids = children_map.get(&Some(node.id));
+        let key_html = node.key.as_deref().map_or_else(String::new, |k| {
+            format!("<span class=\"holm-json-k\">{}</span>: ", escape_html(k))
+        });
+        let val_cls = match node.value_kind {
+            holm_runtime::JsonValueKind::String => "is-str",
+            holm_runtime::JsonValueKind::Number => "is-num",
+            holm_runtime::JsonValueKind::Bool => "is-bool",
+            holm_runtime::JsonValueKind::Null => "is-null",
+            holm_runtime::JsonValueKind::Object | holm_runtime::JsonValueKind::Array => "is-ctr",
+        };
+        if let Some(children) = kids.filter(|c| !c.is_empty()) {
+            let open_attr = if node.depth < expand_depth {
+                " open"
+            } else {
+                ""
+            };
+            out.push_str("<details class=\"holm-json-branch\"");
+            out.push_str(open_attr);
+            out.push_str("><summary>");
+            out.push_str(&key_html);
+            out.push_str("<span class=\"holm-json-v ");
+            out.push_str(val_cls);
+            out.push_str("\">");
+            out.push_str(&escape_html(&node.value_text));
+            out.push_str("</span></summary><div class=\"holm-json-kids\">");
+            for child in children {
+                emit_json_node(child, children_map, expand_depth, out);
+            }
+            out.push_str("</div></details>");
+        } else {
+            out.push_str("<div class=\"holm-json-leaf\">");
+            out.push_str(&key_html);
+            out.push_str("<span class=\"holm-json-v ");
+            out.push_str(val_cls);
+            out.push_str("\">");
+            out.push_str(&escape_html(&node.value_text));
+            out.push_str("</span></div>");
+        }
+    }
+
+    out.push_str("<div class=\"holm-json-body\">");
+    if let Some(roots) = children_map.get(&None) {
+        for r in roots {
+            emit_json_node(r, &children_map, initial_expand_depth, &mut out);
+        }
+    }
+    out.push_str("</div>");
+    if truncated {
+        out.push_str("<div class=\"holm-dev-foot\">");
+        out.push_str(match locale {
+            HtmlLocale::En => "Truncated for display",
+            HtmlLocale::ZhHans => "已按上限截断展示",
+        });
+        out.push_str("</div>");
+    }
+    out.push_str("</section>");
+    out
 }
 
 fn alignment_class(alignment: Option<StackAlignment>) -> &'static str {

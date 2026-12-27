@@ -322,10 +322,12 @@ def main():
             if language == "zh"
             else "hero-15s-a2ui-ghost-timemachine-en.webp"
         )
+        dev_primitives_media = "loop-dev-primitives.webp"
         values.update(
             prefix=prefix,
             hero_media=hero_media,
             second_media=second_media,
+            dev_primitives_media=dev_primitives_media,
             language_target="../" if language == "zh" else "zh/",
             site_url=SITE_URL,
             canonical_url=canonical_url,

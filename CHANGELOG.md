@@ -4,6 +4,26 @@ All notable changes to Holm are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-27
+
+### Added
+- **3 Developer Primitives (`IR v1.1`, `38 → 41` native primitives)**:
+  - **`code_diff` (`HolmCodeDiffView`)**: Unified and side-by-side Split diff viewer with dual line numbers, `+N` / `-M` pill badges, lightweight single-pass syntax highlighting (Rust, Swift, TypeScript, JavaScript, Python, SQL, Bash, JSON, YAML, TOML, Markdown, HTML, CSS), bounded LCS diff computation, and one-click Copy Diff.
+  - **`log_stream` (`HolmLogStreamView`)**: Collapsible `::group::` log sections, interactive `All` / `Info` / `Warn` / `Error` filter pills, expandable detail rows, and one-click Copy Logs.
+  - **`json_tree` (`HolmJsonTreeView`)**: Interactive disclosure tree respecting `initial_expand_depth`, live key/value filter, Expand/Collapse All, Copy JSON, and right-click Copy Path / Copy Value.
+- **Inline Developer Primitives in Floating MCP Decision Panels**: Extended `request_human_decision` `sections[]` additively (`kind: "code_diff" | "log_stream" | "json_tree"`, optional `items`, 24 KiB per-section text cap) and A2UI lowering (`render_a2ui_island`) so coding agents can present live code diffs, log traces, and JSON trees directly inside floating macOS SwiftUI panels and persistent workspaces.
+- **Nordic Deep Pine Green + Warm Porcelain Brand Palette**: Added `pine` (`#15584D` light / `#4FB89C` dark) and `slate` (`#3E544E` / `#8FA6A0`) curated accents across all 6 Rust/Swift/Kotlin whitelists, Warm Porcelain (`#F6F7F2`) / Deep Forest Slate (`#111513`) surfaces, `AccentColor.colorset`, root SwiftPM `.tint`, `ArenaRootView` auto-theming, and synchronized offline HTML `.theme-native` tokens (including 36 regenerated offline gallery previews).
+- **Dedicated Developer Primitives showcase media & refreshed `og-card.png`**: Added `site/assets/loop-dev-primitives.webp`, regenerated `site/assets/og-card.png` (`1280×640`), and re-captured EN/ZH bidirectional MCP and Ghost/Time Machine loops in the Nordic Pine v1.2.0 UI.
+
+### Changed
+- **Hover-clean row actions**: Replaced always-visible stacked blue `[✏️]` / `[🗑️]` square buttons in `HolmIconButtonView`, `HolmRecordRowView`, and `compat_item114` row clusters (`HolmHoverActionClusterView`) with macOS hover-revealed borderless trailing ghost icons + right-click `.contextMenu`, and iOS trailing `⋯` menus.
+- **Starter workspaces showcase Developer Primitives**: Upgraded `agent_approvals.json` (`native` · `pine`, wired with `CodeDiff` + `JsonTree`), `eval_cockpit.json` (`native` · `pine`, wired with `LogStream`), `agent_task_inbox.json` (`bento_glass` · `pine`), and `local_knowledge_cards.json` (`editorial_paper` · `slate`) across all 3 seed mirrors, `SeedLocalizationOverlay`, and `skills/holm-mcp/SKILL.md`.
+- Updated `get_ir_guide` to report `IR v1.1` (`41` primitives) while keeping full backward compatibility with `"0.5"` and `"1.0"` IR documents; Android remains on the frozen `v1.0.0` preview baseline with additive UniFFI bindings and compile-safe stubs.
+
+### Fixed
+- **Ghost Sandbox Preview text bleed (`GhostPreviewBanner` & `IslandDetailContainer`)**: Elevated frosted bar over an opaque Warm Porcelain footer tray with `.clipped()` scroll pane eliminates underlying list/diff text bleeding behind preview controls.
+- **Time Machine duplicate `v1`/`v1`, mixed locale & dead bottom void (`TimeMachineView`)**: Switched to monotonic display versions (`v2` Current / `v1`), full EN/ZH localization with zero `"HEAD"` jargon and explicit locale date formatting, and compact adaptive sheet height.
+
 ## [1.1.1] - 2026-12-27
 
 ### Added

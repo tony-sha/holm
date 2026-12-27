@@ -185,6 +185,9 @@ public struct HolmButtonView: View {
     public let props: ButtonProps
     public let context: RenderContext
 
+    @Environment(\.holmThemeSpec) private var themeSpec
+    @Environment(\.colorScheme) private var colorScheme
+
     public init(props: ButtonProps, context: RenderContext) {
         self.props = props
         self.context = context
@@ -200,6 +203,8 @@ public struct HolmButtonView: View {
     }
 
     public var body: some View {
+        let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
+        let effectiveAccent = themeSpec != .default ? theme.accentColor : context.accentColor
         let base = Button(role: props.variant == .destructive ? .destructive : nil) {
             guard !context.blocksBusinessInteraction else { return }
             Task {
@@ -221,7 +226,7 @@ public struct HolmButtonView: View {
         Group {
             switch props.variant {
             case .primary:
-                base.buttonStyle(.borderedProminent).tint(context.accentColor)
+                base.buttonStyle(.borderedProminent).tint(effectiveAccent)
             case .secondary:
                 base.buttonStyle(.bordered)
             case .destructive:
@@ -238,6 +243,10 @@ public struct HolmIconButtonView: View {
     public let props: IconButtonProps
     public let context: RenderContext
 
+    @State private var isHovered: Bool = false
+    @Environment(\.holmThemeSpec) private var themeSpec
+    @Environment(\.colorScheme) private var colorScheme
+
     public init(props: IconButtonProps, context: RenderContext) {
         self.props = props
         self.context = context
@@ -252,7 +261,31 @@ public struct HolmIconButtonView: View {
             && context.store.focusedInputCount == 0 && !props.disabled
     }
 
+    private var isDestructiveIcon: Bool {
+        props.tone == .critical || props.icon.lowercased().contains("trash") || props.icon.lowercased().contains("delete")
+    }
+
     public var body: some View {
+        let theme = DesignTokens.resolveTheme(themeSpec, isDark: colorScheme == .dark)
+        let effectiveAccent = themeSpec != .default ? theme.accentColor : context.accentColor
+        let iconColor: Color = {
+            if props.disabled { return .secondary }
+            if isHovered {
+                return isDestructiveIcon ? .red : effectiveAccent
+            }
+            if props.tone == .critical {
+                return DesignTokens.Brand.inkSecondary
+            }
+            if props.tone == .neutral {
+                return DesignTokens.Brand.inkSecondary
+            }
+            return DesignTokens.Brand.inkSecondary
+        }()
+        let hoverFill: Color = {
+            guard isHovered && !props.disabled else { return .clear }
+            return isDestructiveIcon ? Color.red.opacity(0.12) : DesignTokens.Brand.pineMist
+        }()
+
         Button {
             guard !context.blocksBusinessInteraction else { return }
             Task {
@@ -260,13 +293,23 @@ public struct HolmIconButtonView: View {
             }
         } label: {
             Image(systemName: IconRegistry.symbolName(for: props.icon))
-                .foregroundStyle(props.disabled ? .secondary : DesignTokens.toneColor(props.tone, accent: context.accentColor))
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(iconColor)
+                .frame(width: 28, height: 28)
+                .background(hoverFill, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(RoundedRectangle(cornerRadius: 6))
         }
+        .buttonStyle(.plain)
         .disabled(props.disabled)
         .allowsHitTesting(!context.isSelectionMode)
         .accessibilityLabel(props.accessibilityLabel)
         .help(parsedShortcut.map { "\(props.accessibilityLabel) (\($0.displayBadge))" } ?? props.accessibilityLabel)
         .holmKeyboardShortcut(parsedShortcut, isEnabled: isShortcutActive)
+        #if os(macOS)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        #endif
     }
 }
 

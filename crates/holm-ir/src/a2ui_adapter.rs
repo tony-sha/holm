@@ -14,9 +14,9 @@ use thiserror::Error;
 use crate::ir::{
     ActionBinding, ActionDef, ActionStep, ButtonStyle, EntitySpec, FieldInputRole, FieldInputStyle,
     FieldSpec, FieldType, FormMode, FormPresentation, FrameTabSpec, IndexSlot, IslandIr,
-    IslandMeta, LayoutFrameKind, MetricCardVariant, PageArchetype, QuerySpec, RecordRowVariant,
-    SchemaSpec, SectionVariant, StateFieldSpec, TextStyle, Tone, ViewNode, ViewNodeKind,
-    IR_VERSION_V1_0,
+    IslandMeta, LayoutFrameKind, LogStreamStaticEntry, MetricCardVariant, PageArchetype, QuerySpec,
+    RecordRowVariant, SchemaSpec, SectionVariant, StateFieldSpec, TextStyle, Tone, ViewNode,
+    ViewNodeKind, IR_VERSION_V1_0,
 };
 use crate::value::HolmValue;
 
@@ -33,8 +33,8 @@ pub const MAX_A2UI_STRING_CHARS: usize = 4096;
 pub const CANONICAL_PANEL_SCHEMA_VERSION: u32 = 1;
 
 const ACCENT_WHITELIST: &[&str] = &[
-    "amber", "emerald", "indigo", "blue", "teal", "cyan", "mint", "green", "yellow", "orange",
-    "red", "pink", "purple", "brown", "gray", "neutral",
+    "pine", "slate", "amber", "emerald", "indigo", "blue", "teal", "cyan", "mint", "green",
+    "yellow", "orange", "red", "pink", "purple", "brown", "gray", "neutral",
 ];
 
 const ICON_WHITELIST: &[&str] = &[
@@ -191,11 +191,54 @@ pub struct PanelSectionItem {
     pub tone: String,
 }
 
+/// Optional structured code diff payload inside a [`PanelSection`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PanelCodeDiffSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_text: Option<String>,
+}
+
+/// Optional structured log stream payload inside a [`PanelSection`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PanelLogStreamSpec {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<LogStreamStaticEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_log: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_collapsed: Option<bool>,
+}
+
+/// Optional structured JSON tree payload inside a [`PanelSection`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PanelJsonTreeSpec {
+    pub json_text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initial_expand_depth: Option<u32>,
+}
+
 /// Canonical structured section card for native MCP decision panels.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PanelSection {
     pub title: String,
+    #[serde(default)]
     pub items: Vec<PanelSectionItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_diff: Option<PanelCodeDiffSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_stream: Option<PanelLogStreamSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub json_tree: Option<PanelJsonTreeSpec>,
 }
 
 /// Option entry for an enum field in a canonical native panel.
@@ -1058,6 +1101,10 @@ impl PanelLoweringState {
             self.sections.push(PanelSection {
                 title: truncate_chars(title, 80),
                 items,
+                kind: None,
+                code_diff: None,
+                log_stream: None,
+                json_tree: None,
             });
         } else {
             self.current_section_items.clear();
@@ -1095,6 +1142,10 @@ fn walk_for_panel(
                 state.sections.push(PanelSection {
                     title: truncate_chars(&title, 80),
                     items,
+                    kind: None,
+                    code_diff: None,
+                    log_stream: None,
+                    json_tree: None,
                 });
             }
             state.current_section_items = saved_items;
@@ -1396,6 +1447,118 @@ fn walk_for_panel(
                 label: truncate_chars(&label, 48),
                 style,
             });
+        }
+        "code_diff" | "codediff" | "diff" => {
+            if state.sections.len() < 8 {
+                let title = resolve_string(comp.props.get("title"), dm)
+                    .or_else(|| {
+                        resolve_string(
+                            comp.props
+                                .get("filePath")
+                                .or_else(|| comp.props.get("file_path")),
+                            dm,
+                        )
+                    })
+                    .unwrap_or_else(|| "Code Diff".to_string());
+                let file_path = resolve_string(
+                    comp.props
+                        .get("filePath")
+                        .or_else(|| comp.props.get("file_path")),
+                    dm,
+                );
+                let language = resolve_string(comp.props.get("language"), dm);
+                let diff_text = resolve_string(
+                    comp.props
+                        .get("diff")
+                        .or_else(|| comp.props.get("diffText"))
+                        .or_else(|| comp.props.get("diff_text")),
+                    dm,
+                );
+                let before_text = resolve_string(
+                    comp.props
+                        .get("before")
+                        .or_else(|| comp.props.get("beforeText"))
+                        .or_else(|| comp.props.get("before_text")),
+                    dm,
+                );
+                let after_text = resolve_string(
+                    comp.props
+                        .get("after")
+                        .or_else(|| comp.props.get("afterText"))
+                        .or_else(|| comp.props.get("after_text")),
+                    dm,
+                );
+                state.sections.push(PanelSection {
+                    title: truncate_chars(&title, 80),
+                    items: Vec::new(),
+                    kind: Some("code_diff".to_string()),
+                    code_diff: Some(PanelCodeDiffSpec {
+                        file_path,
+                        language,
+                        diff_text,
+                        before_text,
+                        after_text,
+                    }),
+                    log_stream: None,
+                    json_tree: None,
+                });
+            }
+        }
+        "log_stream" | "logstream" | "logs" => {
+            if state.sections.len() < 8 {
+                let title = resolve_string(comp.props.get("title"), dm)
+                    .unwrap_or_else(|| "Log Stream".to_string());
+                let raw_log = resolve_string(
+                    comp.props
+                        .get("rawLog")
+                        .or_else(|| comp.props.get("raw_log"))
+                        .or_else(|| comp.props.get("text")),
+                    dm,
+                );
+                let entries = extract_a2ui_log_entries(&comp.props, dm);
+                let default_collapsed = comp
+                    .props
+                    .get("defaultCollapsed")
+                    .or_else(|| comp.props.get("default_collapsed"))
+                    .and_then(Value::as_bool);
+                state.sections.push(PanelSection {
+                    title: truncate_chars(&title, 80),
+                    items: Vec::new(),
+                    kind: Some("log_stream".to_string()),
+                    code_diff: None,
+                    log_stream: Some(PanelLogStreamSpec {
+                        entries,
+                        raw_log,
+                        default_collapsed,
+                    }),
+                    json_tree: None,
+                });
+            }
+        }
+        "json_tree" | "jsontree" | "jsonviewer" | "tree" => {
+            if state.sections.len() < 8 {
+                let title = resolve_string(comp.props.get("title"), dm)
+                    .unwrap_or_else(|| "JSON Tree".to_string());
+                let json_text =
+                    extract_a2ui_json_text(&comp.props, dm).unwrap_or_else(|| "{}".to_string());
+                let initial_expand_depth = comp
+                    .props
+                    .get("initialExpandDepth")
+                    .or_else(|| comp.props.get("initial_expand_depth"))
+                    .and_then(Value::as_u64)
+                    .and_then(|v| u32::try_from(v.min(6)).ok());
+                state.sections.push(PanelSection {
+                    title: truncate_chars(&title, 80),
+                    items: Vec::new(),
+                    kind: Some("json_tree".to_string()),
+                    code_diff: None,
+                    log_stream: None,
+                    json_tree: Some(PanelJsonTreeSpec {
+                        json_text,
+                        initial_expand_depth,
+                    }),
+                });
+            }
         }
         "divider" | "spacer" => {
             // Structural separator handled natively by section/card boundaries.
@@ -2202,6 +2365,136 @@ fn lower_component_to_nodes(
                 },
             })]
         }
+        "code_diff" | "codediff" | "diff" => {
+            let title = resolve_string(comp.props.get("title"), dm);
+            let file_path = resolve_string(
+                comp.props
+                    .get("filePath")
+                    .or_else(|| comp.props.get("file_path")),
+                dm,
+            );
+            let language = resolve_string(comp.props.get("language"), dm);
+            let view_mode = resolve_string(
+                comp.props
+                    .get("viewMode")
+                    .or_else(|| comp.props.get("view_mode")),
+                dm,
+            );
+            let diff_text = resolve_string(
+                comp.props
+                    .get("diff")
+                    .or_else(|| comp.props.get("diffText"))
+                    .or_else(|| comp.props.get("diff_text")),
+                dm,
+            );
+            let before_text = resolve_string(
+                comp.props
+                    .get("before")
+                    .or_else(|| comp.props.get("beforeText"))
+                    .or_else(|| comp.props.get("before_text")),
+                dm,
+            );
+            let after_text = resolve_string(
+                comp.props
+                    .get("after")
+                    .or_else(|| comp.props.get("afterText"))
+                    .or_else(|| comp.props.get("after_text")),
+                dm,
+            );
+            let max_lines = comp
+                .props
+                .get("maxLines")
+                .or_else(|| comp.props.get("max_lines"))
+                .and_then(Value::as_u64)
+                .and_then(|v| u32::try_from(v.clamp(1, 400)).ok());
+            vec![state.make_node(ViewNodeKind::CodeDiff {
+                title,
+                file_path,
+                language,
+                view_mode,
+                source_query: None,
+                diff_text,
+                before_text,
+                after_text,
+                diff_field: None,
+                before_field: None,
+                after_field: None,
+                file_path_field: None,
+                language_field: None,
+                max_lines,
+                empty_message: None,
+            })]
+        }
+        "log_stream" | "logstream" | "logs" => {
+            let title = resolve_string(comp.props.get("title"), dm);
+            let entries = extract_a2ui_log_entries(&comp.props, dm);
+            let raw_log = resolve_string(
+                comp.props
+                    .get("rawLog")
+                    .or_else(|| comp.props.get("raw_log"))
+                    .or_else(|| comp.props.get("text")),
+                dm,
+            );
+            let default_collapsed = comp
+                .props
+                .get("defaultCollapsed")
+                .or_else(|| comp.props.get("default_collapsed"))
+                .and_then(Value::as_bool);
+            let show_level_filter = comp
+                .props
+                .get("showLevelFilter")
+                .or_else(|| comp.props.get("show_level_filter"))
+                .and_then(Value::as_bool);
+            let max_lines = comp
+                .props
+                .get("maxLines")
+                .or_else(|| comp.props.get("max_lines"))
+                .and_then(Value::as_u64)
+                .and_then(|v| u32::try_from(v.clamp(1, 500)).ok());
+            vec![state.make_node(ViewNodeKind::LogStream {
+                title,
+                source_query: None,
+                entries,
+                raw_log,
+                log_field: None,
+                timestamp_field: None,
+                level_field: None,
+                group_field: None,
+                message_field: None,
+                detail_field: None,
+                default_collapsed,
+                show_level_filter,
+                max_lines,
+                empty_message: None,
+            })]
+        }
+        "json_tree" | "jsontree" | "jsonviewer" | "tree" => {
+            let title = resolve_string(comp.props.get("title"), dm);
+            let json_text = extract_a2ui_json_text(&comp.props, dm);
+            let initial_expand_depth = comp
+                .props
+                .get("initialExpandDepth")
+                .or_else(|| comp.props.get("initial_expand_depth"))
+                .and_then(Value::as_u64)
+                .and_then(|v| u32::try_from(v.min(6)).ok());
+            let searchable = comp.props.get("searchable").and_then(Value::as_bool);
+            let max_nodes = comp
+                .props
+                .get("maxNodes")
+                .or_else(|| comp.props.get("max_nodes"))
+                .and_then(Value::as_u64)
+                .and_then(|v| u32::try_from(v.clamp(1, 500)).ok());
+            vec![state.make_node(ViewNodeKind::JsonTree {
+                title,
+                source_query: None,
+                json_field: None,
+                json_text,
+                initial_expand_depth,
+                searchable,
+                max_nodes,
+                empty_message: None,
+            })]
+        }
         "divider" | "spacer" => {
             // Skipped cleanly — Section boundaries handle visual separation.
             Vec::new()
@@ -2217,8 +2510,59 @@ fn lower_component_to_nodes(
     }
 }
 
-/// Lowers an A2UI v0.8 / v0.9 / v1.0 surface JSON payload into a canonical `Holm IR v1.0`
-/// [`IslandIr`] using strictly the 38 frozen [`ViewNodeKind`] variants and honoring Gate 1–4.
+fn extract_a2ui_log_entries(
+    props: &Map<String, Value>,
+    dm: &Map<String, Value>,
+) -> Vec<LogStreamStaticEntry> {
+    let Some(arr) = props.get("entries").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in arr.iter().take(200) {
+        if let Some(s) = item.as_str() {
+            if !s.trim().is_empty() {
+                out.push(LogStreamStaticEntry {
+                    timestamp: None,
+                    level: None,
+                    group: None,
+                    message: truncate_chars(s, 1024),
+                    detail: None,
+                });
+            }
+        } else if let Some(obj) = item.as_object() {
+            let Some(msg) = resolve_string(obj.get("message").or_else(|| obj.get("text")), dm)
+            else {
+                continue;
+            };
+            out.push(LogStreamStaticEntry {
+                timestamp: resolve_string(obj.get("timestamp").or_else(|| obj.get("ts")), dm)
+                    .map(|s| truncate_chars(&s, 64)),
+                level: resolve_string(obj.get("level"), dm).map(|s| truncate_chars(&s, 32)),
+                group: resolve_string(obj.get("group"), dm).map(|s| truncate_chars(&s, 128)),
+                message: truncate_chars(&msg, 1024),
+                detail: resolve_string(obj.get("detail"), dm).map(|s| truncate_chars(&s, 2048)),
+            });
+        }
+    }
+    out
+}
+
+fn extract_a2ui_json_text(props: &Map<String, Value>, dm: &Map<String, Value>) -> Option<String> {
+    let raw = props
+        .get("json")
+        .or_else(|| props.get("jsonText"))
+        .or_else(|| props.get("json_text"))
+        .or_else(|| props.get("data"))?;
+    let resolved = resolve_bound_value(Some(raw), dm).unwrap_or_else(|| raw.clone());
+    match resolved {
+        Value::String(s) => Some(s),
+        Value::Object(_) | Value::Array(_) => serde_json::to_string_pretty(&resolved).ok(),
+        _ => None,
+    }
+}
+
+/// Lowers an A2UI v0.8 / v0.9 / v1.0 surface JSON payload into a canonical `Holm IR`
+/// [`IslandIr`] using strictly the closed [`ViewNodeKind`] variants and honoring Gate 1–4.
 pub fn lower_a2ui_to_island_ir(
     input: &Value,
     options: &A2uiIslandOptions,

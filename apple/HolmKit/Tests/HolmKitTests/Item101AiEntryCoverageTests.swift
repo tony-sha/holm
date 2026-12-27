@@ -64,7 +64,7 @@ struct Item101AiEntryCoverageTests {
             (.creativeCanvas(CreativeCanvasProps(canvasKind: "sketch", title: nil, baseAttachmentId: nil),
                              onSaveSketch: nil, onMoveItem: nil), .selfAttached),
 
-            // 12 Item 101 module-header kinds.
+            // 15 Item 101 + v1.2.0 module-header kinds.
             (.livingScene(LivingSceneProps(sceneKind: "live_vector", title: "动态场景", caption: nil, tone: nil)), .moduleHeader),
             (.heatmapGrid(HeatmapGridProps(cells: []), onDayTap: nil), .moduleHeader),
             (.liveTimer(LiveTimerProps(), onComplete: nil), .moduleHeader),
@@ -77,9 +77,12 @@ struct Item101AiEntryCoverageTests {
             (.quadrantBoard(QuadrantBoardProps(label: "象限", quadrantLabels: ["Q1", "Q2", "Q3", "Q4"], points: [])), .moduleHeader),
             (.form(FormProps(entity: "task", mode: .create, submitActionId: "submit")), .moduleHeader),
             (.layoutFrame(LayoutFrameProps(frameKind: "bentoGrid")), .moduleHeader),
+            (.codeDiff(CodeDiffProps(title: "Patch Diff")), .moduleHeader),
+            (.logStream(LogStreamProps(title: "Run Log")), .moduleHeader),
+            (.jsonTree(JsonTreeProps(title: "Payload JSON")), .moduleHeader),
         ]
 
-        #expect(cases.count == 39, "FlatNodeKind must stay at 39 cases; update this lock when the IR grows")
+        #expect(cases.count == 42, "FlatNodeKind must stay at 42 cases; update this lock when the IR grows")
         var counts: [HolmAiEntryCoverage.EntryKind: Int] = [:]
         for (kind, expected) in cases {
             let actual = HolmAiEntryCoverage.entryKind(for: kind)
@@ -87,7 +90,7 @@ struct Item101AiEntryCoverageTests {
             counts[actual, default: 0] += 1
         }
         #expect(counts[.selfAttached] == 13)
-        #expect(counts[.moduleHeader] == 12)
+        #expect(counts[.moduleHeader] == 15)
         #expect(counts[.inheritedFromParent] == 14)
 
         // Convenience predicate.

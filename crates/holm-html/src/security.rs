@@ -60,8 +60,8 @@ pub fn sanitize_finite(value: f64) -> f64 {
 
 /// Curated accent palette allowlist matching `holm-validator` Gate 1 and Apple `DesignTokens`.
 pub const CURATED_ACCENTS: &[&str] = &[
-    "amber", "emerald", "indigo", "blue", "teal", "cyan", "mint", "green", "yellow", "orange",
-    "red", "pink", "purple", "brown", "gray", "neutral",
+    "pine", "slate", "amber", "emerald", "indigo", "blue", "teal", "cyan", "mint", "green",
+    "yellow", "orange", "red", "pink", "purple", "brown", "gray", "neutral",
 ];
 
 /// Returns `true` when `accent` is in the curated safe accent allowlist (case-insensitive).
@@ -76,6 +76,8 @@ pub fn is_curated_accent(accent: &str) -> bool {
 #[must_use]
 pub fn accent_class(accent: &str) -> &'static str {
     match accent.to_ascii_lowercase().as_str() {
+        "pine" => "accent-pine",
+        "slate" => "accent-slate",
         "amber" => "accent-amber",
         "emerald" => "accent-emerald",
         "indigo" => "accent-indigo",

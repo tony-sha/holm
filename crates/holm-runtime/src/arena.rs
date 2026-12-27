@@ -521,6 +521,44 @@ pub enum FlatNodeKind {
         on_save_sketch: Option<ResolvedActionBinding>,
         on_move_item: Option<ResolvedActionBinding>,
     },
+    // --- v1.2.0 / IR v1.1 developer primitives ---
+    CodeDiff {
+        title: Option<String>,
+        file_path: Option<String>,
+        language: String,
+        view_mode: String,
+        lines: Vec<crate::dev_primitives::ResolvedDiffLine>,
+        additions: u32,
+        deletions: u32,
+        total_lines: u32,
+        truncated: bool,
+        raw_diff: String,
+        empty_message: Option<String>,
+    },
+    LogStream {
+        title: Option<String>,
+        entries: Vec<crate::dev_primitives::ResolvedLogStreamEntry>,
+        default_collapsed: bool,
+        show_level_filter: bool,
+        info_count: u32,
+        warn_count: u32,
+        error_count: u32,
+        success_count: u32,
+        truncated: bool,
+        raw_log: String,
+        empty_message: Option<String>,
+    },
+    JsonTree {
+        title: Option<String>,
+        nodes: Vec<crate::dev_primitives::ResolvedJsonTreeNode>,
+        initial_expand_depth: u32,
+        searchable: bool,
+        root_summary: String,
+        raw_json: String,
+        parse_error: Option<String>,
+        truncated: bool,
+        empty_message: Option<String>,
+    },
     ErrorPlaceholder {
         code: String,
         message: String,
@@ -3428,6 +3466,302 @@ impl<'a> ArenaBuilder<'a> {
                         base_attachment_id: base_attachment_id.clone(),
                         on_save_sketch: resolved_save,
                         on_move_item: resolved_move,
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::CodeDiff {
+                title,
+                file_path,
+                language,
+                view_mode,
+                source_query,
+                diff_text,
+                before_text,
+                after_text,
+                diff_field,
+                before_field,
+                after_field,
+                file_path_field,
+                language_field,
+                max_lines,
+                empty_message,
+            } => {
+                let resolved_title = title
+                    .as_deref()
+                    .map(|t| self.eval_tmpl(t, ctx).unwrap_or_else(|_| t.to_string()));
+                let first_row = source_query
+                    .as_deref()
+                    .and_then(parse_query_data_ref)
+                    .and_then(|qid| self.evaluated.rows(qid))
+                    .and_then(|rows| rows.first());
+                let field_str = |fname: Option<&str>| -> Option<String> {
+                    let f = fname?;
+                    first_row.and_then(|r| r.get(f)).and_then(|v| match v {
+                        HolmValue::Null => None,
+                        HolmValue::Text(s) => Some(s.clone()),
+                        other => Some(other.to_string()),
+                    })
+                };
+                let resolved_file_path = field_str(file_path_field.as_deref())
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| {
+                        file_path
+                            .as_deref()
+                            .map(|p| self.eval_tmpl(p, ctx).unwrap_or_else(|_| p.to_string()))
+                    });
+                let mut eval_dev_text = |raw: Option<&str>| -> Option<String> {
+                    let s = raw?;
+                    let trimmed = s.trim();
+                    if trimmed.starts_with("{{") && trimmed.ends_with("}}") {
+                        self.eval_tmpl(trimmed, ctx)
+                            .ok()
+                            .or_else(|| Some(s.to_string()))
+                    } else {
+                        Some(s.to_string())
+                    }
+                };
+                let resolved_lang = field_str(language_field.as_deref())
+                    .or_else(|| language.clone())
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "plain".to_string());
+                let resolved_mode = view_mode
+                    .as_deref()
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| s == "unified" || s == "split")
+                    .unwrap_or_else(|| "unified".to_string());
+                let limit = max_lines.unwrap_or(crate::dev_primitives::DEFAULT_CODE_DIFF_MAX_LINES);
+
+                let resolved_diff_str = field_str(diff_field.as_deref())
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| {
+                        eval_dev_text(diff_text.as_deref()).filter(|s| !s.trim().is_empty())
+                    });
+                let resolved_before = field_str(before_field.as_deref())
+                    .or_else(|| eval_dev_text(before_text.as_deref()));
+                let resolved_after = field_str(after_field.as_deref())
+                    .or_else(|| eval_dev_text(after_text.as_deref()));
+
+                let computed = if let Some(raw) = resolved_diff_str {
+                    crate::dev_primitives::parse_unified_diff(&raw, limit)
+                } else if resolved_before.is_some() || resolved_after.is_some() {
+                    crate::dev_primitives::compute_text_diff(
+                        resolved_before.as_deref().unwrap_or(""),
+                        resolved_after.as_deref().unwrap_or(""),
+                        limit,
+                    )
+                } else {
+                    crate::dev_primitives::ResolvedCodeDiff {
+                        lines: Vec::new(),
+                        additions: 0,
+                        deletions: 0,
+                        total_lines: 0,
+                        truncated: false,
+                        raw_diff: String::new(),
+                    }
+                };
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::CodeDiff {
+                        title: resolved_title,
+                        file_path: resolved_file_path,
+                        language: resolved_lang,
+                        view_mode: resolved_mode,
+                        lines: computed.lines,
+                        additions: computed.additions,
+                        deletions: computed.deletions,
+                        total_lines: computed.total_lines,
+                        truncated: computed.truncated,
+                        raw_diff: computed.raw_diff,
+                        empty_message: empty_message.clone(),
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::LogStream {
+                title,
+                source_query,
+                entries,
+                raw_log,
+                log_field,
+                timestamp_field,
+                level_field,
+                group_field,
+                message_field,
+                detail_field,
+                default_collapsed,
+                show_level_filter,
+                max_lines,
+                empty_message,
+            } => {
+                let resolved_title = title
+                    .as_deref()
+                    .map(|t| self.eval_tmpl(t, ctx).unwrap_or_else(|_| t.to_string()));
+                let limit =
+                    max_lines.unwrap_or(crate::dev_primitives::DEFAULT_LOG_STREAM_MAX_LINES);
+                let rows_opt = source_query
+                    .as_deref()
+                    .and_then(parse_query_data_ref)
+                    .and_then(|qid| self.evaluated.rows(qid));
+
+                let computed = if let (Some(rows), Some(msg_f)) =
+                    (rows_opt.filter(|r| !r.is_empty()), message_field.as_deref())
+                {
+                    let val_str = |row: &BTreeMap<String, HolmValue>, f: &str| -> Option<String> {
+                        row.get(f).and_then(|v| match v {
+                            HolmValue::Null => None,
+                            HolmValue::Text(s) => Some(s.clone()),
+                            other => Some(other.to_string()),
+                        })
+                    };
+                    let static_entries: Vec<holm_ir::LogStreamStaticEntry> = rows
+                        .iter()
+                        .filter_map(|row| {
+                            let message = val_str(row, msg_f)?;
+                            Some(holm_ir::LogStreamStaticEntry {
+                                timestamp: timestamp_field.as_deref().and_then(|f| val_str(row, f)),
+                                level: level_field.as_deref().and_then(|f| val_str(row, f)),
+                                group: group_field.as_deref().and_then(|f| val_str(row, f)),
+                                message,
+                                detail: detail_field.as_deref().and_then(|f| val_str(row, f)),
+                            })
+                        })
+                        .collect();
+                    crate::dev_primitives::resolve_static_log_entries(&static_entries, limit)
+                } else if let (Some(rows), Some(log_f)) =
+                    (rows_opt.filter(|r| !r.is_empty()), log_field.as_deref())
+                {
+                    let raw_text = rows
+                        .first()
+                        .and_then(|row| row.get(log_f))
+                        .and_then(|v| match v {
+                            HolmValue::Null => None,
+                            HolmValue::Text(s) => Some(s.clone()),
+                            other => Some(other.to_string()),
+                        })
+                        .unwrap_or_default();
+                    if raw_text.trim().is_empty() && !entries.is_empty() {
+                        crate::dev_primitives::resolve_static_log_entries(entries, limit)
+                    } else if raw_text.trim().is_empty() {
+                        if let Some(fallback_raw) = raw_log.as_deref() {
+                            crate::dev_primitives::parse_raw_log_stream(fallback_raw, limit)
+                        } else {
+                            crate::dev_primitives::parse_raw_log_stream("", limit)
+                        }
+                    } else {
+                        crate::dev_primitives::parse_raw_log_stream(&raw_text, limit)
+                    }
+                } else if !entries.is_empty() {
+                    crate::dev_primitives::resolve_static_log_entries(entries, limit)
+                } else if let Some(raw) = raw_log.as_deref() {
+                    let trimmed = raw.trim();
+                    let effective = if trimmed.starts_with("{{") && trimmed.ends_with("}}") {
+                        self.eval_tmpl(trimmed, ctx)
+                            .unwrap_or_else(|_| raw.to_string())
+                    } else {
+                        raw.to_string()
+                    };
+                    crate::dev_primitives::parse_raw_log_stream(&effective, limit)
+                } else {
+                    crate::dev_primitives::parse_raw_log_stream("", limit)
+                };
+
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::LogStream {
+                        title: resolved_title,
+                        entries: computed.entries,
+                        default_collapsed: default_collapsed.unwrap_or(false),
+                        show_level_filter: show_level_filter.unwrap_or(true),
+                        info_count: computed.info_count,
+                        warn_count: computed.warn_count,
+                        error_count: computed.error_count,
+                        success_count: computed.success_count,
+                        truncated: computed.truncated,
+                        raw_log: computed.raw_log,
+                        empty_message: empty_message.clone(),
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::JsonTree {
+                title,
+                source_query,
+                json_field,
+                json_text,
+                initial_expand_depth,
+                searchable,
+                max_nodes,
+                empty_message,
+            } => {
+                let resolved_title = title
+                    .as_deref()
+                    .map(|t| self.eval_tmpl(t, ctx).unwrap_or_else(|_| t.to_string()));
+                let limit = max_nodes.unwrap_or(crate::dev_primitives::DEFAULT_JSON_TREE_MAX_NODES);
+                let first_row = source_query
+                    .as_deref()
+                    .and_then(parse_query_data_ref)
+                    .and_then(|qid| self.evaluated.rows(qid))
+                    .and_then(|rows| rows.first());
+
+                let computed = if let (Some(row), Some(field)) = (first_row, json_field.as_deref())
+                {
+                    let raw_opt = row.get(field).and_then(|v| match v {
+                        HolmValue::Null => None,
+                        HolmValue::Text(s) => Some(s.clone()),
+                        other => Some(other.to_string()),
+                    });
+                    if let Some(raw) = raw_opt.filter(|s| !s.trim().is_empty()) {
+                        crate::dev_primitives::parse_json_tree(&raw, limit)
+                    } else if let Some(fallback) = json_text.as_deref() {
+                        crate::dev_primitives::parse_json_tree(fallback, limit)
+                    } else {
+                        crate::dev_primitives::parse_json_tree("", limit)
+                    }
+                } else if let Some(row) = first_row {
+                    let mut map = serde_json::Map::new();
+                    for (k, v) in row {
+                        if !k.starts_with('_') {
+                            map.insert(
+                                k.clone(),
+                                serde_json::to_value(v).unwrap_or(serde_json::Value::Null),
+                            );
+                        }
+                    }
+                    crate::dev_primitives::flatten_json_value(
+                        &serde_json::Value::Object(map),
+                        limit,
+                    )
+                } else if let Some(raw) = json_text.as_deref() {
+                    let trimmed = raw.trim();
+                    let effective = if trimmed.starts_with("{{") && trimmed.ends_with("}}") {
+                        self.eval_tmpl(trimmed, ctx)
+                            .unwrap_or_else(|_| raw.to_string())
+                    } else {
+                        raw.to_string()
+                    };
+                    crate::dev_primitives::parse_json_tree(&effective, limit)
+                } else {
+                    crate::dev_primitives::parse_json_tree("", limit)
+                };
+
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::JsonTree {
+                        title: resolved_title,
+                        nodes: computed.nodes,
+                        initial_expand_depth: initial_expand_depth
+                            .unwrap_or(crate::dev_primitives::DEFAULT_JSON_TREE_EXPAND_DEPTH),
+                        searchable: searchable.unwrap_or(true),
+                        root_summary: computed.root_summary,
+                        raw_json: computed.raw_json,
+                        parse_error: computed.parse_error,
+                        truncated: computed.truncated,
+                        empty_message: empty_message.clone(),
                     },
                     Vec::new(),
                 )

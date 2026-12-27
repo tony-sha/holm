@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 pub const IR_VERSION_V0_5: &str = "0.5";
 /// IR v1.0 sealed specification version (38 primitives).
 pub const IR_VERSION_V1_0: &str = "1.0";
+/// IR v1.1 additive specification version (41 primitives: +code_diff, +log_stream, +json_tree).
+pub const IR_VERSION_V1_1: &str = "1.1";
 
 /// Maximum byte length allowed for `tone_expr` expressions.
 pub const MAX_TONE_EXPR_LEN: usize = 256;
@@ -1295,6 +1297,39 @@ pub struct ViewNode {
 }
 
 /// Cross-platform semantic view primitives (all structural sub-items modeled as child `ViewNode`s).
+/// Static inline log entry for [`ViewNodeKind::LogStream`] and `PanelLogStreamSpec`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogStreamStaticEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timestamp: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// Supported programming/markup languages for [`ViewNodeKind::CodeDiff`].
+pub const CODE_DIFF_LANGUAGES: &[&str] = &[
+    "plain",
+    "rust",
+    "swift",
+    "typescript",
+    "javascript",
+    "python",
+    "json",
+    "yaml",
+    "bash",
+    "sql",
+    "toml",
+    "markdown",
+    "html",
+    "css",
+];
+
+/// Closed 41-primitive view node union (38 IR v1.0 primitives + 3 IR v1.1 developer primitives).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ViewNodeKind {
@@ -1868,6 +1903,86 @@ pub enum ViewNodeKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on_move_item: Option<ActionBinding>,
     },
+    CodeDiff {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file_path: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        language: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        view_mode: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_query: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        diff_text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before_text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after_text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        diff_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file_path_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        language_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_lines: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        empty_message: Option<String>,
+    },
+    LogStream {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_query: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        entries: Vec<LogStreamStaticEntry>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        raw_log: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        log_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timestamp_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        level_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        group_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        default_collapsed: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        show_level_filter: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_lines: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        empty_message: Option<String>,
+    },
+    JsonTree {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_query: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        json_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        json_text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        initial_expand_depth: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        searchable: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_nodes: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        empty_message: Option<String>,
+    },
 }
 
 impl ViewNode {
@@ -1964,7 +2079,10 @@ impl ViewNode {
             | ViewNodeKind::VisualPlot { .. }
             | ViewNodeKind::PebbleJar { .. }
             | ViewNodeKind::LivingScene { .. }
-            | ViewNodeKind::CreativeCanvas { .. } => Vec::new(),
+            | ViewNodeKind::CreativeCanvas { .. }
+            | ViewNodeKind::CodeDiff { .. }
+            | ViewNodeKind::LogStream { .. }
+            | ViewNodeKind::JsonTree { .. } => Vec::new(),
         }
     }
 
@@ -2131,7 +2249,10 @@ impl ViewNode {
             | ViewNodeKind::VisualPlot { .. }
             | ViewNodeKind::PebbleJar { .. }
             | ViewNodeKind::LivingScene { .. }
-            | ViewNodeKind::CreativeCanvas { .. } => None,
+            | ViewNodeKind::CreativeCanvas { .. }
+            | ViewNodeKind::CodeDiff { .. }
+            | ViewNodeKind::LogStream { .. }
+            | ViewNodeKind::JsonTree { .. } => None,
         }
     }
 
@@ -2157,7 +2278,10 @@ impl ViewNode {
             | ViewNodeKind::VisualPlot { title, .. }
             | ViewNodeKind::PebbleJar { title, .. }
             | ViewNodeKind::LivingScene { title, .. }
-            | ViewNodeKind::CreativeCanvas { title, .. } => title.as_deref(),
+            | ViewNodeKind::CreativeCanvas { title, .. }
+            | ViewNodeKind::CodeDiff { title, .. }
+            | ViewNodeKind::LogStream { title, .. }
+            | ViewNodeKind::JsonTree { title, .. } => title.as_deref(),
             ViewNodeKind::MetricCard { label, .. }
             | ViewNodeKind::ChipItem { label, .. }
             | ViewNodeKind::Button { label, .. }
@@ -2224,6 +2348,9 @@ impl ViewNodeKind {
             Self::PebbleJar { .. } => "pebble_jar",
             Self::LivingScene { .. } => "living_scene",
             Self::CreativeCanvas { .. } => "creative_canvas",
+            Self::CodeDiff { .. } => "code_diff",
+            Self::LogStream { .. } => "log_stream",
+            Self::JsonTree { .. } => "json_tree",
         }
     }
 
@@ -2269,6 +2396,9 @@ impl ViewNodeKind {
             Self::PebbleJar { .. } => "弹珠罐",
             Self::LivingScene { .. } => "灵动场景",
             Self::CreativeCanvas { .. } => "创意画布",
+            Self::CodeDiff { .. } => "代码差异",
+            Self::LogStream { .. } => "日志流",
+            Self::JsonTree { .. } => "结构化树",
         }
     }
 
@@ -2554,6 +2684,49 @@ impl ViewNodeKind {
                 "title",
                 "on_save_sketch",
                 "on_move_item",
+            ],
+            Self::CodeDiff { .. } => &[
+                "title",
+                "file_path",
+                "language",
+                "view_mode",
+                "source_query",
+                "diff_text",
+                "before_text",
+                "after_text",
+                "diff_field",
+                "before_field",
+                "after_field",
+                "file_path_field",
+                "language_field",
+                "max_lines",
+                "empty_message",
+            ],
+            Self::LogStream { .. } => &[
+                "title",
+                "source_query",
+                "entries",
+                "raw_log",
+                "log_field",
+                "timestamp_field",
+                "level_field",
+                "group_field",
+                "message_field",
+                "detail_field",
+                "default_collapsed",
+                "show_level_filter",
+                "max_lines",
+                "empty_message",
+            ],
+            Self::JsonTree { .. } => &[
+                "title",
+                "source_query",
+                "json_field",
+                "json_text",
+                "initial_expand_depth",
+                "searchable",
+                "max_nodes",
+                "empty_message",
             ],
         }
     }

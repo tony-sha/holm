@@ -235,3 +235,74 @@ fn all_nine_starter_seeds_pass_gates_1_to_4() {
         );
     }
 }
+
+#[test]
+fn v120_agent_starter_seeds_and_dev_primitives_pass_gates_1_to_4() {
+    let agent_seeds = [
+        (
+            "agent_approvals",
+            include_str!("../../../seeds/agent_approvals.json"),
+        ),
+        (
+            "eval_cockpit",
+            include_str!("../../../seeds/eval_cockpit.json"),
+        ),
+        (
+            "agent_task_inbox",
+            include_str!("../../../seeds/agent_task_inbox.json"),
+        ),
+        (
+            "local_knowledge_cards",
+            include_str!("../../../seeds/local_knowledge_cards.json"),
+        ),
+    ];
+    for (slug, raw) in agent_seeds {
+        let ir: IslandIr =
+            serde_json::from_str(raw).unwrap_or_else(|e| panic!("{slug} invalid JSON: {e}"));
+        let report = validate_candidate(None, &ir, None, 1_767_225_600_000, 0);
+        assert!(
+            report.is_valid(),
+            "{slug} failed Gate 1-4 validation: {:?}",
+            report.errors
+        );
+    }
+
+    // Gate 1 rejects out-of-range max_lines / unknown language / bad initial_expand_depth;
+    // Gate 2 rejects unknown source_query and unknown *_field.
+    let mut bad_ir: IslandIr =
+        serde_json::from_str(include_str!("../../../seeds/agent_approvals.json")).unwrap();
+    bad_ir.ir_version = "1.1".to_string();
+    if let holm_ir::ViewNodeKind::Page { children, .. } =
+        &mut bad_ir.views.get_mut("home").unwrap().kind
+    {
+        children.push(holm_ir::ViewNode {
+            id: "bad_diff".to_string(),
+            column: None,
+            node_style: None,
+            tone_expr: None,
+            cross_filter: None,
+            kind: holm_ir::ViewNodeKind::CodeDiff {
+                title: Some("Bad".to_string()),
+                file_path: None,
+                language: Some("cobol99".to_string()),
+                view_mode: Some("split".to_string()),
+                source_query: Some("queries.missing_query".to_string()),
+                diff_text: None,
+                before_text: None,
+                after_text: None,
+                diff_field: Some("missing_field".to_string()),
+                before_field: None,
+                after_field: None,
+                file_path_field: None,
+                language_field: None,
+                max_lines: Some(999),
+                empty_message: None,
+            },
+        });
+    }
+    let bad_report = validate_candidate(None, &bad_ir, None, 1_767_225_600_000, 0);
+    assert!(
+        !bad_report.is_valid(),
+        "invalid CodeDiff must fail Gate 1/2"
+    );
+}

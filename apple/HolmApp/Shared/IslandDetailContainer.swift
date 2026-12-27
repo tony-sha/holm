@@ -736,52 +736,55 @@ public struct IslandDetailContainer: View {
                         onRequestAiModify: previewAiModifyHandler,
                         pointToEdit: isNewIslandPreviewInteractive ? appModel.pointToEdit : nil
                     )
+                    .clipped()
                 }
 
-                Divider()
-
-                GhostPreviewBanner(
-                    summary: summary,
-                    changeItems: changeItems,
-                    canCompareOriginal: canCompareOriginal,
-                    isCompareLocked: isCompareLocked,
-                    refinementRound: appModel.shaper.refinementRound,
-                    hasChart: hasChart,
-                    degradationNote: appModel.shaper.degradationNote,
-                    onQuickRefine: { instruction in
-                        appModel.shaper.refineShaping(
-                            instruction: instruction,
-                            targetIrNodeId: appModel.shaper.targetIrNodeId
-                        )
-                    },
-                    onHoldComparingChanged: { holding in
-                        isHoldComparingOriginal = holding
-                    },
-                    onToggleCompareLock: {
-                        isCompareLocked.toggle()
-                    },
-                    onApply: {
-                        Task {
-                            do {
-                                try await appModel.applyShaperPreview()
-                            } catch {
-                                appModel.store.activeToast = ToastMessage(
-                                    message: error.localizedDescription,
-                                    tone: .critical
-                                )
+                VStack(spacing: 0) {
+                    Divider().overlay(DesignTokens.Brand.hairlineBorder)
+                    GhostPreviewBanner(
+                        summary: summary,
+                        changeItems: changeItems,
+                        canCompareOriginal: canCompareOriginal,
+                        isCompareLocked: isCompareLocked,
+                        refinementRound: appModel.shaper.refinementRound,
+                        hasChart: hasChart,
+                        degradationNote: appModel.shaper.degradationNote,
+                        onQuickRefine: { instruction in
+                            appModel.shaper.refineShaping(
+                                instruction: instruction,
+                                targetIrNodeId: appModel.shaper.targetIrNodeId
+                            )
+                        },
+                        onHoldComparingChanged: { holding in
+                            isHoldComparingOriginal = holding
+                        },
+                        onToggleCompareLock: {
+                            isCompareLocked.toggle()
+                        },
+                        onApply: {
+                            Task {
+                                do {
+                                    try await appModel.applyShaperPreview()
+                                } catch {
+                                    appModel.store.activeToast = ToastMessage(
+                                        message: error.localizedDescription,
+                                        tone: .critical
+                                    )
+                                }
+                            }
+                        },
+                        onDiscard: {
+                            Task {
+                                isHoldComparingOriginal = false
+                                isCompareLocked = false
+                                appModel.pointToEdit.exitSelectionMode(clearSelection: true)
+                                appModel.pointToEdit.releaseCommitted()
+                                await appModel.shaper.discardOrCancel()
                             }
                         }
-                    },
-                    onDiscard: {
-                        Task {
-                            isHoldComparingOriginal = false
-                            isCompareLocked = false
-                            appModel.pointToEdit.exitSelectionMode(clearSelection: true)
-                            appModel.pointToEdit.releaseCommitted()
-                            await appModel.shaper.discardOrCancel()
-                        }
-                    }
-                )
+                    )
+                }
+                .background(DesignTokens.Brand.porcelainCanvas)
             } else if let createPreview = appModel.activeCreateIslandCanvasPreview {
                 // Item102: an agent `create_island` sandbox preview owns the main
                 // canvas under the bound new-island draft scope. This branch must
@@ -1142,7 +1145,7 @@ public struct IslandDetailContainer: View {
                 appModel.isTimeMachinePresented = false
             }
             #if os(macOS)
-            .frame(minWidth: 520, minHeight: 460)
+            .frame(minWidth: 500, idealWidth: 540, minHeight: 220, maxHeight: 520)
             #endif
         }
         .sheet(isPresented: $appModel.isShareExportPresented) {

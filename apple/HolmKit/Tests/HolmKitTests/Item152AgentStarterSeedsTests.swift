@@ -255,7 +255,7 @@ struct Item152AgentStarterSeedsTests {
         _ = try await client.seedMissingStarterIslandsOnce()
 
         for (seq, card) in [
-            ("ADR-014", "Frozen 38 Primitives", "adr", "Deterministic IR v1.0 contract"),
+            ("ADR-014", "41 Native Primitives", "adr", "Deterministic IR v1.1 contract"),
             ("SEC-009", "Permission Matrix", "security", "Read-only lock on A2UI islands"),
         ].enumerated() {
             let res = try await client.executeAction(

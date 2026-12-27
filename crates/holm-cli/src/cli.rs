@@ -40,7 +40,7 @@ COMMANDS:
   query-records (alias: query)      Query active records or an IR query (read-only)
   add-record (alias: add)           Add a validated record (requires --allow-write)
   export-html                       Export single-file offline HTML (default: template)
-  ir-guide                          Print concise Holm IR v1.0 schema & 38-primitive guide
+  ir-guide                          Print concise Holm IR v1.1 schema & 41-primitive guide
   mcp                               Run stdio JSON-RPC 2.0 MCP server (default: read-only, 0 DB writes)
 
 GLOBAL OPTIONS:

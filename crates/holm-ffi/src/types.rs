@@ -1192,6 +1192,140 @@ impl From<holm_runtime::primitives_v10::ResolvedDioramaState> for FfiResolvedDio
 }
 
 /// Flat resolved node kind exported across UniFFI (zero recursion).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiDiffLineKind {
+    Context,
+    Added,
+    Removed,
+    HunkHeader,
+    FileHeader,
+}
+
+impl From<holm_runtime::DiffLineKind> for FfiDiffLineKind {
+    fn from(v: holm_runtime::DiffLineKind) -> Self {
+        match v {
+            holm_runtime::DiffLineKind::Context => Self::Context,
+            holm_runtime::DiffLineKind::Added => Self::Added,
+            holm_runtime::DiffLineKind::Removed => Self::Removed,
+            holm_runtime::DiffLineKind::HunkHeader => Self::HunkHeader,
+            holm_runtime::DiffLineKind::FileHeader => Self::FileHeader,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiDiffLine {
+    pub kind: FfiDiffLineKind,
+    pub old_line: Option<u32>,
+    pub new_line: Option<u32>,
+    pub text: String,
+}
+
+impl From<holm_runtime::ResolvedDiffLine> for FfiDiffLine {
+    fn from(v: holm_runtime::ResolvedDiffLine) -> Self {
+        Self {
+            kind: v.kind.into(),
+            old_line: v.old_line,
+            new_line: v.new_line,
+            text: v.text,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiLogLevel {
+    Debug,
+    Info,
+    Warn,
+    Error,
+    Success,
+}
+
+impl From<holm_runtime::LogLevel> for FfiLogLevel {
+    fn from(v: holm_runtime::LogLevel) -> Self {
+        match v {
+            holm_runtime::LogLevel::Debug => Self::Debug,
+            holm_runtime::LogLevel::Info => Self::Info,
+            holm_runtime::LogLevel::Warn => Self::Warn,
+            holm_runtime::LogLevel::Error => Self::Error,
+            holm_runtime::LogLevel::Success => Self::Success,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiLogStreamEntry {
+    pub id: String,
+    pub timestamp: Option<String>,
+    pub level: FfiLogLevel,
+    pub group: Option<String>,
+    pub message: String,
+    pub detail: Option<String>,
+}
+
+impl From<holm_runtime::ResolvedLogStreamEntry> for FfiLogStreamEntry {
+    fn from(v: holm_runtime::ResolvedLogStreamEntry) -> Self {
+        Self {
+            id: v.id,
+            timestamp: v.timestamp,
+            level: v.level.into(),
+            group: v.group,
+            message: v.message,
+            detail: v.detail,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiJsonValueKind {
+    Object,
+    Array,
+    String,
+    Number,
+    Bool,
+    Null,
+}
+
+impl From<holm_runtime::JsonValueKind> for FfiJsonValueKind {
+    fn from(v: holm_runtime::JsonValueKind) -> Self {
+        match v {
+            holm_runtime::JsonValueKind::Object => Self::Object,
+            holm_runtime::JsonValueKind::Array => Self::Array,
+            holm_runtime::JsonValueKind::String => Self::String,
+            holm_runtime::JsonValueKind::Number => Self::Number,
+            holm_runtime::JsonValueKind::Bool => Self::Bool,
+            holm_runtime::JsonValueKind::Null => Self::Null,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiJsonTreeNode {
+    pub id: u32,
+    pub parent_id: Option<u32>,
+    pub depth: u32,
+    pub path: String,
+    pub key: Option<String>,
+    pub value_kind: FfiJsonValueKind,
+    pub value_text: String,
+    pub child_count: u32,
+}
+
+impl From<holm_runtime::ResolvedJsonTreeNode> for FfiJsonTreeNode {
+    fn from(v: holm_runtime::ResolvedJsonTreeNode) -> Self {
+        Self {
+            id: v.id,
+            parent_id: v.parent_id,
+            depth: v.depth,
+            path: v.path,
+            key: v.key,
+            value_kind: v.value_kind.into(),
+            value_text: v.value_text,
+            child_count: v.child_count,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum FfiFlatNodeKind {
     Page {
@@ -1478,6 +1612,43 @@ pub enum FfiFlatNodeKind {
         base_attachment_id: Option<String>,
         on_save_sketch: Option<FfiActionBinding>,
         on_move_item: Option<FfiActionBinding>,
+    },
+    CodeDiff {
+        title: Option<String>,
+        file_path: Option<String>,
+        language: String,
+        view_mode: String,
+        lines: Vec<FfiDiffLine>,
+        additions: u32,
+        deletions: u32,
+        total_lines: u32,
+        truncated: bool,
+        raw_diff: String,
+        empty_message: Option<String>,
+    },
+    LogStream {
+        title: Option<String>,
+        entries: Vec<FfiLogStreamEntry>,
+        default_collapsed: bool,
+        show_level_filter: bool,
+        info_count: u32,
+        warn_count: u32,
+        error_count: u32,
+        success_count: u32,
+        truncated: bool,
+        raw_log: String,
+        empty_message: Option<String>,
+    },
+    JsonTree {
+        title: Option<String>,
+        nodes: Vec<FfiJsonTreeNode>,
+        initial_expand_depth: u32,
+        searchable: bool,
+        root_summary: String,
+        raw_json: String,
+        parse_error: Option<String>,
+        truncated: bool,
+        empty_message: Option<String>,
     },
     ErrorPlaceholder {
         code: String,
@@ -2032,6 +2203,77 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 base_attachment_id,
                 on_save_sketch: on_save_sketch.map(Into::into),
                 on_move_item: on_move_item.map(Into::into),
+            },
+            FlatNodeKind::CodeDiff {
+                title,
+                file_path,
+                language,
+                view_mode,
+                lines,
+                additions,
+                deletions,
+                total_lines,
+                truncated,
+                raw_diff,
+                empty_message,
+            } => Self::CodeDiff {
+                title,
+                file_path,
+                language,
+                view_mode,
+                lines: lines.into_iter().map(Into::into).collect(),
+                additions,
+                deletions,
+                total_lines,
+                truncated,
+                raw_diff,
+                empty_message,
+            },
+            FlatNodeKind::LogStream {
+                title,
+                entries,
+                default_collapsed,
+                show_level_filter,
+                info_count,
+                warn_count,
+                error_count,
+                success_count,
+                truncated,
+                raw_log,
+                empty_message,
+            } => Self::LogStream {
+                title,
+                entries: entries.into_iter().map(Into::into).collect(),
+                default_collapsed,
+                show_level_filter,
+                info_count,
+                warn_count,
+                error_count,
+                success_count,
+                truncated,
+                raw_log,
+                empty_message,
+            },
+            FlatNodeKind::JsonTree {
+                title,
+                nodes,
+                initial_expand_depth,
+                searchable,
+                root_summary,
+                raw_json,
+                parse_error,
+                truncated,
+                empty_message,
+            } => Self::JsonTree {
+                title,
+                nodes: nodes.into_iter().map(Into::into).collect(),
+                initial_expand_depth,
+                searchable,
+                root_summary,
+                raw_json,
+                parse_error,
+                truncated,
+                empty_message,
             },
             FlatNodeKind::ErrorPlaceholder {
                 code,

@@ -5,20 +5,20 @@
     "name": "Eval Cockpit",
     "description": "Live A2UI & MCP benchmark dashboard tracking P95 latency comfort bands, 120 ms SLA guardrails, and regression diffs.",
     "icon": "chart.line.uptrend.xyaxis",
-    "accent": "blue",
+    "accent": "pine",
     "capabilities": [
       "local_storage"
     ]
   },
   "theme": {
-    "style": "blueprint_arch",
-    "accent": "blue",
-    "surface": "flat",
-    "typography": "mono",
+    "style": "native",
+    "accent": "pine",
+    "surface": "clean",
+    "typography": "sans",
     "density": "compact",
-    "banner": "grid",
-    "progress_style": "ticks",
-    "divider_style": "dotted",
+    "banner": "none",
+    "progress_style": "bar_rounded",
+    "divider_style": "hairline",
     "chart_geometry": "crisp",
     "elevation_model": "flat"
   },
@@ -65,6 +65,11 @@
             "default": ""
           },
           "candidate_note": {
+            "field_type": "text",
+            "required": false,
+            "default": ""
+          },
+          "run_log": {
             "field_type": "text",
             "required": false,
             "default": ""
@@ -128,6 +133,14 @@
         "direction": "desc"
       },
       "limit": 12
+    },
+    "latest_eval": {
+      "entity": "eval_run",
+      "order_by": {
+        "expr": "run_num",
+        "direction": "desc"
+      },
+      "limit": 1
     }
   },
   "views": {
@@ -340,6 +353,26 @@
               }
             }
           ]
+        },
+        {
+          "id": "ec_sec_logs",
+          "type": "section",
+          "column": "full",
+          "title": "Live Benchmark Trace",
+          "subtitle": "Collapsible level-filtered runner output from the latest eval run",
+          "children": [
+            {
+              "id": "ec_log_stream",
+              "type": "log_stream",
+              "title": "Latest Benchmark Trace",
+              "source_query": "queries.latest_eval",
+              "log_field": "run_log",
+              "default_collapsed": false,
+              "show_level_filter": true,
+              "max_lines": 200,
+              "empty_message": "Stream benchmark runner output via holm mcp --allow-write to inspect live logs."
+            }
+          ]
         }
       ]
     }
@@ -373,6 +406,7 @@
             "suite": "form.suite",
             "baseline_note": "''",
             "candidate_note": "''",
+            "run_log": "''",
             "verdict": "coalesce(form.verdict, 'pass')"
           }
         },

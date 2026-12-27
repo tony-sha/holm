@@ -5,14 +5,14 @@
     "name": "Agent Task Inbox",
     "description": "Agent-fed engineering task queue with Kanban lanes, 6-dot drag-to-reorder priority stack, and quick local write-back.",
     "icon": "sparkles",
-    "accent": "indigo",
+    "accent": "pine",
     "capabilities": [
       "local_storage"
     ]
   },
   "theme": {
     "style": "bento_glass",
-    "accent": "indigo",
+    "accent": "pine",
     "surface": "clean",
     "typography": "sans",
     "density": "compact",

@@ -282,6 +282,43 @@ class AiEntryPolicyTest {
             onSaveSketch = null,
             onMoveItem = null,
         ),
+        FfiFlatNodeKind.CodeDiff(
+            title = null,
+            filePath = null,
+            language = "rust",
+            viewMode = "unified",
+            lines = emptyList(),
+            additions = 0u,
+            deletions = 0u,
+            totalLines = 0u,
+            truncated = false,
+            rawDiff = "",
+            emptyMessage = null,
+        ),
+        FfiFlatNodeKind.LogStream(
+            title = null,
+            entries = emptyList(),
+            defaultCollapsed = false,
+            showLevelFilter = true,
+            infoCount = 0u,
+            warnCount = 0u,
+            errorCount = 0u,
+            successCount = 0u,
+            truncated = false,
+            rawLog = "",
+            emptyMessage = null,
+        ),
+        FfiFlatNodeKind.JsonTree(
+            title = null,
+            nodes = emptyList(),
+            initialExpandDepth = 2u,
+            searchable = true,
+            rootSummary = "",
+            rawJson = "",
+            parseError = null,
+            truncated = false,
+            emptyMessage = null,
+        ),
         FfiFlatNodeKind.ErrorPlaceholder(
             code = "E1",
             message = "boom",
@@ -307,7 +344,7 @@ class AiEntryPolicyTest {
             AiEntryPolicy.INHERITED_FROM_PARENT_COUNT,
             byBucket[AiEntryAttachment.INHERITED_FROM_PARENT] ?: 0,
         )
-        assertEquals(39, byBucket.values.sum())
+        assertEquals(42, byBucket.values.sum())
     }
 
     @Test
@@ -328,6 +365,9 @@ class AiEntryPolicyTest {
                 "QuadrantBoard",
                 "Form",
                 "LayoutFrame",
+                "CodeDiff",
+                "LogStream",
+                "JsonTree",
             ),
             names,
         )

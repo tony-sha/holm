@@ -1039,6 +1039,222 @@ public enum FlatNodeKind: Sendable, Equatable, Hashable, Codable {
     case pebbleJar(PebbleJarProps, onPebbleTap: ActionInvocation?)
     case livingScene(LivingSceneProps)
     case creativeCanvas(CreativeCanvasProps, onSaveSketch: ActionInvocation?, onMoveItem: ActionInvocation?)
+    // v1.2.0 developer primitives (3)
+    case codeDiff(CodeDiffProps)
+    case logStream(LogStreamProps)
+    case jsonTree(JsonTreeProps)
+}
+
+// MARK: - IR v1.1 / v1.2.0 Developer Primitive Models (`CodeDiff`, `LogStream`, `JsonTree`)
+
+public enum DiffLineKind: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case context
+    case added
+    case removed
+    case hunkHeader = "hunk_header"
+    case fileHeader = "file_header"
+}
+
+public struct DiffLine: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public var id: String { "\(kind.rawValue):\(oldLine.map(String.init) ?? "-"):\(newLine.map(String.init) ?? "-"):\(text)" }
+    public let kind: DiffLineKind
+    public let oldLine: UInt32?
+    public let newLine: UInt32?
+    public let text: String
+
+    public init(kind: DiffLineKind, oldLine: UInt32? = nil, newLine: UInt32? = nil, text: String) {
+        self.kind = kind
+        self.oldLine = oldLine
+        self.newLine = newLine
+        self.text = text
+    }
+}
+
+public struct CodeDiffProps: Sendable, Equatable, Hashable, Codable {
+    public let title: String?
+    public let filePath: String?
+    public let language: String
+    public let viewMode: String
+    public let lines: [DiffLine]
+    public let additions: UInt32
+    public let deletions: UInt32
+    public let totalLines: UInt32
+    public let truncated: Bool
+    public let rawDiff: String
+    public let emptyMessage: String?
+
+    public init(
+        title: String? = nil,
+        filePath: String? = nil,
+        language: String = "plain",
+        viewMode: String = "unified",
+        lines: [DiffLine] = [],
+        additions: UInt32 = 0,
+        deletions: UInt32 = 0,
+        totalLines: UInt32 = 0,
+        truncated: Bool = false,
+        rawDiff: String = "",
+        emptyMessage: String? = nil
+    ) {
+        self.title = title
+        self.filePath = filePath
+        self.language = language
+        self.viewMode = viewMode
+        self.lines = lines
+        self.additions = additions
+        self.deletions = deletions
+        self.totalLines = totalLines
+        self.truncated = truncated
+        self.rawDiff = rawDiff
+        self.emptyMessage = emptyMessage
+    }
+}
+
+public enum LogLevelKind: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case debug
+    case info
+    case warn
+    case error
+    case success
+}
+
+public struct LogStreamEntry: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let timestamp: String?
+    public let level: LogLevelKind
+    public let group: String?
+    public let message: String
+    public let detail: String?
+
+    public init(
+        id: String,
+        timestamp: String? = nil,
+        level: LogLevelKind = .info,
+        group: String? = nil,
+        message: String,
+        detail: String? = nil
+    ) {
+        self.id = id
+        self.timestamp = timestamp
+        self.level = level
+        self.group = group
+        self.message = message
+        self.detail = detail
+    }
+}
+
+public struct LogStreamProps: Sendable, Equatable, Hashable, Codable {
+    public let title: String?
+    public let entries: [LogStreamEntry]
+    public let defaultCollapsed: Bool
+    public let showLevelFilter: Bool
+    public let infoCount: UInt32
+    public let warnCount: UInt32
+    public let errorCount: UInt32
+    public let successCount: UInt32
+    public let truncated: Bool
+    public let rawLog: String
+    public let emptyMessage: String?
+
+    public init(
+        title: String? = nil,
+        entries: [LogStreamEntry] = [],
+        defaultCollapsed: Bool = false,
+        showLevelFilter: Bool = true,
+        infoCount: UInt32 = 0,
+        warnCount: UInt32 = 0,
+        errorCount: UInt32 = 0,
+        successCount: UInt32 = 0,
+        truncated: Bool = false,
+        rawLog: String = "",
+        emptyMessage: String? = nil
+    ) {
+        self.title = title
+        self.entries = entries
+        self.defaultCollapsed = defaultCollapsed
+        self.showLevelFilter = showLevelFilter
+        self.infoCount = infoCount
+        self.warnCount = warnCount
+        self.errorCount = errorCount
+        self.successCount = successCount
+        self.truncated = truncated
+        self.rawLog = rawLog
+        self.emptyMessage = emptyMessage
+    }
+}
+
+public enum JsonValueKind: String, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    case object
+    case array
+    case string
+    case number
+    case bool
+    case null
+}
+
+public struct JsonTreeNode: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public let id: UInt32
+    public let parentId: UInt32?
+    public let depth: UInt32
+    public let path: String
+    public let key: String?
+    public let valueKind: JsonValueKind
+    public let valueText: String
+    public let childCount: UInt32
+
+    public init(
+        id: UInt32,
+        parentId: UInt32? = nil,
+        depth: UInt32 = 0,
+        path: String,
+        key: String? = nil,
+        valueKind: JsonValueKind,
+        valueText: String,
+        childCount: UInt32 = 0
+    ) {
+        self.id = id
+        self.parentId = parentId
+        self.depth = depth
+        self.path = path
+        self.key = key
+        self.valueKind = valueKind
+        self.valueText = valueText
+        self.childCount = childCount
+    }
+}
+
+public struct JsonTreeProps: Sendable, Equatable, Hashable, Codable {
+    public let title: String?
+    public let nodes: [JsonTreeNode]
+    public let initialExpandDepth: UInt32
+    public let searchable: Bool
+    public let rootSummary: String
+    public let rawJson: String
+    public let parseError: String?
+    public let truncated: Bool
+    public let emptyMessage: String?
+
+    public init(
+        title: String? = nil,
+        nodes: [JsonTreeNode] = [],
+        initialExpandDepth: UInt32 = 2,
+        searchable: Bool = true,
+        rootSummary: String = "",
+        rawJson: String = "",
+        parseError: String? = nil,
+        truncated: Bool = false,
+        emptyMessage: String? = nil
+    ) {
+        self.title = title
+        self.nodes = nodes
+        self.initialExpandDepth = initialExpandDepth
+        self.searchable = searchable
+        self.rootSummary = rootSummary
+        self.rawJson = rawJson
+        self.parseError = parseError
+        self.truncated = truncated
+        self.emptyMessage = emptyMessage
+    }
 }
 
 // MARK: - IR v1.0 Orthogonal Layout, Style, MicroAtoms & VisualPlot Models

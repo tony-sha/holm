@@ -1810,6 +1810,78 @@ private fun RenderNode(
             }
         }
 
+        is FfiFlatNodeKind.CodeDiff -> {
+            val shape = RoundedCornerShape(theme.cornerRadius)
+            Column(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(theme.bgCard)
+                    .border(1.dp, theme.border, shape)
+                    .padding(theme.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = kind.title ?: kind.filePath ?: "Code Diff",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = theme.textPrimary,
+                )
+                Text(
+                    text = "+${kind.additions} / -${kind.deletions} (${kind.lines.size} lines)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textSecondary,
+                )
+            }
+        }
+
+        is FfiFlatNodeKind.LogStream -> {
+            val shape = RoundedCornerShape(theme.cornerRadius)
+            Column(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(theme.bgCard)
+                    .border(1.dp, theme.border, shape)
+                    .padding(theme.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = kind.title ?: "Log Stream",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = theme.textPrimary,
+                )
+                Text(
+                    text = "${kind.entries.size} log entries",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textSecondary,
+                )
+            }
+        }
+
+        is FfiFlatNodeKind.JsonTree -> {
+            val shape = RoundedCornerShape(theme.cornerRadius)
+            Column(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(theme.bgCard)
+                    .border(1.dp, theme.border, shape)
+                    .padding(theme.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = kind.title ?: "JSON Tree",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = theme.textPrimary,
+                )
+                Text(
+                    text = kind.parseError ?: kind.rootSummary.ifBlank { "${kind.nodes.size} nodes" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textSecondary,
+                )
+            }
+        }
+
         is FfiFlatNodeKind.ErrorPlaceholder -> {
             val shape = RoundedCornerShape(theme.cornerRadius)
             Column(

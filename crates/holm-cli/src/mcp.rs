@@ -571,7 +571,7 @@ pub fn tool_definitions(config: &ToolConfig) -> Vec<Value> {
         }),
         json!({
             "name": "get_ir_guide",
-            "description": "Return concise Holm IR v1.0 specification guide (38 primitives, 12 themes, PatchOp examples, limits, A2UI & MCP Apps guidance).",
+            "description": "Return concise Holm IR v1.1 specification guide (41 primitives, 12 themes, PatchOp examples, limits, A2UI & MCP Apps guidance).",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -772,7 +772,22 @@ pub fn tool_definitions(config: &ToolConfig) -> Vec<Value> {
                     "title": { "type": "string", "minLength": 1, "maxLength": 120 },
                     "summary": { "type": "string", "maxLength": 2000 },
                     "island_id": { "type": "string", "minLength": 1 },
-                    "sections": { "type": "array", "maxItems": 8, "items": { "type": "object" } },
+                    "sections": {
+                        "type": "array",
+                        "maxItems": 8,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+                                "kind": { "type": "string", "enum": ["kv", "code_diff", "log_stream", "json_tree"] },
+                                "items": { "type": "array", "maxItems": 20, "items": { "type": "object" } },
+                                "code_diff": { "type": "object" },
+                                "log_stream": { "type": "object" },
+                                "json_tree": { "type": "object" }
+                            },
+                            "required": ["title"]
+                        }
+                    },
                     "fields": { "type": "array", "maxItems": 16, "items": { "type": "object" } },
                     "actions": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "type": "object" } },
                     "allow_comment": { "type": "boolean", "default": true },

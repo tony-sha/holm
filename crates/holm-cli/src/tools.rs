@@ -10,9 +10,10 @@ use holm_agent_bridge::{
 use holm_html::{export_island_html, HtmlExportMode, HtmlExportOptions, HtmlLocale};
 use holm_ir::{
     apply_patch_bundle, lower_a2ui_to_island_ir, lower_a2ui_to_panel_spec, A2uiIslandOptions,
-    CanonicalPanelSpec, HolmValue, IslandIr, PanelAction, PanelField, PanelFieldOption,
-    PanelSection, PanelSectionItem, PatchBundle, PatchDiagnostic, PatchOp,
-    CANONICAL_PANEL_SCHEMA_VERSION, IR_VERSION_V1_0,
+    CanonicalPanelSpec, HolmValue, IslandIr, LogStreamStaticEntry, PanelAction, PanelCodeDiffSpec,
+    PanelField, PanelFieldOption, PanelJsonTreeSpec, PanelLogStreamSpec, PanelSection,
+    PanelSectionItem, PatchBundle, PatchDiagnostic, PatchOp, CANONICAL_PANEL_SCHEMA_VERSION,
+    IR_VERSION_V1_1,
 };
 use holm_runtime::quick_capture::{parse_quick_capture, validate_quick_capture_draft};
 use holm_runtime::value::{
@@ -958,10 +959,11 @@ pub fn tool_add_record(config: &ToolConfig, args: AddRecordArgs) -> Result<Value
 // Tool 5: get_ir_guide (no permission required, zero privacy static guide)
 // -----------------------------------------------------------------------------
 
-/// Returns a concise static Holm IR v1.0 specification guide (38 frozen primitives, 12 themes, PatchOp, A2UI & MCP Apps).
+/// Returns a concise static Holm IR v1.1 specification guide (41 primitives, 12 themes, PatchOp, A2UI & MCP Apps).
 pub fn tool_get_ir_guide() -> Value {
     json!({
-        "ir_version": IR_VERSION_V1_0,
+        "ir_version": IR_VERSION_V1_1,
+        "supported_ir_versions": ["0.5", "1.0", "1.1"],
         "limits": {
             "max_batch_records": MAX_BATCH_RECORDS,
             "max_query_limit": MAX_QUERY_LIMIT,
@@ -991,7 +993,7 @@ pub fn tool_get_ir_guide() -> Value {
             "blueprint_arch",
             "warm_clay"
         ],
-        "primitives_count": 38,
+        "primitives_count": 41,
         "primitives": [
             "page", "section", "v_stack", "h_stack", "metric_grid", "metric_card",
             "chart", "list", "record_row", "empty_state", "text", "action_chips",
@@ -1000,8 +1002,14 @@ pub fn tool_get_ir_guide() -> Value {
             "heatmap_grid", "live_timer", "timeline", "cover_shelf", "kanban_board",
             "quadrant_board", "stamp_grid", "random_picker", "media_gallery",
             "image_pinboard", "filmstrip", "compare_slider", "tactile_dial",
-            "layout_frame", "visual_plot", "pebble_jar", "living_scene", "creative_canvas"
+            "layout_frame", "visual_plot", "pebble_jar", "living_scene", "creative_canvas",
+            "code_diff", "log_stream", "json_tree"
         ],
+        "v110_dev_primitives": {
+            "code_diff": "Syntax-highlighted unified/split code diff viewer with line numbers, +/- counts, and copy action",
+            "log_stream": "Collapsible level-filterable developer log stream (DEBUG/INFO/WARN/ERROR/OK) with ::group:: folding",
+            "json_tree": "Interactive searchable JSON tree inspector with configurable initial_expand_depth and copy path/value"
+        },
         "v100_primitives": {
             "layout_frame": "BentoGrid / Tabs / Carousel / ViewLens multi-projection layout container",
             "visual_plot": "Grammar-of-graphics plot with bar/line/area/point/arc/lollipop/band marks, reference lines, and annotations",
@@ -3128,46 +3136,195 @@ fn parse_panel_sections(val: Option<&Value>) -> Result<Vec<PanelSection>, CliErr
             CliError::invalid_params(format!("sections[{idx}] must be an object"))
         })?;
         let title = require_non_empty_string(sec_obj, "title")?;
-        let items_arr = sec_obj
-            .get("items")
-            .and_then(Value::as_array)
-            .ok_or_else(|| {
-                CliError::invalid_params(format!("sections[{idx}].items must be an array"))
-            })?;
-        if items_arr.len() > 20 {
-            return Err(CliError::invalid_params(format!(
-                "sections[{idx}].items must contain at most 20 items"
-            )));
-        }
-        let mut items = Vec::with_capacity(items_arr.len());
-        for (j, item) in items_arr.iter().enumerate() {
-            let item_obj = item.as_object().ok_or_else(|| {
-                CliError::invalid_params(format!("sections[{idx}].items[{j}] must be an object"))
-            })?;
-            let label = require_non_empty_string(item_obj, "label")?;
-            let value = match item_obj.get("value") {
-                Some(Value::String(s)) => s.clone(),
-                Some(Value::Number(n)) => n.to_string(),
-                Some(Value::Bool(b)) => b.to_string(),
-                _ => {
-                    return Err(CliError::invalid_params(format!(
-                        "sections[{idx}].items[{j}].value must be a scalar"
-                    )));
-                }
-            };
-            let tone = optional_non_empty_string(item_obj, "tone")?
-                .unwrap_or_else(|| "neutral".to_string());
-            if !matches!(
-                tone.as_str(),
-                "neutral" | "positive" | "warning" | "destructive"
-            ) {
+        let kind = optional_non_empty_string(sec_obj, "kind")?;
+        if let Some(ref k) = kind {
+            if !matches!(k.as_str(), "kv" | "code_diff" | "log_stream" | "json_tree") {
                 return Err(CliError::invalid_params(format!(
-                    "sections[{idx}].items[{j}].tone '{tone}' must be neutral|positive|warning|destructive"
+                    "sections[{idx}].kind '{k}' must be kv|code_diff|log_stream|json_tree"
                 )));
             }
-            items.push(PanelSectionItem { label, value, tone });
         }
-        out.push(PanelSection { title, items });
+        let is_dev_kind = matches!(
+            kind.as_deref(),
+            Some("code_diff" | "log_stream" | "json_tree")
+        );
+        let items = match sec_obj.get("items") {
+            None | Some(Value::Null) if is_dev_kind => Vec::new(),
+            Some(Value::Array(items_arr)) => {
+                if items_arr.len() > 20 {
+                    return Err(CliError::invalid_params(format!(
+                        "sections[{idx}].items must contain at most 20 items"
+                    )));
+                }
+                let mut parsed_items = Vec::with_capacity(items_arr.len());
+                for (j, item) in items_arr.iter().enumerate() {
+                    let item_obj = item.as_object().ok_or_else(|| {
+                        CliError::invalid_params(format!(
+                            "sections[{idx}].items[{j}] must be an object"
+                        ))
+                    })?;
+                    let label = require_non_empty_string(item_obj, "label")?;
+                    let value = match item_obj.get("value") {
+                        Some(Value::String(s)) => s.clone(),
+                        Some(Value::Number(n)) => n.to_string(),
+                        Some(Value::Bool(b)) => b.to_string(),
+                        _ => {
+                            return Err(CliError::invalid_params(format!(
+                                "sections[{idx}].items[{j}].value must be a scalar"
+                            )));
+                        }
+                    };
+                    let tone = optional_non_empty_string(item_obj, "tone")?
+                        .unwrap_or_else(|| "neutral".to_string());
+                    if !matches!(
+                        tone.as_str(),
+                        "neutral" | "positive" | "warning" | "destructive"
+                    ) {
+                        return Err(CliError::invalid_params(format!(
+                            "sections[{idx}].items[{j}].tone '{tone}' must be neutral|positive|warning|destructive"
+                        )));
+                    }
+                    parsed_items.push(PanelSectionItem { label, value, tone });
+                }
+                parsed_items
+            }
+            _ => {
+                return Err(CliError::invalid_params(format!(
+                    "sections[{idx}].items must be an array"
+                )));
+            }
+        };
+
+        const MAX_PANEL_SECTION_TEXT_BYTES: usize = 24_576;
+        let check_sec_text = |field_label: &str,
+                              opt: Option<String>|
+         -> Result<Option<String>, CliError> {
+            if let Some(ref s) = opt {
+                if s.len() > MAX_PANEL_SECTION_TEXT_BYTES {
+                    return Err(CliError::invalid_params(format!(
+                            "sections[{idx}].{field_label} exceeds {MAX_PANEL_SECTION_TEXT_BYTES} bytes"
+                        )));
+                }
+            }
+            Ok(opt)
+        };
+
+        let code_diff = match sec_obj.get("code_diff").filter(|v| !v.is_null()) {
+            Some(val) => {
+                let d_obj = val.as_object().ok_or_else(|| {
+                    CliError::invalid_params(format!("sections[{idx}].code_diff must be an object"))
+                })?;
+                Some(PanelCodeDiffSpec {
+                    file_path: optional_non_empty_string(d_obj, "file_path")?,
+                    language: optional_non_empty_string(d_obj, "language")?,
+                    diff_text: check_sec_text(
+                        "code_diff.diff_text",
+                        optional_non_empty_string(d_obj, "diff_text")?,
+                    )?,
+                    before_text: check_sec_text(
+                        "code_diff.before_text",
+                        optional_non_empty_string(d_obj, "before_text")?,
+                    )?,
+                    after_text: check_sec_text(
+                        "code_diff.after_text",
+                        optional_non_empty_string(d_obj, "after_text")?,
+                    )?,
+                })
+            }
+            None => None,
+        };
+
+        let log_stream = match sec_obj.get("log_stream").filter(|v| !v.is_null()) {
+            Some(val) => {
+                let l_obj = val.as_object().ok_or_else(|| {
+                    CliError::invalid_params(format!(
+                        "sections[{idx}].log_stream must be an object"
+                    ))
+                })?;
+                let mut entries = Vec::new();
+                if let Some(arr) = l_obj.get("entries").and_then(Value::as_array) {
+                    if arr.len() > 200 {
+                        return Err(CliError::invalid_params(format!(
+                            "sections[{idx}].log_stream.entries must contain at most 200 items"
+                        )));
+                    }
+                    for item in arr {
+                        if let Some(e_obj) = item.as_object() {
+                            if let Some(msg) = optional_non_empty_string(e_obj, "message")? {
+                                entries.push(LogStreamStaticEntry {
+                                    timestamp: optional_non_empty_string(e_obj, "timestamp")?,
+                                    level: optional_non_empty_string(e_obj, "level")?,
+                                    group: optional_non_empty_string(e_obj, "group")?,
+                                    message: msg,
+                                    detail: optional_non_empty_string(e_obj, "detail")?,
+                                });
+                            }
+                        }
+                    }
+                }
+                let raw_log = check_sec_text(
+                    "log_stream.raw_log",
+                    optional_non_empty_string(l_obj, "raw_log")?,
+                )?;
+                let default_collapsed = l_obj.get("default_collapsed").and_then(Value::as_bool);
+                Some(PanelLogStreamSpec {
+                    entries,
+                    raw_log,
+                    default_collapsed,
+                })
+            }
+            None => None,
+        };
+
+        let json_tree = match sec_obj.get("json_tree").filter(|v| !v.is_null()) {
+            Some(val) => {
+                let j_obj = val.as_object().ok_or_else(|| {
+                    CliError::invalid_params(format!("sections[{idx}].json_tree must be an object"))
+                })?;
+                let json_text = match j_obj.get("json_text") {
+                    Some(Value::String(s)) if !s.trim().is_empty() => {
+                        if s.len() > MAX_PANEL_SECTION_TEXT_BYTES {
+                            return Err(CliError::invalid_params(format!(
+                                "sections[{idx}].json_tree.json_text exceeds {MAX_PANEL_SECTION_TEXT_BYTES} bytes"
+                            )));
+                        }
+                        s.clone()
+                    }
+                    Some(v) if v.is_object() || v.is_array() => {
+                        let s = serde_json::to_string_pretty(v).map_err(CliError::internal)?;
+                        if s.len() > MAX_PANEL_SECTION_TEXT_BYTES {
+                            return Err(CliError::invalid_params(format!(
+                                "sections[{idx}].json_tree.json_text exceeds {MAX_PANEL_SECTION_TEXT_BYTES} bytes"
+                            )));
+                        }
+                        s
+                    }
+                    _ => {
+                        return Err(CliError::invalid_params(format!(
+                            "sections[{idx}].json_tree.json_text must be a non-empty string or JSON object/array"
+                        )));
+                    }
+                };
+                let initial_expand_depth = j_obj
+                    .get("initial_expand_depth")
+                    .and_then(Value::as_u64)
+                    .and_then(|v| u32::try_from(v.min(6)).ok());
+                Some(PanelJsonTreeSpec {
+                    json_text,
+                    initial_expand_depth,
+                })
+            }
+            None => None,
+        };
+
+        out.push(PanelSection {
+            title,
+            items,
+            kind,
+            code_diff,
+            log_stream,
+            json_tree,
+        });
     }
     Ok(out)
 }

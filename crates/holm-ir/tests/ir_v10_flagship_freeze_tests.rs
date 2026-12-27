@@ -10,12 +10,12 @@ const AGENT_STARTER_SLUGS: &[(&str, PageArchetype, ThemeStyle)] = &[
     (
         "agent_approvals",
         PageArchetype::HeroCockpit,
-        ThemeStyle::BlueprintArch,
+        ThemeStyle::Native,
     ),
     (
         "eval_cockpit",
         PageArchetype::HeroCockpit,
-        ThemeStyle::BlueprintArch,
+        ThemeStyle::Native,
     ),
     (
         "agent_task_inbox",

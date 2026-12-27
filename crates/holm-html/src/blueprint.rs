@@ -967,6 +967,38 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
                 b.params.clear();
             }
         }
+        ViewNodeKind::CodeDiff {
+            title,
+            file_path,
+            diff_text,
+            before_text,
+            after_text,
+            ..
+        } => {
+            redact_opt_media_and_text(title, counter);
+            redact_opt_media_and_text(file_path, counter);
+            redact_opt_media_and_text(diff_text, counter);
+            redact_opt_media_and_text(before_text, counter);
+            redact_opt_media_and_text(after_text, counter);
+        }
+        ViewNodeKind::LogStream {
+            title,
+            raw_log,
+            entries,
+            ..
+        } => {
+            redact_opt_media_and_text(title, counter);
+            redact_opt_media_and_text(raw_log, counter);
+            for e in entries.iter_mut() {
+                redact_opt_media_and_text(&mut e.detail, counter);
+            }
+        }
+        ViewNodeKind::JsonTree {
+            title, json_text, ..
+        } => {
+            redact_opt_media_and_text(title, counter);
+            redact_opt_media_and_text(json_text, counter);
+        }
     }
 }
 
@@ -1262,7 +1294,10 @@ pub fn parse_blueprint_input(raw_input: &str) -> Result<ParsedBlueprintInput, Ht
     strip_forbidden_keys(&mut value, &mut stripped_external_keys);
 
     let ir: IslandIr = serde_json::from_value(value)?;
-    if !matches!(ir.ir_version.as_str(), IR_VERSION_V0_5 | IR_VERSION_V1_0) {
+    if !matches!(
+        ir.ir_version.as_str(),
+        IR_VERSION_V0_5 | IR_VERSION_V1_0 | holm_ir::IR_VERSION_V1_1
+    ) {
         return Err(HtmlError::UnsupportedIrVersion(ir.ir_version));
     }
 

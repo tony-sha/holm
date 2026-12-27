@@ -88,7 +88,7 @@ public struct ShaperStageProgressBar: View {
                     Capsule()
                         .fill(
                             isDone || isCurrent
-                                ? Color.accentColor
+                                ? DesignTokens.Brand.pineAccent
                                 : Color.primary.opacity(0.10)
                         )
                         .frame(height: 3)
@@ -203,24 +203,25 @@ public struct GhostPreviewBanner: View {
 
             HStack(alignment: .center, spacing: DesignTokens.Spacing.sm) {
                 Image(systemName: "theatermasks.fill")
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(DesignTokens.Brand.pineAccent)
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(HolmKitL10n.isEnglish() ? "Sandbox Preview" : "沙箱效果预览")
                             .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(DesignTokens.Brand.inkPrimary)
                         if refinementRound > 0 {
                             Text(HolmKitL10n.isEnglish() ? "Round \(refinementRound + 1)" : "第 \(refinementRound + 1) 轮")
                                 .font(.caption2.weight(.semibold).monospacedDigit())
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1)
-                                .background(Color.accentColor.opacity(0.14), in: Capsule())
-                                .foregroundStyle(Color.accentColor)
+                                .background(DesignTokens.Brand.pineMist, in: Capsule())
+                                .foregroundStyle(DesignTokens.Brand.pineAccent)
                         }
                     }
                     Text(summary)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignTokens.Brand.inkSecondary)
                         .lineLimit(1)
                         .help(summary)
                 }
@@ -238,7 +239,7 @@ public struct GhostPreviewBanner: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .tint(isCompareLocked ? .accentColor : nil)
+                    .tint(isCompareLocked ? DesignTokens.Brand.pineAccent : nil)
                     .help(isCompareLocked
                         ? (HolmKitL10n.isEnglish() ? "Unlock original comparison" : "取消锁定原版对照")
                         : (HolmKitL10n.isEnglish() ? "Lock original comparison" : "锁定对比原版视图"))
@@ -251,9 +252,15 @@ public struct GhostPreviewBanner: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
 
-                Button(HolmKitL10n.isEnglish() ? "Apply Changes" : "应用新版本", action: onApply)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+                Button(action: onApply) {
+                    Text(HolmKitL10n.isEnglish() ? "Apply Changes" : "应用新版本")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(DesignTokens.Brand.pineForeground)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(DesignTokens.Brand.pineAccent, in: RoundedRectangle(cornerRadius: 7))
+                }
+                .buttonStyle(.plain)
             }
 
             if let onQuickRefine {
@@ -300,14 +307,19 @@ public struct GhostPreviewBanner: View {
             }
         }
         .padding(DesignTokens.Spacing.md)
-        .background(
-            DesignTokens.cardBackground,
-            in: RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
-        )
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                    .fill(.regularMaterial)
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                    .fill(DesignTokens.Brand.cardSurface.opacity(0.96))
+            }
+        }
         .overlay(
             RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
-                .strokeBorder(DesignTokens.subtleBorder, lineWidth: 1)
+                .strokeBorder(DesignTokens.Brand.pineAccent.opacity(0.28), lineWidth: 1)
         )
+        .shadow(color: Color.black.opacity(0.14), radius: 14, y: 5)
         .padding(.horizontal, DesignTokens.Spacing.md)
         .padding(.vertical, DesignTokens.Spacing.sm)
         .onChange(of: canCompareOriginal) { _, canCompare in
@@ -330,17 +342,17 @@ public struct GhostPreviewBanner: View {
             Text(HolmKitL10n.isEnglish() ? "Hold to Compare" : "按住对比原版")
         }
         .font(.caption.weight(.medium))
-        .foregroundStyle(isHoldComparing ? Color.white : Color.accentColor)
+        .foregroundStyle(isHoldComparing ? DesignTokens.Brand.pineForeground : DesignTokens.Brand.pineAccent)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(
-            isHoldComparing ? Color.accentColor : DesignTokens.cardBackground,
+            isHoldComparing ? DesignTokens.Brand.pineAccent : DesignTokens.Brand.cardSurface,
             in: Capsule()
         )
         .overlay(
             Capsule()
                 .strokeBorder(
-                    isHoldComparing ? Color.accentColor : DesignTokens.subtleBorder,
+                    isHoldComparing ? DesignTokens.Brand.pineAccent : DesignTokens.Brand.hairlineBorder,
                     lineWidth: 1
                 )
         )

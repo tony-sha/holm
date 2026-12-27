@@ -5,6 +5,7 @@ pub mod gate1;
 pub mod gate2;
 pub mod gate3;
 pub mod gate4;
+pub mod primitives_dev;
 pub mod primitives_gamify;
 pub mod primitives_media_v5;
 pub mod primitives_space;

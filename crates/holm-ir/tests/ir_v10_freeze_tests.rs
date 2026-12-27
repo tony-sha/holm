@@ -7,7 +7,7 @@ use holm_ir::{
     IslandIr, JarShape, LayoutFrameKind, LivingSceneKind, MicroAtomNode, NodeEmphasis, NodeMotion,
     NodePattern, NodeShape, NodeSpan, NodeStyle, NodeSurface, PageArchetype, PatchBundle, PlotMark,
     ThemeChartGeometry, ThemeDividerStyle, ThemeElevationModel, ThemeProgressStyle, ThemeSpec,
-    ThemeStyle, Tone, ViewNode, ViewNodeKind, IR_VERSION_V0_5, IR_VERSION_V1_0,
+    ThemeStyle, Tone, ViewNode, ViewNodeKind, IR_VERSION_V0_5, IR_VERSION_V1_0, IR_VERSION_V1_1,
     MAX_MICRO_ATOM_CHILDREN, MAX_MICRO_ATOM_DEPTH, MAX_MICRO_ATOM_NODES, MAX_PEBBLES,
     MAX_THEME_PACK_BYTES, MAX_TONE_EXPR_LEN, STICKER_WHITELIST, THEME_PACK_SCHEMA_VERSION,
 };
@@ -614,6 +614,91 @@ fn freeze_view_node_kind_exact_38() {
 
     assert_eq!(actual, expected);
     assert_eq!(actual.iter().collect::<BTreeSet<_>>().len(), 38);
+}
+
+#[test]
+fn freeze_view_node_kind_exact_41_additive() {
+    assert_eq!(IR_VERSION_V1_1, "1.1");
+    let expected: Vec<String> = serde_json::from_str(&read_fixture("view_node_kinds_41.json"))
+        .expect("parse view_node_kinds_41.json");
+    assert_eq!(expected.len(), 41, "IR v1.1 ViewNodeKind count must be 41");
+
+    let mut nodes = all_38_view_nodes();
+    nodes.push(make_node(
+        "n39",
+        ViewNodeKind::CodeDiff {
+            title: Some("Diff".to_string()),
+            file_path: Some("src/main.rs".to_string()),
+            language: Some("rust".to_string()),
+            view_mode: Some("unified".to_string()),
+            source_query: None,
+            diff_text: Some("+let ok = true;".to_string()),
+            before_text: None,
+            after_text: None,
+            diff_field: None,
+            before_field: None,
+            after_field: None,
+            file_path_field: None,
+            language_field: None,
+            max_lines: Some(120),
+            empty_message: None,
+        },
+    ));
+    nodes.push(make_node(
+        "n40",
+        ViewNodeKind::LogStream {
+            title: Some("Logs".to_string()),
+            source_query: None,
+            entries: Vec::new(),
+            raw_log: Some("[INFO] ready".to_string()),
+            log_field: None,
+            timestamp_field: None,
+            level_field: None,
+            group_field: None,
+            message_field: None,
+            detail_field: None,
+            default_collapsed: Some(false),
+            show_level_filter: Some(true),
+            max_lines: Some(200),
+            empty_message: None,
+        },
+    ));
+    nodes.push(make_node(
+        "n41",
+        ViewNodeKind::JsonTree {
+            title: Some("Payload".to_string()),
+            source_query: None,
+            json_field: None,
+            json_text: Some("{\"ok\":true}".to_string()),
+            initial_expand_depth: Some(2),
+            searchable: Some(true),
+            max_nodes: Some(200),
+            empty_message: None,
+        },
+    ));
+    assert_eq!(nodes.len(), 41);
+
+    let mut actual = Vec::with_capacity(41);
+    for node in &nodes {
+        let encoded = serde_json::to_value(node).expect("serialize ViewNode");
+        let serde_tag = encoded
+            .get("type")
+            .and_then(Value::as_str)
+            .expect("ViewNode must have flattened type tag")
+            .to_string();
+        assert_eq!(serde_tag, node.kind.type_name());
+        actual.push(serde_tag);
+
+        let decoded: ViewNode = serde_json::from_value(encoded).expect("deserialize ViewNode");
+        assert_eq!(&decoded, node);
+    }
+
+    assert_eq!(actual, expected);
+    assert_eq!(actual.iter().collect::<BTreeSet<_>>().len(), 41);
+    // Original 38 tags remain preserved in exact order.
+    let v10: Vec<String> = serde_json::from_str(&read_fixture("view_node_kinds_38.json"))
+        .expect("parse view_node_kinds_38.json");
+    assert_eq!(&actual[..38], v10.as_slice());
 }
 
 #[test]
