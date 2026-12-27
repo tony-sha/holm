@@ -4,6 +4,15 @@ All notable changes to Holm are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-12-27
+
+### Changed
+- **Coding-Agent default prompt copy alignment**: Aligned default placeholder and starter prompt copy across Apple workspace surfaces (`AgentTalkBarView`, `HolmAgentSession`, `RoutineInboxView`, `SmartFormFillBar`, `CommandPaletteView`, `QuickCaptureModels`, `ShaperOverlayView`, and `Localizable.xcstrings`) with Coding-Agent workflows.
+- **Documentation**: Added the TensorBlock MCP Index badge to `README.md` and `README.zh-CN.md` (#1).
+
+### Fixed
+- **Split Diff right-pane context line numbers (`HolmCodeDiffView`)**: Fixed Split diff rendering so right-pane context lines display accurate `newLine` numbers instead of old-file line numbers, backed by regression tests in `Item154DevPrimitivesCraftTests`.
+
 ## [1.2.0] - 2026-12-27
 
 ### Added
