@@ -2,13 +2,13 @@
 # Do not edit manually; re-run the generator after updating site/release.json.
 
 cask "holm" do
-  version "1.1.0"
-  sha256 "aca1da884cee541ee3880df4a7a07696877c1bf6f94d52f293f4173408f323e1"
+  version "1.1.1"
+  sha256 "460fb5ebc192f83df9262d9de08733b489eb290c6c6158e5f0c0e4d013a6b0ae"
 
   url "https://github.com/tony-sha/holm/releases/download/v#{version}/Holm-#{version}-macos-arm64.dmg",
       verified: "github.com/tony-sha/holm/"
   name "Holm"
-  desc "Local-first, AI-malleable personal native tools powered by Rust and SQLite"
+  desc "Native A2UI & MCP UI shell for Claude Code & Codex"
   homepage "https://github.com/tony-sha/holm"
 
   livecheck do
@@ -31,7 +31,7 @@ cask "holm" do
 
   caveats <<~EOS
     Holm #{version} is currently ad-hoc signed and NOT notarized.
-    Verify the download checksum against: https://github.com/tony-sha/holm/releases/download/v1.1.0/SHA256SUMS.txt
+    Verify the download checksum against: https://github.com/tony-sha/holm/releases/download/v1.1.1/SHA256SUMS.txt
     Installation and Gatekeeper notes: https://github.com/tony-sha/holm/blob/main/docs/launch/INSTALL.md
   EOS
 end

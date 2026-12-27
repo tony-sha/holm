@@ -1,17 +1,18 @@
 {
   "status": "published",
-  "version": "1.1.0",
-  "tag": "v1.1.0",
+  "version": "1.1.1",
+  "tag": "v1.1.1",
   "release_date": "2026-12-27",
-  "dmg_url": "https://github.com/tony-sha/holm/releases/download/v1.1.0/Holm-1.1.0-macos-arm64.dmg",
-  "dmg_filename": "Holm-1.1.0-macos-arm64.dmg",
-  "dmg_size_bytes": 25487569,
-  "dmg_sha256": "aca1da884cee541ee3880df4a7a07696877c1bf6f94d52f293f4173408f323e1",
+  "dmg_url": "https://github.com/tony-sha/holm/releases/download/v1.1.1/Holm-1.1.1-macos-arm64.dmg",
+  "dmg_filename": "Holm-1.1.1-macos-arm64.dmg",
+  "dmg_size_bytes": 25136492,
+  "dmg_sha256": "460fb5ebc192f83df9262d9de08733b489eb290c6c6158e5f0c0e4d013a6b0ae",
   "apk_url": "https://github.com/tony-sha/holm/releases/download/v1.0.0/Holm-1.0.0-android-preview.apk",
   "apk_filename": "Holm-1.0.0-android-preview.apk",
   "apk_size_bytes": 51938312,
   "apk_sha256": "b763a0616156f243b85cf9c35f96d84eb4ee169978dafe832de715fe3d75ebc6",
-  "checksums_url": "https://github.com/tony-sha/holm/releases/download/v1.1.0/SHA256SUMS.txt",
+  "checksums_url": "https://github.com/tony-sha/holm/releases/download/v1.1.1/SHA256SUMS.txt",
   "developer_id_signed": false,
-  "notarized": false
+  "notarized": false,
+  "published_at": "2026-12-27"
 }
