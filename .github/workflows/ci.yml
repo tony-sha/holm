@@ -117,7 +117,7 @@ jobs:
           key: swiftpm-macos-${{ hashFiles('apple/Package.swift') }}-${{ steps.xcf-hash.outputs.hash }}
 
       - name: Run Swift tests (warnings as errors)
-        run: swift test --package-path apple -Xswiftc -warnings-as-errors
+        run: swift test --package-path apple --no-parallel -Xswiftc -warnings-as-errors
 
       - name: Build HolmMacApp (warnings as errors)
         run: swift build --package-path apple --product HolmMacApp -Xswiftc -warnings-as-errors

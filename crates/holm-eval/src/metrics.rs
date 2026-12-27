@@ -277,7 +277,11 @@ pub fn percentile(values: &[u64], p: u32) -> Option<u64> {
 }
 
 fn ratio(num: usize, den: usize) -> Option<f64> {
-    (den > 0).then(|| num as f64 / den as f64)
+    if den > 0 {
+        Some(num as f64 / den as f64)
+    } else {
+        None
+    }
 }
 
 fn latency_stats(values: &[u64]) -> LatencyStats {

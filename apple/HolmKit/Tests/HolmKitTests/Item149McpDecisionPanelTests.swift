@@ -773,6 +773,85 @@ struct Item149McpDecisionPanelTests {
         coordinator.stopCountdownLoop()
     }
 
+    @MainActor
+    @Test("onAllRequestsDismissed is strictly edge-triggered across overlapping and repeated empty refreshes")
+    func onAllRequestsDismissedEdgeTriggeredRegression() async throws {
+        let (dir, dbPath) = try Self.makeTempDbPath(tag: "dismiss-edge")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let liveClient = try LiveHolmEngineClient(dbPath: dbPath)
+        _ = try await liveClient.installBundledSeedsIfEmpty()
+        let service = HolmEngineService(client: liveClient)
+
+        let clockBox = LockedClock(nowMs: 1_765_150_000_000)
+        let coordinator = McpDecisionPanelCoordinator(
+            engineService: service,
+            pollInterval: 0.05,
+            nowMsProvider: { clockBox.nowMs }
+        )
+        defer { coordinator.stopCountdownLoop() }
+
+        var allDismissedCount = 0
+        coordinator.onAllRequestsDismissed = {
+            allDismissedCount += 1
+        }
+
+        // Repeated empty refreshes while idle must never fire onAllRequestsDismissed.
+        for _ in 0..<3 {
+            await coordinator.refreshPendingRequests()
+        }
+        #expect(coordinator.pendingRequests.isEmpty)
+        #expect(allDismissedCount == 0)
+
+        let payloadJson = #"{"schema_version":1,"kind":"decision","title":"Edge Check","summary":"Single transition","island_id":null,"sections":[],"fields":[],"actions":[{"id":"ok","label":"OK","style":"primary"}],"allow_comment":false,"degraded_components":[]}"#
+        let t0 = clockBox.nowMs
+        try Self.insertPendingPanelRowRaw(
+            dbPath: dbPath,
+            requestId: "req_edge_1",
+            clientName: "codex",
+            panelKind: "decision",
+            title: "Edge Check",
+            summary: "Single transition",
+            islandId: nil,
+            payloadJson: payloadJson,
+            createdAtMs: t0,
+            expiresAtMs: t0 + 1000
+        )
+
+        await coordinator.refreshPendingRequests()
+        #expect(coordinator.pendingRequests.count == 1)
+        #expect(allDismissedCount == 0)
+
+        // Advance past expiry and race multiple concurrent refreshes across the non-empty -> empty transition.
+        clockBox.nowMs = t0 + 2000
+        let dismissTasks = (0..<6).map { _ in
+            Task { @MainActor in
+                await coordinator.refreshPendingRequests()
+            }
+        }
+        for task in dismissTasks {
+            await task.value
+        }
+        #expect(coordinator.pendingRequests.isEmpty)
+        #expect(allDismissedCount == 1)
+        #expect(!coordinator.isCountdownLoopRunning)
+
+        // Repeated empty refreshes after dismissal must never double-fire onAllRequestsDismissed.
+        for _ in 0..<3 {
+            await coordinator.refreshPendingRequests()
+        }
+        let idleTasks = (0..<4).map { _ in
+            Task { @MainActor in
+                await coordinator.refreshPendingRequests()
+            }
+        }
+        for task in idleTasks {
+            await task.value
+        }
+        #expect(coordinator.pendingRequests.isEmpty)
+        #expect(allDismissedCount == 1)
+    }
+
     // MARK: - 5. Anti-Self-Wake Watermark Invariance (A1 + A6 + A7)
 
     @MainActor

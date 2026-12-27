@@ -57,6 +57,8 @@ public final class McpDecisionPanelCoordinator {
     private let nowMsProvider: @Sendable () -> Int64
     private var seenRequestIds: Set<String> = []
     private let countdownTaskHandle = McpPanelTaskHandle()
+    @ObservationIgnored private var inFlightRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private var needsAnotherRefresh: Bool = false
 
     public init(
         engineService: HolmEngineService,
@@ -100,10 +102,32 @@ public final class McpDecisionPanelCoordinator {
 
     /// Expires stale rows, reloads the FIFO pending queue from SQLite, preserves active user drafts,
     /// fires `onNewRequestArrived` ONLY for genuinely new request IDs, and starts/stops the 1s loop.
+    ///
+    /// Overlapping callers coalesce into a single serialized refresh loop so concurrent ticks and
+    /// submit/cancel reloads can never apply stale snapshots out of order or double-fire
+    /// `onAllRequestsDismissed`.
     public func refreshPendingRequests() async {
+        if let existing = inFlightRefreshTask {
+            needsAnotherRefresh = true
+            await existing.value
+            return
+        }
+
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.inFlightRefreshTask = nil }
+            repeat {
+                self.needsAnotherRefresh = false
+                await self.performSingleRefresh()
+            } while self.needsAnotherRefresh
+        }
+        inFlightRefreshTask = task
+        await task.value
+    }
+
+    private func performSingleRefresh() async {
         let nowMs = nowMsProvider()
         currentNowMs = nowMs
-        let wasEmpty = pendingRequests.isEmpty
 
         do {
             let expiredCount = try await engineService.dismissAllExpiredMcpPanelRequests(nowMs: nowMs)
@@ -111,7 +135,7 @@ public final class McpDecisionPanelCoordinator {
                 onDidMutateLocalPanelTable?()
             }
             let fresh = try await engineService.listPendingMcpPanelRequests(nowMs: nowMs)
-            applyPendingQueue(fresh, wasEmpty: wasEmpty)
+            applyPendingQueue(fresh)
         } catch {
             // Keep existing state on transient read errors; next tick will reconcile.
         }
@@ -121,7 +145,7 @@ public final class McpDecisionPanelCoordinator {
     /// without starting background polling.
     public func loadSnapshotForDisplay(_ records: [McpPanelRequestRecord], nowMs: Int64) {
         currentNowMs = nowMs
-        applyPendingQueue(records, wasEmpty: pendingRequests.isEmpty, startCountdown: false)
+        applyPendingQueue(records, startCountdown: false)
     }
 
     public func selectPrevious() {
@@ -256,9 +280,9 @@ public final class McpDecisionPanelCoordinator {
 
     private func applyPendingQueue(
         _ fresh: [McpPanelRequestRecord],
-        wasEmpty: Bool,
         startCountdown: Bool = true
     ) {
+        let wasEmpty = pendingRequests.isEmpty
         let previousActiveId = activeRequest?.requestId
         let freshIds = Set(fresh.map(\.requestId))
         var newlyArrived: [McpPanelRequestRecord] = []
