@@ -702,6 +702,12 @@ public struct ArenaNodeView: View {
             HolmLogStreamView(props: props, irNodeId: node.irNodeId, context: context)
         case let .jsonTree(props):
             HolmJsonTreeView(props: props, irNodeId: node.irNodeId, context: context)
+        case let .artifactCanvas(props):
+            HolmArtifactCanvasView(props: props, irNodeId: node.irNodeId, context: context)
+        case let .nodeGraph(props):
+            HolmNodeGraphView(props: props, irNodeId: node.irNodeId, context: context)
+        case let .intervalTrack(props):
+            HolmIntervalTrackView(props: props, irNodeId: node.irNodeId, context: context)
         }
     }
 

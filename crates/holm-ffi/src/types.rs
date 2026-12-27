@@ -1326,6 +1326,135 @@ impl From<holm_runtime::ResolvedJsonTreeNode> for FfiJsonTreeNode {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiArtifactCanvasItem {
+    pub id: String,
+    pub label: String,
+    pub attachment_id: Option<String>,
+    pub local_image_path: Option<String>,
+    pub before_attachment_id: Option<String>,
+    pub before_local_image_path: Option<String>,
+    pub before_label: Option<String>,
+    pub after_label: Option<String>,
+    pub caption: Option<String>,
+}
+
+impl From<holm_runtime::ResolvedArtifactCanvasItem> for FfiArtifactCanvasItem {
+    fn from(v: holm_runtime::ResolvedArtifactCanvasItem) -> Self {
+        Self {
+            id: v.id,
+            label: v.label,
+            attachment_id: v.attachment_id,
+            local_image_path: v.local_image_path,
+            before_attachment_id: v.before_attachment_id,
+            before_local_image_path: v.before_local_image_path,
+            before_label: v.before_label,
+            after_label: v.after_label,
+            caption: v.caption,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiArtifactCheckItem {
+    pub id: String,
+    pub label: String,
+    pub status: String,
+    pub detail: Option<String>,
+}
+
+impl From<holm_runtime::ResolvedArtifactCheckItem> for FfiArtifactCheckItem {
+    fn from(v: holm_runtime::ResolvedArtifactCheckItem) -> Self {
+        Self {
+            id: v.id,
+            label: v.label,
+            status: v.status,
+            detail: v.detail,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiNodeGraphNode {
+    pub id: String,
+    pub label: String,
+    pub subtitle: Option<String>,
+    pub group: Option<String>,
+    pub status: String,
+    pub detail: Option<String>,
+    pub badges: Vec<String>,
+    pub layer: u32,
+    pub order_in_layer: u32,
+}
+
+impl From<holm_runtime::ResolvedNodeGraphNode> for FfiNodeGraphNode {
+    fn from(v: holm_runtime::ResolvedNodeGraphNode) -> Self {
+        Self {
+            id: v.id,
+            label: v.label,
+            subtitle: v.subtitle,
+            group: v.group,
+            status: v.status,
+            detail: v.detail,
+            badges: v.badges,
+            layer: v.layer,
+            order_in_layer: v.order_in_layer,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiNodeGraphEdge {
+    pub from: String,
+    pub to: String,
+    pub label: Option<String>,
+    pub style: String,
+}
+
+impl From<holm_runtime::ResolvedNodeGraphEdge> for FfiNodeGraphEdge {
+    fn from(v: holm_runtime::ResolvedNodeGraphEdge) -> Self {
+        Self {
+            from: v.from,
+            to: v.to,
+            label: v.label,
+            style: v.style,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiIntervalEntry {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub lane: Option<String>,
+    pub label: String,
+    pub start_ms: u64,
+    pub duration_ms: u64,
+    pub status: String,
+    pub metric_badge: Option<String>,
+    pub detail: Option<String>,
+    pub depth: u32,
+    pub has_children: bool,
+}
+
+impl From<holm_runtime::ResolvedIntervalEntry> for FfiIntervalEntry {
+    fn from(v: holm_runtime::ResolvedIntervalEntry) -> Self {
+        Self {
+            id: v.id,
+            parent_id: v.parent_id,
+            lane: v.lane,
+            label: v.label,
+            start_ms: v.start_ms,
+            duration_ms: v.duration_ms,
+            status: v.status,
+            metric_badge: v.metric_badge,
+            detail: v.detail,
+            depth: v.depth,
+            has_children: v.has_children,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum FfiFlatNodeKind {
     Page {
@@ -1648,6 +1777,32 @@ pub enum FfiFlatNodeKind {
         raw_json: String,
         parse_error: Option<String>,
         truncated: bool,
+        empty_message: Option<String>,
+    },
+    ArtifactCanvas {
+        title: Option<String>,
+        mode: String,
+        items: Vec<FfiArtifactCanvasItem>,
+        checks: Vec<FfiArtifactCheckItem>,
+        allow_pin_annotations: bool,
+        empty_message: Option<String>,
+    },
+    NodeGraph {
+        title: Option<String>,
+        layout: String,
+        direction: String,
+        nodes: Vec<FfiNodeGraphNode>,
+        edges: Vec<FfiNodeGraphEdge>,
+        layer_count: u32,
+        selectable: bool,
+        empty_message: Option<String>,
+    },
+    IntervalTrack {
+        title: Option<String>,
+        mode: String,
+        total_ms: u64,
+        unit_label: Option<String>,
+        intervals: Vec<FfiIntervalEntry>,
         empty_message: Option<String>,
     },
     ErrorPlaceholder {
@@ -2273,6 +2428,55 @@ impl From<FlatNodeKind> for FfiFlatNodeKind {
                 raw_json,
                 parse_error,
                 truncated,
+                empty_message,
+            },
+            FlatNodeKind::ArtifactCanvas {
+                title,
+                mode,
+                items,
+                checks,
+                allow_pin_annotations,
+                empty_message,
+            } => Self::ArtifactCanvas {
+                title,
+                mode,
+                items: items.into_iter().map(Into::into).collect(),
+                checks: checks.into_iter().map(Into::into).collect(),
+                allow_pin_annotations,
+                empty_message,
+            },
+            FlatNodeKind::NodeGraph {
+                title,
+                layout,
+                direction,
+                nodes,
+                edges,
+                layer_count,
+                selectable,
+                empty_message,
+            } => Self::NodeGraph {
+                title,
+                layout,
+                direction,
+                nodes: nodes.into_iter().map(Into::into).collect(),
+                edges: edges.into_iter().map(Into::into).collect(),
+                layer_count,
+                selectable,
+                empty_message,
+            },
+            FlatNodeKind::IntervalTrack {
+                title,
+                mode,
+                total_ms,
+                unit_label,
+                intervals,
+                empty_message,
+            } => Self::IntervalTrack {
+                title,
+                mode,
+                total_ms,
+                unit_label,
+                intervals: intervals.into_iter().map(Into::into).collect(),
                 empty_message,
             },
             FlatNodeKind::ErrorPlaceholder {

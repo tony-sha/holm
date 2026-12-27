@@ -324,7 +324,7 @@ pub fn parse_import_payload(raw_input: &str) -> Result<IslandIr, HtmlError> {
 
     if !matches!(
         ir.ir_version.as_str(),
-        IR_VERSION_V0_5 | IR_VERSION_V1_0 | holm_ir::IR_VERSION_V1_1
+        IR_VERSION_V0_5 | IR_VERSION_V1_0 | holm_ir::IR_VERSION_V1_1 | holm_ir::IR_VERSION_V1_2
     ) {
         return Err(HtmlError::UnsupportedIrVersion(ir.ir_version));
     }

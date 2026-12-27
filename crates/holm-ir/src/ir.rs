@@ -9,6 +9,8 @@ pub const IR_VERSION_V0_5: &str = "0.5";
 pub const IR_VERSION_V1_0: &str = "1.0";
 /// IR v1.1 additive specification version (41 primitives: +code_diff, +log_stream, +json_tree).
 pub const IR_VERSION_V1_1: &str = "1.1";
+/// IR v1.2 additive specification version (44 primitives: +artifact_canvas, +node_graph, +interval_track).
+pub const IR_VERSION_V1_2: &str = "1.2";
 
 /// Maximum byte length allowed for `tone_expr` expressions.
 pub const MAX_TONE_EXPR_LEN: usize = 256;
@@ -1329,7 +1331,102 @@ pub const CODE_DIFF_LANGUAGES: &[&str] = &[
     "css",
 ];
 
-/// Closed 41-primitive view node union (38 IR v1.0 primitives + 3 IR v1.1 developer primitives).
+/// Supported modes for [`ViewNodeKind::ArtifactCanvas`].
+pub const ARTIFACT_CANVAS_MODES: &[&str] = &["single", "compare", "gallery"];
+/// Supported acceptance check statuses for [`ArtifactCheckItem`].
+pub const ARTIFACT_CHECK_STATUSES: &[&str] = &["pass", "fail", "warn", "pending"];
+/// Supported layouts for [`ViewNodeKind::NodeGraph`].
+pub const NODE_GRAPH_LAYOUTS: &[&str] = &["dag", "state", "layers"];
+/// Supported directions for [`ViewNodeKind::NodeGraph`].
+pub const NODE_GRAPH_DIRECTIONS: &[&str] = &["lr", "tb"];
+/// Supported node statuses for [`NodeGraphNode`].
+pub const NODE_GRAPH_STATUSES: &[&str] = &["healthy", "active", "warn", "error", "idle"];
+/// Supported edge styles for [`NodeGraphEdge`].
+pub const NODE_GRAPH_EDGE_STYLES: &[&str] = &["solid", "dashed"];
+/// Supported modes for [`ViewNodeKind::IntervalTrack`].
+pub const INTERVAL_TRACK_MODES: &[&str] = &["waterfall", "swimlane", "gantt"];
+/// Supported statuses for [`IntervalTrackEntry`].
+pub const INTERVAL_TRACK_STATUSES: &[&str] = &["ok", "warn", "error", "running"];
+
+/// Single visual artifact item inside [`ViewNodeKind::ArtifactCanvas`] or `PanelArtifactCanvasSpec`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactCanvasItem {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachment_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_image_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_attachment_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_local_image_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
+}
+
+/// Outcome acceptance check pill inside [`ViewNodeKind::ArtifactCanvas`] or `PanelArtifactCanvasSpec`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactCheckItem {
+    pub id: String,
+    pub label: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// Node descriptor inside [`ViewNodeKind::NodeGraph`] or `PanelNodeGraphSpec`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeGraphNode {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub badges: Vec<String>,
+}
+
+/// Directed edge descriptor inside [`ViewNodeKind::NodeGraph`] or `PanelNodeGraphSpec`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeGraphEdge {
+    pub from: String,
+    pub to: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+}
+
+/// Single time/cost/swimlane interval inside [`ViewNodeKind::IntervalTrack`] or `PanelIntervalTrackSpec`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IntervalTrackEntry {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lane: Option<String>,
+    pub label: String,
+    pub start_ms: u64,
+    pub duration_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metric_badge: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// Closed 44-primitive view node union (38 IR v1.0 + 3 IR v1.1 + 3 IR v1.2 universal primitives).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ViewNodeKind {
@@ -1983,6 +2080,50 @@ pub enum ViewNodeKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         empty_message: Option<String>,
     },
+    ArtifactCanvas {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        items: Vec<ArtifactCanvasItem>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        checks: Vec<ArtifactCheckItem>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        allow_pin_annotations: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        empty_message: Option<String>,
+    },
+    NodeGraph {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        layout: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        direction: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        nodes: Vec<NodeGraphNode>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        edges: Vec<NodeGraphEdge>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selectable: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        empty_message: Option<String>,
+    },
+    IntervalTrack {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total_ms: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unit_label: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        intervals: Vec<IntervalTrackEntry>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        empty_message: Option<String>,
+    },
 }
 
 impl ViewNode {
@@ -2082,7 +2223,10 @@ impl ViewNode {
             | ViewNodeKind::CreativeCanvas { .. }
             | ViewNodeKind::CodeDiff { .. }
             | ViewNodeKind::LogStream { .. }
-            | ViewNodeKind::JsonTree { .. } => Vec::new(),
+            | ViewNodeKind::JsonTree { .. }
+            | ViewNodeKind::ArtifactCanvas { .. }
+            | ViewNodeKind::NodeGraph { .. }
+            | ViewNodeKind::IntervalTrack { .. } => Vec::new(),
         }
     }
 
@@ -2252,7 +2396,10 @@ impl ViewNode {
             | ViewNodeKind::CreativeCanvas { .. }
             | ViewNodeKind::CodeDiff { .. }
             | ViewNodeKind::LogStream { .. }
-            | ViewNodeKind::JsonTree { .. } => None,
+            | ViewNodeKind::JsonTree { .. }
+            | ViewNodeKind::ArtifactCanvas { .. }
+            | ViewNodeKind::NodeGraph { .. }
+            | ViewNodeKind::IntervalTrack { .. } => None,
         }
     }
 
@@ -2281,7 +2428,10 @@ impl ViewNode {
             | ViewNodeKind::CreativeCanvas { title, .. }
             | ViewNodeKind::CodeDiff { title, .. }
             | ViewNodeKind::LogStream { title, .. }
-            | ViewNodeKind::JsonTree { title, .. } => title.as_deref(),
+            | ViewNodeKind::JsonTree { title, .. }
+            | ViewNodeKind::ArtifactCanvas { title, .. }
+            | ViewNodeKind::NodeGraph { title, .. }
+            | ViewNodeKind::IntervalTrack { title, .. } => title.as_deref(),
             ViewNodeKind::MetricCard { label, .. }
             | ViewNodeKind::ChipItem { label, .. }
             | ViewNodeKind::Button { label, .. }
@@ -2351,6 +2501,9 @@ impl ViewNodeKind {
             Self::CodeDiff { .. } => "code_diff",
             Self::LogStream { .. } => "log_stream",
             Self::JsonTree { .. } => "json_tree",
+            Self::ArtifactCanvas { .. } => "artifact_canvas",
+            Self::NodeGraph { .. } => "node_graph",
+            Self::IntervalTrack { .. } => "interval_track",
         }
     }
 
@@ -2399,6 +2552,9 @@ impl ViewNodeKind {
             Self::CodeDiff { .. } => "代码差异",
             Self::LogStream { .. } => "日志流",
             Self::JsonTree { .. } => "结构化树",
+            Self::ArtifactCanvas { .. } => "视觉核验画布",
+            Self::NodeGraph { .. } => "结构拓扑图",
+            Self::IntervalTrack { .. } => "时间泳道轨",
         }
     }
 
@@ -2726,6 +2882,31 @@ impl ViewNodeKind {
                 "initial_expand_depth",
                 "searchable",
                 "max_nodes",
+                "empty_message",
+            ],
+            Self::ArtifactCanvas { .. } => &[
+                "title",
+                "mode",
+                "items",
+                "checks",
+                "allow_pin_annotations",
+                "empty_message",
+            ],
+            Self::NodeGraph { .. } => &[
+                "title",
+                "layout",
+                "direction",
+                "nodes",
+                "edges",
+                "selectable",
+                "empty_message",
+            ],
+            Self::IntervalTrack { .. } => &[
+                "title",
+                "mode",
+                "total_ms",
+                "unit_label",
+                "intervals",
                 "empty_message",
             ],
         }

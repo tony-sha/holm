@@ -12,11 +12,12 @@ use serde_json::{Map, Value};
 use thiserror::Error;
 
 use crate::ir::{
-    ActionBinding, ActionDef, ActionStep, ButtonStyle, EntitySpec, FieldInputRole, FieldInputStyle,
-    FieldSpec, FieldType, FormMode, FormPresentation, FrameTabSpec, IndexSlot, IslandIr,
-    IslandMeta, LayoutFrameKind, LogStreamStaticEntry, MetricCardVariant, PageArchetype, QuerySpec,
-    RecordRowVariant, SchemaSpec, SectionVariant, StateFieldSpec, TextStyle, Tone, ViewNode,
-    ViewNodeKind, IR_VERSION_V1_0,
+    ActionBinding, ActionDef, ActionStep, ArtifactCanvasItem, ArtifactCheckItem, ButtonStyle,
+    EntitySpec, FieldInputRole, FieldInputStyle, FieldSpec, FieldType, FormMode, FormPresentation,
+    FrameTabSpec, IndexSlot, IntervalTrackEntry, IslandIr, IslandMeta, LayoutFrameKind,
+    LogStreamStaticEntry, MetricCardVariant, NodeGraphEdge, NodeGraphNode, PageArchetype,
+    QuerySpec, RecordRowVariant, SchemaSpec, SectionVariant, StateFieldSpec, TextStyle, Tone,
+    ViewNode, ViewNodeKind, IR_VERSION_V1_0, IR_VERSION_V1_1, IR_VERSION_V1_2,
 };
 use crate::value::HolmValue;
 
@@ -225,9 +226,105 @@ pub struct PanelJsonTreeSpec {
     pub initial_expand_depth: Option<u32>,
 }
 
+/// Optional structured visual artifact canvas payload inside a [`PanelSection`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PanelArtifactCanvasSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<ArtifactCanvasItem>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<ArtifactCheckItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_pin_annotations: Option<bool>,
+}
+
+/// Optional structured node-edge topology payload inside a [`PanelSection`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PanelNodeGraphSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nodes: Vec<NodeGraphNode>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edges: Vec<NodeGraphEdge>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selectable: Option<bool>,
+}
+
+/// Optional structured hierarchical interval track payload inside a [`PanelSection`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PanelIntervalTrackSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub intervals: Vec<IntervalTrackEntry>,
+}
+
+/// Metric key-value delta entry on a [`PanelChoiceCardOption`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PanelChoiceCardMetric {
+    pub label: String,
+    pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<String>,
+}
+
+/// Single option card inside a [`PanelChoiceCardsSpec`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PanelChoiceCardOption {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
+    #[serde(default)]
+    pub recommended: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risk: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reversible: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pros: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cons: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub metrics: Vec<PanelChoiceCardMetric>,
+    #[serde(default)]
+    pub default_selected: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Universal tradeoff / option comparison section inside a [`PanelSection`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PanelChoiceCardsSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<PanelChoiceCardOption>,
+    #[serde(default = "default_true")]
+    pub allow_custom: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_placeholder: Option<String>,
+}
+
 /// Canonical structured section card for native MCP decision panels.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PanelSection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     pub title: String,
     #[serde(default)]
     pub items: Vec<PanelSectionItem>,
@@ -239,6 +336,14 @@ pub struct PanelSection {
     pub log_stream: Option<PanelLogStreamSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub json_tree: Option<PanelJsonTreeSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact_canvas: Option<PanelArtifactCanvasSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_graph: Option<PanelNodeGraphSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interval_track: Option<PanelIntervalTrackSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice_cards: Option<PanelChoiceCardsSpec>,
 }
 
 /// Option entry for an enum field in a canonical native panel.
@@ -1099,12 +1204,17 @@ impl PanelLoweringState {
             let items: Vec<PanelSectionItem> =
                 self.current_section_items.drain(..).take(20).collect();
             self.sections.push(PanelSection {
+                id: None,
                 title: truncate_chars(title, 80),
                 items,
                 kind: None,
                 code_diff: None,
                 log_stream: None,
                 json_tree: None,
+                artifact_canvas: None,
+                node_graph: None,
+                interval_track: None,
+                choice_cards: None,
             });
         } else {
             self.current_section_items.clear();
@@ -1140,12 +1250,17 @@ fn walk_for_panel(
                 let title = card_title.unwrap_or_else(|| "Details".to_string());
                 let items = state.current_section_items.drain(..).take(20).collect();
                 state.sections.push(PanelSection {
+                    id: None,
                     title: truncate_chars(&title, 80),
                     items,
                     kind: None,
                     code_diff: None,
                     log_stream: None,
                     json_tree: None,
+                    artifact_canvas: None,
+                    node_graph: None,
+                    interval_track: None,
+                    choice_cards: None,
                 });
             }
             state.current_section_items = saved_items;
@@ -1489,6 +1604,7 @@ fn walk_for_panel(
                     dm,
                 );
                 state.sections.push(PanelSection {
+                    id: Some(comp.id.clone()),
                     title: truncate_chars(&title, 80),
                     items: Vec::new(),
                     kind: Some("code_diff".to_string()),
@@ -1501,6 +1617,10 @@ fn walk_for_panel(
                     }),
                     log_stream: None,
                     json_tree: None,
+                    artifact_canvas: None,
+                    node_graph: None,
+                    interval_track: None,
+                    choice_cards: None,
                 });
             }
         }
@@ -1522,6 +1642,7 @@ fn walk_for_panel(
                     .or_else(|| comp.props.get("default_collapsed"))
                     .and_then(Value::as_bool);
                 state.sections.push(PanelSection {
+                    id: Some(comp.id.clone()),
                     title: truncate_chars(&title, 80),
                     items: Vec::new(),
                     kind: Some("log_stream".to_string()),
@@ -1532,6 +1653,10 @@ fn walk_for_panel(
                         default_collapsed,
                     }),
                     json_tree: None,
+                    artifact_canvas: None,
+                    node_graph: None,
+                    interval_track: None,
+                    choice_cards: None,
                 });
             }
         }
@@ -1548,6 +1673,7 @@ fn walk_for_panel(
                     .and_then(Value::as_u64)
                     .and_then(|v| u32::try_from(v.min(6)).ok());
                 state.sections.push(PanelSection {
+                    id: Some(comp.id.clone()),
                     title: truncate_chars(&title, 80),
                     items: Vec::new(),
                     kind: Some("json_tree".to_string()),
@@ -1557,6 +1683,91 @@ fn walk_for_panel(
                         json_text,
                         initial_expand_depth,
                     }),
+                    artifact_canvas: None,
+                    node_graph: None,
+                    interval_track: None,
+                    choice_cards: None,
+                });
+            }
+        }
+        "artifact_canvas" | "artifactcanvas" | "visual_proof" | "visualproof" | "image_proof" => {
+            if state.sections.len() < 8 {
+                let title = resolve_string(comp.props.get("title"), dm)
+                    .unwrap_or_else(|| "Visual Verification".to_string());
+                let spec = extract_a2ui_artifact_canvas_spec(&comp.props, dm);
+                state.sections.push(PanelSection {
+                    id: Some(comp.id.clone()),
+                    title: truncate_chars(&title, 80),
+                    items: Vec::new(),
+                    kind: Some("artifact_canvas".to_string()),
+                    code_diff: None,
+                    log_stream: None,
+                    json_tree: None,
+                    artifact_canvas: Some(spec),
+                    node_graph: None,
+                    interval_track: None,
+                    choice_cards: None,
+                });
+            }
+        }
+        "node_graph" | "nodegraph" | "system_map" | "systemmap" | "dag" => {
+            if state.sections.len() < 8 {
+                let title = resolve_string(comp.props.get("title"), dm)
+                    .unwrap_or_else(|| "Topology".to_string());
+                let spec = extract_a2ui_node_graph_spec(&comp.props, dm);
+                state.sections.push(PanelSection {
+                    id: Some(comp.id.clone()),
+                    title: truncate_chars(&title, 80),
+                    items: Vec::new(),
+                    kind: Some("node_graph".to_string()),
+                    code_diff: None,
+                    log_stream: None,
+                    json_tree: None,
+                    artifact_canvas: None,
+                    node_graph: Some(spec),
+                    interval_track: None,
+                    choice_cards: None,
+                });
+            }
+        }
+        "interval_track" | "intervaltrack" | "span_waterfall" | "spanwaterfall" | "waterfall"
+        | "gantt" => {
+            if state.sections.len() < 8 {
+                let title = resolve_string(comp.props.get("title"), dm)
+                    .unwrap_or_else(|| "Timeline".to_string());
+                let spec = extract_a2ui_interval_track_spec(&comp.props, dm);
+                state.sections.push(PanelSection {
+                    id: Some(comp.id.clone()),
+                    title: truncate_chars(&title, 80),
+                    items: Vec::new(),
+                    kind: Some("interval_track".to_string()),
+                    code_diff: None,
+                    log_stream: None,
+                    json_tree: None,
+                    artifact_canvas: None,
+                    node_graph: None,
+                    interval_track: Some(spec),
+                    choice_cards: None,
+                });
+            }
+        }
+        "choice_cards" | "choicecards" | "decision_matrix" | "decisionmatrix" | "options" => {
+            if state.sections.len() < 8 {
+                let title = resolve_string(comp.props.get("title"), dm)
+                    .unwrap_or_else(|| "Options".to_string());
+                let spec = extract_a2ui_choice_cards_spec(&comp.props, dm);
+                state.sections.push(PanelSection {
+                    id: Some(comp.id.clone()),
+                    title: truncate_chars(&title, 80),
+                    items: Vec::new(),
+                    kind: Some("choice_cards".to_string()),
+                    code_diff: None,
+                    log_stream: None,
+                    json_tree: None,
+                    artifact_canvas: None,
+                    node_graph: None,
+                    interval_track: None,
+                    choice_cards: Some(spec),
                 });
             }
         }
@@ -1654,6 +1865,8 @@ struct IslandLoweringState {
     degraded: Vec<String>,
     list_entity: Option<String>,
     initial_rows: Vec<BTreeMap<String, Value>>,
+    has_v1_1_node: bool,
+    has_v1_2_node: bool,
 }
 
 impl IslandLoweringState {
@@ -1672,6 +1885,8 @@ impl IslandLoweringState {
             degraded: Vec::new(),
             list_entity: None,
             initial_rows: Vec::new(),
+            has_v1_1_node: false,
+            has_v1_2_node: false,
         }
     }
 
@@ -2366,6 +2581,7 @@ fn lower_component_to_nodes(
             })]
         }
         "code_diff" | "codediff" | "diff" => {
+            state.has_v1_1_node = true;
             let title = resolve_string(comp.props.get("title"), dm);
             let file_path = resolve_string(
                 comp.props
@@ -2426,6 +2642,7 @@ fn lower_component_to_nodes(
             })]
         }
         "log_stream" | "logstream" | "logs" => {
+            state.has_v1_1_node = true;
             let title = resolve_string(comp.props.get("title"), dm);
             let entries = extract_a2ui_log_entries(&comp.props, dm);
             let raw_log = resolve_string(
@@ -2469,6 +2686,7 @@ fn lower_component_to_nodes(
             })]
         }
         "json_tree" | "jsontree" | "jsonviewer" | "tree" => {
+            state.has_v1_1_node = true;
             let title = resolve_string(comp.props.get("title"), dm);
             let json_text = extract_a2ui_json_text(&comp.props, dm);
             let initial_expand_depth = comp
@@ -2495,6 +2713,47 @@ fn lower_component_to_nodes(
                 empty_message: None,
             })]
         }
+        "artifact_canvas" | "artifactcanvas" | "visual_proof" | "visualproof" | "image_proof" => {
+            state.has_v1_2_node = true;
+            let title = resolve_string(comp.props.get("title"), dm);
+            let spec = extract_a2ui_artifact_canvas_spec(&comp.props, dm);
+            vec![state.make_node(ViewNodeKind::ArtifactCanvas {
+                title,
+                mode: spec.mode,
+                items: spec.items,
+                checks: spec.checks,
+                allow_pin_annotations: spec.allow_pin_annotations,
+                empty_message: None,
+            })]
+        }
+        "node_graph" | "nodegraph" | "system_map" | "systemmap" | "dag" => {
+            state.has_v1_2_node = true;
+            let title = resolve_string(comp.props.get("title"), dm);
+            let spec = extract_a2ui_node_graph_spec(&comp.props, dm);
+            vec![state.make_node(ViewNodeKind::NodeGraph {
+                title,
+                layout: spec.layout,
+                direction: spec.direction,
+                nodes: spec.nodes,
+                edges: spec.edges,
+                selectable: spec.selectable,
+                empty_message: None,
+            })]
+        }
+        "interval_track" | "intervaltrack" | "span_waterfall" | "spanwaterfall" | "waterfall"
+        | "gantt" => {
+            state.has_v1_2_node = true;
+            let title = resolve_string(comp.props.get("title"), dm);
+            let spec = extract_a2ui_interval_track_spec(&comp.props, dm);
+            vec![state.make_node(ViewNodeKind::IntervalTrack {
+                title,
+                mode: spec.mode,
+                total_ms: spec.total_ms,
+                unit_label: spec.unit_label,
+                intervals: spec.intervals,
+                empty_message: None,
+            })]
+        }
         "divider" | "spacer" => {
             // Skipped cleanly — Section boundaries handle visual separation.
             Vec::new()
@@ -2507,6 +2766,159 @@ fn lower_component_to_nodes(
             state.degraded.push(format!("{}({})", comp.kind, comp.id));
             Vec::new()
         }
+    }
+}
+
+fn extract_a2ui_artifact_canvas_spec(
+    props: &Map<String, Value>,
+    dm: &Map<String, Value>,
+) -> PanelArtifactCanvasSpec {
+    let mode = resolve_string(props.get("mode"), dm);
+    let allow_pin_annotations = props
+        .get("allowPinAnnotations")
+        .or_else(|| props.get("allow_pin_annotations"))
+        .and_then(Value::as_bool);
+    let items = props
+        .get("items")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .take(8)
+                .filter_map(|v| serde_json::from_value::<ArtifactCanvasItem>(v.clone()).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    let checks = props
+        .get("checks")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .take(12)
+                .filter_map(|v| serde_json::from_value::<ArtifactCheckItem>(v.clone()).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    PanelArtifactCanvasSpec {
+        mode,
+        items,
+        checks,
+        allow_pin_annotations,
+    }
+}
+
+fn extract_a2ui_node_graph_spec(
+    props: &Map<String, Value>,
+    dm: &Map<String, Value>,
+) -> PanelNodeGraphSpec {
+    let layout = resolve_string(props.get("layout"), dm);
+    let direction = resolve_string(props.get("direction"), dm);
+    let selectable = props.get("selectable").and_then(Value::as_bool);
+    let nodes = props
+        .get("nodes")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .take(24)
+                .filter_map(|v| serde_json::from_value::<NodeGraphNode>(v.clone()).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    let edges = props
+        .get("edges")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .take(48)
+                .filter_map(|v| serde_json::from_value::<NodeGraphEdge>(v.clone()).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    PanelNodeGraphSpec {
+        layout,
+        direction,
+        nodes,
+        edges,
+        selectable,
+    }
+}
+
+fn extract_a2ui_interval_track_spec(
+    props: &Map<String, Value>,
+    dm: &Map<String, Value>,
+) -> PanelIntervalTrackSpec {
+    let mode = resolve_string(props.get("mode"), dm);
+    let total_ms = props
+        .get("totalMs")
+        .or_else(|| props.get("total_ms"))
+        .and_then(Value::as_u64);
+    let unit_label = resolve_string(
+        props.get("unitLabel").or_else(|| props.get("unit_label")),
+        dm,
+    );
+    let intervals = props
+        .get("intervals")
+        .or_else(|| props.get("spans"))
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .take(60)
+                .filter_map(|v| serde_json::from_value::<IntervalTrackEntry>(v.clone()).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    PanelIntervalTrackSpec {
+        mode,
+        total_ms,
+        unit_label,
+        intervals,
+    }
+}
+
+fn extract_a2ui_choice_cards_spec(
+    props: &Map<String, Value>,
+    dm: &Map<String, Value>,
+) -> PanelChoiceCardsSpec {
+    let selection_mode = resolve_string(
+        props
+            .get("selectionMode")
+            .or_else(|| props.get("selection_mode")),
+        dm,
+    );
+    let options = props
+        .get("options")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .take(6)
+                .filter_map(|v| serde_json::from_value::<PanelChoiceCardOption>(v.clone()).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    let allow_custom = props
+        .get("allowCustom")
+        .or_else(|| props.get("allow_custom"))
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let custom_label = resolve_string(
+        props
+            .get("customLabel")
+            .or_else(|| props.get("custom_label")),
+        dm,
+    )
+    .map(|s| truncate_chars(&s, 80));
+    let custom_placeholder = resolve_string(
+        props
+            .get("customPlaceholder")
+            .or_else(|| props.get("custom_placeholder")),
+        dm,
+    )
+    .map(|s| truncate_chars(&s, 160));
+    PanelChoiceCardsSpec {
+        selection_mode,
+        options,
+        allow_custom,
+        custom_label,
+        custom_placeholder,
     }
 }
 
@@ -2724,8 +3136,16 @@ pub fn lower_a2ui_to_island_ir(
     let mut views = BTreeMap::new();
     views.insert("home".to_string(), page_node);
 
+    let ir_version = if state.has_v1_2_node {
+        IR_VERSION_V1_2
+    } else if state.has_v1_1_node {
+        IR_VERSION_V1_1
+    } else {
+        IR_VERSION_V1_0
+    };
+
     let ir = IslandIr {
-        ir_version: IR_VERSION_V1_0.to_string(),
+        ir_version: ir_version.to_string(),
         meta: IslandMeta {
             island_id,
             name,

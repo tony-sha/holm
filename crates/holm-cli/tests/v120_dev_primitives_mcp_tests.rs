@@ -12,15 +12,22 @@ use holm_storage::HolmStorage;
 use serde_json::{json, Value};
 
 #[test]
-fn ir_guide_reports_v11_and_41_primitives() {
+fn ir_guide_reports_v12_and_44_primitives() {
     let guide = tool_get_ir_guide();
-    assert_eq!(guide["ir_version"], "1.1");
-    assert_eq!(guide["primitives_count"], 41);
+    assert_eq!(guide["ir_version"], "1.2");
+    assert_eq!(guide["primitives_count"], 44);
     let prims = guide["primitives"].as_array().expect("primitives array");
-    assert_eq!(prims.len(), 41);
-    assert!(prims.iter().any(|v| v == "code_diff"));
-    assert!(prims.iter().any(|v| v == "log_stream"));
-    assert!(prims.iter().any(|v| v == "json_tree"));
+    assert_eq!(prims.len(), 44);
+    for expected in [
+        "code_diff",
+        "log_stream",
+        "json_tree",
+        "artifact_canvas",
+        "node_graph",
+        "interval_track",
+    ] {
+        assert!(prims.iter().any(|v| v == expected), "missing {expected}");
+    }
 }
 
 #[test]
@@ -271,4 +278,383 @@ fn mcp_subprocess_roundtrips_code_diff_decision_panel() {
     assert_eq!(parsed["ok"], true);
     assert_eq!(parsed["status"], "submitted");
     assert_eq!(parsed["action_id"], "approve");
+}
+
+#[test]
+fn request_human_decision_v12_sections_and_feedback_envelope_roundtrip() {
+    let tmp = std::env::temp_dir().join(format!(
+        "holm-v12-mcp-feedback-{}.sqlite",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&tmp);
+    let storage = HolmStorage::open(&tmp).expect("open temp db");
+    drop(storage);
+
+    let bin = env!("CARGO_BIN_EXE_holm");
+    let mut child = Command::new(bin)
+        .args(["mcp", "--db", tmp.to_str().unwrap(), "--allow-ui"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn holm mcp");
+
+    let mut stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut reader = BufReader::new(stdout);
+
+    writeln!(
+        stdin,
+        "{}",
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": { "name": "v12-test", "version": "1.0" }
+            }
+        })
+    )
+    .unwrap();
+    stdin.flush().unwrap();
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+
+    // First verify invalid local_image_path (traversal) is strictly rejected!
+    writeln!(
+        stdin,
+        "{}",
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "request_human_decision",
+                "arguments": {
+                    "title": "Bad Path",
+                    "sections": [{
+                        "id": "proof_bad",
+                        "title": "Bad",
+                        "kind": "artifact_canvas",
+                        "artifact_canvas": {
+                            "items": [{ "id": "x", "label": "X", "local_image_path": "/var/tmp/../etc/passwd.png" }]
+                        }
+                    }]
+                }
+            }
+        })
+    )
+    .unwrap();
+    stdin.flush().unwrap();
+    line.clear();
+    reader.read_line(&mut line).unwrap();
+    let bad_rpc: Value = serde_json::from_str(&line).expect("parse bad rpc");
+    assert!(bad_rpc.get("error").is_some() || bad_rpc["result"]["isError"] == true);
+
+    // Spawn resolver simulating Swift McpDecisionPanelCoordinator returning selections + annotations.
+    let db_path = tmp.clone();
+    let resolver = std::thread::spawn(move || {
+        for _ in 0..80 {
+            if let Ok(st) = HolmStorage::open(&db_path) {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0);
+                let pending = st
+                    .list_pending_mcp_panel_requests(now_ms)
+                    .unwrap_or_default();
+                if let Some(req) = pending.first() {
+                    let resp = json!({
+                        "action_id": "approve",
+                        "action_label": "Approve",
+                        "values": {},
+                        "comment": "Looks crisp",
+                        "selections": {
+                            "plan_cards": ["opt_b"],
+                            "arch_map": ["core_engine"]
+                        },
+                        "annotations": [
+                            {
+                                "section_id": "qa_shot",
+                                "target_type": "point",
+                                "target_id": "shot_main",
+                                "x": 0.42,
+                                "y": 0.68,
+                                "note": "Tighten header padding"
+                            },
+                            {
+                                "section_id": "arch_map",
+                                "target_type": "node",
+                                "target_id": "core_engine",
+                                "note": "Double-check lock scope"
+                            },
+                            {
+                                "section_id": "perf_trace",
+                                "target_type": "span",
+                                "target_id": "span_build",
+                                "note": "Cache candidate"
+                            }
+                        ]
+                    });
+                    st.resolve_mcp_panel_request(
+                        &req.request_id,
+                        "submitted",
+                        Some(&resp.to_string()),
+                        req.created_at_ms + 50,
+                    )
+                    .expect("resolve panel");
+                    return;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        panic!("panel request never appeared");
+    });
+
+    writeln!(
+        stdin,
+        "{}",
+        json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "request_human_decision",
+                "arguments": {
+                    "kind": "decision",
+                    "title": "v1.3 Command Review",
+                    "sections": [
+                        {
+                            "id": "qa_shot",
+                            "title": "Visual QA",
+                            "kind": "artifact_canvas",
+                            "artifact_canvas": {
+                                "mode": "single",
+                                "items": [{ "id": "shot_main", "label": "Main", "local_image_path": "/var/tmp/holm-qa/shot.png" }],
+                                "checks": [{ "id": "c1", "label": "AA contrast", "status": "pass" }]
+                            }
+                        },
+                        {
+                            "id": "arch_map",
+                            "title": "Architecture",
+                            "kind": "node_graph",
+                            "node_graph": {
+                                "layout": "dag",
+                                "direction": "lr",
+                                "selectable": true,
+                                "nodes": [{ "id": "core_engine", "label": "Engine", "status": "healthy" }],
+                                "edges": []
+                            }
+                        },
+                        {
+                            "id": "perf_trace",
+                            "title": "Build Trace",
+                            "kind": "interval_track",
+                            "interval_track": {
+                                "mode": "waterfall",
+                                "intervals": [{ "id": "span_build", "label": "Build", "start_ms": 0, "duration_ms": 640, "status": "ok" }]
+                            }
+                        },
+                        {
+                            "id": "plan_cards",
+                            "title": "Rollout Option",
+                            "kind": "choice_cards",
+                            "choice_cards": {
+                                "selection_mode": "single",
+                                "options": [
+                                    { "id": "opt_a", "title": "Conservative", "pros": ["Lowest risk"] },
+                                    { "id": "opt_b", "title": "Balanced", "recommended": true, "pros": ["Fast feedback"] }
+                                ]
+                            }
+                        }
+                    ],
+                    "actions": [{ "id": "approve", "label": "Approve", "style": "primary" }],
+                    "timeout_sec": 15
+                }
+            }
+        })
+    )
+    .unwrap();
+    stdin.flush().unwrap();
+
+    line.clear();
+    reader.read_line(&mut line).unwrap();
+    resolver.join().expect("resolver joined");
+    drop(stdin);
+    let _ = child.wait();
+    let _ = std::fs::remove_file(&tmp);
+
+    let rpc: Value = serde_json::from_str(&line).expect("parse rpc");
+    let text = rpc["result"]["content"][0]["text"].as_str().expect("text");
+    let parsed: Value = serde_json::from_str(text).expect("json");
+    assert_eq!(parsed["ok"], true);
+    assert_eq!(parsed["selections"]["plan_cards"], json!(["opt_b"]));
+    assert_eq!(parsed["selections"]["arch_map"], json!(["core_engine"]));
+    let ann = parsed["annotations"].as_array().expect("annotations array");
+    assert_eq!(ann.len(), 3);
+    assert_eq!(ann[0]["target_type"], "point");
+    assert_eq!(ann[0]["x"], 0.42);
+    assert_eq!(ann[1]["target_type"], "node");
+    assert_eq!(ann[2]["target_type"], "span");
+}
+
+#[test]
+fn choice_cards_allow_custom_defaults_true_and_custom_item_roundtrips() {
+    let args = RequestHumanDecisionArgs::from_json(&json!({
+        "kind": "decision",
+        "title": "Choose Strategy",
+        "sections": [{
+            "id": "next_step",
+            "title": "Next Step",
+            "kind": "choice_cards",
+            "choice_cards": {
+                "selection_mode": "single",
+                "options": [
+                    { "id": "polish_first", "title": "Polish first" },
+                    { "id": "ship_now", "title": "Ship now" }
+                ]
+            }
+        }]
+    }))
+    .expect("parse choice_cards with omitted allow_custom");
+
+    let cards = args.spec.sections[0]
+        .choice_cards
+        .as_ref()
+        .expect("choice_cards spec");
+    assert!(cards.allow_custom, "allow_custom must default to true");
+
+    // Verify "__custom__" selection + item annotation round-trip cleanly via holm mcp subprocess.
+    let tmp = std::env::temp_dir().join(format!(
+        "holm-v13-custom-choice-{}.sqlite",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&tmp);
+    let _ = HolmStorage::open(&tmp).expect("open temp db");
+
+    let bin = env!("CARGO_BIN_EXE_holm");
+    let mut child = Command::new(bin)
+        .args(["mcp", "--db", tmp.to_str().unwrap(), "--allow-ui"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn holm mcp");
+
+    let mut stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut reader = BufReader::new(stdout);
+    writeln!(
+        stdin,
+        "{}",
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": { "name": "custom-choice-test", "version": "1.0" }
+            }
+        })
+    )
+    .unwrap();
+    stdin.flush().unwrap();
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+
+    let db_path = tmp.clone();
+    let resolver = std::thread::spawn(move || {
+        for _ in 0..80 {
+            if let Ok(st) = HolmStorage::open(&db_path) {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0);
+                let pending = st
+                    .list_pending_mcp_panel_requests(now_ms)
+                    .unwrap_or_default();
+                if let Some(req) = pending.first() {
+                    let payload: Value =
+                        serde_json::from_str(&req.payload_json).expect("payload json");
+                    assert_eq!(payload["sections"][0]["choice_cards"]["allow_custom"], true);
+                    let resp = json!({
+                        "action_id": "confirm",
+                        "values": {},
+                        "comment": "",
+                        "selections": { "next_step": ["__custom__"] },
+                        "annotations": [{
+                            "section_id": "next_step",
+                            "target_type": "item",
+                            "target_id": "__custom__",
+                            "note": "Ship behind local flag and test on real DB first"
+                        }]
+                    });
+                    st.resolve_mcp_panel_request(
+                        &req.request_id,
+                        "submitted",
+                        Some(&resp.to_string()),
+                        req.created_at_ms + 20,
+                    )
+                    .expect("resolve panel");
+                    return;
+                }
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        panic!("panel request never appeared");
+    });
+
+    writeln!(
+        stdin,
+        "{}",
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "request_human_decision",
+                "arguments": {
+                    "kind": "decision",
+                    "title": "Next Step",
+                    "sections": [{
+                        "id": "next_step",
+                        "title": "Next Step",
+                        "kind": "choice_cards",
+                        "choice_cards": {
+                            "selection_mode": "single",
+                            "options": [
+                                { "id": "polish_first", "title": "Polish first" },
+                                { "id": "ship_now", "title": "Ship now" }
+                            ]
+                        }
+                    }],
+                    "actions": [{ "id": "confirm", "label": "Confirm", "style": "primary" }],
+                    "timeout_sec": 15
+                }
+            }
+        })
+    )
+    .unwrap();
+    stdin.flush().unwrap();
+
+    line.clear();
+    reader.read_line(&mut line).unwrap();
+    resolver.join().expect("resolver joined");
+    drop(stdin);
+    let _ = child.wait();
+    let _ = std::fs::remove_file(&tmp);
+
+    let rpc: Value = serde_json::from_str(&line).expect("parse rpc");
+    let text = rpc["result"]["content"][0]["text"].as_str().expect("text");
+    let parsed: Value = serde_json::from_str(text).expect("json");
+    assert_eq!(parsed["selections"]["next_step"], json!(["__custom__"]));
+    assert_eq!(parsed["annotations"].as_array().unwrap().len(), 1);
+    assert_eq!(parsed["annotations"][0]["target_type"], "item");
+    assert_eq!(parsed["annotations"][0]["target_id"], "__custom__");
+    assert_eq!(
+        parsed["annotations"][0]["note"],
+        "Ship behind local flag and test on real DB first"
+    );
 }

@@ -62,6 +62,19 @@
       </div>
       <div class="principles" role="group" aria-label="${principles_label}"><span>${principle_native}</span><span>${principle_local}</span><span>${principle_key}</span></div>
     </section>
+    <section id="command-primitives" class="wrap section-pad dev-section" aria-labelledby="cmd-title">
+      <div class="section-heading"><div><p class="eyebrow">${cmd_eyebrow}</p><h2 id="cmd-title">${cmd_title}</h2></div><p>${cmd_intro}</p></div>
+      <figure class="demo-figure dev-figure">
+        <a href="${prefix}assets/${command_primitives_media}" aria-label="${cmd_open}"><picture><source media="(prefers-reduced-motion: reduce)" srcset="${prefix}assets/local-island.svg"><img src="${prefix}assets/${command_primitives_media}" width="1280" height="720" alt="${cmd_alt}" loading="lazy"></picture></a>
+        <figcaption>${cmd_caption}</figcaption>
+      </figure>
+      <div class="cmd-grid">
+        <article class="dev-card"><span class="starter-style">artifact_canvas</span><h3>${cmd_card_canvas_title}</h3><p>${cmd_card_canvas_body}</p></article>
+        <article class="dev-card"><span class="starter-style">node_graph</span><h3>${cmd_card_graph_title}</h3><p>${cmd_card_graph_body}</p></article>
+        <article class="dev-card"><span class="starter-style">interval_track</span><h3>${cmd_card_track_title}</h3><p>${cmd_card_track_body}</p></article>
+        <article class="dev-card"><span class="starter-style">choice_cards</span><h3>${cmd_card_choice_title}</h3><p>${cmd_card_choice_body}</p></article>
+      </div>
+    </section>
     <section id="developer-primitives" class="wrap section-pad dev-section" aria-labelledby="dev-title">
       <div class="section-heading"><div><p class="eyebrow">${dev_eyebrow}</p><h2 id="dev-title">${dev_title}</h2></div><p>${dev_intro}</p></div>
       <figure class="demo-figure dev-figure">

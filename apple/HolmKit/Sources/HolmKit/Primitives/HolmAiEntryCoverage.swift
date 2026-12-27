@@ -42,7 +42,7 @@ public enum HolmAiEntryCoverage: Sendable {
              .creativeCanvas:
             return .selfAttached
 
-        // Item 101 + v1.2.0 semantic modules (15 kinds; livingScene = live_vector + living_diorama).
+        // Item 101 + v1.2.0 + v1.3.0 semantic modules (18 kinds).
         case .livingScene,
              .heatmapGrid,
              .liveTimer,
@@ -57,7 +57,10 @@ public enum HolmAiEntryCoverage: Sendable {
              .layoutFrame,
              .codeDiff,
              .logStream,
-             .jsonTree:
+             .jsonTree,
+             .artifactCanvas,
+             .nodeGraph,
+             .intervalTrack:
             return .moduleHeader
 
         // Micro-controls and pure layout containers (13 mandated kinds) plus the root page.

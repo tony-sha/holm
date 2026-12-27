@@ -104,7 +104,10 @@ public enum DirectLayoutBlockInfoFactory {
              .creativeCanvas,
              .codeDiff,
              .logStream,
-             .jsonTree:
+             .jsonTree,
+             .artifactCanvas,
+             .nodeGraph,
+             .intervalTrack:
             return true
         case .vStack,
              .hStack,
@@ -175,6 +178,9 @@ public enum DirectLayoutBlockInfoFactory {
         case let .codeDiff(props): return props.title
         case let .logStream(props): return props.title
         case let .jsonTree(props): return props.title
+        case let .artifactCanvas(props): return props.title
+        case let .nodeGraph(props): return props.title
+        case let .intervalTrack(props): return props.title
         // Kinds without a renderable title/label/content field. Timeline and
         // cover shelf now carry the raw IR title (often a row-title template)
         // so rename prefills the exact current value.
@@ -229,6 +235,9 @@ public enum DirectLayoutBlockInfoFactory {
         case .codeDiff: return isEnglish ? "Code diff" : "代码差异"
         case .logStream: return isEnglish ? "Log stream" : "日志流"
         case .jsonTree: return isEnglish ? "JSON tree" : "结构化树"
+        case .artifactCanvas: return isEnglish ? "Visual proof" : "视觉核验画布"
+        case .nodeGraph: return isEnglish ? "Topology" : "结构拓扑图"
+        case .intervalTrack: return isEnglish ? "Timeline track" : "时间泳道轨"
         }
     }
 }

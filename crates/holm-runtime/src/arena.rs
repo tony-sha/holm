@@ -559,6 +559,33 @@ pub enum FlatNodeKind {
         truncated: bool,
         empty_message: Option<String>,
     },
+    // --- v1.3.0 / IR v1.2 universal command primitives ---
+    ArtifactCanvas {
+        title: Option<String>,
+        mode: String,
+        items: Vec<crate::dev_primitives::ResolvedArtifactCanvasItem>,
+        checks: Vec<crate::dev_primitives::ResolvedArtifactCheckItem>,
+        allow_pin_annotations: bool,
+        empty_message: Option<String>,
+    },
+    NodeGraph {
+        title: Option<String>,
+        layout: String,
+        direction: String,
+        nodes: Vec<crate::dev_primitives::ResolvedNodeGraphNode>,
+        edges: Vec<crate::dev_primitives::ResolvedNodeGraphEdge>,
+        layer_count: u32,
+        selectable: bool,
+        empty_message: Option<String>,
+    },
+    IntervalTrack {
+        title: Option<String>,
+        mode: String,
+        total_ms: u64,
+        unit_label: Option<String>,
+        intervals: Vec<crate::dev_primitives::ResolvedIntervalEntry>,
+        empty_message: Option<String>,
+    },
     ErrorPlaceholder {
         code: String,
         message: String,
@@ -3761,6 +3788,114 @@ impl<'a> ArenaBuilder<'a> {
                         raw_json: computed.raw_json,
                         parse_error: computed.parse_error,
                         truncated: computed.truncated,
+                        empty_message: empty_message.clone(),
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::ArtifactCanvas {
+                title,
+                mode,
+                items,
+                checks,
+                allow_pin_annotations,
+                empty_message,
+            } => {
+                let resolved_title = title
+                    .as_deref()
+                    .map(|t| self.eval_tmpl(t, ctx).unwrap_or_else(|_| t.to_string()));
+                let normalized_mode = mode
+                    .as_deref()
+                    .map(|m| m.trim().to_ascii_lowercase())
+                    .filter(|m| matches!(m.as_str(), "single" | "compare" | "gallery"))
+                    .unwrap_or_else(|| "single".to_string());
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::ArtifactCanvas {
+                        title: resolved_title,
+                        mode: normalized_mode,
+                        items: items
+                            .iter()
+                            .map(crate::dev_primitives::ResolvedArtifactCanvasItem::from)
+                            .collect(),
+                        checks: checks
+                            .iter()
+                            .map(crate::dev_primitives::ResolvedArtifactCheckItem::from)
+                            .collect(),
+                        allow_pin_annotations: allow_pin_annotations.unwrap_or(true),
+                        empty_message: empty_message.clone(),
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::NodeGraph {
+                title,
+                layout,
+                direction,
+                nodes,
+                edges,
+                selectable,
+                empty_message,
+            } => {
+                let resolved_title = title
+                    .as_deref()
+                    .map(|t| self.eval_tmpl(t, ctx).unwrap_or_else(|_| t.to_string()));
+                let normalized_layout = layout
+                    .as_deref()
+                    .map(|l| l.trim().to_ascii_lowercase())
+                    .filter(|l| matches!(l.as_str(), "dag" | "state" | "layers"))
+                    .unwrap_or_else(|| "dag".to_string());
+                let normalized_direction = direction
+                    .as_deref()
+                    .map(|d| d.trim().to_ascii_lowercase())
+                    .filter(|d| matches!(d.as_str(), "lr" | "tb"))
+                    .unwrap_or_else(|| "lr".to_string());
+                let (resolved_nodes, resolved_edges, layer_count) =
+                    crate::dev_primitives::resolve_node_graph(nodes, edges);
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::NodeGraph {
+                        title: resolved_title,
+                        layout: normalized_layout,
+                        direction: normalized_direction,
+                        nodes: resolved_nodes,
+                        edges: resolved_edges,
+                        layer_count,
+                        selectable: selectable.unwrap_or(false),
+                        empty_message: empty_message.clone(),
+                    },
+                    Vec::new(),
+                )
+            }
+            ViewNodeKind::IntervalTrack {
+                title,
+                mode,
+                total_ms,
+                unit_label,
+                intervals,
+                empty_message,
+            } => {
+                let resolved_title = title
+                    .as_deref()
+                    .map(|t| self.eval_tmpl(t, ctx).unwrap_or_else(|_| t.to_string()));
+                let normalized_mode = mode
+                    .as_deref()
+                    .map(|m| m.trim().to_ascii_lowercase())
+                    .filter(|m| matches!(m.as_str(), "waterfall" | "swimlane" | "gantt"))
+                    .unwrap_or_else(|| "waterfall".to_string());
+                let (resolved_intervals, computed_total) =
+                    crate::dev_primitives::resolve_interval_track(intervals, *total_ms);
+                self.push_node(
+                    ir_node_id,
+                    row_key,
+                    FlatNodeKind::IntervalTrack {
+                        title: resolved_title,
+                        mode: normalized_mode,
+                        total_ms: computed_total,
+                        unit_label: unit_label.clone(),
+                        intervals: resolved_intervals,
                         empty_message: empty_message.clone(),
                     },
                     Vec::new(),

@@ -2417,6 +2417,42 @@ html, body {
 .holm-json-v.is-null, .holm-json-v.is-ctr { color: var(--text-tertiary); }
 .holm-json-err { color: var(--tone-danger); background: var(--tone-danger-soft); padding: 8px 10px; border-radius: var(--r-sm); font-family: var(--font-mono); font-size: 12px; }
 .holm-dev-foot { margin-top: 6px; font-size: 11px; color: var(--text-tertiary); }
+.holm-ac-wrap, .holm-ng-wrap, .holm-it-wrap { background: var(--bg-card); border: var(--border); border-radius: var(--r-sm); padding: 12px; margin: 8px 0; }
+.holm-cmd-hdr { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.holm-cmd-title { font-weight: 600; font-size: 13px; color: var(--text-primary); }
+.holm-cmd-badge { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; background: var(--bg-subtle); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.holm-ac-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.holm-ac-card { background: var(--bg-subtle); border: var(--border); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
+.holm-ac-card-ph { height: 72px; border-radius: 6px; border: 1px dashed var(--text-tertiary); display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--text-tertiary); text-align: center; padding: 0 8px; }
+.holm-ac-card-lbl { font-size: 12px; font-weight: 600; color: var(--text-primary); }
+.holm-ac-card-cap { font-size: 11px; color: var(--text-secondary); }
+.holm-ac-checks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.holm-ac-pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--bg-subtle); color: var(--text-secondary); }
+.holm-ac-pill.is-pass { color: var(--tone-positive); background: var(--tone-positive-soft); }
+.holm-ac-pill.is-warn { color: var(--tone-warning); background: var(--tone-warning-soft); }
+.holm-ac-pill.is-fail { color: var(--tone-danger); background: var(--tone-danger-soft); }
+.holm-ng-svg { width: 100%; height: auto; display: block; border-radius: 8px; background: var(--bg-subtle); }
+.holm-ng-node { fill: var(--bg-card); stroke: var(--accent); stroke-width: 1.25; }
+.holm-ng-node.is-warn { stroke: var(--tone-warning); }
+.holm-ng-node.is-error { stroke: var(--tone-danger); }
+.holm-ng-node.is-idle { stroke: var(--text-tertiary); }
+.holm-ng-edge { fill: none; stroke: var(--text-tertiary); stroke-width: 1.25; }
+.holm-ng-edge.is-dashed { stroke-dasharray: 4 3; }
+.holm-ng-lbl { font-size: 11px; font-weight: 600; fill: var(--text-primary); }
+.holm-ng-sub { font-size: 9.5px; fill: var(--text-secondary); }
+.holm-ng-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px; }
+.holm-ng-li { font-size: 11px; padding: 6px 8px; border-radius: 6px; background: var(--bg-subtle); color: var(--text-secondary); }
+.holm-it-row { display: grid; grid-template-columns: minmax(110px, 170px) 1fr auto; align-items: center; gap: 8px; padding: 5px 0; border-bottom: var(--border); font-size: 12px; }
+.holm-it-row:last-child { border-bottom: none; }
+.holm-it-lbl { color: var(--text-primary); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.holm-it-track { display: block; width: 100%; height: 14px; border-radius: 4px; background: var(--bg-subtle); overflow: hidden; }
+.holm-it-bar { fill: var(--accent); }
+.holm-it-bar.is-warn { fill: var(--tone-warning); }
+.holm-it-bar.is-error { fill: var(--tone-danger); }
+.holm-it-bar.is-running { fill: var(--tone-positive); }
+.holm-it-lbl.d1 { padding-left: 12px; } .holm-it-lbl.d2 { padding-left: 24px; } .holm-it-lbl.d3 { padding-left: 36px; } .holm-it-lbl.d4 { padding-left: 48px; }
+.holm-it-dur { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.holm-it-det { grid-column: 1 / -1; font-size: 11px; color: var(--text-secondary); padding: 4px 0 2px; }
 
 /* === WS-C Space & Showcase Primitives === */
 .holm-cover-shelf {

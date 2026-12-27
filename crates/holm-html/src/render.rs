@@ -308,8 +308,10 @@ pub fn export_island_html_from_ir_with_media(
 
     let schema_html = render_schema_details(ir, opts.locale, &strings);
 
-    // Embedded package JSON strictly excludes all real user records.
-    let pkg = HolmIslandPackage::new(ir.clone(), opts.mode, opts.now_ms);
+    // Embedded package JSON strictly excludes all real user records and local filesystem image paths.
+    let mut spec_ir = ir.clone();
+    strip_local_artifact_paths(&mut spec_ir);
+    let pkg = HolmIslandPackage::new(spec_ir, opts.mode, opts.now_ms);
     let raw_spec_json = serde_json::to_string(&pkg)?;
     let safe_spec_json = escape_json_for_script(&raw_spec_json);
 
@@ -317,7 +319,7 @@ pub fn export_island_html_from_ir_with_media(
     let mut root_classes = build_root_theme_classes(&ir.meta.accent, ir.theme.as_ref());
     if matches!(
         ir.ir_version.as_str(),
-        holm_ir::IR_VERSION_V1_0 | holm_ir::IR_VERSION_V1_1
+        holm_ir::IR_VERSION_V1_0 | holm_ir::IR_VERSION_V1_1 | holm_ir::IR_VERSION_V1_2
     ) {
         let theme = ir.theme.clone().unwrap_or_default();
         root_classes.push(' ');
@@ -375,7 +377,9 @@ pub fn export_island_html_from_ir_with_media(
         crate::primitives_tactile::TACTILE_DIAL_CSS,
     ];
     if opts.mode == HtmlExportMode::FullArchive {
-        for css in css_blocks {
+        html.push_str(compact_static_css());
+        html.push('\n');
+        for css in &css_blocks[1..] {
             for line in css.lines() {
                 let t = line.trim();
                 if !t.is_empty() && !(t.starts_with("/*") && t.ends_with("*/")) {
@@ -2171,6 +2175,57 @@ impl<'a> NodeCtx<'a> {
                 empty_message.as_deref().map(|m| self.loc(m)).as_deref(),
                 self.locale,
             ),
+            FlatNodeKind::ArtifactCanvas {
+                title,
+                mode,
+                items,
+                checks,
+                empty_message,
+                ..
+            } => render_artifact_canvas_html(
+                title.as_deref().map(|t| self.loc(t)).as_deref(),
+                mode,
+                items,
+                checks,
+                empty_message.as_deref().map(|m| self.loc(m)).as_deref(),
+                self.locale,
+            ),
+            FlatNodeKind::NodeGraph {
+                title,
+                layout,
+                direction,
+                nodes,
+                edges,
+                layer_count,
+                empty_message,
+                ..
+            } => render_node_graph_html(
+                title.as_deref().map(|t| self.loc(t)).as_deref(),
+                layout,
+                direction,
+                nodes,
+                edges,
+                *layer_count,
+                empty_message.as_deref().map(|m| self.loc(m)).as_deref(),
+                self.locale,
+            ),
+            FlatNodeKind::IntervalTrack {
+                title,
+                mode,
+                total_ms,
+                unit_label,
+                intervals,
+                empty_message,
+                ..
+            } => render_interval_track_html(
+                title.as_deref().map(|t| self.loc(t)).as_deref(),
+                mode,
+                *total_ms,
+                unit_label.as_deref(),
+                intervals,
+                empty_message.as_deref().map(|m| self.loc(m)).as_deref(),
+                self.locale,
+            ),
         }
     }
 }
@@ -2472,6 +2527,430 @@ fn render_json_tree_html(
             HtmlLocale::En => "Truncated for display",
             HtmlLocale::ZhHans => "已按上限截断展示",
         });
+        out.push_str("</div>");
+    }
+    out.push_str("</section>");
+    out
+}
+
+fn compact_static_css() -> &'static str {
+    static COMPACT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    COMPACT.get_or_init(|| {
+        let bytes = STATIC_CSS.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0usize;
+        let mut paren_depth = 0usize;
+        let mut pending_ws = false;
+        while i < bytes.len() {
+            if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                i += 2;
+                while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(bytes.len());
+                continue;
+            }
+            let b = bytes[i];
+            if b.is_ascii_whitespace() {
+                pending_ws = !out.is_empty();
+                i += 1;
+                continue;
+            }
+            if pending_ws {
+                let prev = *out.last().unwrap_or(&0);
+                let drop_ws = paren_depth == 0
+                    && (matches!(prev, b'{' | b'}' | b';' | b':' | b',')
+                        || matches!(b, b'{' | b'}' | b';' | b','));
+                if !drop_ws {
+                    out.push(b' ');
+                }
+                pending_ws = false;
+            }
+            if b == b'(' {
+                paren_depth += 1;
+            } else if b == b')' {
+                paren_depth = paren_depth.saturating_sub(1);
+            }
+            out.push(b);
+            i += 1;
+        }
+        String::from_utf8(out).unwrap_or_else(|_| STATIC_CSS.to_string())
+    })
+}
+
+fn strip_local_artifact_paths(ir: &mut IslandIr) {
+    fn clean_node(node: &mut holm_ir::ViewNode) {
+        use holm_ir::ViewNodeKind;
+        match &mut node.kind {
+            ViewNodeKind::ArtifactCanvas { items, .. } => {
+                for item in items.iter_mut() {
+                    item.local_image_path = None;
+                    item.before_local_image_path = None;
+                }
+            }
+            ViewNodeKind::Page {
+                toolbar, children, ..
+            } => {
+                for child in toolbar.iter_mut().chain(children.iter_mut()) {
+                    clean_node(child);
+                }
+            }
+            ViewNodeKind::Section { children, .. }
+            | ViewNodeKind::VStack { children, .. }
+            | ViewNodeKind::HStack { children, .. }
+            | ViewNodeKind::MetricGrid { children, .. }
+            | ViewNodeKind::Form { children, .. }
+            | ViewNodeKind::LayoutFrame { children, .. } => {
+                for child in children.iter_mut() {
+                    clean_node(child);
+                }
+            }
+            ViewNodeKind::ActionChips {
+                children,
+                custom_form,
+                ..
+            } => {
+                for child in children.iter_mut() {
+                    clean_node(child);
+                }
+                if let Some(form) = custom_form.as_mut() {
+                    clean_node(form);
+                }
+            }
+            ViewNodeKind::List {
+                item_template,
+                empty_state,
+                ..
+            } => {
+                clean_node(item_template);
+                clean_node(empty_state);
+            }
+            ViewNodeKind::Timeline { empty_state, .. }
+            | ViewNodeKind::CoverShelf { empty_state, .. }
+            | ViewNodeKind::MediaGallery { empty_state, .. } => {
+                if let Some(empty) = empty_state.as_mut() {
+                    clean_node(empty);
+                }
+            }
+            ViewNodeKind::MetricCard { .. }
+            | ViewNodeKind::Chart { .. }
+            | ViewNodeKind::RecordRow { .. }
+            | ViewNodeKind::EmptyState { .. }
+            | ViewNodeKind::Text { .. }
+            | ViewNodeKind::ChipItem { .. }
+            | ViewNodeKind::Button { .. }
+            | ViewNodeKind::IconButton { .. }
+            | ViewNodeKind::SearchBar { .. }
+            | ViewNodeKind::ProgressBar { .. }
+            | ViewNodeKind::SegmentedControl { .. }
+            | ViewNodeKind::FieldInput { .. }
+            | ViewNodeKind::HeatmapGrid { .. }
+            | ViewNodeKind::LiveTimer { .. }
+            | ViewNodeKind::KanbanBoard { .. }
+            | ViewNodeKind::QuadrantBoard { .. }
+            | ViewNodeKind::StampGrid { .. }
+            | ViewNodeKind::RandomPicker { .. }
+            | ViewNodeKind::ImagePinboard { .. }
+            | ViewNodeKind::Filmstrip { .. }
+            | ViewNodeKind::CompareSlider { .. }
+            | ViewNodeKind::TactileDial { .. }
+            | ViewNodeKind::VisualPlot { .. }
+            | ViewNodeKind::PebbleJar { .. }
+            | ViewNodeKind::LivingScene { .. }
+            | ViewNodeKind::CreativeCanvas { .. }
+            | ViewNodeKind::CodeDiff { .. }
+            | ViewNodeKind::LogStream { .. }
+            | ViewNodeKind::JsonTree { .. }
+            | ViewNodeKind::NodeGraph { .. }
+            | ViewNodeKind::IntervalTrack { .. } => {}
+        }
+    }
+    for root in ir.views.values_mut() {
+        clean_node(root);
+    }
+}
+
+fn render_artifact_canvas_html(
+    title: Option<&str>,
+    mode: &str,
+    items: &[holm_runtime::ResolvedArtifactCanvasItem],
+    checks: &[holm_runtime::ResolvedArtifactCheckItem],
+    empty_message: Option<&str>,
+    locale: HtmlLocale,
+) -> String {
+    let mut out = String::from("<section class=\"holm-ac-wrap\">");
+    out.push_str("<div class=\"holm-cmd-hdr\"><span class=\"holm-cmd-title\">");
+    out.push_str(&escape_html(title.unwrap_or(match locale {
+        HtmlLocale::En => "Visual Verification",
+        HtmlLocale::ZhHans => "视觉核验画布",
+    })));
+    out.push_str("</span><span class=\"holm-cmd-badge\">");
+    out.push_str(&escape_html(mode));
+    out.push_str("</span></div>");
+
+    if items.is_empty() {
+        out.push_str("<div class=\"holm-dev-foot\">");
+        out.push_str(&escape_html(empty_message.unwrap_or(match locale {
+            HtmlLocale::En => "No visual artifacts",
+            HtmlLocale::ZhHans => "暂无视觉产物",
+        })));
+        out.push_str("</div></section>");
+        return out;
+    }
+
+    // Privacy invariant: NEVER emit local_image_path, file://, or /Users/ in HTML.
+    out.push_str("<div class=\"holm-ac-grid\">");
+    for item in items {
+        out.push_str("<div class=\"holm-ac-card\"><div class=\"holm-ac-card-ph\">");
+        out.push_str(match locale {
+            HtmlLocale::En => "Local capture stored in Holm",
+            HtmlLocale::ZhHans => "本地截图仅在 Holm 应用内预览",
+        });
+        out.push_str("</div><div class=\"holm-ac-card-lbl\">");
+        out.push_str(&escape_html(&item.label));
+        out.push_str("</div>");
+        if let Some(cap) = item.caption.as_deref() {
+            out.push_str("<div class=\"holm-ac-card-cap\">");
+            out.push_str(&escape_html(cap));
+            out.push_str("</div>");
+        }
+        out.push_str("</div>");
+    }
+    out.push_str("</div>");
+
+    if !checks.is_empty() {
+        out.push_str("<div class=\"holm-ac-checks\">");
+        for chk in checks {
+            let cls = match chk.status.as_str() {
+                "pass" => "is-pass",
+                "warn" => "is-warn",
+                "fail" => "is-fail",
+                _ => "",
+            };
+            out.push_str("<span class=\"holm-ac-pill ");
+            out.push_str(cls);
+            out.push_str("\">");
+            out.push_str(&escape_html(&chk.label));
+            out.push_str("</span>");
+        }
+        out.push_str("</div>");
+    }
+
+    out.push_str("</section>");
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_node_graph_html(
+    title: Option<&str>,
+    layout: &str,
+    direction: &str,
+    nodes: &[holm_runtime::ResolvedNodeGraphNode],
+    edges: &[holm_runtime::ResolvedNodeGraphEdge],
+    layer_count: u32,
+    empty_message: Option<&str>,
+    locale: HtmlLocale,
+) -> String {
+    let mut out = String::from("<section class=\"holm-ng-wrap\">");
+    out.push_str("<div class=\"holm-cmd-hdr\"><span class=\"holm-cmd-title\">");
+    out.push_str(&escape_html(title.unwrap_or(match locale {
+        HtmlLocale::En => "Topology",
+        HtmlLocale::ZhHans => "结构拓扑图",
+    })));
+    out.push_str("</span><span class=\"holm-cmd-badge\">");
+    out.push_str(&escape_html(layout));
+    out.push_str(" · ");
+    out.push_str(&escape_html(direction));
+    out.push_str("</span></div>");
+
+    if nodes.is_empty() {
+        out.push_str("<div class=\"holm-dev-foot\">");
+        out.push_str(&escape_html(empty_message.unwrap_or(match locale {
+            HtmlLocale::En => "No nodes",
+            HtmlLocale::ZhHans => "暂无节点",
+        })));
+        out.push_str("</div></section>");
+        return out;
+    }
+
+    let is_tb = direction == "tb";
+    let mut max_in_layer: u32 = 1;
+    for n in nodes {
+        max_in_layer = max_in_layer.max(n.order_in_layer.saturating_add(1));
+    }
+    let node_w: f64 = 136.0;
+    let node_h: f64 = 48.0;
+    let gap_x: f64 = if is_tb { 24.0 } else { 44.0 };
+    let gap_y: f64 = if is_tb { 40.0 } else { 18.0 };
+    let pad: f64 = 16.0;
+    let cols = if is_tb {
+        max_in_layer
+    } else {
+        layer_count.max(1)
+    };
+    let rows = if is_tb {
+        layer_count.max(1)
+    } else {
+        max_in_layer
+    };
+    let svg_w = pad * 2.0 + (cols as f64) * node_w + ((cols.saturating_sub(1)) as f64) * gap_x;
+    let svg_h = pad * 2.0 + (rows as f64) * node_h + ((rows.saturating_sub(1)) as f64) * gap_y;
+
+    let mut pos: std::collections::BTreeMap<&str, (f64, f64)> = std::collections::BTreeMap::new();
+    for n in nodes {
+        let (c, r) = if is_tb {
+            (n.order_in_layer, n.layer)
+        } else {
+            (n.layer, n.order_in_layer)
+        };
+        let x = pad + (c as f64) * (node_w + gap_x);
+        let y = pad + (r as f64) * (node_h + gap_y);
+        pos.insert(n.id.as_str(), (x, y));
+    }
+
+    out.push_str(&format!(
+        "<svg class=\"holm-ng-svg\" viewBox=\"0 0 {svg_w:.0} {svg_h:.0}\" role=\"img\" aria-label=\"{}\">",
+        escape_html(title.unwrap_or("Node graph"))
+    ));
+    for e in edges {
+        if let (Some(&(x1, y1)), Some(&(x2, y2))) =
+            (pos.get(e.from.as_str()), pos.get(e.to.as_str()))
+        {
+            let (sx, sy, tx, ty) = if is_tb {
+                (x1 + node_w / 2.0, y1 + node_h, x2 + node_w / 2.0, y2)
+            } else {
+                (x1 + node_w, y1 + node_h / 2.0, x2, y2 + node_h / 2.0)
+            };
+            let mx = (sx + tx) / 2.0;
+            let my = (sy + ty) / 2.0;
+            let cls = if e.style == "dashed" {
+                "holm-ng-edge is-dashed"
+            } else {
+                "holm-ng-edge"
+            };
+            if is_tb {
+                out.push_str(&format!(
+                    "<path class=\"{cls}\" d=\"M{sx:.1},{sy:.1} C{sx:.1},{my:.1} {tx:.1},{my:.1} {tx:.1},{ty:.1}\"/>"
+                ));
+            } else {
+                out.push_str(&format!(
+                    "<path class=\"{cls}\" d=\"M{sx:.1},{sy:.1} C{mx:.1},{sy:.1} {mx:.1},{ty:.1} {tx:.1},{ty:.1}\"/>"
+                ));
+            }
+        }
+    }
+    for n in nodes {
+        if let Some(&(x, y)) = pos.get(n.id.as_str()) {
+            let st_cls = match n.status.as_str() {
+                "warn" => "is-warn",
+                "error" => "is-error",
+                "idle" => "is-idle",
+                _ => "",
+            };
+            out.push_str(&format!(
+                "<rect class=\"holm-ng-node {st_cls}\" x=\"{x:.1}\" y=\"{y:.1}\" width=\"{node_w:.0}\" height=\"{node_h:.0}\" rx=\"8\"/>"
+            ));
+            out.push_str(&format!(
+                "<text class=\"holm-ng-lbl\" x=\"{:.1}\" y=\"{:.1}\">{}</text>",
+                x + 10.0,
+                y + 20.0,
+                escape_html(&n.label)
+            ));
+            if let Some(sub) = n.subtitle.as_deref() {
+                out.push_str(&format!(
+                    "<text class=\"holm-ng-sub\" x=\"{:.1}\" y=\"{:.1}\">{}</text>",
+                    x + 10.0,
+                    y + 36.0,
+                    escape_html(sub)
+                ));
+            }
+        }
+    }
+    out.push_str("</svg><ul class=\"holm-ng-list\">");
+    for n in nodes {
+        out.push_str("<li class=\"holm-ng-li\"><strong>");
+        out.push_str(&escape_html(&n.label));
+        out.push_str("</strong>");
+        if let Some(sub) = n.subtitle.as_deref() {
+            out.push_str(" · ");
+            out.push_str(&escape_html(sub));
+        }
+        out.push_str("</li>");
+    }
+    out.push_str("</ul></section>");
+    out
+}
+
+fn render_interval_track_html(
+    title: Option<&str>,
+    mode: &str,
+    total_ms: u64,
+    unit_label: Option<&str>,
+    intervals: &[holm_runtime::ResolvedIntervalEntry],
+    empty_message: Option<&str>,
+    locale: HtmlLocale,
+) -> String {
+    let mut out = String::from("<section class=\"holm-it-wrap\">");
+    let unit = unit_label.unwrap_or("ms");
+    out.push_str("<div class=\"holm-cmd-hdr\"><span class=\"holm-cmd-title\">");
+    out.push_str(&escape_html(title.unwrap_or(match locale {
+        HtmlLocale::En => "Timeline",
+        HtmlLocale::ZhHans => "时间泳道轨",
+    })));
+    out.push_str("</span><span class=\"holm-cmd-badge\">");
+    out.push_str(&escape_html(&format!("{mode} · {total_ms}{unit}")));
+    out.push_str("</span></div>");
+
+    if intervals.is_empty() {
+        out.push_str("<div class=\"holm-dev-foot\">");
+        out.push_str(&escape_html(empty_message.unwrap_or(match locale {
+            HtmlLocale::En => "No intervals",
+            HtmlLocale::ZhHans => "暂无时间跨度",
+        })));
+        out.push_str("</div></section>");
+        return out;
+    }
+
+    let denom = total_ms.max(1) as f64;
+    for item in intervals {
+        let left_pct = ((item.start_ms as f64) / denom * 100.0).clamp(0.0, 99.0);
+        let width_pct = ((item.duration_ms as f64) / denom * 100.0).clamp(1.2, 100.0 - left_pct);
+        let depth_cls = match item.depth {
+            0 => "",
+            1 => " d1",
+            2 => " d2",
+            3 => " d3",
+            _ => " d4",
+        };
+        let bar_cls = match item.status.as_str() {
+            "warn" => "is-warn",
+            "error" => "is-error",
+            "running" => "is-running",
+            _ => "",
+        };
+        let dur_text = item
+            .metric_badge
+            .clone()
+            .unwrap_or_else(|| format!("{}{unit}", item.duration_ms));
+        out.push_str("<div class=\"holm-it-row\"><div class=\"holm-it-lbl");
+        out.push_str(depth_cls);
+        out.push_str("\">");
+        out.push_str(&escape_html(&item.label));
+        out.push_str(&format!(
+            "</div><svg class=\"holm-it-track\" viewBox=\"0 0 100 10\" preserveAspectRatio=\"none\" role=\"img\" aria-label=\"{}\"><rect class=\"holm-it-bar {bar_cls}\" x=\"{left_pct:.2}\" y=\"1\" width=\"{width_pct:.2}\" height=\"8\" rx=\"1.5\"/></svg><span class=\"holm-it-dur\">{}</span>",
+            escape_html(&item.label),
+            escape_html(&dur_text)
+        ));
+        if let Some(detail) = item.detail.as_deref() {
+            out.push_str("<details class=\"holm-it-det\"><summary>");
+            out.push_str(match locale {
+                HtmlLocale::En => "Detail",
+                HtmlLocale::ZhHans => "详情",
+            });
+            out.push_str("</summary><div>");
+            out.push_str(&escape_html(detail));
+            out.push_str("</div></details>");
+        }
         out.push_str("</div>");
     }
     out.push_str("</section>");

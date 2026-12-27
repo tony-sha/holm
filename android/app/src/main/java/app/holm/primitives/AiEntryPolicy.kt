@@ -38,11 +38,11 @@ enum class LivingSceneRoute {
 }
 
 object AiEntryPolicy {
-    /** Total number of `FfiFlatNodeKind` variants (IR v1.1 / v1.2.0). */
-    const val KIND_COUNT: Int = 42
+    /** Total number of `FfiFlatNodeKind` variants (IR v1.2 / v1.3.0). */
+    const val KIND_COUNT: Int = 45
 
     const val SELF_ATTACHED_COUNT: Int = 13
-    const val MODULE_HEADER_COUNT: Int = 15
+    const val MODULE_HEADER_COUNT: Int = 18
     const val INHERITED_FROM_PARENT_COUNT: Int = 14
 
     /** Exhaustive classification of every [FfiFlatNodeKind] case. */
@@ -79,6 +79,9 @@ object AiEntryPolicy {
         is FfiFlatNodeKind.CodeDiff,
         is FfiFlatNodeKind.LogStream,
         is FfiFlatNodeKind.JsonTree,
+        is FfiFlatNodeKind.ArtifactCanvas,
+        is FfiFlatNodeKind.NodeGraph,
+        is FfiFlatNodeKind.IntervalTrack,
         -> AiEntryAttachment.MODULE_HEADER
 
         // Micro-controls and pure layout containers (13 mandated kinds) plus the root page.
@@ -142,6 +145,9 @@ object AiEntryPolicy {
         is FfiFlatNodeKind.CodeDiff -> if (isChinese) "代码差异" else "Code diff"
         is FfiFlatNodeKind.LogStream -> if (isChinese) "日志流" else "Log stream"
         is FfiFlatNodeKind.JsonTree -> if (isChinese) "结构化树" else "JSON tree"
+        is FfiFlatNodeKind.ArtifactCanvas -> if (isChinese) "视觉核验画布" else "Visual proof"
+        is FfiFlatNodeKind.NodeGraph -> if (isChinese) "结构拓扑图" else "Topology"
+        is FfiFlatNodeKind.IntervalTrack -> if (isChinese) "时间泳道轨" else "Timeline track"
         else -> if (isChinese) "模块" else "Module"
     }
 }

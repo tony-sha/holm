@@ -335,3 +335,109 @@ fn dev_primitives_pass_gates_1_to_4_and_project_from_real_sqlite_queries() {
     }
     assert!(saw_diff && saw_log && saw_json);
 }
+
+#[test]
+fn v12_node_graph_kahn_layers_and_cycle_fallback() {
+    use holm_ir::{IntervalTrackEntry, NodeGraphEdge, NodeGraphNode};
+    use holm_runtime::{resolve_interval_track, resolve_node_graph};
+
+    let nodes = vec![
+        NodeGraphNode {
+            id: "a".into(),
+            label: "Input".into(),
+            subtitle: None,
+            group: None,
+            status: Some("healthy".into()),
+            detail: None,
+            badges: vec![],
+        },
+        NodeGraphNode {
+            id: "b".into(),
+            label: "Process".into(),
+            subtitle: None,
+            group: None,
+            status: Some("active".into()),
+            detail: None,
+            badges: vec![],
+        },
+        NodeGraphNode {
+            id: "c".into(),
+            label: "Output".into(),
+            subtitle: None,
+            group: None,
+            status: Some("idle".into()),
+            detail: None,
+            badges: vec![],
+        },
+    ];
+    let edges = vec![
+        NodeGraphEdge {
+            from: "a".into(),
+            to: "b".into(),
+            label: None,
+            style: None,
+        },
+        NodeGraphEdge {
+            from: "b".into(),
+            to: "c".into(),
+            label: Some("emit".into()),
+            style: Some("dashed".into()),
+        },
+    ];
+    let (rnodes, redges, layer_count) = resolve_node_graph(&nodes, &edges);
+    assert_eq!(layer_count, 3);
+    assert_eq!(rnodes[0].layer, 0);
+    assert_eq!(rnodes[1].layer, 1);
+    assert_eq!(rnodes[2].layer, 2);
+    assert_eq!(redges[1].style, "dashed");
+
+    // Cycle fallback stays deterministic and never loops forever.
+    let cyc_edges = vec![
+        NodeGraphEdge {
+            from: "a".into(),
+            to: "b".into(),
+            label: None,
+            style: None,
+        },
+        NodeGraphEdge {
+            from: "b".into(),
+            to: "a".into(),
+            label: None,
+            style: None,
+        },
+    ];
+    let (cnodes, _, clayers) = resolve_node_graph(&nodes, &cyc_edges);
+    assert_eq!(cnodes.len(), 3);
+    assert!(clayers >= 1);
+
+    // IntervalTrack auto total_ms & depth.
+    let entries = vec![
+        IntervalTrackEntry {
+            id: "root".into(),
+            parent_id: None,
+            lane: Some("main".into()),
+            label: "Pipeline".into(),
+            start_ms: 0,
+            duration_ms: 800,
+            status: Some("ok".into()),
+            metric_badge: None,
+            detail: None,
+        },
+        IntervalTrackEntry {
+            id: "child".into(),
+            parent_id: Some("root".into()),
+            lane: Some("main".into()),
+            label: "Compile".into(),
+            start_ms: 100,
+            duration_ms: 900,
+            status: Some("running".into()),
+            metric_badge: None,
+            detail: None,
+        },
+    ];
+    let (resolved, total_ms) = resolve_interval_track(&entries, None);
+    assert_eq!(total_ms, 1000);
+    assert!(resolved[0].has_children);
+    assert_eq!(resolved[0].depth, 0);
+    assert_eq!(resolved[1].depth, 1);
+}

@@ -10,10 +10,14 @@ use holm_agent_bridge::{
 use holm_html::{export_island_html, HtmlExportMode, HtmlExportOptions, HtmlLocale};
 use holm_ir::{
     apply_patch_bundle, lower_a2ui_to_island_ir, lower_a2ui_to_panel_spec, A2uiIslandOptions,
-    CanonicalPanelSpec, HolmValue, IslandIr, LogStreamStaticEntry, PanelAction, PanelCodeDiffSpec,
-    PanelField, PanelFieldOption, PanelJsonTreeSpec, PanelLogStreamSpec, PanelSection,
-    PanelSectionItem, PatchBundle, PatchDiagnostic, PatchOp, CANONICAL_PANEL_SCHEMA_VERSION,
-    IR_VERSION_V1_1,
+    ArtifactCanvasItem, ArtifactCheckItem, CanonicalPanelSpec, HolmValue, IntervalTrackEntry,
+    IslandIr, LogStreamStaticEntry, NodeGraphEdge, NodeGraphNode, PanelAction,
+    PanelArtifactCanvasSpec, PanelChoiceCardOption, PanelChoiceCardsSpec, PanelCodeDiffSpec,
+    PanelField, PanelFieldOption, PanelIntervalTrackSpec, PanelJsonTreeSpec, PanelLogStreamSpec,
+    PanelNodeGraphSpec, PanelSection, PanelSectionItem, PatchBundle, PatchDiagnostic, PatchOp,
+    ARTIFACT_CANVAS_MODES, ARTIFACT_CHECK_STATUSES, CANONICAL_PANEL_SCHEMA_VERSION,
+    INTERVAL_TRACK_MODES, INTERVAL_TRACK_STATUSES, IR_VERSION_V1_2, NODE_GRAPH_DIRECTIONS,
+    NODE_GRAPH_EDGE_STYLES, NODE_GRAPH_LAYOUTS, NODE_GRAPH_STATUSES,
 };
 use holm_runtime::quick_capture::{parse_quick_capture, validate_quick_capture_draft};
 use holm_runtime::value::{
@@ -959,11 +963,11 @@ pub fn tool_add_record(config: &ToolConfig, args: AddRecordArgs) -> Result<Value
 // Tool 5: get_ir_guide (no permission required, zero privacy static guide)
 // -----------------------------------------------------------------------------
 
-/// Returns a concise static Holm IR v1.1 specification guide (41 primitives, 12 themes, PatchOp, A2UI & MCP Apps).
+/// Returns a concise static Holm IR v1.2 specification guide (44 primitives, 12 themes, PatchOp, A2UI & MCP Apps).
 pub fn tool_get_ir_guide() -> Value {
     json!({
-        "ir_version": IR_VERSION_V1_1,
-        "supported_ir_versions": ["0.5", "1.0", "1.1"],
+        "ir_version": IR_VERSION_V1_2,
+        "supported_ir_versions": ["0.5", "1.0", "1.1", "1.2"],
         "limits": {
             "max_batch_records": MAX_BATCH_RECORDS,
             "max_query_limit": MAX_QUERY_LIMIT,
@@ -993,7 +997,7 @@ pub fn tool_get_ir_guide() -> Value {
             "blueprint_arch",
             "warm_clay"
         ],
-        "primitives_count": 41,
+        "primitives_count": 44,
         "primitives": [
             "page", "section", "v_stack", "h_stack", "metric_grid", "metric_card",
             "chart", "list", "record_row", "empty_state", "text", "action_chips",
@@ -1003,8 +1007,18 @@ pub fn tool_get_ir_guide() -> Value {
             "quadrant_board", "stamp_grid", "random_picker", "media_gallery",
             "image_pinboard", "filmstrip", "compare_slider", "tactile_dial",
             "layout_frame", "visual_plot", "pebble_jar", "living_scene", "creative_canvas",
-            "code_diff", "log_stream", "json_tree"
+            "code_diff", "log_stream", "json_tree",
+            "artifact_canvas", "node_graph", "interval_track"
         ],
+        "v120_command_primitives": {
+            "artifact_canvas": "2D visual artifact verification canvas (single/compare/gallery) with outcome checks and click-to-pin spatial annotations",
+            "node_graph": "Universal declarative node-edge topology (dag/state/layers, lr/tb) with deterministic Kahn layering and node selection/notes",
+            "interval_track": "Hierarchical time/cost/swimlane interval track (waterfall/swimlane/gantt) with collapsible parents and span inspector"
+        },
+        "v120_panel_extensions": {
+            "section_kinds": ["kv", "code_diff", "log_stream", "json_tree", "artifact_canvas", "node_graph", "interval_track", "choice_cards"],
+            "response_envelope": "selections (Record<section_id, string[]>) and annotations ([{section_id, target_type: point|node|span|line|item, target_id, x?, y?, note}])"
+        },
         "v110_dev_primitives": {
             "code_diff": "Syntax-highlighted unified/split code diff viewer with line numbers, +/- counts, and copy action",
             "log_stream": "Collapsible level-filterable developer log stream (DEBUG/INFO/WARN/ERROR/OK) with ::group:: folding",
@@ -3135,21 +3149,46 @@ fn parse_panel_sections(val: Option<&Value>) -> Result<Vec<PanelSection>, CliErr
         let sec_obj = sec.as_object().ok_or_else(|| {
             CliError::invalid_params(format!("sections[{idx}] must be an object"))
         })?;
-        let title = require_non_empty_string(sec_obj, "title")?;
-        let kind = optional_non_empty_string(sec_obj, "kind")?;
-        if let Some(ref k) = kind {
-            if !matches!(k.as_str(), "kv" | "code_diff" | "log_stream" | "json_tree") {
+        let sec_id = optional_non_empty_string(sec_obj, "id")?;
+        if let Some(ref sid) = sec_id {
+            if !holm_validator::primitives_dev::is_valid_command_slug(sid) {
                 return Err(CliError::invalid_params(format!(
-                    "sections[{idx}].kind '{k}' must be kv|code_diff|log_stream|json_tree"
+                    "sections[{idx}].id '{sid}' must match ^[a-zA-Z0-9_-]{{1,48}}$"
                 )));
             }
         }
-        let is_dev_kind = matches!(
+        let title = require_non_empty_string(sec_obj, "title")?;
+        let kind = optional_non_empty_string(sec_obj, "kind")?;
+        if let Some(ref k) = kind {
+            if !matches!(
+                k.as_str(),
+                "kv" | "code_diff"
+                    | "log_stream"
+                    | "json_tree"
+                    | "artifact_canvas"
+                    | "node_graph"
+                    | "interval_track"
+                    | "choice_cards"
+            ) {
+                return Err(CliError::invalid_params(format!(
+                    "sections[{idx}].kind '{k}' must be kv|code_diff|log_stream|json_tree|artifact_canvas|node_graph|interval_track|choice_cards"
+                )));
+            }
+        }
+        let is_rich_kind = matches!(
             kind.as_deref(),
-            Some("code_diff" | "log_stream" | "json_tree")
+            Some(
+                "code_diff"
+                    | "log_stream"
+                    | "json_tree"
+                    | "artifact_canvas"
+                    | "node_graph"
+                    | "interval_track"
+                    | "choice_cards"
+            )
         );
         let items = match sec_obj.get("items") {
-            None | Some(Value::Null) if is_dev_kind => Vec::new(),
+            None | Some(Value::Null) if is_rich_kind => Vec::new(),
             Some(Value::Array(items_arr)) => {
                 if items_arr.len() > 20 {
                     return Err(CliError::invalid_params(format!(
@@ -3317,16 +3356,326 @@ fn parse_panel_sections(val: Option<&Value>) -> Result<Vec<PanelSection>, CliErr
             None => None,
         };
 
+        let artifact_canvas = match sec_obj.get("artifact_canvas").filter(|v| !v.is_null()) {
+            Some(val) => {
+                let spec: PanelArtifactCanvasSpec =
+                    serde_json::from_value(val.clone()).map_err(|e| {
+                        CliError::invalid_params(format!(
+                            "sections[{idx}].artifact_canvas invalid: {e}"
+                        ))
+                    })?;
+                validate_panel_artifact_canvas(idx, &spec)?;
+                Some(spec)
+            }
+            None => None,
+        };
+
+        let node_graph = match sec_obj.get("node_graph").filter(|v| !v.is_null()) {
+            Some(val) => {
+                let spec: PanelNodeGraphSpec =
+                    serde_json::from_value(val.clone()).map_err(|e| {
+                        CliError::invalid_params(format!("sections[{idx}].node_graph invalid: {e}"))
+                    })?;
+                validate_panel_node_graph(idx, &spec)?;
+                Some(spec)
+            }
+            None => None,
+        };
+
+        let interval_track = match sec_obj.get("interval_track").filter(|v| !v.is_null()) {
+            Some(val) => {
+                let spec: PanelIntervalTrackSpec =
+                    serde_json::from_value(val.clone()).map_err(|e| {
+                        CliError::invalid_params(format!(
+                            "sections[{idx}].interval_track invalid: {e}"
+                        ))
+                    })?;
+                validate_panel_interval_track(idx, &spec)?;
+                Some(spec)
+            }
+            None => None,
+        };
+
+        let choice_cards = match sec_obj.get("choice_cards").filter(|v| !v.is_null()) {
+            Some(val) => {
+                let spec: PanelChoiceCardsSpec =
+                    serde_json::from_value(val.clone()).map_err(|e| {
+                        CliError::invalid_params(format!(
+                            "sections[{idx}].choice_cards invalid: {e}"
+                        ))
+                    })?;
+                validate_panel_choice_cards(idx, &spec)?;
+                Some(spec)
+            }
+            None => None,
+        };
+
         out.push(PanelSection {
+            id: sec_id,
             title,
             items,
             kind,
             code_diff,
             log_stream,
             json_tree,
+            artifact_canvas,
+            node_graph,
+            interval_track,
+            choice_cards,
         });
     }
     Ok(out)
+}
+
+fn validate_panel_artifact_canvas(
+    idx: usize,
+    spec: &PanelArtifactCanvasSpec,
+) -> Result<(), CliError> {
+    if let Some(ref m) = spec.mode {
+        let norm = m.trim().to_ascii_lowercase();
+        if !ARTIFACT_CANVAS_MODES.contains(&norm.as_str()) {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].artifact_canvas.mode '{m}' must be single|compare|gallery"
+            )));
+        }
+    }
+    if spec.items.is_empty() || spec.items.len() > 8 {
+        return Err(CliError::invalid_params(format!(
+            "sections[{idx}].artifact_canvas.items must contain 1..=8 items"
+        )));
+    }
+    let mut seen_ids = BTreeSet::new();
+    for (j, item) in spec.items.iter().enumerate() {
+        let _: &ArtifactCanvasItem = item;
+        if !holm_validator::primitives_dev::is_valid_command_slug(&item.id)
+            || !seen_ids.insert(item.id.as_str())
+        {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].artifact_canvas.items[{j}].id must be a unique slug"
+            )));
+        }
+        if item.label.trim().is_empty() {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].artifact_canvas.items[{j}].label must be non-empty"
+            )));
+        }
+        if item.attachment_id.is_none() && item.local_image_path.is_none() {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].artifact_canvas.items[{j}] requires attachment_id or local_image_path"
+            )));
+        }
+        for aid in [
+            item.attachment_id.as_deref(),
+            item.before_attachment_id.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !holm_validator::primitives_dev::is_valid_hex_64(aid) {
+                return Err(CliError::invalid_params(format!(
+                    "sections[{idx}].artifact_canvas.items[{j}] has invalid attachment_id"
+                )));
+            }
+        }
+        for lp in [
+            item.local_image_path.as_deref(),
+            item.before_local_image_path.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !holm_validator::primitives_dev::is_valid_local_image_path(lp) {
+                return Err(CliError::invalid_params(format!(
+                    "sections[{idx}].artifact_canvas.items[{j}] local_image_path rejected by security rules"
+                )));
+            }
+        }
+    }
+    if spec.checks.len() > 12 {
+        return Err(CliError::invalid_params(format!(
+            "sections[{idx}].artifact_canvas.checks must contain at most 12 items"
+        )));
+    }
+    for (j, chk) in spec.checks.iter().enumerate() {
+        let _: &ArtifactCheckItem = chk;
+        let st = chk.status.trim().to_ascii_lowercase();
+        if !ARTIFACT_CHECK_STATUSES.contains(&st.as_str()) {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].artifact_canvas.checks[{j}].status must be pass|fail|warn|pending"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_panel_node_graph(idx: usize, spec: &PanelNodeGraphSpec) -> Result<(), CliError> {
+    if let Some(ref l) = spec.layout {
+        let norm = l.trim().to_ascii_lowercase();
+        if !NODE_GRAPH_LAYOUTS.contains(&norm.as_str()) {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].node_graph.layout '{l}' must be dag|state|layers"
+            )));
+        }
+    }
+    if let Some(ref d) = spec.direction {
+        let norm = d.trim().to_ascii_lowercase();
+        if !NODE_GRAPH_DIRECTIONS.contains(&norm.as_str()) {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].node_graph.direction '{d}' must be lr|tb"
+            )));
+        }
+    }
+    if spec.nodes.is_empty() || spec.nodes.len() > 24 {
+        return Err(CliError::invalid_params(format!(
+            "sections[{idx}].node_graph.nodes must contain 1..=24 nodes"
+        )));
+    }
+    let mut node_ids = BTreeSet::new();
+    for (j, n) in spec.nodes.iter().enumerate() {
+        let _: &NodeGraphNode = n;
+        if !holm_validator::primitives_dev::is_valid_command_slug(&n.id)
+            || !node_ids.insert(n.id.as_str())
+        {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].node_graph.nodes[{j}].id must be a unique slug"
+            )));
+        }
+        if let Some(ref st) = n.status {
+            let norm = st.trim().to_ascii_lowercase();
+            if !NODE_GRAPH_STATUSES.contains(&norm.as_str()) {
+                return Err(CliError::invalid_params(format!(
+                    "sections[{idx}].node_graph.nodes[{j}].status must be healthy|active|warn|error|idle"
+                )));
+            }
+        }
+        if n.badges.len() > 4 {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].node_graph.nodes[{j}].badges must contain at most 4 items"
+            )));
+        }
+    }
+    if spec.edges.len() > 48 {
+        return Err(CliError::invalid_params(format!(
+            "sections[{idx}].node_graph.edges must contain at most 48 edges"
+        )));
+    }
+    for (j, e) in spec.edges.iter().enumerate() {
+        let _: &NodeGraphEdge = e;
+        if !node_ids.contains(e.from.as_str()) || !node_ids.contains(e.to.as_str()) {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].node_graph.edges[{j}] references unknown node id"
+            )));
+        }
+        if let Some(ref st) = e.style {
+            let norm = st.trim().to_ascii_lowercase();
+            if !NODE_GRAPH_EDGE_STYLES.contains(&norm.as_str()) {
+                return Err(CliError::invalid_params(format!(
+                    "sections[{idx}].node_graph.edges[{j}].style must be solid|dashed"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_panel_interval_track(
+    idx: usize,
+    spec: &PanelIntervalTrackSpec,
+) -> Result<(), CliError> {
+    if let Some(ref m) = spec.mode {
+        let norm = m.trim().to_ascii_lowercase();
+        if !INTERVAL_TRACK_MODES.contains(&norm.as_str()) {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].interval_track.mode '{m}' must be waterfall|swimlane|gantt"
+            )));
+        }
+    }
+    if spec.intervals.is_empty() || spec.intervals.len() > 60 {
+        return Err(CliError::invalid_params(format!(
+            "sections[{idx}].interval_track.intervals must contain 1..=60 entries"
+        )));
+    }
+    let mut ids = BTreeSet::new();
+    for (j, item) in spec.intervals.iter().enumerate() {
+        let _: &IntervalTrackEntry = item;
+        if !holm_validator::primitives_dev::is_valid_command_slug(&item.id)
+            || !ids.insert(item.id.as_str())
+        {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].interval_track.intervals[{j}].id must be a unique slug"
+            )));
+        }
+        if let Some(ref st) = item.status {
+            let norm = st.trim().to_ascii_lowercase();
+            if !INTERVAL_TRACK_STATUSES.contains(&norm.as_str()) {
+                return Err(CliError::invalid_params(format!(
+                    "sections[{idx}].interval_track.intervals[{j}].status must be ok|warn|error|running"
+                )));
+            }
+        }
+    }
+    for (j, item) in spec.intervals.iter().enumerate() {
+        if let Some(ref pid) = item.parent_id {
+            if pid == &item.id || !ids.contains(pid.as_str()) {
+                return Err(CliError::invalid_params(format!(
+                    "sections[{idx}].interval_track.intervals[{j}].parent_id invalid"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_panel_choice_cards(idx: usize, spec: &PanelChoiceCardsSpec) -> Result<(), CliError> {
+    if let Some(ref m) = spec.selection_mode {
+        let norm = m.trim().to_ascii_lowercase();
+        if norm != "single" && norm != "multi" {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].choice_cards.selection_mode '{m}' must be single|multi"
+            )));
+        }
+    }
+    if spec.options.len() < 2 || spec.options.len() > 6 {
+        return Err(CliError::invalid_params(format!(
+            "sections[{idx}].choice_cards.options must contain 2..=6 options"
+        )));
+    }
+    let mut ids = BTreeSet::new();
+    for (j, opt) in spec.options.iter().enumerate() {
+        let _: &PanelChoiceCardOption = opt;
+        if !holm_validator::primitives_dev::is_valid_command_slug(&opt.id)
+            || !ids.insert(opt.id.as_str())
+        {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].choice_cards.options[{j}].id must be a unique slug"
+            )));
+        }
+        if opt.title.trim().is_empty() {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].choice_cards.options[{j}].title must be non-empty"
+            )));
+        }
+        if opt.pros.len() > 5 || opt.cons.len() > 5 || opt.metrics.len() > 6 {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].choice_cards.options[{j}] exceeds pros(5)/cons(5)/metrics(6) cap"
+            )));
+        }
+    }
+    if let Some(ref lbl) = spec.custom_label {
+        if lbl.chars().count() > 80 {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].choice_cards.custom_label exceeds 80 chars"
+            )));
+        }
+    }
+    if let Some(ref ph) = spec.custom_placeholder {
+        if ph.chars().count() > 160 {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].choice_cards.custom_placeholder exceeds 160 chars"
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn parse_panel_fields(val: Option<&Value>) -> Result<Vec<PanelField>, CliError> {
@@ -3536,6 +3885,8 @@ fn build_resolved_panel_payload(
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string();
+            let selections = sanitize_response_selections(parsed_resp.get("selections"));
+            let annotations = sanitize_response_annotations(parsed_resp.get("annotations"));
             json!({
                 "ok": true,
                 "request_id": row.request_id,
@@ -3544,6 +3895,8 @@ fn build_resolved_panel_payload(
                 "action_label": action_label,
                 "values": values,
                 "comment": comment,
+                "selections": selections,
+                "annotations": annotations,
                 "resolved_at_ms": row.resolved_at_ms.unwrap_or_else(current_unix_ms),
                 "elapsed_ms": elapsed_ms,
                 "degraded_components": spec.degraded_components,
@@ -3561,6 +3914,8 @@ fn build_resolved_panel_payload(
                 "action_id": Value::Null,
                 "values": {},
                 "comment": "",
+                "selections": {},
+                "annotations": [],
                 "reason": reason,
                 "elapsed_ms": elapsed_ms,
             })
@@ -3572,10 +3927,101 @@ fn build_resolved_panel_payload(
             "action_id": Value::Null,
             "values": {},
             "comment": "",
+            "selections": {},
+            "annotations": [],
             "hint": "Ensure Holm is running on macOS to respond to interactive panels.",
             "elapsed_ms": elapsed_ms,
         }),
     }
+}
+
+fn sanitize_response_selections(val: Option<&Value>) -> Value {
+    const MAX_SELECTION_SECTIONS: usize = 16;
+    const MAX_SELECTION_IDS_PER_SECTION: usize = 32;
+    const MAX_KEY_CHARS: usize = 64;
+
+    let Some(obj) = val.and_then(Value::as_object) else {
+        return json!({});
+    };
+    let mut out = Map::new();
+    for (k, v) in obj.iter().take(MAX_SELECTION_SECTIONS) {
+        if k.is_empty() || k.chars().count() > MAX_KEY_CHARS {
+            continue;
+        }
+        if let Some(arr) = v.as_array() {
+            let ids: Vec<Value> = arr
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|s| !s.is_empty() && s.chars().count() <= MAX_KEY_CHARS)
+                .take(MAX_SELECTION_IDS_PER_SECTION)
+                .map(|s| Value::String(s.to_string()))
+                .collect();
+            out.insert(k.clone(), Value::Array(ids));
+        }
+    }
+    Value::Object(out)
+}
+
+fn sanitize_response_annotations(val: Option<&Value>) -> Value {
+    const MAX_ID_CHARS: usize = 64;
+
+    let Some(arr) = val.and_then(Value::as_array) else {
+        return json!([]);
+    };
+    let mut out = Vec::new();
+    for item in arr.iter().take(30) {
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
+        let Some(section_id) = obj.get("section_id").and_then(Value::as_str) else {
+            continue;
+        };
+        if section_id.is_empty() || section_id.chars().count() > MAX_ID_CHARS {
+            continue;
+        }
+        let Some(target_type) = obj.get("target_type").and_then(Value::as_str) else {
+            continue;
+        };
+        if !matches!(target_type, "point" | "node" | "span" | "line" | "item") {
+            continue;
+        }
+        let Some(target_id) = obj.get("target_id").and_then(Value::as_str) else {
+            continue;
+        };
+        if target_id.is_empty() || target_id.chars().count() > MAX_ID_CHARS {
+            continue;
+        }
+        let note_raw = obj.get("note").and_then(Value::as_str).unwrap_or("");
+        let note: String = note_raw.chars().take(300).collect();
+        let mut entry = Map::new();
+        entry.insert(
+            "section_id".to_string(),
+            Value::String(section_id.to_string()),
+        );
+        entry.insert(
+            "target_type".to_string(),
+            Value::String(target_type.to_string()),
+        );
+        entry.insert(
+            "target_id".to_string(),
+            Value::String(target_id.to_string()),
+        );
+        if target_type == "point" {
+            if let Some(x) = obj.get("x").and_then(Value::as_f64) {
+                if x.is_finite() {
+                    entry.insert("x".to_string(), json!(x.clamp(0.0, 1.0)));
+                }
+            }
+            if let Some(y) = obj.get("y").and_then(Value::as_f64) {
+                if y.is_finite() {
+                    entry.insert("y".to_string(), json!(y.clamp(0.0, 1.0)));
+                }
+            }
+        }
+        entry.insert("note".to_string(), Value::String(note));
+        out.push(Value::Object(entry));
+    }
+    Value::Array(out)
 }
 
 /// Executes `request_human_decision` without a live stdin wait context (direct CLI/test call).

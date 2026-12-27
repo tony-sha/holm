@@ -2775,6 +2775,93 @@ public actor LiveHolmEngineClient: HolmEngineClient {
                     emptyMessage: emptyMessage
                 )
             )
+        case let .artifactCanvas(title, mode, items, checks, allowPinAnnotations, emptyMessage):
+            kind = .artifactCanvas(
+                ArtifactCanvasProps(
+                    title: title,
+                    mode: mode,
+                    items: items.map { item in
+                        ArtifactCanvasItem(
+                            id: item.id,
+                            label: item.label,
+                            attachmentId: item.attachmentId,
+                            localImagePath: item.localImagePath,
+                            beforeAttachmentId: item.beforeAttachmentId,
+                            beforeLocalImagePath: item.beforeLocalImagePath,
+                            beforeLabel: item.beforeLabel,
+                            afterLabel: item.afterLabel,
+                            caption: item.caption
+                        )
+                    },
+                    checks: checks.map { chk in
+                        ArtifactCheckItem(
+                            id: chk.id,
+                            label: chk.label,
+                            status: chk.status,
+                            detail: chk.detail
+                        )
+                    },
+                    allowPinAnnotations: allowPinAnnotations,
+                    emptyMessage: emptyMessage
+                )
+            )
+        case let .nodeGraph(title, layout, direction, nodes, edges, layerCount, selectable, emptyMessage):
+            kind = .nodeGraph(
+                NodeGraphProps(
+                    title: title,
+                    layout: layout,
+                    direction: direction,
+                    nodes: nodes.map { n in
+                        NodeGraphNode(
+                            id: n.id,
+                            label: n.label,
+                            subtitle: n.subtitle,
+                            group: n.group,
+                            status: n.status,
+                            detail: n.detail,
+                            badges: n.badges,
+                            layer: n.layer,
+                            orderInLayer: n.orderInLayer
+                        )
+                    },
+                    edges: edges.map { e in
+                        NodeGraphEdge(
+                            from: e.from,
+                            to: e.to,
+                            label: e.label,
+                            style: e.style
+                        )
+                    },
+                    layerCount: layerCount,
+                    selectable: selectable,
+                    emptyMessage: emptyMessage
+                )
+            )
+        case let .intervalTrack(title, mode, totalMs, unitLabel, intervals, emptyMessage):
+            kind = .intervalTrack(
+                IntervalTrackProps(
+                    title: title,
+                    mode: mode,
+                    totalMs: totalMs,
+                    unitLabel: unitLabel,
+                    intervals: intervals.map { entry in
+                        IntervalTrackEntry(
+                            id: entry.id,
+                            parentId: entry.parentId,
+                            lane: entry.lane,
+                            label: entry.label,
+                            startMs: entry.startMs,
+                            durationMs: entry.durationMs,
+                            status: entry.status,
+                            metricBadge: entry.metricBadge,
+                            detail: entry.detail,
+                            depth: entry.depth,
+                            hasChildren: entry.hasChildren
+                        )
+                    },
+                    emptyMessage: emptyMessage
+                )
+            )
         }
 
         let mappedNodeStyle: NodeStyle? = node.nodeStyle.map { ns in

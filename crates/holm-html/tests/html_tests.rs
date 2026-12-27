@@ -1492,3 +1492,371 @@ fn dev_primitives_offline_html_escapes_xss_and_stays_under_caps() {
     let roundtrip = parse_import_payload(html).expect("import v1.1 html");
     assert_eq!(roundtrip.ir_version, holm_ir::IR_VERSION_V1_1);
 }
+
+#[test]
+fn export_v12_command_primitives_zero_local_path_leak() {
+    use holm_ir::{
+        ArtifactCanvasItem, ArtifactCheckItem, IntervalTrackEntry, NodeGraphEdge, NodeGraphNode,
+        IR_VERSION_V1_2,
+    };
+
+    let secret_path = "/Users/alice/private/capture.png";
+    let root = ViewNode {
+        id: "home_page".to_string(),
+        node_style: None,
+        column: None,
+        tone_expr: None,
+        cross_filter: None,
+        kind: ViewNodeKind::Page {
+            title: "Command Center".to_string(),
+            subtitle: None,
+            desktop_layout: None,
+            archetype: None,
+            layout_explicit: false,
+            toolbar: Vec::new(),
+            children: vec![
+                ViewNode {
+                    id: "ac_1".to_string(),
+                    column: None,
+                    node_style: None,
+                    tone_expr: None,
+                    cross_filter: None,
+                    kind: ViewNodeKind::ArtifactCanvas {
+                        title: Some("Visual QA".to_string()),
+                        mode: Some("compare".to_string()),
+                        items: vec![ArtifactCanvasItem {
+                            id: "shot_1".to_string(),
+                            label: "Before vs After".to_string(),
+                            attachment_id: None,
+                            local_image_path: Some(secret_path.to_string()),
+                            before_attachment_id: None,
+                            before_local_image_path: Some(
+                                "/Users/alice/private/before.png".to_string(),
+                            ),
+                            before_label: Some("Before".to_string()),
+                            after_label: Some("After".to_string()),
+                            caption: Some("Aligned header".to_string()),
+                        }],
+                        checks: vec![ArtifactCheckItem {
+                            id: "chk_1".to_string(),
+                            label: "Contrast AA".to_string(),
+                            status: "pass".to_string(),
+                            detail: None,
+                        }],
+                        allow_pin_annotations: Some(true),
+                        empty_message: None,
+                    },
+                },
+                ViewNode {
+                    id: "ng_1".to_string(),
+                    column: None,
+                    node_style: None,
+                    tone_expr: None,
+                    cross_filter: None,
+                    kind: ViewNodeKind::NodeGraph {
+                        title: Some("System Topology".to_string()),
+                        layout: Some("dag".to_string()),
+                        direction: Some("lr".to_string()),
+                        nodes: vec![
+                            NodeGraphNode {
+                                id: "n1".to_string(),
+                                label: "CLI".to_string(),
+                                subtitle: Some("stdio".to_string()),
+                                group: None,
+                                status: Some("healthy".to_string()),
+                                detail: None,
+                                badges: vec!["mcp".to_string()],
+                            },
+                            NodeGraphNode {
+                                id: "n2".to_string(),
+                                label: "Panel".to_string(),
+                                subtitle: Some("SwiftUI".to_string()),
+                                group: None,
+                                status: Some("active".to_string()),
+                                detail: None,
+                                badges: Vec::new(),
+                            },
+                        ],
+                        edges: vec![NodeGraphEdge {
+                            from: "n1".to_string(),
+                            to: "n2".to_string(),
+                            label: Some("SQLite".to_string()),
+                            style: Some("solid".to_string()),
+                        }],
+                        selectable: Some(true),
+                        empty_message: None,
+                    },
+                },
+                ViewNode {
+                    id: "it_1".to_string(),
+                    column: None,
+                    node_style: None,
+                    tone_expr: None,
+                    cross_filter: None,
+                    kind: ViewNodeKind::IntervalTrack {
+                        title: Some("Execution Trace".to_string()),
+                        mode: Some("waterfall".to_string()),
+                        total_ms: None,
+                        unit_label: Some("ms".to_string()),
+                        intervals: vec![IntervalTrackEntry {
+                            id: "s1".to_string(),
+                            parent_id: None,
+                            lane: Some("main".to_string()),
+                            label: "Verify".to_string(),
+                            start_ms: 0,
+                            duration_ms: 420,
+                            status: Some("ok".to_string()),
+                            metric_badge: Some("420ms".to_string()),
+                            detail: Some("All gates passed".to_string()),
+                        }],
+                        empty_message: None,
+                    },
+                },
+            ],
+        },
+    };
+
+    let mut views = BTreeMap::new();
+    views.insert("home".to_string(), root);
+    let ir = IslandIr {
+        ir_version: IR_VERSION_V1_2.to_string(),
+        meta: IslandMeta {
+            island_id: "cmd_center".to_string(),
+            name: "Command Center".to_string(),
+            description: None,
+            icon: "sparkles".to_string(),
+            accent: "pine".to_string(),
+            capabilities: vec!["local_storage".to_string()],
+            cover_attachment_id: None,
+        },
+        schema: SchemaSpec {
+            entities: BTreeMap::new(),
+        },
+        state: BTreeMap::new(),
+        queries: BTreeMap::new(),
+        views,
+        actions: BTreeMap::new(),
+        integrations: None,
+        theme: None,
+        reminders: Vec::new(),
+    };
+
+    for mode in [
+        HtmlExportMode::TemplateSynthetic,
+        HtmlExportMode::FullArchive,
+    ] {
+        let exported = export_island_html_from_ir(
+            &ir,
+            None,
+            HtmlExportOptions {
+                mode,
+                locale: HtmlLocale::En,
+                now_ms: TEST_NOW_MS,
+                tz_offset_secs: TEST_TZ_SECS,
+            },
+        )
+        .expect("export v1.2 html");
+        let html = &exported.html_content;
+        assert!(html.contains("holm-ac-wrap"));
+        assert!(html.contains("holm-ng-svg"));
+        assert!(html.contains("holm-it-track"));
+        assert!(
+            !html.contains(secret_path),
+            "must never leak local_image_path"
+        );
+        assert!(!html.contains("/Users/"), "must never leak /Users/");
+        assert!(!html.contains("file://"), "must never leak file://");
+        assert!(!html.contains("style=\""), "must not emit inline style=");
+        assert!(!html.contains("http://"));
+        assert!(!html.contains("https://"));
+        let roundtrip = parse_import_payload(html).expect("import v1.2 html");
+        assert_eq!(roundtrip.ir_version, IR_VERSION_V1_2);
+    }
+}
+
+#[test]
+fn strip_local_artifact_paths_covers_boxed_list_empty_state() {
+    use holm_ir::{
+        ArtifactCanvasItem, EntitySpec, FieldSpec, FieldType, QuerySpec, IR_VERSION_V1_2,
+    };
+
+    let secret_after = "/Users/alice/private/nested_after.png";
+    let secret_before = "/Users/alice/private/nested_before.png";
+
+    let mut fields = BTreeMap::new();
+    fields.insert(
+        "title".to_string(),
+        FieldSpec {
+            field_type: FieldType::Text,
+            required: true,
+            default: None,
+            enum_values: None,
+            enum_labels: None,
+            min: None,
+            max: None,
+            index_slot: None,
+            system: false,
+            deprecated_at: None,
+        },
+    );
+    let mut entities = BTreeMap::new();
+    entities.insert(
+        "note".to_string(),
+        EntitySpec {
+            label: Some("Note".to_string()),
+            fields,
+        },
+    );
+    let mut queries = BTreeMap::new();
+    queries.insert(
+        "all_notes".to_string(),
+        QuerySpec {
+            entity: "note".to_string(),
+            source_island_id: None,
+            filter: None,
+            order_by: None,
+            group_by: None,
+            group_alias: None,
+            fill_empty_buckets: None,
+            fallback_empty_label: None,
+            aggregate: BTreeMap::new(),
+            compute: BTreeMap::new(),
+            limit: None,
+        },
+    );
+
+    let nested_canvas = ViewNode {
+        id: "ac_nested".to_string(),
+        column: None,
+        node_style: None,
+        tone_expr: None,
+        cross_filter: None,
+        kind: ViewNodeKind::ArtifactCanvas {
+            title: Some("Nested Proof".to_string()),
+            mode: Some("compare".to_string()),
+            items: vec![ArtifactCanvasItem {
+                id: "shot_nested".to_string(),
+                label: "Nested".to_string(),
+                attachment_id: None,
+                local_image_path: Some(secret_after.to_string()),
+                before_attachment_id: None,
+                before_local_image_path: Some(secret_before.to_string()),
+                before_label: Some("Before".to_string()),
+                after_label: Some("After".to_string()),
+                caption: None,
+            }],
+            checks: Vec::new(),
+            allow_pin_annotations: Some(true),
+            empty_message: None,
+        },
+    };
+    let row_tmpl = ViewNode {
+        id: "row_1".to_string(),
+        column: None,
+        node_style: None,
+        tone_expr: None,
+        cross_filter: None,
+        kind: ViewNodeKind::RecordRow {
+            title: "{{item.title}}".to_string(),
+            subtitle: None,
+            trailing: None,
+            badge: None,
+            tone: None,
+            progress: None,
+            variant: None,
+            card_layout: None,
+            on_tap: None,
+        },
+    };
+    let list_node = ViewNode {
+        id: "list_1".to_string(),
+        column: None,
+        node_style: None,
+        tone_expr: None,
+        cross_filter: None,
+        kind: ViewNodeKind::List {
+            data: "queries.all_notes".to_string(),
+            item_template: Box::new(row_tmpl),
+            empty_state: Box::new(nested_canvas),
+            on_delete: None,
+            sortable: false,
+            sort_field: None,
+            sortable_filter_state_key: None,
+            card_layout: None,
+        },
+    };
+    let root = ViewNode {
+        id: "home_page".to_string(),
+        column: None,
+        node_style: None,
+        tone_expr: None,
+        cross_filter: None,
+        kind: ViewNodeKind::Page {
+            title: "Nested Test".to_string(),
+            subtitle: None,
+            desktop_layout: None,
+            archetype: None,
+            layout_explicit: false,
+            toolbar: Vec::new(),
+            children: vec![list_node],
+        },
+    };
+    let mut views = BTreeMap::new();
+    views.insert("home".to_string(), root);
+    let ir = IslandIr {
+        ir_version: IR_VERSION_V1_2.to_string(),
+        meta: IslandMeta {
+            island_id: "nested_leak_test".to_string(),
+            name: "Nested Leak Test".to_string(),
+            description: None,
+            icon: "sparkles".to_string(),
+            accent: "pine".to_string(),
+            capabilities: vec!["local_storage".to_string()],
+            cover_attachment_id: None,
+        },
+        schema: SchemaSpec { entities },
+        state: BTreeMap::new(),
+        queries,
+        views,
+        actions: BTreeMap::new(),
+        integrations: None,
+        theme: None,
+        reminders: Vec::new(),
+    };
+
+    for mode in [
+        HtmlExportMode::TemplateSynthetic,
+        HtmlExportMode::FullArchive,
+    ] {
+        let exported = export_island_html_from_ir(
+            &ir,
+            None,
+            HtmlExportOptions {
+                mode,
+                locale: HtmlLocale::En,
+                now_ms: TEST_NOW_MS,
+                tz_offset_secs: TEST_TZ_SECS,
+            },
+        )
+        .expect("export nested html");
+        let html = &exported.html_content;
+        assert!(
+            !html.contains("local_image_path"),
+            "must not emit local_image_path"
+        );
+        assert!(
+            !html.contains("before_local_image_path"),
+            "must not emit before_local_image_path"
+        );
+        assert!(
+            !html.contains(secret_after),
+            "must not leak nested after path"
+        );
+        assert!(
+            !html.contains(secret_before),
+            "must not leak nested before path"
+        );
+        assert!(!html.contains("/Users/"), "must not leak /Users/");
+        assert!(!html.contains("file://"), "must not leak file://");
+    }
+}

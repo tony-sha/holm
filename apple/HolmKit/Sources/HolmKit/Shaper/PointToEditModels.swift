@@ -203,6 +203,9 @@ extension FlatNodeKind {
         case .codeDiff: "code_diff"
         case .logStream: "log_stream"
         case .jsonTree: "json_tree"
+        case .artifactCanvas: "artifact_canvas"
+        case .nodeGraph: "node_graph"
+        case .intervalTrack: "interval_track"
         }
     }
 
@@ -260,6 +263,9 @@ extension FlatNodeKind {
         case let .codeDiff(props): return pick(props.title, fallback: "代码差异")
         case let .logStream(props): return pick(props.title, fallback: "日志流")
         case let .jsonTree(props): return pick(props.title, fallback: "结构化树")
+        case let .artifactCanvas(props): return pick(props.title, fallback: "视觉核验画布")
+        case let .nodeGraph(props): return pick(props.title, fallback: "结构拓扑图")
+        case let .intervalTrack(props): return pick(props.title, fallback: "时间泳道轨")
         }
     }
 }

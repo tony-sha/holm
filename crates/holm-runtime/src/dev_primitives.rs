@@ -1,6 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use holm_ir::LogStreamStaticEntry;
+use holm_ir::{
+    ArtifactCanvasItem, ArtifactCheckItem, IntervalTrackEntry, LogStreamStaticEntry, NodeGraphEdge,
+    NodeGraphNode,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -758,4 +761,279 @@ fn flatten_recursive(
         }
         _ => {}
     }
+}
+
+// --- IR v1.2 universal command primitives ---
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolvedArtifactCanvasItem {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachment_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_image_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_attachment_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_local_image_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
+}
+
+impl From<&ArtifactCanvasItem> for ResolvedArtifactCanvasItem {
+    fn from(v: &ArtifactCanvasItem) -> Self {
+        Self {
+            id: v.id.clone(),
+            label: v.label.clone(),
+            attachment_id: v.attachment_id.clone(),
+            local_image_path: v.local_image_path.clone(),
+            before_attachment_id: v.before_attachment_id.clone(),
+            before_local_image_path: v.before_local_image_path.clone(),
+            before_label: v.before_label.clone(),
+            after_label: v.after_label.clone(),
+            caption: v.caption.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolvedArtifactCheckItem {
+    pub id: String,
+    pub label: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+impl From<&ArtifactCheckItem> for ResolvedArtifactCheckItem {
+    fn from(v: &ArtifactCheckItem) -> Self {
+        Self {
+            id: v.id.clone(),
+            label: v.label.clone(),
+            status: v.status.trim().to_ascii_lowercase(),
+            detail: v.detail.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolvedNodeGraphNode {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub badges: Vec<String>,
+    pub layer: u32,
+    pub order_in_layer: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolvedNodeGraphEdge {
+    pub from: String,
+    pub to: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    pub style: String,
+}
+
+/// Deterministic Kahn topological layering for [`NodeGraph`] with graceful cycle fallback.
+#[must_use]
+pub fn resolve_node_graph(
+    nodes: &[NodeGraphNode],
+    edges: &[NodeGraphEdge],
+) -> (Vec<ResolvedNodeGraphNode>, Vec<ResolvedNodeGraphEdge>, u32) {
+    let id_to_idx: BTreeMap<&str, usize> = nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.id.as_str(), i))
+        .collect();
+    let n = nodes.len();
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut in_deg: Vec<usize> = vec![0; n];
+    let mut resolved_edges = Vec::with_capacity(edges.len());
+
+    for e in edges {
+        let style = e
+            .style
+            .as_deref()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| s == "solid" || s == "dashed")
+            .unwrap_or_else(|| "solid".to_string());
+        if let (Some(&u), Some(&v)) = (id_to_idx.get(e.from.as_str()), id_to_idx.get(e.to.as_str()))
+        {
+            if u != v {
+                adj[u].push(v);
+                in_deg[v] += 1;
+            }
+            resolved_edges.push(ResolvedNodeGraphEdge {
+                from: e.from.clone(),
+                to: e.to.clone(),
+                label: e.label.clone(),
+                style,
+            });
+        }
+    }
+
+    let mut layer: Vec<Option<u32>> = vec![None; n];
+    let mut queue: VecDeque<usize> = VecDeque::new();
+    for (idx, deg) in in_deg.iter().enumerate() {
+        if *deg == 0 {
+            layer[idx] = Some(0);
+            queue.push_back(idx);
+        }
+    }
+
+    while let Some(u) = queue.pop_front() {
+        let u_layer = layer[u].unwrap_or(0);
+        for &v in &adj[u] {
+            let next_layer = u_layer.saturating_add(1);
+            layer[v] = Some(layer[v].map_or(next_layer, |cur| cur.max(next_layer)));
+            in_deg[v] = in_deg[v].saturating_sub(1);
+            if in_deg[v] == 0 {
+                queue.push_back(v);
+            }
+        }
+    }
+
+    // Graceful cycle fallback: place any unvisited nodes deterministically in input order.
+    let mut max_assigned = layer.iter().flatten().copied().max().unwrap_or(0);
+    let any_placed = layer.iter().any(Option::is_some);
+    let mut has_unplaced = false;
+    for l in &mut layer {
+        if l.is_none() {
+            let target = if has_unplaced {
+                max_assigned
+            } else if max_assigned == 0 && nodes.len() > 1 && any_placed {
+                max_assigned = 1;
+                1
+            } else if any_placed {
+                max_assigned = max_assigned.saturating_add(1);
+                max_assigned
+            } else {
+                0
+            };
+            *l = Some(target);
+            has_unplaced = true;
+        }
+    }
+
+    let mut layer_counts: BTreeMap<u32, u32> = BTreeMap::new();
+    let mut resolved_nodes = Vec::with_capacity(n);
+    let mut layer_count = 0u32;
+
+    for (idx, node) in nodes.iter().enumerate() {
+        let l = layer[idx].unwrap_or(0);
+        let order = *layer_counts.entry(l).or_insert(0);
+        layer_counts.insert(l, order.saturating_add(1));
+        layer_count = layer_count.max(l.saturating_add(1));
+        let status = node
+            .status
+            .as_deref()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| matches!(s.as_str(), "healthy" | "active" | "warn" | "error" | "idle"))
+            .unwrap_or_else(|| "idle".to_string());
+        resolved_nodes.push(ResolvedNodeGraphNode {
+            id: node.id.clone(),
+            label: node.label.clone(),
+            subtitle: node.subtitle.clone(),
+            group: node.group.clone(),
+            status,
+            detail: node.detail.clone(),
+            badges: node.badges.iter().take(4).cloned().collect(),
+            layer: l,
+            order_in_layer: order,
+        });
+    }
+
+    (resolved_nodes, resolved_edges, layer_count.max(1))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolvedIntervalEntry {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lane: Option<String>,
+    pub label: String,
+    pub start_ms: u64,
+    pub duration_ms: u64,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metric_badge: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    pub depth: u32,
+    pub has_children: bool,
+}
+
+/// Resolves [`IntervalTrack`] hierarchy depth, child flags, and auto `total_ms`.
+#[must_use]
+pub fn resolve_interval_track(
+    entries: &[IntervalTrackEntry],
+    explicit_total_ms: Option<u64>,
+) -> (Vec<ResolvedIntervalEntry>, u64) {
+    let parent_map: BTreeMap<&str, Option<&str>> = entries
+        .iter()
+        .map(|e| (e.id.as_str(), e.parent_id.as_deref()))
+        .collect();
+    let parents_with_children: BTreeSet<&str> = entries
+        .iter()
+        .filter_map(|e| e.parent_id.as_deref())
+        .collect();
+
+    let mut max_end = 0u64;
+    let mut resolved = Vec::with_capacity(entries.len());
+
+    for e in entries {
+        max_end = max_end.max(e.start_ms.saturating_add(e.duration_ms));
+        let mut depth = 0u32;
+        let mut cur = e.parent_id.as_deref();
+        let mut steps = 0usize;
+        while let Some(pid) = cur {
+            if steps >= 12 || pid == e.id.as_str() {
+                break;
+            }
+            depth = depth.saturating_add(1);
+            cur = parent_map.get(pid).copied().flatten();
+            steps += 1;
+        }
+        let status = e
+            .status
+            .as_deref()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| matches!(s.as_str(), "ok" | "warn" | "error" | "running"))
+            .unwrap_or_else(|| "ok".to_string());
+        resolved.push(ResolvedIntervalEntry {
+            id: e.id.clone(),
+            parent_id: e.parent_id.clone(),
+            lane: e.lane.clone(),
+            label: e.label.clone(),
+            start_ms: e.start_ms,
+            duration_ms: e.duration_ms,
+            status,
+            metric_badge: e.metric_badge.clone(),
+            detail: e.detail.clone(),
+            depth,
+            has_children: parents_with_children.contains(e.id.as_str()),
+        });
+    }
+
+    let total_ms = explicit_total_ms
+        .filter(|&v| v > 0)
+        .unwrap_or(max_end)
+        .max(max_end)
+        .max(1);
+    (resolved, total_ms)
 }

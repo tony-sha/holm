@@ -47,9 +47,11 @@ pub use arena::{
 };
 pub use dev_primitives::{
     compute_text_diff, flatten_json_value, parse_json_tree, parse_log_level, parse_raw_log_stream,
-    parse_unified_diff, resolve_static_log_entries, DiffLineKind, JsonValueKind, LogLevel,
-    ResolvedCodeDiff, ResolvedDiffLine, ResolvedJsonTree, ResolvedJsonTreeNode, ResolvedLogStream,
-    ResolvedLogStreamEntry,
+    parse_unified_diff, resolve_interval_track, resolve_node_graph, resolve_static_log_entries,
+    DiffLineKind, JsonValueKind, LogLevel, ResolvedArtifactCanvasItem, ResolvedArtifactCheckItem,
+    ResolvedCodeDiff, ResolvedDiffLine, ResolvedIntervalEntry, ResolvedJsonTree,
+    ResolvedJsonTreeNode, ResolvedLogStream, ResolvedLogStreamEntry, ResolvedNodeGraphEdge,
+    ResolvedNodeGraphNode,
 };
 pub use dry_run_preview::{
     run_dry_run_preview, DryRunPreviewReport, EnumFilterMismatch, ViewHitSummary,

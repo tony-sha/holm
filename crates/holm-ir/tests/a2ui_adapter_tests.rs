@@ -265,3 +265,65 @@ fn dos_guards_reject_cycles_excess_depth_excess_components_long_strings_and_java
     let err = lower_a2ui_to_panel_spec(&js_url, None, None).unwrap_err();
     assert_eq!(err.code(), "A2UI_UNSAFE_URL");
 }
+
+#[test]
+fn a2ui_v12_command_primitives_and_choice_cards_lower() {
+    let surface = json!({
+        "surfaceId": "cmd_review",
+        "root": "col",
+        "components": [
+            { "id": "col", "component": "Column", "children": ["proof", "map", "trace", "choices"] },
+            {
+                "id": "proof",
+                "component": "visual_proof",
+                "title": "QA Shots",
+                "mode": "single",
+                "items": [{ "id": "s1", "label": "Main", "local_image_path": "/var/tmp/holm-qa/s1.png" }],
+                "checks": [{ "id": "c1", "label": "Contrast", "status": "pass" }]
+            },
+            {
+                "id": "map",
+                "component": "system_map",
+                "title": "Flow",
+                "nodes": [{ "id": "a", "label": "CLI" }, { "id": "b", "label": "App" }],
+                "edges": [{ "from": "a", "to": "b" }]
+            },
+            {
+                "id": "trace",
+                "component": "span_waterfall",
+                "title": "Trace",
+                "intervals": [{ "id": "t1", "label": "Build", "start_ms": 0, "duration_ms": 300 }]
+            },
+            {
+                "id": "choices",
+                "component": "choice_cards",
+                "title": "Strategy",
+                "selection_mode": "single",
+                "options": [
+                    { "id": "a", "title": "Safe" },
+                    { "id": "b", "title": "Fast", "recommended": true }
+                ]
+            }
+        ]
+    });
+
+    let panel = lower_a2ui_to_panel_spec(&surface, None, None).expect("panel lower");
+    let kinds: Vec<&str> = panel
+        .sections
+        .iter()
+        .filter_map(|s| s.kind.as_deref())
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            "artifact_canvas",
+            "node_graph",
+            "interval_track",
+            "choice_cards"
+        ]
+    );
+
+    let island =
+        lower_a2ui_to_island_ir(&surface, &A2uiIslandOptions::default()).expect("island lower");
+    assert_eq!(island.ir.ir_version, holm_ir::IR_VERSION_V1_2);
+}

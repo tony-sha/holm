@@ -999,6 +999,47 @@ fn sanitize_view_node(node: &mut ViewNode, counter: &mut u32) {
             redact_opt_media_and_text(title, counter);
             redact_opt_media_and_text(json_text, counter);
         }
+        ViewNodeKind::ArtifactCanvas {
+            title,
+            items,
+            checks,
+            ..
+        } => {
+            redact_opt_media_and_text(title, counter);
+            for item in items.iter_mut() {
+                item.attachment_id = None;
+                item.before_attachment_id = None;
+                item.local_image_path = None;
+                item.before_local_image_path = None;
+                redact_opt_media_and_text(&mut item.caption, counter);
+            }
+            for chk in checks.iter_mut() {
+                redact_opt_media_and_text(&mut chk.detail, counter);
+            }
+        }
+        ViewNodeKind::NodeGraph {
+            title,
+            nodes,
+            edges,
+            ..
+        } => {
+            redact_opt_media_and_text(title, counter);
+            for n in nodes.iter_mut() {
+                redact_opt_media_and_text(&mut n.subtitle, counter);
+                redact_opt_media_and_text(&mut n.detail, counter);
+            }
+            for e in edges.iter_mut() {
+                redact_opt_media_and_text(&mut e.label, counter);
+            }
+        }
+        ViewNodeKind::IntervalTrack {
+            title, intervals, ..
+        } => {
+            redact_opt_media_and_text(title, counter);
+            for entry in intervals.iter_mut() {
+                redact_opt_media_and_text(&mut entry.detail, counter);
+            }
+        }
     }
 }
 
@@ -1296,7 +1337,7 @@ pub fn parse_blueprint_input(raw_input: &str) -> Result<ParsedBlueprintInput, Ht
     let ir: IslandIr = serde_json::from_value(value)?;
     if !matches!(
         ir.ir_version.as_str(),
-        IR_VERSION_V0_5 | IR_VERSION_V1_0 | holm_ir::IR_VERSION_V1_1
+        IR_VERSION_V0_5 | IR_VERSION_V1_0 | holm_ir::IR_VERSION_V1_1 | holm_ir::IR_VERSION_V1_2
     ) {
         return Err(HtmlError::UnsupportedIrVersion(ir.ir_version));
     }

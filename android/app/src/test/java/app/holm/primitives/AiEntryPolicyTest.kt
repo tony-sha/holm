@@ -319,6 +319,32 @@ class AiEntryPolicyTest {
             truncated = false,
             emptyMessage = null,
         ),
+        FfiFlatNodeKind.ArtifactCanvas(
+            title = null,
+            mode = "single",
+            items = emptyList(),
+            checks = emptyList(),
+            allowPinAnnotations = true,
+            emptyMessage = null,
+        ),
+        FfiFlatNodeKind.NodeGraph(
+            title = null,
+            layout = "dag",
+            direction = "lr",
+            nodes = emptyList(),
+            edges = emptyList(),
+            layerCount = 1u,
+            selectable = false,
+            emptyMessage = null,
+        ),
+        FfiFlatNodeKind.IntervalTrack(
+            title = null,
+            mode = "waterfall",
+            totalMs = 1uL,
+            unitLabel = "ms",
+            intervals = emptyList(),
+            emptyMessage = null,
+        ),
         FfiFlatNodeKind.ErrorPlaceholder(
             code = "E1",
             message = "boom",
@@ -344,7 +370,7 @@ class AiEntryPolicyTest {
             AiEntryPolicy.INHERITED_FROM_PARENT_COUNT,
             byBucket[AiEntryAttachment.INHERITED_FROM_PARENT] ?: 0,
         )
-        assertEquals(42, byBucket.values.sum())
+        assertEquals(45, byBucket.values.sum())
     }
 
     @Test
@@ -368,6 +394,9 @@ class AiEntryPolicyTest {
                 "CodeDiff",
                 "LogStream",
                 "JsonTree",
+                "ArtifactCanvas",
+                "NodeGraph",
+                "IntervalTrack",
             ),
             names,
         )

@@ -3,13 +3,15 @@ use std::fs;
 use std::path::PathBuf;
 
 use holm_ir::{
-    apply_patch_bundle, parse_and_validate_theme_pack, CreativeCanvasKind, CrossFilterSpec,
-    IslandIr, JarShape, LayoutFrameKind, LivingSceneKind, MicroAtomNode, NodeEmphasis, NodeMotion,
+    apply_patch_bundle, parse_and_validate_theme_pack, ArtifactCanvasItem, ArtifactCheckItem,
+    CreativeCanvasKind, CrossFilterSpec, IntervalTrackEntry, IslandIr, JarShape, LayoutFrameKind,
+    LivingSceneKind, MicroAtomNode, NodeEmphasis, NodeGraphEdge, NodeGraphNode, NodeMotion,
     NodePattern, NodeShape, NodeSpan, NodeStyle, NodeSurface, PageArchetype, PatchBundle, PlotMark,
     ThemeChartGeometry, ThemeDividerStyle, ThemeElevationModel, ThemeProgressStyle, ThemeSpec,
     ThemeStyle, Tone, ViewNode, ViewNodeKind, IR_VERSION_V0_5, IR_VERSION_V1_0, IR_VERSION_V1_1,
-    MAX_MICRO_ATOM_CHILDREN, MAX_MICRO_ATOM_DEPTH, MAX_MICRO_ATOM_NODES, MAX_PEBBLES,
-    MAX_THEME_PACK_BYTES, MAX_TONE_EXPR_LEN, STICKER_WHITELIST, THEME_PACK_SCHEMA_VERSION,
+    IR_VERSION_V1_2, MAX_MICRO_ATOM_CHILDREN, MAX_MICRO_ATOM_DEPTH, MAX_MICRO_ATOM_NODES,
+    MAX_PEBBLES, MAX_THEME_PACK_BYTES, MAX_TONE_EXPR_LEN, STICKER_WHITELIST,
+    THEME_PACK_SCHEMA_VERSION,
 };
 use serde_json::{json, Value};
 
@@ -699,6 +701,173 @@ fn freeze_view_node_kind_exact_41_additive() {
     let v10: Vec<String> = serde_json::from_str(&read_fixture("view_node_kinds_38.json"))
         .expect("parse view_node_kinds_38.json");
     assert_eq!(&actual[..38], v10.as_slice());
+}
+
+#[test]
+fn freeze_view_node_kind_exact_44_additive() {
+    assert_eq!(IR_VERSION_V1_2, "1.2");
+    let expected: Vec<String> = serde_json::from_str(&read_fixture("view_node_kinds_44.json"))
+        .expect("parse view_node_kinds_44.json");
+    assert_eq!(expected.len(), 44, "IR v1.2 ViewNodeKind count must be 44");
+
+    let mut nodes = all_38_view_nodes();
+    nodes.push(make_node(
+        "n39",
+        ViewNodeKind::CodeDiff {
+            title: Some("Diff".to_string()),
+            file_path: Some("src/main.rs".to_string()),
+            language: Some("rust".to_string()),
+            view_mode: Some("unified".to_string()),
+            source_query: None,
+            diff_text: Some("+let ok = true;".to_string()),
+            before_text: None,
+            after_text: None,
+            diff_field: None,
+            before_field: None,
+            after_field: None,
+            file_path_field: None,
+            language_field: None,
+            max_lines: Some(120),
+            empty_message: None,
+        },
+    ));
+    nodes.push(make_node(
+        "n40",
+        ViewNodeKind::LogStream {
+            title: Some("Logs".to_string()),
+            source_query: None,
+            entries: Vec::new(),
+            raw_log: Some("[INFO] ready".to_string()),
+            log_field: None,
+            timestamp_field: None,
+            level_field: None,
+            group_field: None,
+            message_field: None,
+            detail_field: None,
+            default_collapsed: Some(false),
+            show_level_filter: Some(true),
+            max_lines: Some(200),
+            empty_message: None,
+        },
+    ));
+    nodes.push(make_node(
+        "n41",
+        ViewNodeKind::JsonTree {
+            title: Some("Payload".to_string()),
+            source_query: None,
+            json_field: None,
+            json_text: Some("{\"ok\":true}".to_string()),
+            initial_expand_depth: Some(2),
+            searchable: Some(true),
+            max_nodes: Some(200),
+            empty_message: None,
+        },
+    ));
+    nodes.push(make_node(
+        "n42",
+        ViewNodeKind::ArtifactCanvas {
+            title: Some("Visual QA".to_string()),
+            mode: Some("compare".to_string()),
+            items: vec![ArtifactCanvasItem {
+                id: "shot_1".to_string(),
+                label: "Main view".to_string(),
+                attachment_id: None,
+                local_image_path: Some("/var/tmp/holm-qa/shot1.png".to_string()),
+                before_attachment_id: None,
+                before_local_image_path: Some("/var/tmp/holm-qa/shot1_before.png".to_string()),
+                before_label: Some("Before".to_string()),
+                after_label: Some("After".to_string()),
+                caption: Some("Header alignment".to_string()),
+            }],
+            checks: vec![ArtifactCheckItem {
+                id: "chk_contrast".to_string(),
+                label: "Contrast AA".to_string(),
+                status: "pass".to_string(),
+                detail: Some("7.2:1".to_string()),
+            }],
+            allow_pin_annotations: Some(true),
+            empty_message: None,
+        },
+    ));
+    nodes.push(make_node(
+        "n43",
+        ViewNodeKind::NodeGraph {
+            title: Some("Architecture".to_string()),
+            layout: Some("dag".to_string()),
+            direction: Some("lr".to_string()),
+            nodes: vec![
+                NodeGraphNode {
+                    id: "cli".to_string(),
+                    label: "holm-cli".to_string(),
+                    subtitle: Some("MCP server".to_string()),
+                    group: Some("Control".to_string()),
+                    status: Some("healthy".to_string()),
+                    detail: None,
+                    badges: vec!["stdio".to_string()],
+                },
+                NodeGraphNode {
+                    id: "ui".to_string(),
+                    label: "HolmKit".to_string(),
+                    subtitle: Some("SwiftUI".to_string()),
+                    group: Some("Surface".to_string()),
+                    status: Some("active".to_string()),
+                    detail: None,
+                    badges: Vec::new(),
+                },
+            ],
+            edges: vec![NodeGraphEdge {
+                from: "cli".to_string(),
+                to: "ui".to_string(),
+                label: Some("SQLite".to_string()),
+                style: Some("solid".to_string()),
+            }],
+            selectable: Some(true),
+            empty_message: None,
+        },
+    ));
+    nodes.push(make_node(
+        "n44",
+        ViewNodeKind::IntervalTrack {
+            title: Some("Execution Trace".to_string()),
+            mode: Some("waterfall".to_string()),
+            total_ms: Some(1200),
+            unit_label: Some("ms".to_string()),
+            intervals: vec![IntervalTrackEntry {
+                id: "span_root".to_string(),
+                parent_id: None,
+                lane: Some("pipeline".to_string()),
+                label: "Verify".to_string(),
+                start_ms: 0,
+                duration_ms: 950,
+                status: Some("ok".to_string()),
+                metric_badge: Some("950ms".to_string()),
+                detail: None,
+            }],
+            empty_message: None,
+        },
+    ));
+    assert_eq!(nodes.len(), 44);
+
+    let mut actual = Vec::with_capacity(44);
+    for node in &nodes {
+        let encoded = serde_json::to_value(node).expect("serialize ViewNode");
+        let serde_tag = encoded
+            .get("type")
+            .and_then(Value::as_str)
+            .expect("ViewNode must have flattened type tag")
+            .to_string();
+        assert_eq!(serde_tag, node.kind.type_name());
+        actual.push(serde_tag);
+
+        let decoded: ViewNode = serde_json::from_value(encoded).expect("deserialize ViewNode");
+        assert_eq!(&decoded, node);
+    }
+
+    assert_eq!(actual, expected);
+    assert_eq!(actual.iter().collect::<BTreeSet<_>>().len(), 44);
+    let v11: Vec<String> = serde_json::from_str(&read_fixture("view_node_kinds_41.json"))
+        .expect("parse view_node_kinds_41.json");
+    assert_eq!(&actual[..41], v11.as_slice());
 }
 
 #[test]

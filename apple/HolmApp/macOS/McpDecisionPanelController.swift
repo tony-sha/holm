@@ -72,8 +72,26 @@ public final class McpDecisionPanelController: NSObject, NSWindowDelegate {
     private func presentPanelForNewRequest() {
         guard !Self.isPopupSuppressedByEnvironment else { return }
         let targetPanel = ensurePanel()
+        let desired = desiredPanelSize(for: coordinator.activePayload)
+        if let screen = NSScreen.main?.visibleFrame {
+            let w = min(desired.width, screen.width - 40)
+            let h = min(desired.height, screen.height - 60)
+            targetPanel.setContentSize(NSSize(width: w, height: h))
+            targetPanel.center()
+        } else {
+            targetPanel.setContentSize(desired)
+        }
         NSApplication.shared.activate()
         targetPanel.makeKeyAndOrderFront(nil)
+    }
+
+    private func desiredPanelSize(for payload: McpPanelPayload?) -> NSSize {
+        let wideKinds: Set<String> = ["artifact_canvas", "node_graph", "interval_track", "choice_cards", "code_diff"]
+        let isWide = payload?.sections.contains { sec in
+            guard let k = sec.kind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else { return false }
+            return wideKinds.contains(k)
+        } ?? false
+        return isWide ? NSSize(width: 880, height: 760) : NSSize(width: 540, height: 620)
     }
 
     private func ensurePanel() -> NSPanel {
@@ -84,7 +102,7 @@ public final class McpDecisionPanelController: NSObject, NSWindowDelegate {
         let contentRect = NSRect(x: 0, y: 0, width: 540, height: 620)
         let newPanel = NSPanel(
             contentRect: contentRect,
-            styleMask: [.titled, .closable, .fullSizeContentView],
+            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
@@ -97,6 +115,7 @@ public final class McpDecisionPanelController: NSObject, NSWindowDelegate {
         newPanel.hidesOnDeactivate = false
         newPanel.isReleasedWhenClosed = false
         newPanel.minSize = NSSize(width: 480, height: 420)
+        newPanel.maxSize = NSSize(width: 1120, height: 1000)
         newPanel.delegate = self
 
         let rootView = McpDecisionPanelHostView(
@@ -130,7 +149,7 @@ private struct McpDecisionPanelHostView: View {
         let lang = languageProvider()
         McpDecisionPanelView(coordinator: coordinator, isEnglish: lang.isEnglish())
             .environment(\.locale, lang.effectiveLocale)
-            .frame(minWidth: 500, idealWidth: 540, maxWidth: 640, minHeight: 420, idealHeight: 620)
+            .frame(minWidth: 500, idealWidth: 880, maxWidth: 1120, minHeight: 420, idealHeight: 620)
     }
 }
 #endif

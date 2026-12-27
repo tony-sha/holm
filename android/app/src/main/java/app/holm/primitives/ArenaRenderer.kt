@@ -1882,6 +1882,78 @@ private fun RenderNode(
             }
         }
 
+        is FfiFlatNodeKind.ArtifactCanvas -> {
+            val shape = RoundedCornerShape(theme.cornerRadius)
+            Column(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(theme.bgCard)
+                    .border(1.dp, theme.border, shape)
+                    .padding(theme.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = kind.title ?: "Visual Verification",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = theme.textPrimary,
+                )
+                Text(
+                    text = "${kind.items.size} items · ${kind.checks.size} checks",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textSecondary,
+                )
+            }
+        }
+
+        is FfiFlatNodeKind.NodeGraph -> {
+            val shape = RoundedCornerShape(theme.cornerRadius)
+            Column(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(theme.bgCard)
+                    .border(1.dp, theme.border, shape)
+                    .padding(theme.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = kind.title ?: "Topology",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = theme.textPrimary,
+                )
+                Text(
+                    text = "${kind.nodes.size} nodes · ${kind.edges.size} edges",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textSecondary,
+                )
+            }
+        }
+
+        is FfiFlatNodeKind.IntervalTrack -> {
+            val shape = RoundedCornerShape(theme.cornerRadius)
+            Column(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(theme.bgCard)
+                    .border(1.dp, theme.border, shape)
+                    .padding(theme.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = kind.title ?: "Timeline Track",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = theme.textPrimary,
+                )
+                Text(
+                    text = "${kind.intervals.size} intervals · ${kind.totalMs}${kind.unitLabel ?: "ms"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = theme.textSecondary,
+                )
+            }
+        }
+
         is FfiFlatNodeKind.ErrorPlaceholder -> {
             val shape = RoundedCornerShape(theme.cornerRadius)
             Column(

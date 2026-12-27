@@ -50,8 +50,8 @@ public struct McpDecisionPanelView: View {
                         degradedNotice(count: payload.degradedComponents.count)
                     }
 
-                    ForEach(Array(payload.sections.enumerated()), id: \.offset) { _, section in
-                        sectionCard(section)
+                    ForEach(Array(payload.sections.enumerated()), id: \.offset) { idx, section in
+                        sectionCard(section, sectionIndex: idx, requestId: request.requestId)
                     }
 
                     if !payload.fields.isEmpty {
@@ -218,8 +218,9 @@ public struct McpDecisionPanelView: View {
     // MARK: - Structured Sections
 
     @ViewBuilder
-    private func sectionCard(_ section: McpPanelSection) -> some View {
+    private func sectionCard(_ section: McpPanelSection, sectionIndex: Int, requestId: String) -> some View {
         let sectionKind = section.kind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let secId = section.resolvedId(at: sectionIndex)
         if sectionKind == "code_diff", let spec = section.codeDiff {
             let props = DevPrimitivePayloadParser.parseCodeDiff(
                 title: section.title.isEmpty ? nil : section.title,
@@ -245,6 +246,84 @@ public struct McpDecisionPanelView: View {
                 initialExpandDepth: spec.initialExpandDepth ?? 2
             )
             HolmJsonTreeView(props: props)
+        } else if sectionKind == "artifact_canvas", let spec = section.artifactCanvas {
+            let props = ArtifactCanvasProps(
+                title: section.title.isEmpty ? nil : section.title,
+                mode: spec.mode ?? "single",
+                items: spec.items,
+                checks: spec.checks,
+                allowPinAnnotations: spec.allowPinAnnotations ?? true
+            )
+            HolmArtifactCanvasView(
+                props: props,
+                sectionId: secId,
+                annotations: coordinator.annotations(for: requestId),
+                onAddAnnotation: { coordinator.addAnnotation($0, for: requestId) },
+                onRemoveAnnotation: { coordinator.removeAnnotation($0, for: requestId) },
+                isEnglish: isEnglish
+            )
+        } else if sectionKind == "node_graph", let spec = section.nodeGraph {
+            let props = NodeGraphProps(
+                title: section.title.isEmpty ? nil : section.title,
+                layout: spec.layout ?? "dag",
+                direction: spec.direction ?? "lr",
+                nodes: spec.nodes,
+                edges: spec.edges,
+                layerCount: max(1, (spec.nodes.map(\.layer).max() ?? 0) + 1),
+                selectable: spec.selectable ?? false
+            )
+            HolmNodeGraphView(
+                props: props,
+                sectionId: secId,
+                selectedNodeIds: coordinator.selectedIds(for: requestId, sectionId: secId),
+                annotations: coordinator.annotations(for: requestId),
+                onToggleNodeSelection: { nodeId in
+                    coordinator.toggleSelection(optionId: nodeId, sectionId: secId, multi: true, for: requestId)
+                },
+                onAddAnnotation: { coordinator.addAnnotation($0, for: requestId) },
+                isEnglish: isEnglish
+            )
+        } else if sectionKind == "interval_track", let spec = section.intervalTrack {
+            let maxEnd = spec.intervals.map { $0.startMs &+ $0.durationMs }.max() ?? 1
+            let props = IntervalTrackProps(
+                title: section.title.isEmpty ? nil : section.title,
+                mode: spec.mode ?? "waterfall",
+                totalMs: max(spec.totalMs ?? maxEnd, maxEnd, 1),
+                unitLabel: spec.unitLabel,
+                intervals: spec.intervals
+            )
+            HolmIntervalTrackView(
+                props: props,
+                sectionId: secId,
+                annotations: coordinator.annotations(for: requestId),
+                onAddAnnotation: { coordinator.addAnnotation($0, for: requestId) },
+                isEnglish: isEnglish
+            )
+        } else if sectionKind == "choice_cards", let spec = section.choiceCards {
+            let isMulti = spec.selectionMode?.lowercased() == "multi"
+            HolmChoiceCardsView(
+                title: section.title.isEmpty ? nil : section.title,
+                spec: spec,
+                selectedIds: coordinator.selectedIds(for: requestId, sectionId: secId),
+                customText: coordinator.customChoiceText(for: requestId, sectionId: secId),
+                onToggleOption: { optId in
+                    coordinator.toggleSelection(
+                        optionId: optId,
+                        sectionId: secId,
+                        multi: isMulti,
+                        for: requestId
+                    )
+                },
+                onCustomTextChanged: { text in
+                    coordinator.setCustomChoiceText(
+                        text,
+                        sectionId: secId,
+                        multi: isMulti,
+                        for: requestId
+                    )
+                },
+                isEnglish: isEnglish
+            )
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 if !section.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

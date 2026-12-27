@@ -274,8 +274,8 @@ fn tc_v050_17_readonly_mcp_subprocess_zero_sqlite_writes_and_stderr_audit() {
 
     let (err, guide) = proc.call_tool("get_ir_guide", json!({}));
     assert!(!err);
-    assert_eq!(guide["ir_version"], "1.1");
-    assert_eq!(guide["primitives_count"], 41);
+    assert_eq!(guide["ir_version"], "1.2");
+    assert_eq!(guide["primitives_count"], 44);
     assert_eq!(guide["themes"].as_array().unwrap().len(), 12);
 
     let (err, islands) = proc.call_tool("list_islands", json!({}));

@@ -778,12 +778,26 @@ pub fn tool_definitions(config: &ToolConfig) -> Vec<Value> {
                         "items": {
                             "type": "object",
                             "properties": {
+                                "id": { "type": "string", "minLength": 1, "maxLength": 48 },
                                 "title": { "type": "string", "minLength": 1, "maxLength": 80 },
-                                "kind": { "type": "string", "enum": ["kv", "code_diff", "log_stream", "json_tree"] },
+                                "kind": { "type": "string", "enum": ["kv", "code_diff", "log_stream", "json_tree", "artifact_canvas", "node_graph", "interval_track", "choice_cards"] },
                                 "items": { "type": "array", "maxItems": 20, "items": { "type": "object" } },
                                 "code_diff": { "type": "object" },
                                 "log_stream": { "type": "object" },
-                                "json_tree": { "type": "object" }
+                                "json_tree": { "type": "object" },
+                                "artifact_canvas": { "type": "object" },
+                                "node_graph": { "type": "object" },
+                                "interval_track": { "type": "object" },
+                                "choice_cards": {
+                                    "type": "object",
+                                    "properties": {
+                                        "selection_mode": { "type": "string", "enum": ["single", "multi"], "default": "single" },
+                                        "allow_custom": { "type": "boolean", "default": true, "description": "Shows an inline Other / My own idea card emitting __custom__ in selections and a target_type=item annotation." },
+                                        "custom_label": { "type": "string", "maxLength": 80 },
+                                        "custom_placeholder": { "type": "string", "maxLength": 160 },
+                                        "options": { "type": "array", "minItems": 2, "maxItems": 6, "items": { "type": "object" } }
+                                    }
+                                }
                             },
                             "required": ["title"]
                         }

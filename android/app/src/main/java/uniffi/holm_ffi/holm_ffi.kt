@@ -7161,6 +7161,106 @@ public object FfiConverterTypeFfiAgentToolOutput: FfiConverterRustBuffer<FfiAgen
 
 
 
+data class FfiArtifactCanvasItem (
+    var `id`: kotlin.String, 
+    var `label`: kotlin.String, 
+    var `attachmentId`: kotlin.String?, 
+    var `localImagePath`: kotlin.String?, 
+    var `beforeAttachmentId`: kotlin.String?, 
+    var `beforeLocalImagePath`: kotlin.String?, 
+    var `beforeLabel`: kotlin.String?, 
+    var `afterLabel`: kotlin.String?, 
+    var `caption`: kotlin.String?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiArtifactCanvasItem: FfiConverterRustBuffer<FfiArtifactCanvasItem> {
+    override fun read(buf: ByteBuffer): FfiArtifactCanvasItem {
+        return FfiArtifactCanvasItem(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiArtifactCanvasItem) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterOptionalString.allocationSize(value.`attachmentId`) +
+            FfiConverterOptionalString.allocationSize(value.`localImagePath`) +
+            FfiConverterOptionalString.allocationSize(value.`beforeAttachmentId`) +
+            FfiConverterOptionalString.allocationSize(value.`beforeLocalImagePath`) +
+            FfiConverterOptionalString.allocationSize(value.`beforeLabel`) +
+            FfiConverterOptionalString.allocationSize(value.`afterLabel`) +
+            FfiConverterOptionalString.allocationSize(value.`caption`)
+    )
+
+    override fun write(value: FfiArtifactCanvasItem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterOptionalString.write(value.`attachmentId`, buf)
+            FfiConverterOptionalString.write(value.`localImagePath`, buf)
+            FfiConverterOptionalString.write(value.`beforeAttachmentId`, buf)
+            FfiConverterOptionalString.write(value.`beforeLocalImagePath`, buf)
+            FfiConverterOptionalString.write(value.`beforeLabel`, buf)
+            FfiConverterOptionalString.write(value.`afterLabel`, buf)
+            FfiConverterOptionalString.write(value.`caption`, buf)
+    }
+}
+
+
+
+data class FfiArtifactCheckItem (
+    var `id`: kotlin.String, 
+    var `label`: kotlin.String, 
+    var `status`: kotlin.String, 
+    var `detail`: kotlin.String?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiArtifactCheckItem: FfiConverterRustBuffer<FfiArtifactCheckItem> {
+    override fun read(buf: ByteBuffer): FfiArtifactCheckItem {
+        return FfiArtifactCheckItem(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiArtifactCheckItem) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterString.allocationSize(value.`status`) +
+            FfiConverterOptionalString.allocationSize(value.`detail`)
+    )
+
+    override fun write(value: FfiArtifactCheckItem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterString.write(value.`status`, buf)
+            FfiConverterOptionalString.write(value.`detail`, buf)
+    }
+}
+
+
+
 /**
  * Flat UniFFI report returned by delayed media attachment garbage collection.
  */
@@ -9313,6 +9413,74 @@ public object FfiConverterTypeFfiInsertedRecordRef: FfiConverterRustBuffer<FfiIn
 
 
 
+data class FfiIntervalEntry (
+    var `id`: kotlin.String, 
+    var `parentId`: kotlin.String?, 
+    var `lane`: kotlin.String?, 
+    var `label`: kotlin.String, 
+    var `startMs`: kotlin.ULong, 
+    var `durationMs`: kotlin.ULong, 
+    var `status`: kotlin.String, 
+    var `metricBadge`: kotlin.String?, 
+    var `detail`: kotlin.String?, 
+    var `depth`: kotlin.UInt, 
+    var `hasChildren`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiIntervalEntry: FfiConverterRustBuffer<FfiIntervalEntry> {
+    override fun read(buf: ByteBuffer): FfiIntervalEntry {
+        return FfiIntervalEntry(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiIntervalEntry) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterOptionalString.allocationSize(value.`parentId`) +
+            FfiConverterOptionalString.allocationSize(value.`lane`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterULong.allocationSize(value.`startMs`) +
+            FfiConverterULong.allocationSize(value.`durationMs`) +
+            FfiConverterString.allocationSize(value.`status`) +
+            FfiConverterOptionalString.allocationSize(value.`metricBadge`) +
+            FfiConverterOptionalString.allocationSize(value.`detail`) +
+            FfiConverterUInt.allocationSize(value.`depth`) +
+            FfiConverterBoolean.allocationSize(value.`hasChildren`)
+    )
+
+    override fun write(value: FfiIntervalEntry, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterOptionalString.write(value.`parentId`, buf)
+            FfiConverterOptionalString.write(value.`lane`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterULong.write(value.`startMs`, buf)
+            FfiConverterULong.write(value.`durationMs`, buf)
+            FfiConverterString.write(value.`status`, buf)
+            FfiConverterOptionalString.write(value.`metricBadge`, buf)
+            FfiConverterOptionalString.write(value.`detail`, buf)
+            FfiConverterUInt.write(value.`depth`, buf)
+            FfiConverterBoolean.write(value.`hasChildren`, buf)
+    }
+}
+
+
+
 /**
  * Flat local reminder preferences for `__global__` or a single `island_id`.
  */
@@ -10641,6 +10809,106 @@ public object FfiConverterTypeFfiModelReasoningCapability: FfiConverterRustBuffe
             FfiConverterTypeFfiReasoningParameterStyle.write(value.`parameterStyle`, buf)
             FfiConverterOptionalUInt.write(value.`budgetMin`, buf)
             FfiConverterOptionalUInt.write(value.`budgetMax`, buf)
+    }
+}
+
+
+
+data class FfiNodeGraphEdge (
+    var `from`: kotlin.String, 
+    var `to`: kotlin.String, 
+    var `label`: kotlin.String?, 
+    var `style`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiNodeGraphEdge: FfiConverterRustBuffer<FfiNodeGraphEdge> {
+    override fun read(buf: ByteBuffer): FfiNodeGraphEdge {
+        return FfiNodeGraphEdge(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiNodeGraphEdge) = (
+            FfiConverterString.allocationSize(value.`from`) +
+            FfiConverterString.allocationSize(value.`to`) +
+            FfiConverterOptionalString.allocationSize(value.`label`) +
+            FfiConverterString.allocationSize(value.`style`)
+    )
+
+    override fun write(value: FfiNodeGraphEdge, buf: ByteBuffer) {
+            FfiConverterString.write(value.`from`, buf)
+            FfiConverterString.write(value.`to`, buf)
+            FfiConverterOptionalString.write(value.`label`, buf)
+            FfiConverterString.write(value.`style`, buf)
+    }
+}
+
+
+
+data class FfiNodeGraphNode (
+    var `id`: kotlin.String, 
+    var `label`: kotlin.String, 
+    var `subtitle`: kotlin.String?, 
+    var `group`: kotlin.String?, 
+    var `status`: kotlin.String, 
+    var `detail`: kotlin.String?, 
+    var `badges`: List<kotlin.String>, 
+    var `layer`: kotlin.UInt, 
+    var `orderInLayer`: kotlin.UInt
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiNodeGraphNode: FfiConverterRustBuffer<FfiNodeGraphNode> {
+    override fun read(buf: ByteBuffer): FfiNodeGraphNode {
+        return FfiNodeGraphNode(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiNodeGraphNode) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterOptionalString.allocationSize(value.`subtitle`) +
+            FfiConverterOptionalString.allocationSize(value.`group`) +
+            FfiConverterString.allocationSize(value.`status`) +
+            FfiConverterOptionalString.allocationSize(value.`detail`) +
+            FfiConverterSequenceString.allocationSize(value.`badges`) +
+            FfiConverterUInt.allocationSize(value.`layer`) +
+            FfiConverterUInt.allocationSize(value.`orderInLayer`)
+    )
+
+    override fun write(value: FfiNodeGraphNode, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterOptionalString.write(value.`subtitle`, buf)
+            FfiConverterOptionalString.write(value.`group`, buf)
+            FfiConverterString.write(value.`status`, buf)
+            FfiConverterOptionalString.write(value.`detail`, buf)
+            FfiConverterSequenceString.write(value.`badges`, buf)
+            FfiConverterUInt.write(value.`layer`, buf)
+            FfiConverterUInt.write(value.`orderInLayer`, buf)
     }
 }
 
@@ -14746,6 +15014,38 @@ sealed class FfiFlatNodeKind {
         companion object
     }
     
+    data class ArtifactCanvas(
+        val `title`: kotlin.String?, 
+        val `mode`: kotlin.String, 
+        val `items`: kotlin.collections.List<FfiArtifactCanvasItem>, 
+        val `checks`: kotlin.collections.List<FfiArtifactCheckItem>, 
+        val `allowPinAnnotations`: kotlin.Boolean, 
+        val `emptyMessage`: kotlin.String?) : FfiFlatNodeKind() {
+        companion object
+    }
+    
+    data class NodeGraph(
+        val `title`: kotlin.String?, 
+        val `layout`: kotlin.String, 
+        val `direction`: kotlin.String, 
+        val `nodes`: kotlin.collections.List<FfiNodeGraphNode>, 
+        val `edges`: kotlin.collections.List<FfiNodeGraphEdge>, 
+        val `layerCount`: kotlin.UInt, 
+        val `selectable`: kotlin.Boolean, 
+        val `emptyMessage`: kotlin.String?) : FfiFlatNodeKind() {
+        companion object
+    }
+    
+    data class IntervalTrack(
+        val `title`: kotlin.String?, 
+        val `mode`: kotlin.String, 
+        val `totalMs`: kotlin.ULong, 
+        val `unitLabel`: kotlin.String?, 
+        val `intervals`: kotlin.collections.List<FfiIntervalEntry>, 
+        val `emptyMessage`: kotlin.String?) : FfiFlatNodeKind() {
+        companion object
+    }
+    
     data class ErrorPlaceholder(
         val `code`: kotlin.String, 
         val `message`: kotlin.String, 
@@ -15086,7 +15386,33 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterBoolean.read(buf),
                 FfiConverterOptionalString.read(buf),
                 )
-            42 -> FfiFlatNodeKind.ErrorPlaceholder(
+            42 -> FfiFlatNodeKind.ArtifactCanvas(
+                FfiConverterOptionalString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterSequenceTypeFfiArtifactCanvasItem.read(buf),
+                FfiConverterSequenceTypeFfiArtifactCheckItem.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterOptionalString.read(buf),
+                )
+            43 -> FfiFlatNodeKind.NodeGraph(
+                FfiConverterOptionalString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterSequenceTypeFfiNodeGraphNode.read(buf),
+                FfiConverterSequenceTypeFfiNodeGraphEdge.read(buf),
+                FfiConverterUInt.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterOptionalString.read(buf),
+                )
+            44 -> FfiFlatNodeKind.IntervalTrack(
+                FfiConverterOptionalString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterULong.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterSequenceTypeFfiIntervalEntry.read(buf),
+                FfiConverterOptionalString.read(buf),
+                )
+            45 -> FfiFlatNodeKind.ErrorPlaceholder(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
@@ -15582,6 +15908,44 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 + FfiConverterOptionalString.allocationSize(value.`emptyMessage`)
             )
         }
+        is FfiFlatNodeKind.ArtifactCanvas -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`title`)
+                + FfiConverterString.allocationSize(value.`mode`)
+                + FfiConverterSequenceTypeFfiArtifactCanvasItem.allocationSize(value.`items`)
+                + FfiConverterSequenceTypeFfiArtifactCheckItem.allocationSize(value.`checks`)
+                + FfiConverterBoolean.allocationSize(value.`allowPinAnnotations`)
+                + FfiConverterOptionalString.allocationSize(value.`emptyMessage`)
+            )
+        }
+        is FfiFlatNodeKind.NodeGraph -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`title`)
+                + FfiConverterString.allocationSize(value.`layout`)
+                + FfiConverterString.allocationSize(value.`direction`)
+                + FfiConverterSequenceTypeFfiNodeGraphNode.allocationSize(value.`nodes`)
+                + FfiConverterSequenceTypeFfiNodeGraphEdge.allocationSize(value.`edges`)
+                + FfiConverterUInt.allocationSize(value.`layerCount`)
+                + FfiConverterBoolean.allocationSize(value.`selectable`)
+                + FfiConverterOptionalString.allocationSize(value.`emptyMessage`)
+            )
+        }
+        is FfiFlatNodeKind.IntervalTrack -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`title`)
+                + FfiConverterString.allocationSize(value.`mode`)
+                + FfiConverterULong.allocationSize(value.`totalMs`)
+                + FfiConverterOptionalString.allocationSize(value.`unitLabel`)
+                + FfiConverterSequenceTypeFfiIntervalEntry.allocationSize(value.`intervals`)
+                + FfiConverterOptionalString.allocationSize(value.`emptyMessage`)
+            )
+        }
         is FfiFlatNodeKind.ErrorPlaceholder -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
@@ -15999,8 +16363,40 @@ public object FfiConverterTypeFfiFlatNodeKind : FfiConverterRustBuffer<FfiFlatNo
                 FfiConverterOptionalString.write(value.`emptyMessage`, buf)
                 Unit
             }
-            is FfiFlatNodeKind.ErrorPlaceholder -> {
+            is FfiFlatNodeKind.ArtifactCanvas -> {
                 buf.putInt(42)
+                FfiConverterOptionalString.write(value.`title`, buf)
+                FfiConverterString.write(value.`mode`, buf)
+                FfiConverterSequenceTypeFfiArtifactCanvasItem.write(value.`items`, buf)
+                FfiConverterSequenceTypeFfiArtifactCheckItem.write(value.`checks`, buf)
+                FfiConverterBoolean.write(value.`allowPinAnnotations`, buf)
+                FfiConverterOptionalString.write(value.`emptyMessage`, buf)
+                Unit
+            }
+            is FfiFlatNodeKind.NodeGraph -> {
+                buf.putInt(43)
+                FfiConverterOptionalString.write(value.`title`, buf)
+                FfiConverterString.write(value.`layout`, buf)
+                FfiConverterString.write(value.`direction`, buf)
+                FfiConverterSequenceTypeFfiNodeGraphNode.write(value.`nodes`, buf)
+                FfiConverterSequenceTypeFfiNodeGraphEdge.write(value.`edges`, buf)
+                FfiConverterUInt.write(value.`layerCount`, buf)
+                FfiConverterBoolean.write(value.`selectable`, buf)
+                FfiConverterOptionalString.write(value.`emptyMessage`, buf)
+                Unit
+            }
+            is FfiFlatNodeKind.IntervalTrack -> {
+                buf.putInt(44)
+                FfiConverterOptionalString.write(value.`title`, buf)
+                FfiConverterString.write(value.`mode`, buf)
+                FfiConverterULong.write(value.`totalMs`, buf)
+                FfiConverterOptionalString.write(value.`unitLabel`, buf)
+                FfiConverterSequenceTypeFfiIntervalEntry.write(value.`intervals`, buf)
+                FfiConverterOptionalString.write(value.`emptyMessage`, buf)
+                Unit
+            }
+            is FfiFlatNodeKind.ErrorPlaceholder -> {
+                buf.putInt(45)
                 FfiConverterString.write(value.`code`, buf)
                 FfiConverterString.write(value.`message`, buf)
                 FfiConverterString.write(value.`suggestedFixPrompt`, buf)
@@ -20220,6 +20616,62 @@ public object FfiConverterSequenceTypeFfiAgentToolCall: FfiConverterRustBuffer<L
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeFfiArtifactCanvasItem: FfiConverterRustBuffer<List<FfiArtifactCanvasItem>> {
+    override fun read(buf: ByteBuffer): List<FfiArtifactCanvasItem> {
+        val len = buf.getInt()
+        return List<FfiArtifactCanvasItem>(len) {
+            FfiConverterTypeFfiArtifactCanvasItem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiArtifactCanvasItem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiArtifactCanvasItem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiArtifactCanvasItem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiArtifactCanvasItem.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiArtifactCheckItem: FfiConverterRustBuffer<List<FfiArtifactCheckItem>> {
+    override fun read(buf: ByteBuffer): List<FfiArtifactCheckItem> {
+        val len = buf.getInt()
+        return List<FfiArtifactCheckItem>(len) {
+            FfiConverterTypeFfiArtifactCheckItem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiArtifactCheckItem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiArtifactCheckItem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiArtifactCheckItem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiArtifactCheckItem.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeFfiChangeSummaryItem: FfiConverterRustBuffer<List<FfiChangeSummaryItem>> {
     override fun read(buf: ByteBuffer): List<FfiChangeSummaryItem> {
         val len = buf.getInt()
@@ -20976,6 +21428,34 @@ public object FfiConverterSequenceTypeFfiInsertedRecordRef: FfiConverterRustBuff
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeFfiIntervalEntry: FfiConverterRustBuffer<List<FfiIntervalEntry>> {
+    override fun read(buf: ByteBuffer): List<FfiIntervalEntry> {
+        val len = buf.getInt()
+        return List<FfiIntervalEntry>(len) {
+            FfiConverterTypeFfiIntervalEntry.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiIntervalEntry>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiIntervalEntry.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiIntervalEntry>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiIntervalEntry.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeFfiIslandSummary: FfiConverterRustBuffer<List<FfiIslandSummary>> {
     override fun read(buf: ByteBuffer): List<FfiIslandSummary> {
         val len = buf.getInt()
@@ -21246,6 +21726,62 @@ public object FfiConverterSequenceTypeFfiMediaGalleryItem: FfiConverterRustBuffe
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiMediaGalleryItem.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiNodeGraphEdge: FfiConverterRustBuffer<List<FfiNodeGraphEdge>> {
+    override fun read(buf: ByteBuffer): List<FfiNodeGraphEdge> {
+        val len = buf.getInt()
+        return List<FfiNodeGraphEdge>(len) {
+            FfiConverterTypeFfiNodeGraphEdge.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiNodeGraphEdge>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiNodeGraphEdge.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiNodeGraphEdge>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiNodeGraphEdge.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiNodeGraphNode: FfiConverterRustBuffer<List<FfiNodeGraphNode>> {
+    override fun read(buf: ByteBuffer): List<FfiNodeGraphNode> {
+        val len = buf.getInt()
+        return List<FfiNodeGraphNode>(len) {
+            FfiConverterTypeFfiNodeGraphNode.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiNodeGraphNode>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiNodeGraphNode.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiNodeGraphNode>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiNodeGraphNode.write(it, buf)
         }
     }
 }

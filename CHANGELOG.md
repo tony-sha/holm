@@ -4,6 +4,21 @@ All notable changes to Holm are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-27
+
+### Added
+- **3 Universal Agent Command & Verification Primitives (`IR v1.2`, `41 → 44` native primitives)**:
+  - **`artifact_canvas` (`HolmArtifactCanvasView`)**: 2D visual artifact verification canvas supporting `single`, `compare` (Before/After scrubber), and `gallery` modes, up to 12 outcome `checks` (`pass`/`fail`/`warn`/`pending`), security-hardened local image loading (`HolmSafeLocalImageLoader`), and click-to-pin spatial annotations (`target_type: "point"` with normalized `0..1` `x`/`y` coordinates and notes).
+  - **`node_graph` (`HolmNodeGraphView`)**: Universal declarative node-edge topology (`dag`/`state`/`layers`, `lr`/`tb`) with deterministic Kahn layering, cycle-safe fallback, status badges, interactive node selection, and inline node notes (`target_type: "node"`).
+  - **`interval_track` (`HolmIntervalTrackView`)**: Hierarchical time/cost/swimlane interval track (`waterfall`/`swimlane`/`gantt`) with collapsible parent spans, duration/metric badges, inline span inspector, and span flagging/notes (`target_type: "span"`).
+- **MCP `choice_cards` with Default Built-in Custom Idea Card (`allow_custom: true`)**: Added structured tradeoff comparison cards (`single`/`multi`, pros/cons/metrics/risk/recommended/reversible) inside `request_human_decision` with an automatic `"Other / My own idea"` inline card (`target_id: "__custom__"`, customizable via `custom_label` and `custom_placeholder`).
+- **Unified Bidirectional MCP Feedback Envelope (`selections` + `annotations`)**: Extended `request_human_decision` to support all 8 section kinds (`kv`, `code_diff`, `log_stream`, `json_tree`, `artifact_canvas`, `node_graph`, `interval_track`, `choice_cards`) inside a resizable **`880×760`** floating macOS SwiftUI panel, returning structured `selections` (`Record<section_id, string[]>`) and bounded `annotations` (`point` | `node` | `span` | `line` | `item`).
+- **Showcase media & refreshed `og-card.png`**: Added `site/assets/loop-command-primitives.webp` (`1280×720`, 12s, `< 450 KB`), refreshed `site/assets/og-card.png` (`1280×640`), updated `skills/holm-mcp/SKILL.md` with full command-primitive and feedback-envelope guidance, and updated bilingual README & site for `v1.3.0` / `IR v1.2` / `44` primitives.
+
+### Fixed
+- **Item annotation clearing (`McpDecisionPanelCoordinator`)**: Fixed `upsertItemAnnotation` so clearing a non-custom item annotation removes the exact matching `(sectionId, targetType == "item", targetId)` entry instead of always calling `removeCustomChoiceAnnotation`.
+- **Exhaustive `local_image_path` stripping & compare-label alignment**: Hardened A2UI/MCP `local_image_path` sanitization across boxed nodes and aligned Before/After labels on `ArtifactCanvas`.
+
 ## [1.2.1] - 2026-12-27
 
 ### Changed

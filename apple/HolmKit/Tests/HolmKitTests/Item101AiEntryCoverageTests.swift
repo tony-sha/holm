@@ -80,9 +80,12 @@ struct Item101AiEntryCoverageTests {
             (.codeDiff(CodeDiffProps(title: "Patch Diff")), .moduleHeader),
             (.logStream(LogStreamProps(title: "Run Log")), .moduleHeader),
             (.jsonTree(JsonTreeProps(title: "Payload JSON")), .moduleHeader),
+            (.artifactCanvas(ArtifactCanvasProps(title: "Visual QA")), .moduleHeader),
+            (.nodeGraph(NodeGraphProps(title: "Topology")), .moduleHeader),
+            (.intervalTrack(IntervalTrackProps(title: "Trace")), .moduleHeader),
         ]
 
-        #expect(cases.count == 42, "FlatNodeKind must stay at 42 cases; update this lock when the IR grows")
+        #expect(cases.count == 45, "FlatNodeKind must stay at 45 cases; update this lock when the IR grows")
         var counts: [HolmAiEntryCoverage.EntryKind: Int] = [:]
         for (kind, expected) in cases {
             let actual = HolmAiEntryCoverage.entryKind(for: kind)
@@ -90,7 +93,7 @@ struct Item101AiEntryCoverageTests {
             counts[actual, default: 0] += 1
         }
         #expect(counts[.selfAttached] == 13)
-        #expect(counts[.moduleHeader] == 15)
+        #expect(counts[.moduleHeader] == 18)
         #expect(counts[.inheritedFromParent] == 14)
 
         // Convenience predicate.

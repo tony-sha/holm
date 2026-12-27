@@ -1670,6 +1670,41 @@ public enum SeedLocalizationOverlay {
                     emptyMessage: trOpt(p.emptyMessage)
                 )
             )
+        case let .artifactCanvas(p):
+            return .artifactCanvas(
+                ArtifactCanvasProps(
+                    title: trOpt(p.title),
+                    mode: p.mode,
+                    items: p.items,
+                    checks: p.checks,
+                    allowPinAnnotations: p.allowPinAnnotations,
+                    emptyMessage: trOpt(p.emptyMessage)
+                )
+            )
+        case let .nodeGraph(p):
+            return .nodeGraph(
+                NodeGraphProps(
+                    title: trOpt(p.title),
+                    layout: p.layout,
+                    direction: p.direction,
+                    nodes: p.nodes,
+                    edges: p.edges,
+                    layerCount: p.layerCount,
+                    selectable: p.selectable,
+                    emptyMessage: trOpt(p.emptyMessage)
+                )
+            )
+        case let .intervalTrack(p):
+            return .intervalTrack(
+                IntervalTrackProps(
+                    title: trOpt(p.title),
+                    mode: p.mode,
+                    totalMs: p.totalMs,
+                    unitLabel: p.unitLabel,
+                    intervals: p.intervals,
+                    emptyMessage: trOpt(p.emptyMessage)
+                )
+            )
         case .vStack, .hStack, .metricGrid, .list, .errorPlaceholder,
              .heatmapGrid, .liveTimer,
              .randomPicker, .mediaGallery,

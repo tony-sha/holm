@@ -2876,6 +2876,21 @@ fn validate_view_node_gate2(
                 }
             }
         }
+        ViewNodeKind::ArtifactCanvas { title, .. }
+        | ViewNodeKind::NodeGraph { title, .. }
+        | ViewNodeKind::IntervalTrack { title, .. } => {
+            if let Some(t) = title {
+                check_view_template(
+                    &format!("{path}.title"),
+                    t,
+                    ir,
+                    query_cols,
+                    list_item_cols,
+                    view_used_params,
+                    errors,
+                );
+            }
+        }
     }
 }
 

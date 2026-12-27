@@ -42,6 +42,9 @@ public final class McpDecisionPanelCoordinator {
     public private(set) var decodedPayloads: [String: McpPanelPayload] = [:]
     public var draftValuesByRequestId: [String: [String: McpPanelFieldDraft]] = [:]
     public var commentByRequestId: [String: String] = [:]
+    public var selectionsByRequestId: [String: [String: [String]]] = [:]
+    public var annotationsByRequestId: [String: [McpPanelAnnotation]] = [:]
+    public var customChoiceTextByRequestId: [String: [String: String]] = [:]
     public private(set) var fieldErrorsByRequestId: [String: [String: String]] = [:]
     public private(set) var isSubmitting: Bool = false
     public private(set) var errorBanner: String?
@@ -186,6 +189,130 @@ public final class McpDecisionPanelCoordinator {
         commentByRequestId[requestId] = text
     }
 
+    public func selectedIds(for requestId: String, sectionId: String) -> Set<String> {
+        Set(selectionsByRequestId[requestId]?[sectionId] ?? [])
+    }
+
+    public func toggleSelection(optionId: String, sectionId: String, multi: Bool, for requestId: String) {
+        var perSection = selectionsByRequestId[requestId] ?? [:]
+        var current = perSection[sectionId] ?? []
+        if multi {
+            if let idx = current.firstIndex(of: optionId) {
+                current.remove(at: idx)
+            } else {
+                current.append(optionId)
+            }
+        } else {
+            current = [optionId]
+        }
+        perSection[sectionId] = current
+        selectionsByRequestId[requestId] = perSection
+
+        let customId = McpPanelChoiceCardsSpec.customOptionId
+        if !current.contains(customId) {
+            removeCustomChoiceAnnotation(sectionId: sectionId, for: requestId)
+        } else if optionId == customId {
+            let trimmed = customChoiceText(for: requestId, sectionId: sectionId)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                upsertItemAnnotation(sectionId: sectionId, targetId: customId, note: trimmed, for: requestId)
+            }
+        }
+    }
+
+    public func customChoiceText(for requestId: String, sectionId: String) -> String {
+        customChoiceTextByRequestId[requestId]?[sectionId] ?? ""
+    }
+
+    public func setCustomChoiceText(_ text: String, sectionId: String, multi: Bool, for requestId: String) {
+        let bounded = String(text.prefix(300))
+        var map = customChoiceTextByRequestId[requestId] ?? [:]
+        map[sectionId] = bounded
+        customChoiceTextByRequestId[requestId] = map
+
+        let customId = McpPanelChoiceCardsSpec.customOptionId
+        let trimmed = bounded.trimmingCharacters(in: .whitespacesAndNewlines)
+        var perSection = selectionsByRequestId[requestId] ?? [:]
+        var current = perSection[sectionId] ?? []
+
+        if !trimmed.isEmpty {
+            if multi {
+                if !current.contains(customId) {
+                    current.append(customId)
+                }
+            } else {
+                current = [customId]
+            }
+            perSection[sectionId] = current
+            selectionsByRequestId[requestId] = perSection
+            upsertItemAnnotation(sectionId: sectionId, targetId: customId, note: trimmed, for: requestId)
+        } else {
+            current.removeAll { $0 == customId }
+            perSection[sectionId] = current
+            selectionsByRequestId[requestId] = perSection
+            removeCustomChoiceAnnotation(sectionId: sectionId, for: requestId)
+        }
+    }
+
+    public func upsertItemAnnotation(sectionId: String, targetId: String, note: String, for requestId: String) {
+        let bounded = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
+        guard !bounded.isEmpty else {
+            var list = annotationsByRequestId[requestId] ?? []
+            list.removeAll { $0.sectionId == sectionId && $0.targetType == "item" && $0.targetId == targetId }
+            annotationsByRequestId[requestId] = list
+            return
+        }
+        var list = annotationsByRequestId[requestId] ?? []
+        if let idx = list.firstIndex(where: { $0.sectionId == sectionId && $0.targetType == "item" && $0.targetId == targetId }) {
+            let existing = list[idx]
+            list[idx] = McpPanelAnnotation(
+                sectionId: sectionId,
+                targetType: "item",
+                targetId: targetId,
+                x: nil,
+                y: nil,
+                note: bounded,
+                id: existing.id
+            )
+        } else if list.count < 30 {
+            list.append(
+                McpPanelAnnotation(
+                    sectionId: sectionId,
+                    targetType: "item",
+                    targetId: targetId,
+                    x: nil,
+                    y: nil,
+                    note: bounded
+                )
+            )
+        }
+        annotationsByRequestId[requestId] = list
+    }
+
+    private func removeCustomChoiceAnnotation(sectionId: String, for requestId: String) {
+        let customId = McpPanelChoiceCardsSpec.customOptionId
+        var list = annotationsByRequestId[requestId] ?? []
+        list.removeAll { $0.sectionId == sectionId && $0.targetType == "item" && $0.targetId == customId }
+        annotationsByRequestId[requestId] = list
+    }
+
+    public func annotations(for requestId: String) -> [McpPanelAnnotation] {
+        annotationsByRequestId[requestId] ?? []
+    }
+
+    public func addAnnotation(_ annotation: McpPanelAnnotation, for requestId: String) {
+        var list = annotationsByRequestId[requestId] ?? []
+        guard list.count < 30 else { return }
+        list.append(annotation)
+        annotationsByRequestId[requestId] = list
+    }
+
+    public func removeAnnotation(_ annotation: McpPanelAnnotation, for requestId: String) {
+        var list = annotationsByRequestId[requestId] ?? []
+        list.removeAll { $0.id == annotation.id }
+        annotationsByRequestId[requestId] = list
+    }
+
     public func openActiveIsland() {
         let targetId = activeRequest?.islandId ?? activePayload?.islandId
         guard let islandId = targetId, !islandId.isEmpty else { return }
@@ -228,11 +355,15 @@ public final class McpDecisionPanelCoordinator {
 
         do {
             let comment = payload.allowComment ? commentByRequestId[req.requestId] : nil
+            let selections = selectionsByRequestId[req.requestId] ?? [:]
+            let annotations = annotationsByRequestId[req.requestId] ?? []
             let responseJson = try McpPanelPayloadValidator.encodeResponseJson(
                 actionId: action.id,
                 actionLabel: action.label,
                 values: typedValues,
-                comment: comment
+                comment: comment,
+                selections: selections,
+                annotations: annotations
             )
             let nowMs = nowMsProvider()
             let committed = try await engineService.resolveMcpPanelRequest(
@@ -303,6 +434,18 @@ public final class McpDecisionPanelCoordinator {
                 draftValuesByRequestId[req.requestId] = initialDrafts
                 commentByRequestId[req.requestId] = ""
                 fieldErrorsByRequestId[req.requestId] = [:]
+                var initialSelections: [String: [String]] = [:]
+                for (idx, sec) in payload.sections.enumerated() {
+                    if let cards = sec.choiceCards {
+                        let defaults = cards.options.filter(\.defaultSelected).map(\.id)
+                        if !defaults.isEmpty {
+                            initialSelections[sec.resolvedId(at: idx)] = defaults
+                        }
+                    }
+                }
+                selectionsByRequestId[req.requestId] = initialSelections
+                annotationsByRequestId[req.requestId] = []
+                customChoiceTextByRequestId[req.requestId] = [:]
             }
             if !seenRequestIds.contains(req.requestId) {
                 seenRequestIds.insert(req.requestId)
@@ -315,6 +458,9 @@ public final class McpDecisionPanelCoordinator {
             decodedPayloads.removeValue(forKey: existingId)
             draftValuesByRequestId.removeValue(forKey: existingId)
             commentByRequestId.removeValue(forKey: existingId)
+            selectionsByRequestId.removeValue(forKey: existingId)
+            annotationsByRequestId.removeValue(forKey: existingId)
+            customChoiceTextByRequestId.removeValue(forKey: existingId)
             fieldErrorsByRequestId.removeValue(forKey: existingId)
         }
 

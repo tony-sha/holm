@@ -217,14 +217,312 @@ public struct McpPanelJsonTreeSpec: Sendable, Equatable, Hashable, Codable {
     }
 }
 
+public struct McpPanelAnnotation: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let sectionId: String
+    public let targetType: String
+    public let targetId: String
+    public let x: Double?
+    public let y: Double?
+    public let note: String
+
+    public init(
+        sectionId: String,
+        targetType: String,
+        targetId: String,
+        x: Double? = nil,
+        y: Double? = nil,
+        note: String,
+        id: String = UUID().uuidString
+    ) {
+        self.id = id
+        self.sectionId = sectionId
+        self.targetType = targetType
+        self.targetId = targetId
+        self.x = x
+        self.y = y
+        self.note = String(note.prefix(300))
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = UUID().uuidString
+        sectionId = try c.decode(String.self, forKey: .sectionId)
+        targetType = try c.decode(String.self, forKey: .targetType)
+        targetId = try c.decode(String.self, forKey: .targetId)
+        x = try c.decodeIfPresent(Double.self, forKey: .x)
+        y = try c.decodeIfPresent(Double.self, forKey: .y)
+        note = String((try c.decode(String.self, forKey: .note)).prefix(300))
+    }
+
+    public static func == (lhs: McpPanelAnnotation, rhs: McpPanelAnnotation) -> Bool {
+        lhs.sectionId == rhs.sectionId
+            && lhs.targetType == rhs.targetType
+            && lhs.targetId == rhs.targetId
+            && lhs.x == rhs.x
+            && lhs.y == rhs.y
+            && lhs.note == rhs.note
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(sectionId)
+        hasher.combine(targetType)
+        hasher.combine(targetId)
+        hasher.combine(x)
+        hasher.combine(y)
+        hasher.combine(note)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case sectionId = "section_id"
+        case targetType = "target_type"
+        case targetId = "target_id"
+        case x, y, note
+    }
+}
+
+public struct McpPanelArtifactCanvasSpec: Sendable, Equatable, Hashable, Codable {
+    public let mode: String?
+    public let items: [ArtifactCanvasItem]
+    public let checks: [ArtifactCheckItem]
+    public let allowPinAnnotations: Bool?
+
+    public init(
+        mode: String? = "single",
+        items: [ArtifactCanvasItem] = [],
+        checks: [ArtifactCheckItem] = [],
+        allowPinAnnotations: Bool? = true
+    ) {
+        self.mode = mode
+        self.items = items
+        self.checks = checks
+        self.allowPinAnnotations = allowPinAnnotations
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case mode, items, checks
+        case allowPinAnnotations = "allow_pin_annotations"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mode = try? c.decodeIfPresent(String.self, forKey: .mode)
+        items = (try? c.decodeIfPresent([ArtifactCanvasItem].self, forKey: .items)) ?? []
+        checks = (try? c.decodeIfPresent([ArtifactCheckItem].self, forKey: .checks)) ?? []
+        allowPinAnnotations = try? c.decodeIfPresent(Bool.self, forKey: .allowPinAnnotations)
+    }
+}
+
+public struct McpPanelNodeGraphSpec: Sendable, Equatable, Hashable, Codable {
+    public let layout: String?
+    public let direction: String?
+    public let nodes: [NodeGraphNode]
+    public let edges: [NodeGraphEdge]
+    public let selectable: Bool?
+
+    public init(
+        layout: String? = "dag",
+        direction: String? = "lr",
+        nodes: [NodeGraphNode] = [],
+        edges: [NodeGraphEdge] = [],
+        selectable: Bool? = false
+    ) {
+        self.layout = layout
+        self.direction = direction
+        self.nodes = nodes
+        self.edges = edges
+        self.selectable = selectable
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        layout = try? c.decodeIfPresent(String.self, forKey: .layout)
+        direction = try? c.decodeIfPresent(String.self, forKey: .direction)
+        nodes = (try? c.decodeIfPresent([NodeGraphNode].self, forKey: .nodes)) ?? []
+        edges = (try? c.decodeIfPresent([NodeGraphEdge].self, forKey: .edges)) ?? []
+        selectable = try? c.decodeIfPresent(Bool.self, forKey: .selectable)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case layout, direction, nodes, edges, selectable
+    }
+}
+
+public struct McpPanelIntervalTrackSpec: Sendable, Equatable, Hashable, Codable {
+    public let mode: String?
+    public let totalMs: UInt64?
+    public let unitLabel: String?
+    public let intervals: [IntervalTrackEntry]
+
+    public init(
+        mode: String? = "waterfall",
+        totalMs: UInt64? = nil,
+        unitLabel: String? = "ms",
+        intervals: [IntervalTrackEntry] = []
+    ) {
+        self.mode = mode
+        self.totalMs = totalMs
+        self.unitLabel = unitLabel
+        self.intervals = intervals
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case mode
+        case totalMs = "total_ms"
+        case unitLabel = "unit_label"
+        case intervals
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mode = try? c.decodeIfPresent(String.self, forKey: .mode)
+        totalMs = try? c.decodeIfPresent(UInt64.self, forKey: .totalMs)
+        unitLabel = try? c.decodeIfPresent(String.self, forKey: .unitLabel)
+        intervals = (try? c.decodeIfPresent([IntervalTrackEntry].self, forKey: .intervals)) ?? []
+    }
+}
+
+public struct McpPanelChoiceCardMetric: Sendable, Equatable, Hashable, Codable {
+    public let label: String
+    public let value: String
+    public let tone: String?
+
+    public init(label: String, value: String, tone: String? = nil) {
+        self.label = label
+        self.value = value
+        self.tone = tone
+    }
+}
+
+public struct McpPanelChoiceCardOption: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let title: String
+    public let badge: String?
+    public let recommended: Bool
+    public let risk: String?
+    public let reversible: Bool?
+    public let summary: String?
+    public let pros: [String]
+    public let cons: [String]
+    public let metrics: [McpPanelChoiceCardMetric]
+    public let defaultSelected: Bool
+
+    public init(
+        id: String,
+        title: String,
+        badge: String? = nil,
+        recommended: Bool = false,
+        risk: String? = nil,
+        reversible: Bool? = nil,
+        summary: String? = nil,
+        pros: [String] = [],
+        cons: [String] = [],
+        metrics: [McpPanelChoiceCardMetric] = [],
+        defaultSelected: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.badge = badge
+        self.recommended = recommended
+        self.risk = risk
+        self.reversible = reversible
+        self.summary = summary
+        self.pros = pros
+        self.cons = cons
+        self.metrics = metrics
+        self.defaultSelected = defaultSelected
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, badge, recommended, risk, reversible, summary, pros, cons, metrics
+        case defaultSelected = "default_selected"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        badge = try? c.decodeIfPresent(String.self, forKey: .badge)
+        recommended = (try? c.decodeIfPresent(Bool.self, forKey: .recommended)) ?? false
+        risk = try? c.decodeIfPresent(String.self, forKey: .risk)
+        reversible = try? c.decodeIfPresent(Bool.self, forKey: .reversible)
+        summary = try? c.decodeIfPresent(String.self, forKey: .summary)
+        pros = (try? c.decodeIfPresent([String].self, forKey: .pros)) ?? []
+        cons = (try? c.decodeIfPresent([String].self, forKey: .cons)) ?? []
+        metrics = (try? c.decodeIfPresent([McpPanelChoiceCardMetric].self, forKey: .metrics)) ?? []
+        defaultSelected = (try? c.decodeIfPresent(Bool.self, forKey: .defaultSelected)) ?? false
+    }
+}
+
+public struct McpPanelChoiceCardsSpec: Sendable, Equatable, Hashable, Codable {
+    public static let customOptionId = "__custom__"
+
+    public let selectionMode: String?
+    public let options: [McpPanelChoiceCardOption]
+    public let allowCustom: Bool
+    public let customLabel: String?
+    public let customPlaceholder: String?
+
+    public init(
+        selectionMode: String? = "single",
+        options: [McpPanelChoiceCardOption] = [],
+        allowCustom: Bool = true,
+        customLabel: String? = nil,
+        customPlaceholder: String? = nil
+    ) {
+        self.selectionMode = selectionMode
+        self.options = options
+        self.allowCustom = allowCustom
+        self.customLabel = customLabel
+        self.customPlaceholder = customPlaceholder
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case selectionMode = "selection_mode"
+        case options
+        case allowCustom = "allow_custom"
+        case customLabel = "custom_label"
+        case customPlaceholder = "custom_placeholder"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        selectionMode = try? c.decodeIfPresent(String.self, forKey: .selectionMode)
+        options = (try? c.decodeIfPresent([McpPanelChoiceCardOption].self, forKey: .options)) ?? []
+        allowCustom = (try? c.decodeIfPresent(Bool.self, forKey: .allowCustom)) ?? true
+        customLabel = try? c.decodeIfPresent(String.self, forKey: .customLabel)
+        customPlaceholder = try? c.decodeIfPresent(String.self, forKey: .customPlaceholder)
+    }
+}
+
 public struct McpPanelSection: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public let explicitId: String?
     public var id: String {
+        if let explicitId, !explicitId.isEmpty { return explicitId }
         let kindTag = kind ?? "kv"
-        let payloadTag = codeDiff?.filePath ?? codeDiff?.diffText?.prefix(24).description
-            ?? logStream?.rawLog?.prefix(24).description
-            ?? jsonTree?.jsonText.prefix(24).description
-            ?? "\(items.count)"
+        let payloadTag: String
+        if let p = codeDiff?.filePath ?? codeDiff?.diffText?.prefix(24).description {
+            payloadTag = p
+        } else if let p = logStream?.rawLog?.prefix(24).description {
+            payloadTag = p
+        } else if let p = jsonTree?.jsonText.prefix(24).description {
+            payloadTag = p
+        } else if let p = artifactCanvas?.items.first?.id {
+            payloadTag = p
+        } else if let p = nodeGraph?.nodes.first?.id {
+            payloadTag = p
+        } else if let p = intervalTrack?.intervals.first?.id {
+            payloadTag = p
+        } else if let p = choiceCards?.options.first?.id {
+            payloadTag = p
+        } else {
+            payloadTag = "\(items.count)"
+        }
         return "\(kindTag)::\(title)::\(payloadTag)"
+    }
+    public func resolvedId(at index: Int) -> String {
+        if let explicitId, !explicitId.isEmpty { return explicitId }
+        return "section_\(index)"
     }
     public let title: String
     public let items: [McpPanelSectionItem]
@@ -232,23 +530,37 @@ public struct McpPanelSection: Sendable, Equatable, Hashable, Codable, Identifia
     public let codeDiff: McpPanelCodeDiffSpec?
     public let logStream: McpPanelLogStreamSpec?
     public let jsonTree: McpPanelJsonTreeSpec?
+    public let artifactCanvas: McpPanelArtifactCanvasSpec?
+    public let nodeGraph: McpPanelNodeGraphSpec?
+    public let intervalTrack: McpPanelIntervalTrackSpec?
+    public let choiceCards: McpPanelChoiceCardsSpec?
 
     public var heading: String { title }
 
     public init(
+        id: String? = nil,
         title: String,
         items: [McpPanelSectionItem] = [],
         kind: String? = nil,
         codeDiff: McpPanelCodeDiffSpec? = nil,
         logStream: McpPanelLogStreamSpec? = nil,
-        jsonTree: McpPanelJsonTreeSpec? = nil
+        jsonTree: McpPanelJsonTreeSpec? = nil,
+        artifactCanvas: McpPanelArtifactCanvasSpec? = nil,
+        nodeGraph: McpPanelNodeGraphSpec? = nil,
+        intervalTrack: McpPanelIntervalTrackSpec? = nil,
+        choiceCards: McpPanelChoiceCardsSpec? = nil
     ) {
+        self.explicitId = id
         self.title = title
         self.items = items
         self.kind = kind
         self.codeDiff = codeDiff
         self.logStream = logStream
         self.jsonTree = jsonTree
+        self.artifactCanvas = artifactCanvas
+        self.nodeGraph = nodeGraph
+        self.intervalTrack = intervalTrack
+        self.choiceCards = choiceCards
     }
 
     public init(heading: String, items: [McpPanelSectionItem]) {
@@ -256,6 +568,7 @@ public struct McpPanelSection: Sendable, Equatable, Hashable, Codable, Identifia
     }
 
     private enum CodingKeys: String, CodingKey {
+        case explicitId = "id"
         case title
         case heading
         case items
@@ -263,10 +576,15 @@ public struct McpPanelSection: Sendable, Equatable, Hashable, Codable, Identifia
         case codeDiff = "code_diff"
         case logStream = "log_stream"
         case jsonTree = "json_tree"
+        case artifactCanvas = "artifact_canvas"
+        case nodeGraph = "node_graph"
+        case intervalTrack = "interval_track"
+        case choiceCards = "choice_cards"
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        explicitId = try? c.decodeIfPresent(String.self, forKey: .explicitId)
         let decodedTitle = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
         if !decodedTitle.isEmpty {
             title = decodedTitle
@@ -278,16 +596,25 @@ public struct McpPanelSection: Sendable, Equatable, Hashable, Codable, Identifia
         codeDiff = try? c.decodeIfPresent(McpPanelCodeDiffSpec.self, forKey: .codeDiff)
         logStream = try? c.decodeIfPresent(McpPanelLogStreamSpec.self, forKey: .logStream)
         jsonTree = try? c.decodeIfPresent(McpPanelJsonTreeSpec.self, forKey: .jsonTree)
+        artifactCanvas = try? c.decodeIfPresent(McpPanelArtifactCanvasSpec.self, forKey: .artifactCanvas)
+        nodeGraph = try? c.decodeIfPresent(McpPanelNodeGraphSpec.self, forKey: .nodeGraph)
+        intervalTrack = try? c.decodeIfPresent(McpPanelIntervalTrackSpec.self, forKey: .intervalTrack)
+        choiceCards = try? c.decodeIfPresent(McpPanelChoiceCardsSpec.self, forKey: .choiceCards)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(explicitId, forKey: .explicitId)
         try c.encode(title, forKey: .title)
         try c.encode(items, forKey: .items)
         try c.encodeIfPresent(kind, forKey: .kind)
         try c.encodeIfPresent(codeDiff, forKey: .codeDiff)
         try c.encodeIfPresent(logStream, forKey: .logStream)
         try c.encodeIfPresent(jsonTree, forKey: .jsonTree)
+        try c.encodeIfPresent(artifactCanvas, forKey: .artifactCanvas)
+        try c.encodeIfPresent(nodeGraph, forKey: .nodeGraph)
+        try c.encodeIfPresent(intervalTrack, forKey: .intervalTrack)
+        try c.encodeIfPresent(choiceCards, forKey: .choiceCards)
     }
 }
 
@@ -652,7 +979,9 @@ public enum McpPanelPayloadValidator {
         actionId: String,
         actionLabel: String? = nil,
         values: [String: McpPanelFieldValue],
-        comment: String?
+        comment: String?,
+        selections: [String: [String]] = [:],
+        annotations: [McpPanelAnnotation] = []
     ) throws -> String {
         let trimmedComment = comment?.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedLabel = actionLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -660,7 +989,9 @@ public enum McpPanelPayloadValidator {
             actionId: actionId,
             actionLabel: (trimmedLabel?.isEmpty == false) ? trimmedLabel : nil,
             values: values,
-            comment: (trimmedComment?.isEmpty == false) ? trimmedComment : nil
+            comment: (trimmedComment?.isEmpty == false) ? trimmedComment : nil,
+            selections: selections,
+            annotations: Array(annotations.prefix(30))
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -681,11 +1012,15 @@ private struct McpPanelResponseEnvelope: Codable {
     let actionLabel: String?
     let values: [String: McpPanelFieldValue]
     let comment: String?
+    let selections: [String: [String]]
+    let annotations: [McpPanelAnnotation]
 
     private enum CodingKeys: String, CodingKey {
         case actionId = "action_id"
         case actionLabel = "action_label"
         case values
         case comment
+        case selections
+        case annotations
     }
 }

@@ -148,14 +148,18 @@ pub fn is_whitelisted_accent(accent: &str) -> bool {
 /// Runs Gate 1: syntax, version, whitelists, unique IDs, numeric bounds, enum values, and index slot uniqueness.
 pub fn run_gate1(ir: &IslandIr, errors: &mut Vec<DiagnosticError>) {
     // 1. IR Version
-    if ir.ir_version != "0.5" && ir.ir_version != "1.0" && ir.ir_version != "1.1" {
+    if ir.ir_version != "0.5"
+        && ir.ir_version != "1.0"
+        && ir.ir_version != "1.1"
+        && ir.ir_version != "1.2"
+    {
         errors.push(DiagnosticError::sanitized(
             1,
             "ir_version",
             "unsupported_ir_version",
-            "\"0.5\", \"1.0\", or \"1.1\"",
+            "\"0.5\", \"1.0\", \"1.1\", or \"1.2\"",
             ir.ir_version.clone(),
-            "Set `ir_version` to \"0.5\", \"1.0\", or \"1.1\"",
+            "Set `ir_version` to \"0.5\", \"1.0\", \"1.1\", or \"1.2\"",
         ));
     }
 
@@ -821,7 +825,10 @@ fn validate_view_node_gate1(
         }
         ViewNodeKind::CodeDiff { .. }
         | ViewNodeKind::LogStream { .. }
-        | ViewNodeKind::JsonTree { .. } => {
+        | ViewNodeKind::JsonTree { .. }
+        | ViewNodeKind::ArtifactCanvas { .. }
+        | ViewNodeKind::NodeGraph { .. }
+        | ViewNodeKind::IntervalTrack { .. } => {
             crate::primitives_dev::validate_dev_primitive_gate1(&path, &node.kind, errors);
         }
         _ => {}

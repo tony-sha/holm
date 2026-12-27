@@ -1741,6 +1741,9 @@ const PRIMITIVE_TYPES: &[&str] = &[
     "code_diff",
     "log_stream",
     "json_tree",
+    "artifact_canvas",
+    "node_graph",
+    "interval_track",
 ];
 
 type PrimitiveAliasEntry = (
@@ -1753,6 +1756,11 @@ type PrimitiveAliasEntry = (
 const PRIMITIVE_ALIASES: &[PrimitiveAliasEntry] = &[
     ("progress", "progress_bar", None),
     ("progressindicator", "progress_bar", None),
+    ("visualproof", "artifact_canvas", None),
+    ("imageproof", "artifact_canvas", None),
+    ("systemmap", "node_graph", None),
+    ("spanwaterfall", "interval_track", None),
+    ("waterfall", "interval_track", None),
     ("progressview", "progress_bar", None),
     ("segmented", "segmented_control", None),
     ("segmentedpicker", "segmented_control", None),

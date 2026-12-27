@@ -5243,6 +5243,218 @@ public func FfiConverterTypeFfiAgentToolOutput_lower(_ value: FfiAgentToolOutput
 }
 
 
+public struct FfiArtifactCanvasItem {
+    public var id: String
+    public var label: String
+    public var attachmentId: String?
+    public var localImagePath: String?
+    public var beforeAttachmentId: String?
+    public var beforeLocalImagePath: String?
+    public var beforeLabel: String?
+    public var afterLabel: String?
+    public var caption: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, label: String, attachmentId: String?, localImagePath: String?, beforeAttachmentId: String?, beforeLocalImagePath: String?, beforeLabel: String?, afterLabel: String?, caption: String?) {
+        self.id = id
+        self.label = label
+        self.attachmentId = attachmentId
+        self.localImagePath = localImagePath
+        self.beforeAttachmentId = beforeAttachmentId
+        self.beforeLocalImagePath = beforeLocalImagePath
+        self.beforeLabel = beforeLabel
+        self.afterLabel = afterLabel
+        self.caption = caption
+    }
+}
+
+#if compiler(>=6)
+extension FfiArtifactCanvasItem: Sendable {}
+#endif
+
+
+extension FfiArtifactCanvasItem: Equatable, Hashable {
+    public static func ==(lhs: FfiArtifactCanvasItem, rhs: FfiArtifactCanvasItem) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.label != rhs.label {
+            return false
+        }
+        if lhs.attachmentId != rhs.attachmentId {
+            return false
+        }
+        if lhs.localImagePath != rhs.localImagePath {
+            return false
+        }
+        if lhs.beforeAttachmentId != rhs.beforeAttachmentId {
+            return false
+        }
+        if lhs.beforeLocalImagePath != rhs.beforeLocalImagePath {
+            return false
+        }
+        if lhs.beforeLabel != rhs.beforeLabel {
+            return false
+        }
+        if lhs.afterLabel != rhs.afterLabel {
+            return false
+        }
+        if lhs.caption != rhs.caption {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(label)
+        hasher.combine(attachmentId)
+        hasher.combine(localImagePath)
+        hasher.combine(beforeAttachmentId)
+        hasher.combine(beforeLocalImagePath)
+        hasher.combine(beforeLabel)
+        hasher.combine(afterLabel)
+        hasher.combine(caption)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiArtifactCanvasItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiArtifactCanvasItem {
+        return
+            try FfiArtifactCanvasItem(
+                id: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                attachmentId: FfiConverterOptionString.read(from: &buf), 
+                localImagePath: FfiConverterOptionString.read(from: &buf), 
+                beforeAttachmentId: FfiConverterOptionString.read(from: &buf), 
+                beforeLocalImagePath: FfiConverterOptionString.read(from: &buf), 
+                beforeLabel: FfiConverterOptionString.read(from: &buf), 
+                afterLabel: FfiConverterOptionString.read(from: &buf), 
+                caption: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiArtifactCanvasItem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterOptionString.write(value.attachmentId, into: &buf)
+        FfiConverterOptionString.write(value.localImagePath, into: &buf)
+        FfiConverterOptionString.write(value.beforeAttachmentId, into: &buf)
+        FfiConverterOptionString.write(value.beforeLocalImagePath, into: &buf)
+        FfiConverterOptionString.write(value.beforeLabel, into: &buf)
+        FfiConverterOptionString.write(value.afterLabel, into: &buf)
+        FfiConverterOptionString.write(value.caption, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiArtifactCanvasItem_lift(_ buf: RustBuffer) throws -> FfiArtifactCanvasItem {
+    return try FfiConverterTypeFfiArtifactCanvasItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiArtifactCanvasItem_lower(_ value: FfiArtifactCanvasItem) -> RustBuffer {
+    return FfiConverterTypeFfiArtifactCanvasItem.lower(value)
+}
+
+
+public struct FfiArtifactCheckItem {
+    public var id: String
+    public var label: String
+    public var status: String
+    public var detail: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, label: String, status: String, detail: String?) {
+        self.id = id
+        self.label = label
+        self.status = status
+        self.detail = detail
+    }
+}
+
+#if compiler(>=6)
+extension FfiArtifactCheckItem: Sendable {}
+#endif
+
+
+extension FfiArtifactCheckItem: Equatable, Hashable {
+    public static func ==(lhs: FfiArtifactCheckItem, rhs: FfiArtifactCheckItem) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.label != rhs.label {
+            return false
+        }
+        if lhs.status != rhs.status {
+            return false
+        }
+        if lhs.detail != rhs.detail {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(label)
+        hasher.combine(status)
+        hasher.combine(detail)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiArtifactCheckItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiArtifactCheckItem {
+        return
+            try FfiArtifactCheckItem(
+                id: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                status: FfiConverterString.read(from: &buf), 
+                detail: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiArtifactCheckItem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.status, into: &buf)
+        FfiConverterOptionString.write(value.detail, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiArtifactCheckItem_lift(_ buf: RustBuffer) throws -> FfiArtifactCheckItem {
+    return try FfiConverterTypeFfiArtifactCheckItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiArtifactCheckItem_lower(_ value: FfiArtifactCheckItem) -> RustBuffer {
+    return FfiConverterTypeFfiArtifactCheckItem.lower(value)
+}
+
+
 /**
  * Flat UniFFI report returned by delayed media attachment garbage collection.
  */
@@ -9757,6 +9969,148 @@ public func FfiConverterTypeFfiInsertedRecordRef_lower(_ value: FfiInsertedRecor
 }
 
 
+public struct FfiIntervalEntry {
+    public var id: String
+    public var parentId: String?
+    public var lane: String?
+    public var label: String
+    public var startMs: UInt64
+    public var durationMs: UInt64
+    public var status: String
+    public var metricBadge: String?
+    public var detail: String?
+    public var depth: UInt32
+    public var hasChildren: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, parentId: String?, lane: String?, label: String, startMs: UInt64, durationMs: UInt64, status: String, metricBadge: String?, detail: String?, depth: UInt32, hasChildren: Bool) {
+        self.id = id
+        self.parentId = parentId
+        self.lane = lane
+        self.label = label
+        self.startMs = startMs
+        self.durationMs = durationMs
+        self.status = status
+        self.metricBadge = metricBadge
+        self.detail = detail
+        self.depth = depth
+        self.hasChildren = hasChildren
+    }
+}
+
+#if compiler(>=6)
+extension FfiIntervalEntry: Sendable {}
+#endif
+
+
+extension FfiIntervalEntry: Equatable, Hashable {
+    public static func ==(lhs: FfiIntervalEntry, rhs: FfiIntervalEntry) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.parentId != rhs.parentId {
+            return false
+        }
+        if lhs.lane != rhs.lane {
+            return false
+        }
+        if lhs.label != rhs.label {
+            return false
+        }
+        if lhs.startMs != rhs.startMs {
+            return false
+        }
+        if lhs.durationMs != rhs.durationMs {
+            return false
+        }
+        if lhs.status != rhs.status {
+            return false
+        }
+        if lhs.metricBadge != rhs.metricBadge {
+            return false
+        }
+        if lhs.detail != rhs.detail {
+            return false
+        }
+        if lhs.depth != rhs.depth {
+            return false
+        }
+        if lhs.hasChildren != rhs.hasChildren {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(parentId)
+        hasher.combine(lane)
+        hasher.combine(label)
+        hasher.combine(startMs)
+        hasher.combine(durationMs)
+        hasher.combine(status)
+        hasher.combine(metricBadge)
+        hasher.combine(detail)
+        hasher.combine(depth)
+        hasher.combine(hasChildren)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiIntervalEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiIntervalEntry {
+        return
+            try FfiIntervalEntry(
+                id: FfiConverterString.read(from: &buf), 
+                parentId: FfiConverterOptionString.read(from: &buf), 
+                lane: FfiConverterOptionString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                startMs: FfiConverterUInt64.read(from: &buf), 
+                durationMs: FfiConverterUInt64.read(from: &buf), 
+                status: FfiConverterString.read(from: &buf), 
+                metricBadge: FfiConverterOptionString.read(from: &buf), 
+                detail: FfiConverterOptionString.read(from: &buf), 
+                depth: FfiConverterUInt32.read(from: &buf), 
+                hasChildren: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiIntervalEntry, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterOptionString.write(value.parentId, into: &buf)
+        FfiConverterOptionString.write(value.lane, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterUInt64.write(value.startMs, into: &buf)
+        FfiConverterUInt64.write(value.durationMs, into: &buf)
+        FfiConverterString.write(value.status, into: &buf)
+        FfiConverterOptionString.write(value.metricBadge, into: &buf)
+        FfiConverterOptionString.write(value.detail, into: &buf)
+        FfiConverterUInt32.write(value.depth, into: &buf)
+        FfiConverterBool.write(value.hasChildren, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiIntervalEntry_lift(_ buf: RustBuffer) throws -> FfiIntervalEntry {
+    return try FfiConverterTypeFfiIntervalEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiIntervalEntry_lower(_ value: FfiIntervalEntry) -> RustBuffer {
+    return FfiConverterTypeFfiIntervalEntry.lower(value)
+}
+
+
 /**
  * Flat local reminder preferences for `__global__` or a single `island_id`.
  */
@@ -12534,6 +12888,218 @@ public func FfiConverterTypeFfiModelReasoningCapability_lift(_ buf: RustBuffer) 
 #endif
 public func FfiConverterTypeFfiModelReasoningCapability_lower(_ value: FfiModelReasoningCapability) -> RustBuffer {
     return FfiConverterTypeFfiModelReasoningCapability.lower(value)
+}
+
+
+public struct FfiNodeGraphEdge {
+    public var from: String
+    public var to: String
+    public var label: String?
+    public var style: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(from: String, to: String, label: String?, style: String) {
+        self.from = from
+        self.to = to
+        self.label = label
+        self.style = style
+    }
+}
+
+#if compiler(>=6)
+extension FfiNodeGraphEdge: Sendable {}
+#endif
+
+
+extension FfiNodeGraphEdge: Equatable, Hashable {
+    public static func ==(lhs: FfiNodeGraphEdge, rhs: FfiNodeGraphEdge) -> Bool {
+        if lhs.from != rhs.from {
+            return false
+        }
+        if lhs.to != rhs.to {
+            return false
+        }
+        if lhs.label != rhs.label {
+            return false
+        }
+        if lhs.style != rhs.style {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(from)
+        hasher.combine(to)
+        hasher.combine(label)
+        hasher.combine(style)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiNodeGraphEdge: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiNodeGraphEdge {
+        return
+            try FfiNodeGraphEdge(
+                from: FfiConverterString.read(from: &buf), 
+                to: FfiConverterString.read(from: &buf), 
+                label: FfiConverterOptionString.read(from: &buf), 
+                style: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiNodeGraphEdge, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.from, into: &buf)
+        FfiConverterString.write(value.to, into: &buf)
+        FfiConverterOptionString.write(value.label, into: &buf)
+        FfiConverterString.write(value.style, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodeGraphEdge_lift(_ buf: RustBuffer) throws -> FfiNodeGraphEdge {
+    return try FfiConverterTypeFfiNodeGraphEdge.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodeGraphEdge_lower(_ value: FfiNodeGraphEdge) -> RustBuffer {
+    return FfiConverterTypeFfiNodeGraphEdge.lower(value)
+}
+
+
+public struct FfiNodeGraphNode {
+    public var id: String
+    public var label: String
+    public var subtitle: String?
+    public var group: String?
+    public var status: String
+    public var detail: String?
+    public var badges: [String]
+    public var layer: UInt32
+    public var orderInLayer: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, label: String, subtitle: String?, group: String?, status: String, detail: String?, badges: [String], layer: UInt32, orderInLayer: UInt32) {
+        self.id = id
+        self.label = label
+        self.subtitle = subtitle
+        self.group = group
+        self.status = status
+        self.detail = detail
+        self.badges = badges
+        self.layer = layer
+        self.orderInLayer = orderInLayer
+    }
+}
+
+#if compiler(>=6)
+extension FfiNodeGraphNode: Sendable {}
+#endif
+
+
+extension FfiNodeGraphNode: Equatable, Hashable {
+    public static func ==(lhs: FfiNodeGraphNode, rhs: FfiNodeGraphNode) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.label != rhs.label {
+            return false
+        }
+        if lhs.subtitle != rhs.subtitle {
+            return false
+        }
+        if lhs.group != rhs.group {
+            return false
+        }
+        if lhs.status != rhs.status {
+            return false
+        }
+        if lhs.detail != rhs.detail {
+            return false
+        }
+        if lhs.badges != rhs.badges {
+            return false
+        }
+        if lhs.layer != rhs.layer {
+            return false
+        }
+        if lhs.orderInLayer != rhs.orderInLayer {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(label)
+        hasher.combine(subtitle)
+        hasher.combine(group)
+        hasher.combine(status)
+        hasher.combine(detail)
+        hasher.combine(badges)
+        hasher.combine(layer)
+        hasher.combine(orderInLayer)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiNodeGraphNode: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiNodeGraphNode {
+        return
+            try FfiNodeGraphNode(
+                id: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                subtitle: FfiConverterOptionString.read(from: &buf), 
+                group: FfiConverterOptionString.read(from: &buf), 
+                status: FfiConverterString.read(from: &buf), 
+                detail: FfiConverterOptionString.read(from: &buf), 
+                badges: FfiConverterSequenceString.read(from: &buf), 
+                layer: FfiConverterUInt32.read(from: &buf), 
+                orderInLayer: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiNodeGraphNode, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterOptionString.write(value.subtitle, into: &buf)
+        FfiConverterOptionString.write(value.group, into: &buf)
+        FfiConverterString.write(value.status, into: &buf)
+        FfiConverterOptionString.write(value.detail, into: &buf)
+        FfiConverterSequenceString.write(value.badges, into: &buf)
+        FfiConverterUInt32.write(value.layer, into: &buf)
+        FfiConverterUInt32.write(value.orderInLayer, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodeGraphNode_lift(_ buf: RustBuffer) throws -> FfiNodeGraphNode {
+    return try FfiConverterTypeFfiNodeGraphNode.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiNodeGraphNode_lower(_ value: FfiNodeGraphNode) -> RustBuffer {
+    return FfiConverterTypeFfiNodeGraphNode.lower(value)
 }
 
 
@@ -20280,6 +20846,12 @@ public enum FfiFlatNodeKind {
     )
     case jsonTree(title: String?, nodes: [FfiJsonTreeNode], initialExpandDepth: UInt32, searchable: Bool, rootSummary: String, rawJson: String, parseError: String?, truncated: Bool, emptyMessage: String?
     )
+    case artifactCanvas(title: String?, mode: String, items: [FfiArtifactCanvasItem], checks: [FfiArtifactCheckItem], allowPinAnnotations: Bool, emptyMessage: String?
+    )
+    case nodeGraph(title: String?, layout: String, direction: String, nodes: [FfiNodeGraphNode], edges: [FfiNodeGraphEdge], layerCount: UInt32, selectable: Bool, emptyMessage: String?
+    )
+    case intervalTrack(title: String?, mode: String, totalMs: UInt64, unitLabel: String?, intervals: [FfiIntervalEntry], emptyMessage: String?
+    )
     case errorPlaceholder(code: String, message: String, suggestedFixPrompt: String
     )
 }
@@ -20422,7 +20994,16 @@ public struct FfiConverterTypeFfiFlatNodeKind: FfiConverterRustBuffer {
         case 41: return .jsonTree(title: try FfiConverterOptionString.read(from: &buf), nodes: try FfiConverterSequenceTypeFfiJsonTreeNode.read(from: &buf), initialExpandDepth: try FfiConverterUInt32.read(from: &buf), searchable: try FfiConverterBool.read(from: &buf), rootSummary: try FfiConverterString.read(from: &buf), rawJson: try FfiConverterString.read(from: &buf), parseError: try FfiConverterOptionString.read(from: &buf), truncated: try FfiConverterBool.read(from: &buf), emptyMessage: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 42: return .errorPlaceholder(code: try FfiConverterString.read(from: &buf), message: try FfiConverterString.read(from: &buf), suggestedFixPrompt: try FfiConverterString.read(from: &buf)
+        case 42: return .artifactCanvas(title: try FfiConverterOptionString.read(from: &buf), mode: try FfiConverterString.read(from: &buf), items: try FfiConverterSequenceTypeFfiArtifactCanvasItem.read(from: &buf), checks: try FfiConverterSequenceTypeFfiArtifactCheckItem.read(from: &buf), allowPinAnnotations: try FfiConverterBool.read(from: &buf), emptyMessage: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 43: return .nodeGraph(title: try FfiConverterOptionString.read(from: &buf), layout: try FfiConverterString.read(from: &buf), direction: try FfiConverterString.read(from: &buf), nodes: try FfiConverterSequenceTypeFfiNodeGraphNode.read(from: &buf), edges: try FfiConverterSequenceTypeFfiNodeGraphEdge.read(from: &buf), layerCount: try FfiConverterUInt32.read(from: &buf), selectable: try FfiConverterBool.read(from: &buf), emptyMessage: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 44: return .intervalTrack(title: try FfiConverterOptionString.read(from: &buf), mode: try FfiConverterString.read(from: &buf), totalMs: try FfiConverterUInt64.read(from: &buf), unitLabel: try FfiConverterOptionString.read(from: &buf), intervals: try FfiConverterSequenceTypeFfiIntervalEntry.read(from: &buf), emptyMessage: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 45: return .errorPlaceholder(code: try FfiConverterString.read(from: &buf), message: try FfiConverterString.read(from: &buf), suggestedFixPrompt: try FfiConverterString.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -20837,8 +21418,40 @@ public struct FfiConverterTypeFfiFlatNodeKind: FfiConverterRustBuffer {
             FfiConverterOptionString.write(emptyMessage, into: &buf)
             
         
-        case let .errorPlaceholder(code,message,suggestedFixPrompt):
+        case let .artifactCanvas(title,mode,items,checks,allowPinAnnotations,emptyMessage):
             writeInt(&buf, Int32(42))
+            FfiConverterOptionString.write(title, into: &buf)
+            FfiConverterString.write(mode, into: &buf)
+            FfiConverterSequenceTypeFfiArtifactCanvasItem.write(items, into: &buf)
+            FfiConverterSequenceTypeFfiArtifactCheckItem.write(checks, into: &buf)
+            FfiConverterBool.write(allowPinAnnotations, into: &buf)
+            FfiConverterOptionString.write(emptyMessage, into: &buf)
+            
+        
+        case let .nodeGraph(title,layout,direction,nodes,edges,layerCount,selectable,emptyMessage):
+            writeInt(&buf, Int32(43))
+            FfiConverterOptionString.write(title, into: &buf)
+            FfiConverterString.write(layout, into: &buf)
+            FfiConverterString.write(direction, into: &buf)
+            FfiConverterSequenceTypeFfiNodeGraphNode.write(nodes, into: &buf)
+            FfiConverterSequenceTypeFfiNodeGraphEdge.write(edges, into: &buf)
+            FfiConverterUInt32.write(layerCount, into: &buf)
+            FfiConverterBool.write(selectable, into: &buf)
+            FfiConverterOptionString.write(emptyMessage, into: &buf)
+            
+        
+        case let .intervalTrack(title,mode,totalMs,unitLabel,intervals,emptyMessage):
+            writeInt(&buf, Int32(44))
+            FfiConverterOptionString.write(title, into: &buf)
+            FfiConverterString.write(mode, into: &buf)
+            FfiConverterUInt64.write(totalMs, into: &buf)
+            FfiConverterOptionString.write(unitLabel, into: &buf)
+            FfiConverterSequenceTypeFfiIntervalEntry.write(intervals, into: &buf)
+            FfiConverterOptionString.write(emptyMessage, into: &buf)
+            
+        
+        case let .errorPlaceholder(code,message,suggestedFixPrompt):
+            writeInt(&buf, Int32(45))
             FfiConverterString.write(code, into: &buf)
             FfiConverterString.write(message, into: &buf)
             FfiConverterString.write(suggestedFixPrompt, into: &buf)
@@ -27507,6 +28120,56 @@ fileprivate struct FfiConverterSequenceTypeFfiAgentToolCall: FfiConverterRustBuf
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiArtifactCanvasItem: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiArtifactCanvasItem]
+
+    public static func write(_ value: [FfiArtifactCanvasItem], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiArtifactCanvasItem.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiArtifactCanvasItem] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiArtifactCanvasItem]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiArtifactCanvasItem.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiArtifactCheckItem: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiArtifactCheckItem]
+
+    public static func write(_ value: [FfiArtifactCheckItem], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiArtifactCheckItem.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiArtifactCheckItem] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiArtifactCheckItem]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiArtifactCheckItem.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiChangeSummaryItem: FfiConverterRustBuffer {
     typealias SwiftType = [FfiChangeSummaryItem]
 
@@ -28182,6 +28845,31 @@ fileprivate struct FfiConverterSequenceTypeFfiInsertedRecordRef: FfiConverterRus
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiIntervalEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiIntervalEntry]
+
+    public static func write(_ value: [FfiIntervalEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiIntervalEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiIntervalEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiIntervalEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiIntervalEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiIslandSummary: FfiConverterRustBuffer {
     typealias SwiftType = [FfiIslandSummary]
 
@@ -28424,6 +29112,56 @@ fileprivate struct FfiConverterSequenceTypeFfiMediaGalleryItem: FfiConverterRust
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeFfiMediaGalleryItem.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiNodeGraphEdge: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiNodeGraphEdge]
+
+    public static func write(_ value: [FfiNodeGraphEdge], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiNodeGraphEdge.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiNodeGraphEdge] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiNodeGraphEdge]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiNodeGraphEdge.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFfiNodeGraphNode: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiNodeGraphNode]
+
+    public static func write(_ value: [FfiNodeGraphNode], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiNodeGraphNode.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiNodeGraphNode] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiNodeGraphNode]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiNodeGraphNode.read(from: &buf))
         }
         return seq
     }

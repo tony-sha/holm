@@ -88,6 +88,9 @@ object DirectLayoutBlockInfoFactory {
         is FfiFlatNodeKind.CodeDiff,
         is FfiFlatNodeKind.LogStream,
         is FfiFlatNodeKind.JsonTree,
+        is FfiFlatNodeKind.ArtifactCanvas,
+        is FfiFlatNodeKind.NodeGraph,
+        is FfiFlatNodeKind.IntervalTrack,
         -> true
 
         is FfiFlatNodeKind.VStack,
@@ -153,6 +156,9 @@ object DirectLayoutBlockInfoFactory {
         is FfiFlatNodeKind.CodeDiff -> kind.title
         is FfiFlatNodeKind.LogStream -> kind.title
         is FfiFlatNodeKind.JsonTree -> kind.title
+        is FfiFlatNodeKind.ArtifactCanvas -> kind.title
+        is FfiFlatNodeKind.NodeGraph -> kind.title
+        is FfiFlatNodeKind.IntervalTrack -> kind.title
 
         // Timeline / cover shelf now carry the raw IR title (often a row-title
         // template) so rename prefills the exact current value.
@@ -214,6 +220,9 @@ object DirectLayoutBlockInfoFactory {
         is FfiFlatNodeKind.CodeDiff -> if (isChinese) "代码差异" else "Code diff"
         is FfiFlatNodeKind.LogStream -> if (isChinese) "日志流" else "Log stream"
         is FfiFlatNodeKind.JsonTree -> if (isChinese) "结构化树" else "JSON tree"
+        is FfiFlatNodeKind.ArtifactCanvas -> if (isChinese) "视觉核验画布" else "Visual proof"
+        is FfiFlatNodeKind.NodeGraph -> if (isChinese) "结构拓扑图" else "Topology"
+        is FfiFlatNodeKind.IntervalTrack -> if (isChinese) "时间泳道轨" else "Timeline track"
     }
 }
 

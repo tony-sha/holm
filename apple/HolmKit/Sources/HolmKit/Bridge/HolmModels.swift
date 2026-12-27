@@ -1043,6 +1043,298 @@ public enum FlatNodeKind: Sendable, Equatable, Hashable, Codable {
     case codeDiff(CodeDiffProps)
     case logStream(LogStreamProps)
     case jsonTree(JsonTreeProps)
+    // v1.3.0 universal command primitives (3)
+    case artifactCanvas(ArtifactCanvasProps)
+    case nodeGraph(NodeGraphProps)
+    case intervalTrack(IntervalTrackProps)
+}
+
+// MARK: - IR v1.2 / v1.3.0 Universal Command Primitive Models (`ArtifactCanvas`, `NodeGraph`, `IntervalTrack`)
+
+public struct ArtifactCanvasItem: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let label: String
+    public let attachmentId: String?
+    public let localImagePath: String?
+    public let beforeAttachmentId: String?
+    public let beforeLocalImagePath: String?
+    public let beforeLabel: String?
+    public let afterLabel: String?
+    public let caption: String?
+
+    public init(
+        id: String,
+        label: String,
+        attachmentId: String? = nil,
+        localImagePath: String? = nil,
+        beforeAttachmentId: String? = nil,
+        beforeLocalImagePath: String? = nil,
+        beforeLabel: String? = nil,
+        afterLabel: String? = nil,
+        caption: String? = nil
+    ) {
+        self.id = id
+        self.label = label
+        self.attachmentId = attachmentId
+        self.localImagePath = localImagePath
+        self.beforeAttachmentId = beforeAttachmentId
+        self.beforeLocalImagePath = beforeLocalImagePath
+        self.beforeLabel = beforeLabel
+        self.afterLabel = afterLabel
+        self.caption = caption
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case label
+        case attachmentId = "attachment_id"
+        case localImagePath = "local_image_path"
+        case beforeAttachmentId = "before_attachment_id"
+        case beforeLocalImagePath = "before_local_image_path"
+        case beforeLabel = "before_label"
+        case afterLabel = "after_label"
+        case caption
+    }
+}
+
+public struct ArtifactCheckItem: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let label: String
+    public let status: String
+    public let detail: String?
+
+    public init(id: String, label: String, status: String = "pending", detail: String? = nil) {
+        self.id = id
+        self.label = label
+        self.status = status
+        self.detail = detail
+    }
+}
+
+public struct ArtifactCanvasProps: Sendable, Equatable, Hashable, Codable {
+    public let title: String?
+    public let mode: String
+    public let items: [ArtifactCanvasItem]
+    public let checks: [ArtifactCheckItem]
+    public let allowPinAnnotations: Bool
+    public let emptyMessage: String?
+
+    public init(
+        title: String? = nil,
+        mode: String = "single",
+        items: [ArtifactCanvasItem] = [],
+        checks: [ArtifactCheckItem] = [],
+        allowPinAnnotations: Bool = true,
+        emptyMessage: String? = nil
+    ) {
+        self.title = title
+        self.mode = mode
+        self.items = items
+        self.checks = checks
+        self.allowPinAnnotations = allowPinAnnotations
+        self.emptyMessage = emptyMessage
+    }
+}
+
+public struct NodeGraphNode: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let label: String
+    public let subtitle: String?
+    public let group: String?
+    public let status: String
+    public let detail: String?
+    public let badges: [String]
+    public let layer: UInt32
+    public let orderInLayer: UInt32
+
+    public init(
+        id: String,
+        label: String,
+        subtitle: String? = nil,
+        group: String? = nil,
+        status: String = "idle",
+        detail: String? = nil,
+        badges: [String] = [],
+        layer: UInt32 = 0,
+        orderInLayer: UInt32 = 0
+    ) {
+        self.id = id
+        self.label = label
+        self.subtitle = subtitle
+        self.group = group
+        self.status = status
+        self.detail = detail
+        self.badges = badges
+        self.layer = layer
+        self.orderInLayer = orderInLayer
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, label, subtitle, group, status, detail, badges, layer
+        case orderInLayer = "order_in_layer"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        label = try c.decode(String.self, forKey: .label)
+        subtitle = try? c.decodeIfPresent(String.self, forKey: .subtitle)
+        group = try? c.decodeIfPresent(String.self, forKey: .group)
+        status = (try? c.decodeIfPresent(String.self, forKey: .status)) ?? "idle"
+        detail = try? c.decodeIfPresent(String.self, forKey: .detail)
+        badges = (try? c.decodeIfPresent([String].self, forKey: .badges)) ?? []
+        layer = (try? c.decodeIfPresent(UInt32.self, forKey: .layer)) ?? 0
+        orderInLayer = (try? c.decodeIfPresent(UInt32.self, forKey: .orderInLayer)) ?? 0
+    }
+}
+
+public struct NodeGraphEdge: Sendable, Equatable, Hashable, Codable {
+    public let from: String
+    public let to: String
+    public let label: String?
+    public let style: String
+
+    public init(from: String, to: String, label: String? = nil, style: String = "solid") {
+        self.from = from
+        self.to = to
+        self.label = label
+        self.style = style
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case from, to, label, style
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        from = try c.decode(String.self, forKey: .from)
+        to = try c.decode(String.self, forKey: .to)
+        label = try? c.decodeIfPresent(String.self, forKey: .label)
+        style = (try? c.decodeIfPresent(String.self, forKey: .style)) ?? "solid"
+    }
+}
+
+public struct NodeGraphProps: Sendable, Equatable, Hashable, Codable {
+    public let title: String?
+    public let layout: String
+    public let direction: String
+    public let nodes: [NodeGraphNode]
+    public let edges: [NodeGraphEdge]
+    public let layerCount: UInt32
+    public let selectable: Bool
+    public let emptyMessage: String?
+
+    public init(
+        title: String? = nil,
+        layout: String = "dag",
+        direction: String = "lr",
+        nodes: [NodeGraphNode] = [],
+        edges: [NodeGraphEdge] = [],
+        layerCount: UInt32 = 1,
+        selectable: Bool = false,
+        emptyMessage: String? = nil
+    ) {
+        self.title = title
+        self.layout = layout
+        self.direction = direction
+        self.nodes = nodes
+        self.edges = edges
+        self.layerCount = max(1, layerCount)
+        self.selectable = selectable
+        self.emptyMessage = emptyMessage
+    }
+}
+
+public struct IntervalTrackEntry: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let parentId: String?
+    public let lane: String?
+    public let label: String
+    public let startMs: UInt64
+    public let durationMs: UInt64
+    public let status: String
+    public let metricBadge: String?
+    public let detail: String?
+    public let depth: UInt32
+    public let hasChildren: Bool
+
+    public init(
+        id: String,
+        parentId: String? = nil,
+        lane: String? = nil,
+        label: String,
+        startMs: UInt64,
+        durationMs: UInt64,
+        status: String = "ok",
+        metricBadge: String? = nil,
+        detail: String? = nil,
+        depth: UInt32 = 0,
+        hasChildren: Bool = false
+    ) {
+        self.id = id
+        self.parentId = parentId
+        self.lane = lane
+        self.label = label
+        self.startMs = startMs
+        self.durationMs = durationMs
+        self.status = status
+        self.metricBadge = metricBadge
+        self.detail = detail
+        self.depth = depth
+        self.hasChildren = hasChildren
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case parentId = "parent_id"
+        case lane, label
+        case startMs = "start_ms"
+        case durationMs = "duration_ms"
+        case status
+        case metricBadge = "metric_badge"
+        case detail, depth
+        case hasChildren = "has_children"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        parentId = try? c.decodeIfPresent(String.self, forKey: .parentId)
+        lane = try? c.decodeIfPresent(String.self, forKey: .lane)
+        label = try c.decode(String.self, forKey: .label)
+        startMs = try c.decode(UInt64.self, forKey: .startMs)
+        durationMs = try c.decode(UInt64.self, forKey: .durationMs)
+        status = (try? c.decodeIfPresent(String.self, forKey: .status)) ?? "ok"
+        metricBadge = try? c.decodeIfPresent(String.self, forKey: .metricBadge)
+        detail = try? c.decodeIfPresent(String.self, forKey: .detail)
+        depth = (try? c.decodeIfPresent(UInt32.self, forKey: .depth)) ?? 0
+        hasChildren = (try? c.decodeIfPresent(Bool.self, forKey: .hasChildren)) ?? false
+    }
+}
+
+public struct IntervalTrackProps: Sendable, Equatable, Hashable, Codable {
+    public let title: String?
+    public let mode: String
+    public let totalMs: UInt64
+    public let unitLabel: String?
+    public let intervals: [IntervalTrackEntry]
+    public let emptyMessage: String?
+
+    public init(
+        title: String? = nil,
+        mode: String = "waterfall",
+        totalMs: UInt64 = 1,
+        unitLabel: String? = nil,
+        intervals: [IntervalTrackEntry] = [],
+        emptyMessage: String? = nil
+    ) {
+        self.title = title
+        self.mode = mode
+        self.totalMs = max(1, totalMs)
+        self.unitLabel = unitLabel
+        self.intervals = intervals
+        self.emptyMessage = emptyMessage
+    }
 }
 
 // MARK: - IR v1.1 / v1.2.0 Developer Primitive Models (`CodeDiff`, `LogStream`, `JsonTree`)
