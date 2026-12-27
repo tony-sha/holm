@@ -199,6 +199,22 @@ def main():
     architectures = run("lipo", "-archs", str(app / "Contents/MacOS/Holm")).decode().strip()
     assert architectures == "arm64", "This packager only advertises the verified arm64 target"
 
+    gui_exec = app / "Contents/MacOS/Holm"
+    bundled_cli = app / "Contents/Helpers/holm"
+    assert bundled_cli.is_file() and os.access(bundled_cli, os.X_OK), (
+        f"Missing executable bundled holm CLI at {bundled_cli}"
+    )
+    assert os.stat(bundled_cli).st_ino != os.stat(gui_exec).st_ino, (
+        "Bundled holm CLI must be a distinct binary from Contents/MacOS/Holm"
+    )
+    cli_archs = run("lipo", "-archs", str(bundled_cli)).decode().strip()
+    assert cli_archs == "arm64", f"Bundled holm CLI must be arm64 (got '{cli_archs}')"
+    run("codesign", "--verify", "--strict", str(bundled_cli))
+    cli_version_out = run(str(bundled_cli), "--version").decode().strip()
+    assert args.version in cli_version_out, (
+        f"Bundled holm CLI --version ({cli_version_out!r}) must contain DMG version ({args.version!r})"
+    )
+
     sig_info = inspect_signature(app)
     output = pathlib.Path(args.output_dir).resolve() if args.output_dir else ROOT / "build/releases" / args.version
     stage = output / "stage"

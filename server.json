@@ -13,6 +13,7 @@
     "io.modelcontextprotocol.registry/publisher-provided": {
       "transport": "stdio",
       "command": "holm",
+      "bundledMacOSCommand": "/Applications/Holm.app/Contents/Helpers/holm",
       "args": ["mcp", "--allow-ui"],
       "optionalFlags": ["--allow-write", "--allow-shape", "--allow-archive-export"],
       "environmentVariables": [

@@ -99,17 +99,43 @@ if [ ! -d "$BUNDLE_SRC" ]; then
   exit 1
 fi
 
+echo "==> Building bundled holm CLI ($CONFIGURATION, v$APP_VERSION)..."
+CARGO_HOME_DIR="${CARGO_HOME:-$HOME/.cargo}"
+RUSTUP_HOME_DIR="${RUSTUP_HOME:-$HOME/.rustup}"
+CLI_RUSTFLAGS="${RUSTFLAGS:+${RUSTFLAGS} }--remap-path-prefix=/Users=/users --remap-path-prefix=${HOME}=/holm-home --remap-path-prefix=${RUSTUP_HOME_DIR}=/holm-rustup --remap-path-prefix=${CARGO_HOME_DIR}=/holm-cargo --remap-path-prefix=${ROOT_DIR}=/holm-src"
+CLI_CFLAGS="${CFLAGS:+${CFLAGS} }-ffile-prefix-map=${ROOT_DIR}=/holm-src -ffile-prefix-map=${CARGO_HOME_DIR}=/holm-cargo -ffile-prefix-map=${RUSTUP_HOME_DIR}=/holm-rustup -ffile-prefix-map=${HOME}=/holm-home -ffile-prefix-map=/Users=/users"
+if [ "$CONFIGURATION" = "release" ]; then
+  RUSTFLAGS="$CLI_RUSTFLAGS" CFLAGS="$CLI_CFLAGS" CXXFLAGS="$CLI_CFLAGS" \
+    MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-15.0}" \
+    cargo build -p holm-cli --bin holm --release
+  CLI_SRC="$ROOT_DIR/target/release/holm"
+else
+  RUSTFLAGS="$CLI_RUSTFLAGS" CFLAGS="$CLI_CFLAGS" CXXFLAGS="$CLI_CFLAGS" \
+    MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-15.0}" \
+    cargo build -p holm-cli --bin holm
+  CLI_SRC="$ROOT_DIR/target/debug/holm"
+fi
+
+if [ ! -x "$CLI_SRC" ]; then
+  echo "ERROR: Built holm CLI executable not found at $CLI_SRC" >&2
+  exit 1
+fi
+
 APP_DIR="$ROOT_DIR/build/Holm.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
+HELPERS_DIR="$CONTENTS_DIR/Helpers"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 
 echo "==> Assembling $APP_DIR..."
 rm -rf "$APP_DIR"
-mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
+mkdir -p "$MACOS_DIR" "$HELPERS_DIR" "$RESOURCES_DIR"
 
 cp "$EXECUTABLE_SRC" "$MACOS_DIR/Holm"
 chmod +x "$MACOS_DIR/Holm"
+
+cp "$CLI_SRC" "$HELPERS_DIR/holm"
+chmod +x "$HELPERS_DIR/holm"
 
 cp -R "$BUNDLE_SRC" "$RESOURCES_DIR/"
 
@@ -209,8 +235,9 @@ PY
 printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
 
 if [ "$CONFIGURATION" = "release" ]; then
-  echo "==> Scrubbing SwiftPM resource-bundle fallback path and stripping symbols..."
-  python3 - "$MACOS_DIR/Holm" "$ROOT_DIR" "$HOME" <<'PY'
+  echo "==> Scrubbing local build paths and stripping symbols from Holm and bundled holm CLI..."
+  for BIN_TARGET in "$MACOS_DIR/Holm" "$HELPERS_DIR/holm"; do
+    python3 - "$BIN_TARGET" "$ROOT_DIR" "$HOME" <<'PY'
 import pathlib, sys
 binary = pathlib.Path(sys.argv[1])
 root = sys.argv[2].encode("utf-8")
@@ -221,7 +248,7 @@ def scrub_prefix(buf: bytearray, prefix: bytes, label: bytes) -> int:
     if not prefix or len(prefix) < len(label):
         return 0
     # Replace prefix with equal-length synthetic path `/holm-src/...` using `/` filler segments
-    # so Swift static string lengths and Mach-O offsets remain unchanged.
+    # so static string lengths and Mach-O offsets remain unchanged.
     repl = label + b"/" * (len(prefix) - len(label))
     count = 0
     start = 0
@@ -238,18 +265,30 @@ n_root = scrub_prefix(data, root, b"/holm-src")
 n_home = scrub_prefix(data, home, b"/holm-home")
 if n_root or n_home:
     binary.write_bytes(data)
-    print(f"    Scrubbed {n_root} repo path(s) and {n_home} home path(s).")
+    print(f"    {binary.name}: scrubbed {n_root} repo path(s) and {n_home} home path(s).")
 PY
-  strip -x "$MACOS_DIR/Holm"
-  LEAK_ARGS=(-e "/Users/")
-  if [ -n "${USER:-}" ]; then
-    LEAK_ARGS+=(-e "$USER")
-  fi
-  if strings "$MACOS_DIR/Holm" | grep -qiF "${LEAK_ARGS[@]}"; then
-    echo "ERROR: Local build path leaked into $MACOS_DIR/Holm:" >&2
-    strings "$MACOS_DIR/Holm" | grep -iF "${LEAK_ARGS[@]}" | head -n 20 >&2
-    exit 1
-  fi
+    strip -x "$BIN_TARGET"
+    python3 - "$BIN_TARGET" "${USER:-}" <<'PY'
+import pathlib
+import sys
+
+binary = pathlib.Path(sys.argv[1])
+user = sys.argv[2].strip()
+data = binary.read_bytes()
+
+# Case-sensitive `/Users/` catches real macOS home paths without false-positive
+# matches on benign lowercase `/users/` sanitizer literals.
+if b"/Users/" in data:
+    sys.stderr.write(f"ERROR: Local macOS path '/Users/' leaked into {binary}\n")
+    sys.exit(1)
+
+if len(user) >= 3 and user.lower() not in {"root", "admin", "user", "runner"}:
+    needle = user.encode("utf-8").lower()
+    if needle in data.lower():
+        sys.stderr.write(f"ERROR: Local username token leaked into {binary}\n")
+        sys.exit(1)
+PY
+  done
 fi
 
 SIGNING_IDENTITY="${APPLE_SIGNING_IDENTITY:-${DEVELOPER_ID_APPLICATION:-}}"
@@ -268,15 +307,18 @@ if [ -n "$SIGNING_IDENTITY" ]; then
     | while IFS= read -r -d '' item; do
         codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$item"
       done
+  codesign "${CODESIGN_ARGS[@]}" "$HELPERS_DIR/holm"
   codesign "${CODESIGN_ARGS[@]}" "$MACOS_DIR/Holm"
   codesign "${CODESIGN_ARGS[@]}" "$APP_DIR"
   SIGNING_MODE="developer-id"
 else
   echo "==> No APPLE_SIGNING_IDENTITY set; ad-hoc signing $APP_DIR (not notarized)..."
+  codesign --force --sign - "$HELPERS_DIR/holm"
   codesign --force --deep --sign - "$APP_DIR"
   SIGNING_MODE="adhoc"
 fi
 
+codesign --verify --strict "$HELPERS_DIR/holm"
 codesign --verify --deep --strict "$APP_DIR"
 touch "$APP_DIR"
 

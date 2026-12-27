@@ -42,7 +42,7 @@ public struct AgentMcpSettingsView: View {
     }
 
     private var commandPath: String {
-        cliPath ?? "\(NSHomeDirectory())/.local/bin/holm"
+        cliPath ?? "/Applications/Holm.app/Contents/Helpers/holm"
     }
 
     public var body: some View {
@@ -408,9 +408,12 @@ public struct AgentMcpSettingsView: View {
         defer { isCheckingCli = false }
         let fm = FileManager.default
         var candidates: [String] = [
-            "\(NSHomeDirectory())/.local/bin/holm",
+            Bundle.main.bundleURL
+                .appendingPathComponent("Contents/Helpers/holm").path,
+            "/Applications/Holm.app/Contents/Helpers/holm",
             "/opt/homebrew/bin/holm",
             "/usr/local/bin/holm",
+            "\(NSHomeDirectory())/.local/bin/holm",
         ]
         if let pathEnv = ProcessInfo.processInfo.environment["PATH"] {
             for dir in pathEnv.split(separator: ":") {

@@ -100,6 +100,7 @@ cask "holm" do
   depends_on arch: :arm64
 
   app "Holm.app"
+  binary "#{{appdir}}/Holm.app/Contents/Helpers/holm"
 
   zap trash: [
     "~/Library/Application Support/Holm",

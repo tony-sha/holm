@@ -4,6 +4,21 @@ All notable changes to Holm are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-27
+
+### Added
+- **Bidirectional macOS native MCP decision panels (`request_human_decision`, `--allow-ui`)**: External AI coding assistants (Claude Code, Codex, Cursor, Claude Desktop) can request structured human approvals, typed parameter forms, and choice confirmations rendered inside a native floating macOS panel, with pure-`std` stdin cancellation (`notifications/cancelled`), EOF cleanup, race-safe timeout handling, FIFO queuing, and redacted local audit logs.
+- **SQLite v9 local-only panel mailbox (`mcp_panel_requests`) & content change watermark**: Zero `oplog` / sync pollution, atomic single-resolve anti-replay, payload/response/queue bounds, and watermark-gated `ExternalDbChangeWatcher` reload filtering so local panel traffic never causes spurious island reloads or sync wakes.
+- **Lightweight A2UI (v0.8 / v0.9 / v1.0) deterministic Rust adapter & `render_a2ui_island`**: Zero-network translator inside `holm-ir` preserving the frozen 38-variant `IR v1.0` contract, with cycle/depth/size DoS guards, lowering to both ephemeral native decision panels and Gate 1–4 validated persistent islands (`dry_run` default, `--allow-shape` creation with validated initial rows and `(1,0,0)` read-only permission lock).
+- **MCP Apps `ui://` resources (`resources/list`, `resources/read`)**: Serves zero-network offline island HTML (`text/html;profile=mcp-app`) in fail-closed synthetic-data mode by default (`FullArchive` only with `--allow-archive-export`), guarded by a 1 MiB resource cap, with progressive `_meta.ui` tool annotations.
+- **Bundled `holm` CLI in `Holm.app` & Homebrew Cask**: `Holm.app/Contents/Helpers/holm` ships path-scrubbed and signed inside the macOS app bundle, exposed automatically via Homebrew Cask `binary` stanza and prioritized by macOS External Assistants settings for out-of-the-box MCP config snippets.
+- **Official MCP Registry `server.json`**: Added schema-validated `io.github.tony-sha/holm` (`2025-12-11/server.schema.json`) manifest at repo root.
+
+### Changed
+- Updated `holm-cli` help text and `get_ir_guide` from legacy `IR v0.5 (33 primitives)` to `IR v1.0 (38 primitives)`.
+- Updated macOS External Assistants settings to include `--allow-ui` in generated client snippets and friendly labels for `request_human_decision` and `render_a2ui_island`.
+- Android remains frozen at `v1.0.0` (only additive UniFFI Kotlin bindings regenerated with zero regression).
+
 ## [1.0.0] - 2026-12-26
 
 ### Added
