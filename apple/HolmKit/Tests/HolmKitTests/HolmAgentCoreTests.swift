@@ -2060,8 +2060,11 @@ final class AgentProgressStateTransitionTests: XCTestCase {
                        "the underlying error must survive into the step model")
         XCTAssertEqual(controller.processState, .failed)
         XCTAssertEqual(controller.processSummaryText, step?.label)
-        XCTAssertTrue(controller.processAccessibilityLabel.contains("失败")
-                      || controller.processAccessibilityLabel.contains("失败"))
+        if controller.currentLocaleTag.hasPrefix("en") {
+            XCTAssertTrue(controller.processAccessibilityLabel.contains("failed"))
+        } else {
+            XCTAssertTrue(controller.processAccessibilityLabel.contains("失败"))
+        }
         XCTAssertTrue(controller.processAccessibilityLabel.contains("模拟引擎故障"))
         // VoiceOver label carries the error too.
         let spoken = step?.accessibilityLabel(locale: controller.currentLocaleTag) ?? ""
