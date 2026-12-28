@@ -5,6 +5,7 @@ Never prints secret values or mutates repository files.
 Use `--strict` to fail if optional signing credentials or vendored MPL-2.0 text are missing.
 """
 import argparse
+import json
 import os
 import pathlib
 import re
@@ -91,6 +92,55 @@ def check_env_presence(label, keys):
     return False
 
 
+def check_readme_version_sync():
+    release_path = ROOT / "site/release.json"
+    if not release_path.is_file():
+        print("[FAIL] README version sync: missing site/release.json")
+        return False
+    version = json.loads(release_path.read_text(encoding="utf-8")).get("version", "").strip()
+    if not version:
+        print("[FAIL] README version sync: empty version in site/release.json")
+        return False
+
+    issues = []
+    specs = [
+        ("README.md", f"- **v{version} ", "*(Current)*"),
+        ("README.zh-CN.md", f"- **v{version}：", "*（当前版本）*"),
+    ]
+    server_json_ver_re = re.compile(r"server\.json[^\r\n]*?\bv(\d+\.\d+\.\d+)\b")
+
+    for rel, expected_prefix, marker in specs:
+        path = ROOT / rel
+        if not path.is_file():
+            issues.append(f"{rel}: file missing")
+            continue
+        text = path.read_text(encoding="utf-8")
+        badge = f"Release-v{version}-"
+        if badge not in text:
+            issues.append(f"{rel}: missing badge {badge}")
+        marker_lines = [line for line in text.splitlines() if marker in line]
+        if not marker_lines:
+            issues.append(f"{rel}: missing {marker} entry for v{version}")
+        for line in marker_lines:
+            if not line.startswith(expected_prefix):
+                issues.append(f"{rel}: stale {marker} entry: {line.strip()}")
+        for line_no, line in enumerate(text.splitlines(), 1):
+            for match in server_json_ver_re.finditer(line):
+                found_ver = match.group(1)
+                if found_ver != version:
+                    issues.append(
+                        f"{rel}:{line_no}: stale server.json version v{found_ver} (expected v{version})"
+                    )
+
+    if issues:
+        print("[FAIL] README version sync:")
+        for issue in issues:
+            print(f"  - {issue}")
+        return False
+    print(f"[OK] README version sync (v{version})")
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--strict", action="store_true", help="Fail if signing env vars or vendored MPL-2.0 text are absent")
@@ -132,6 +182,7 @@ def main():
                 print(f"[OK] {short_path.relative_to(ROOT)} length: {length}/80")
 
     ok &= scan_hygiene()
+    ok &= check_readme_version_sync()
 
     mac_sign_ok = bool((os.environ.get("APPLE_SIGNING_IDENTITY") or os.environ.get("DEVELOPER_ID_APPLICATION") or "").strip())
     print(f"[{'OK' if mac_sign_ok else 'INFO'}] macOS Developer ID identity: {'configured' if mac_sign_ok else 'not set (will fall back to ad-hoc)'}")

@@ -160,7 +160,7 @@ cargo build --release -p holm-cli --bin holm
 <p><em>一句话描述修改 → 高对比 SwiftUI Ghost 沙箱预览 → 一键应用 → 紧凑 <code>v2</code>/<code>v1</code> <code>⌘⇧T</code> Time Machine 无损回滚。</em></p>
 </div>
 
-Holm v1.3.0 将你的本地 Mac 应用变成外部 AI 编码助手的零网络真原生界面层：
+Holm v1.4.0 将你的本地 Mac 应用变成外部 AI 编码助手的零网络真原生界面层：
 
 - **macOS 真原生双向决策面板（`request_human_decision`，`--allow-ui`）**：编码助手可在可自由调整大小的 **`880×760`** 浮动 SwiftUI 面板中组合全部 8 种区块（`kv`、`code_diff`、`log_stream`、`json_tree`、`artifact_canvas`、`node_graph`、`interval_track`、`choice_cards`），收集结构化选择与空间批注（`selections` + `annotations`）。底层经由 SQLite v9 本地私有信箱表（`mcp_panel_requests`，零 `oplog` / 同步污染）通信，纯 `std` stdin 监听完整支持 `notifications/cancelled` 取消、EOF 自动清理、竞态安全超时、FIFO 排队与脱敏本地审计日志。
 - **纯 Rust 确定性 A2UI 适配器（`render_a2ui_island`，A2UI v0.8 / v0.9 / v1.0）**：在 `holm-ir` 内零网络将声明式 A2UI 界面确定性降级至 44 原语 `IslandSpec IR v1.2`（100% 兼容 IR v1.0 / v1.1），内置环路/深度/体积 DoS 防护；同时支持临时原生决策面板与经 Gate 1–4 校验的持久化工作台（默认 `dry_run`；`mode: "create"` 需显式开启 `--allow-shape`，新建岛默认锁定 `(1,0,0)` 只读权限并校验初始行）。
@@ -238,7 +238,7 @@ flowchart LR
 ```text
 holm/
 ├── LICENSE                           # MIT 许可证（Copyright (c) 2026 tony-sha）
-├── server.json                       # 官方 MCP Registry 清单（io.github.tony-sha/holm，v1.3.0）
+├── server.json                       # 官方 MCP Registry 清单（io.github.tony-sha/holm，v1.4.0）
 ├── packages/holm-mcp/                # 零依赖 npm stdio MCP 启动器（`npx -y holm-mcp`）
 ├── skills/holm-mcp/SKILL.md          # 主动触发 Agent Skill（`npx skills add tony-sha/holm`）
 ├── .claude-plugin/                   # Claude Code 原生插件与市场清单
@@ -314,9 +314,15 @@ Holm 将本地隐私视为不可妥协的架构不变量（详见 [`SECURITY.md`
   - 将 macOS/iOS 与离线 HTML 视觉统一为 **北欧深松绿 + 暖瓷白**，移除行内蓝底方块改用悬停显现操作与右键菜单，彻底修复 `GhostPreviewBanner` 穿字与紧凑单调 `v2`/`v1` `TimeMachineView`，并同步焕新 `og-card.png` 与全套实录媒体。
 - **v1.2.1：编码 Agent 默认提示文案对齐与 Split Diff 行号修复** *（已发布）*
   - 将 Apple 工作台默认占位与示例文案全面对齐编码 Agent 场景，修复 Split 对比模式右栏上下文行号，并在中英 README 加入 TensorBlock MCP Index 徽章。
-- **v1.3.0：三大通用指挥与验收原语（`41 → 44`）、`choice_cards` 与统一 MCP 回传信封** *（当前版本）*
+- **v1.3.0：三大通用指挥与验收原语（`41 → 44`）、`choice_cards` 与统一 MCP 回传信封** *（已发布）*
   - 全栈新增 **`artifact_canvas`**（前后对比点图打标视觉验收）、**`node_graph`**（Kahn 分层 DAG/状态/分层拓扑）与 **`interval_track`**（层级瀑布流/泳道/甘特），覆盖 Rust（`IR v1.2`）、四道校验闸门、UniFFI、离线 HTML、A2UI 适配与 SwiftUI `HolmKit`。
-  - 新增默认开启 `allow_custom: true`（「其他 / 我的想法」内联卡片）的 MCP **`choice_cards`**，并在可调整大小的 **`880×760`** 浮动面板中统一回传 **`selections` + `annotations`** 信封；同步新增 `loop-command-primitives.webp`、焕新 `og-card.png` 与升级 `skills/holm-mcp/SKILL.md`。Developer ID 公证与 Intel Mac 打包留待后续版本。
+  - 新增默认开启 `allow_custom: true`（「其他 / 我的想法」内联卡片）的 MCP **`choice_cards`**，并在可调整大小的 **`880×760`** 浮动面板中统一回传 **`selections` + `annotations`** 信封；同步新增 `loop-command-primitives.webp`、焕新 `og-card.png` 与升级 `skills/holm-mcp/SKILL.md`。
+- **v1.3.1：非抢焦浮动 MCP 决策面板修复** *（已发布）*
+  - 为 `McpDecisionPanelController` 添加 `.nonactivatingPanel` 与 `becomesKeyOnlyIfNeeded = true` 并改用 `orderFrontRegardless()`，让新到的 `request_human_decision` 面板可见浮出但不抢占终端或编辑器的键盘焦点。
+- **v1.4.0：首分钟体验与外壳聚焦** *（当前版本）*
+  - **免模型渐进式呈现与首分钟欢迎卡**：macOS 默认隐藏未配置的 BYOK 模型/对话栏/`Shape` 入口（配置任意模型后自动显示，iOS 保持不变），新增可关闭的 **Agent Shell Ready** 欢迎卡，提供一键复制 CLI 命令与零 SQLite 写入的进程内「Try a Live Panel」试玩预览。
+  - **近期决策台与窗口唤起**：跨存储层、UniFFI 与 macOS 侧边栏新增只读历史 `list_recent_mcp_panel_requests`（「Recent Decisions」），并修复点击 `onOpenIsland` 时唤起主窗口到前台。
+  - **智能默认值与零密钥 CLI**：新增 `choice_cards` 原生十六进制色板 `swatches`（支持 `#RRGGBB` 自动提取）、4 套领域 `preset`（`compare_options`、`visual_qa`、`blast_radius_gate`、`architecture_brief`）、`holm demo` 与默认只读的 `holm setup claude-code`。Developer ID 公证与 Intel Mac 打包留待后续版本。
 
 ---
 
