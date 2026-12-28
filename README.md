@@ -17,11 +17,11 @@
 
 <p>
   <a href="https://tony-sha.github.io/holm/">
-    <img src="./site/assets/loop-01-mcp-bidirectional-panel.webp" alt="Holm v1.2.0 bidirectional MCP decision panel loop: coding agent invokes request_human_decision with a live CodeDiff preview, native Nordic Pine SwiftUI floating macOS panel renders structured choices and form fields, and human selection returns structured JSON to the agent." width="880" />
+    <img src="./site/assets/loop-01-mcp-bidirectional-panel.webp" alt="Holm v1.4.0 native Agent Shell and non-activating MCP decision panel loop: light and dark zero-API-key macOS shell with Agent Shell Ready Welcome Card, Compare Options swatch/auto-hex panel (single Cancel Esc, Confirm Selection, Revise Options), returned structured JSON, and local Recent Decisions desk." width="880" />
   </a>
 </p>
 
-*Agent calls `request_human_decision` with inline `CodeDiff` over local stdio MCP → native Nordic Pine macOS SwiftUI panel opens → structured JSON returns directly to the terminal.*
+*Zero-API-key macOS shell (`Agent Shell Ready`) → non-activating Nordic Pine decision panel with swatches, auto-hex & presets → structured JSON return & local `Recent Decisions` desk.*
 
 `SwiftUI + Rust · 44 Native Primitives (ArtifactCanvas · NodeGraph · IntervalTrack · CodeDiff · LogStream · JsonTree) · 15-Tool Local MCP + ui:// Apps · A2UI v0.8/0.9/1.0 · SQLite v9 E2EE · Offline Single-File HTML`
 

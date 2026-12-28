@@ -17,11 +17,11 @@
 
 <p>
   <a href="https://tony-sha.github.io/holm/zh/">
-    <img src="./site/assets/loop-01-mcp-bidirectional-panel-zh.webp" alt="Holm v1.2.0 双向 MCP 决策面板实录：编码 Agent 携带实时 CodeDiff 调用 request_human_decision，北欧深松绿 macOS 浮动 SwiftUI 原生面板呈现结构化选项与表单，人类确认后将结构化 JSON 直接回传给 Agent。" width="880" />
+    <img src="./site/assets/loop-01-mcp-bidirectional-panel-zh.webp" alt="Holm v1.4.0 真原生 Agent 外壳与不抢焦点 MCP 决策面板实录：浅色暖瓷与深林板岩双态免 API 密钥 macOS 外壳（Agent Shell Ready 欢迎卡）、带自动色板与预设的 Compare Options 决策面板（单一 Cancel Esc、Confirm Selection、Revise Options）、结构化 JSON 回传以及纯本地侧栏 Recent Decisions 最近决策台。" width="880" />
   </a>
 </p>
 
-*Agent 通过本地 stdio MCP 携带实时 `CodeDiff` 调用 `request_human_decision` → macOS 弹出北欧深松绿真原生 SwiftUI 面板 → 你的确认与参数以结构化 JSON 毫秒级回传终端。*
+*免 API 密钥 macOS 外壳（`Agent Shell Ready`） → 不抢焦点的北欧深松绿决策面板（色板、自动 hex 与预设） → 结构化 JSON 回传终端并在侧栏 `Recent Decisions` 本地留痕。*
 
 `SwiftUI + Rust · 44 原生原语（ArtifactCanvas · NodeGraph · IntervalTrack · CodeDiff · LogStream · JsonTree）· 15 工具本地 MCP + ui:// Apps · A2UI v0.8/0.9/1.0 · SQLite v9 E2EE · 离线单文件 HTML`
 
