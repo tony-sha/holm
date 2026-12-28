@@ -84,6 +84,8 @@ UI_PATHS = [
     ROOT / "apple/HolmApp/Shared/HolmHubView.swift",
     ROOT / "apple/HolmApp/Shared/HolmApp.swift",
     ROOT / "apple/HolmApp/macOS/HolmMacRootView.swift",
+    ROOT / "apple/HolmApp/macOS/McpQuickstartWelcomeCard.swift",
+    ROOT / "apple/HolmApp/macOS/RecentDecisionsView.swift",
     ROOT / "apple/HolmApp/iOS/HolmIOSRootView.swift",
     ROOT / "apple/HolmKit/Sources/HolmKit/ModelHub/ModelHubSettingsView.swift",
     ROOT / "apple/HolmKit/Sources/HolmKit/ModelHub/ModelQuickSwitcher.swift",

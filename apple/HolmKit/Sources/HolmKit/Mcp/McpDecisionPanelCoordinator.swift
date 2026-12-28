@@ -54,11 +54,14 @@ public final class McpDecisionPanelCoordinator {
     public var onOpenIsland: (@MainActor (String) -> Void)?
     public var onNewRequestArrived: (@MainActor (McpPanelRequestRecord) -> Void)?
     public var onAllRequestsDismissed: (@MainActor () -> Void)?
+    /// Invoked instead of writing to SQLite when a request was presented via `presentLocalDemo(_:)`.
+    public var localDemoHandler: (@MainActor (_ requestId: String, _ status: String, _ responseJson: String?) -> Void)?
 
     private let engineService: HolmEngineService
     private let pollInterval: TimeInterval
     private let nowMsProvider: @Sendable () -> Int64
     private var seenRequestIds: Set<String> = []
+    private var localDemoRequestIds: Set<String> = []
     private let countdownTaskHandle = McpPanelTaskHandle()
     @ObservationIgnored private var inFlightRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var needsAnotherRefresh: Bool = false
@@ -149,6 +152,14 @@ public final class McpDecisionPanelCoordinator {
     public func loadSnapshotForDisplay(_ records: [McpPanelRequestRecord], nowMs: Int64) {
         currentNowMs = nowMs
         applyPendingQueue(records, startCountdown: false)
+    }
+
+    /// Presents an in-process demonstration panel without writing to SQLite or starting DB polling.
+    public func presentLocalDemo(_ record: McpPanelRequestRecord) {
+        currentNowMs = nowMsProvider()
+        seenRequestIds.remove(record.requestId)
+        localDemoRequestIds.insert(record.requestId)
+        applyPendingQueue([record], startCountdown: false)
     }
 
     public func selectPrevious() {
@@ -349,6 +360,35 @@ public final class McpDecisionPanelCoordinator {
             typedValues = outcome.typedValues
         }
 
+        if localDemoRequestIds.contains(req.requestId) {
+            isSubmitting = true
+            errorBanner = nil
+            defer { isSubmitting = false }
+            do {
+                let comment = payload.allowComment ? commentByRequestId[req.requestId] : nil
+                let selections = selectionsByRequestId[req.requestId] ?? [:]
+                let annotations = annotationsByRequestId[req.requestId] ?? []
+                let responseJson = try McpPanelPayloadValidator.encodeResponseJson(
+                    actionId: action.id,
+                    actionLabel: action.label,
+                    values: typedValues,
+                    comment: comment,
+                    selections: selections,
+                    annotations: annotations
+                )
+                localDemoRequestIds.remove(req.requestId)
+                localDemoHandler?(req.requestId, "submitted", responseJson)
+                let remaining = pendingRequests.filter { $0.requestId != req.requestId }
+                applyPendingQueue(remaining, startCountdown: false)
+                return true
+            } catch {
+                errorBanner = isEnglish
+                    ? "Could not encode demo response."
+                    : "演示回复编码失败。"
+                return false
+            }
+        }
+
         isSubmitting = true
         errorBanner = nil
         defer { isSubmitting = false }
@@ -388,6 +428,14 @@ public final class McpDecisionPanelCoordinator {
     public func cancelActiveRequest() async -> Bool {
         guard !isSubmitting, let req = activeRequest else {
             return false
+        }
+        if localDemoRequestIds.contains(req.requestId) {
+            localDemoRequestIds.remove(req.requestId)
+            let cancelledJson = #"{"status":"cancelled","reason":"user_cancelled"}"#
+            localDemoHandler?(req.requestId, "cancelled", cancelledJson)
+            let remaining = pendingRequests.filter { $0.requestId != req.requestId }
+            applyPendingQueue(remaining, startCountdown: false)
+            return true
         }
         isSubmitting = true
         errorBanner = nil

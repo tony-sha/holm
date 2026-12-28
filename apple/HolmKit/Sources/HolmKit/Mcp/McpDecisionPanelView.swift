@@ -96,7 +96,11 @@ public struct McpDecisionPanelView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 clientPill(name: request.clientName)
-                panelKindBadge(kind: payload.panelKind)
+                if let preset = payload.preset, let presetInfo = presetBadgePresentation(preset) {
+                    presetEyebrowPill(presetInfo)
+                } else {
+                    panelKindBadge(kind: payload.panelKind)
+                }
                 Spacer(minLength: 8)
 
                 if coordinator.pendingRequests.count > 1 {
@@ -143,6 +147,35 @@ public struct McpDecisionPanelView: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
         .background(DesignTokens.Brand.pineMist, in: Capsule())
+    }
+
+    private func presetBadgePresentation(_ preset: String) -> (label: String, icon: String, color: Color)? {
+        switch preset {
+        case "compare_options":
+            return (isEnglish ? "Compare Options" : "方案对比", "square.split.2x1", DesignTokens.Brand.pineAccent)
+        case "visual_qa":
+            return (isEnglish ? "Visual QA" : "视觉验收", "viewfinder", DesignTokens.toneColor(.accent))
+        case "blast_radius_gate":
+            return (isEnglish ? "Blast Radius Gate" : "高风险门禁", "shield.lefthalf.filled", DesignTokens.toneColor(.critical))
+        case "architecture_brief":
+            return (isEnglish ? "Architecture Brief" : "架构评审", "point.3.connected.trianglepath.dotted", DesignTokens.toneColor(.positive))
+        default:
+            return nil
+        }
+    }
+
+    private func presetEyebrowPill(_ info: (label: String, icon: String, color: Color)) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: info.icon)
+                .font(.caption2.weight(.semibold))
+            Text(info.label)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(info.color)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(info.color.opacity(0.12), in: Capsule())
     }
 
     private func panelKindBadge(kind: String) -> some View {

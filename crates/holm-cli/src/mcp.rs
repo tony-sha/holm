@@ -762,13 +762,40 @@ pub fn tool_definitions(config: &ToolConfig) -> Vec<Value> {
     }
 
     if config.allows_ui() {
+        let choice_cards_schema = json!({
+            "type": "object",
+            "properties": {
+                "selection_mode": { "type": "string", "enum": ["single", "multi"], "default": "single" },
+                "allow_custom": { "type": "boolean", "default": true, "description": "Shows an inline Other / My own idea card emitting __custom__ in selections and a target_type=item annotation." },
+                "custom_label": { "type": "string", "maxLength": 80 },
+                "custom_placeholder": { "type": "string", "maxLength": 160 },
+                "options": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 6,
+                    "description": "Option cards (supports id, title, badge, recommended, risk, reversible, summary, pros, cons, metrics, default_selected, and swatches: up to 6 #RGB/#RRGGBB hex strings).",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "swatches": {
+                                "type": "array",
+                                "maxItems": 6,
+                                "items": { "type": "string" },
+                                "description": "Up to 6 #RGB or #RRGGBB hex color strings rendered as a native palette strip."
+                            }
+                        }
+                    }
+                }
+            }
+        });
         tools.push(json!({
             "name": "request_human_decision",
-            "description": "Open a native Holm macOS floating decision/parameter panel and wait for the human to approve, edit fields, or cancel. Accepts structured sections/fields/actions or an A2UI surface.",
+            "description": "Open a native Holm macOS floating decision/parameter panel and wait for the human to approve, edit fields, or cancel. Prefer setting a preset (compare_options | visual_qa | blast_radius_gate | architecture_brief) for tailored action buttons and badge, and compose rich visual sections instead of walls of text: choice_cards (options with swatches hex palette strips, metrics, pros/cons, and built-in custom idea card), artifact_canvas (image QA with spatial pins), node_graph (DAG/state topology), interval_track (waterfall/gantt spans), or code_diff/log_stream/json_tree. Also accepts an A2UI surface.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "kind": { "type": "string", "enum": ["approval", "decision", "form", "a2ui_panel"], "default": "approval" },
+                    "preset": { "type": "string", "enum": ["compare_options", "visual_qa", "blast_radius_gate", "architecture_brief"], "description": "Optional domain preset that applies an eyebrow badge and tailored default action buttons when actions is omitted (compare_options: confirm/revise, visual_qa: approve/request_changes, blast_radius_gate: approve/abort, architecture_brief: sign_off/revise). Do not add a redundant Cancel button because the panel footer always provides Cancel (Esc)." },
                     "title": { "type": "string", "minLength": 1, "maxLength": 120 },
                     "summary": { "type": "string", "maxLength": 2000 },
                     "island_id": { "type": "string", "minLength": 1 },
@@ -788,16 +815,7 @@ pub fn tool_definitions(config: &ToolConfig) -> Vec<Value> {
                                 "artifact_canvas": { "type": "object" },
                                 "node_graph": { "type": "object" },
                                 "interval_track": { "type": "object" },
-                                "choice_cards": {
-                                    "type": "object",
-                                    "properties": {
-                                        "selection_mode": { "type": "string", "enum": ["single", "multi"], "default": "single" },
-                                        "allow_custom": { "type": "boolean", "default": true, "description": "Shows an inline Other / My own idea card emitting __custom__ in selections and a target_type=item annotation." },
-                                        "custom_label": { "type": "string", "maxLength": 80 },
-                                        "custom_placeholder": { "type": "string", "maxLength": 160 },
-                                        "options": { "type": "array", "minItems": 2, "maxItems": 6, "items": { "type": "object" } }
-                                    }
-                                }
+                                "choice_cards": choice_cards_schema
                             },
                             "required": ["title"]
                         }

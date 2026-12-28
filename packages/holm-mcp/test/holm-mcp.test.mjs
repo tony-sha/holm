@@ -31,6 +31,20 @@ test("buildHolmArgs defaults to mcp --allow-ui and supports --read-only and extr
     "/tmp/a.sqlite",
   ]);
   assert.deepEqual(buildHolmArgs(["mcp", "--allow-write"]), ["mcp", "--allow-write"]);
+  assert.deepEqual(buildHolmArgs(["demo", "--dry-run"]), ["demo", "--dry-run"]);
+  assert.deepEqual(buildHolmArgs(["demo", "--timeout-sec", "30"]), ["demo", "--timeout-sec", "30"]);
+  assert.deepEqual(buildHolmArgs(["setup", "claude-code", "--with-hook"]), [
+    "setup",
+    "claude-code",
+    "--with-hook",
+  ]);
+  assert.deepEqual(buildHolmArgs(["setup", "claude-code", "--apply", "--config-path", "/tmp/c.json"]), [
+    "setup",
+    "claude-code",
+    "--apply",
+    "--config-path",
+    "/tmp/c.json",
+  ]);
   assert.deepEqual(buildHolmArgs(["--version"]), ["--version"]);
   assert.deepEqual(buildHolmArgs(["--help"]), ["--help"]);
 });

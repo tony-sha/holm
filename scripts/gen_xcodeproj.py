@@ -119,6 +119,8 @@ TARGETS = [
             "macOS/HolmMenuBarExtraView.swift",
             "macOS/AgentMcpSettingsView.swift",
             "macOS/McpDecisionPanelController.swift",
+            "macOS/McpQuickstartWelcomeCard.swift",
+            "macOS/RecentDecisionsView.swift",
             "Resources/AppIcon.icns",
             "Resources/Info-iOS.plist",
             "Resources/Info-macOS.plist",

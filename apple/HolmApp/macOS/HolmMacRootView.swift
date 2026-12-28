@@ -8,7 +8,9 @@ import SwiftUI
 public struct HolmMacRootView: View {
     @Bindable public var appModel: HolmAppModel
     @State private var isShowingTodaySpace: Bool = false
+    @State private var isShowingRecentDecisions: Bool = false
     @State private var todaySpaceStore: TodaySpaceStore?
+    @Environment(\.openWindow) private var openWindow
 
     public init(appModel: HolmAppModel) {
         self.appModel = appModel
@@ -26,10 +28,17 @@ public struct HolmMacRootView: View {
                 HolmHubListView(
                     appModel: appModel,
                     isTodaySpaceActive: isShowingTodaySpace,
+                    isRecentDecisionsActive: isShowingRecentDecisions,
                     unreadBriefingCount: appModel.routineInboxStore.unreadCount,
+                    recentDecisionsCount: appModel.recentMcpDecisions.count,
                     onOpenTodaySpace: {
                         ensureV060Stores()
+                        isShowingRecentDecisions = false
                         isShowingTodaySpace = true
+                    },
+                    onOpenRecentDecisions: {
+                        isShowingTodaySpace = false
+                        isShowingRecentDecisions = true
                     },
                     onOpenRoutineInbox: {
                         ensureV060Stores()
@@ -37,14 +46,32 @@ public struct HolmMacRootView: View {
                     },
                     onSelectIsland: { _ in
                         isShowingTodaySpace = false
+                        isShowingRecentDecisions = false
                     },
                     onLeaveTodaySpace: {
                         isShowingTodaySpace = false
+                        isShowingRecentDecisions = false
                     }
                 )
                 .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 320)
             } detail: {
-                if isShowingTodaySpace, let todayStore = todaySpaceStore {
+                if isShowingRecentDecisions {
+                    RecentDecisionsView(
+                        items: appModel.recentMcpDecisions,
+                        isEnglish: appModel.appLanguage.isEnglish(),
+                        onOpenWorkspace: { islandId in
+                            isShowingRecentDecisions = false
+                            isShowingTodaySpace = false
+                            Task { await appModel.selectIsland(islandId) }
+                        },
+                        onTryLivePanel: {
+                            appModel.launchLocalDemoPanel()
+                        },
+                        onRefresh: {
+                            await appModel.refreshRecentMcpDecisions()
+                        }
+                    )
+                } else if isShowingTodaySpace, let todayStore = todaySpaceStore {
                     TodaySpaceView(
                         store: todayStore,
                         islands: appModel.store.islands.map {
@@ -64,7 +91,8 @@ public struct HolmMacRootView: View {
                             isShowingTodaySpace = false
                             Task { await appModel.openShaperForNewIsland() }
                         },
-                        isShaperPresented: appModel.isShaperPresented
+                        isShaperPresented: appModel.isShaperPresented,
+                        isBuiltInAIEnabled: appModel.showsBuiltInAIChrome
                     )
                 } else {
                 IslandDetailContainer(appModel: appModel)
@@ -73,11 +101,13 @@ public struct HolmMacRootView: View {
                             let isEnglish = appModel.appLanguage.isEnglish()
                             let hasIsland = appModel.store.currentIslandId != nil
 
-                            ReasoningEffortPill(store: appModel.modelHub, compact: true)
-                            ModelQuickSwitcher(store: appModel.modelHub, compact: true) {
-                                appModel.isSettingsPresented = true
+                            if appModel.showsBuiltInAIChrome {
+                                ReasoningEffortPill(store: appModel.modelHub, compact: true)
+                                ModelQuickSwitcher(store: appModel.modelHub, compact: true) {
+                                    appModel.isSettingsPresented = true
+                                }
+                                .help(isEnglish ? "Switch AI model or open AI Settings" : "切换 AI 模型或打开 AI 设置")
                             }
-                            .help(isEnglish ? "Switch AI model or open AI Settings" : "切换 AI 模型或打开 AI 设置")
 
                             if let createFormViewId = appModel.currentIslandCreateFormViewId, hasIsland {
                                 Button {
@@ -96,16 +126,18 @@ public struct HolmMacRootView: View {
                                 .help(isEnglish ? "Add a new record to this island" : "向当前小岛快速新增一条记录")
                             }
 
-                            Button {
-                                Task { await appModel.toggleShaperForCurrentIsland() }
-                            } label: {
-                                Label(
-                                    isEnglish ? "Shape" : "塑岛",
-                                    systemImage: "sparkles"
-                                )
-                                .labelStyle(.titleAndIcon)
+                            if appModel.showsBuiltInAIChrome {
+                                Button {
+                                    Task { await appModel.toggleShaperForCurrentIsland() }
+                                } label: {
+                                    Label(
+                                        isEnglish ? "Shape" : "塑岛",
+                                        systemImage: "sparkles"
+                                    )
+                                    .labelStyle(.titleAndIcon)
+                                }
+                                .help(isEnglish ? "Toggle Shape panel (⌘J)" : "打开或收起塑岛抽屉 (⌘J)")
                             }
-                            .help(isEnglish ? "Toggle Shape panel (⌘J)" : "打开或收起塑岛抽屉 (⌘J)")
 
                             Menu {
                                 Button {
@@ -298,6 +330,17 @@ public struct HolmMacRootView: View {
                                         Label(
                                             isEnglish ? "Sync Settings…" : "同步设置…",
                                             systemImage: "arrow.triangle.2.circlepath.icloud"
+                                        )
+                                    }
+                                }
+
+                                if !appModel.showsBuiltInAIChrome {
+                                    Button {
+                                        Task { await appModel.toggleShaperForCurrentIsland() }
+                                    } label: {
+                                        Label(
+                                            isEnglish ? "Shape Workspace…" : "塑岛调整…",
+                                            systemImage: "sparkles"
                                         )
                                     }
                                 }
@@ -556,7 +599,11 @@ public struct HolmMacRootView: View {
         }
         .task {
             ensureV060Stores()
+            appModel.mainWindowActivator = { [openWindow] in
+                HolmMacWindowController.bringMainWindowToFront(openWindow: openWindow)
+            }
             await appModel.routineInboxStore.refresh()
+            await appModel.refreshRecentMcpDecisions()
         }
         .onChange(of: appModel.store.islands.map(\.islandId)) { _, _ in
             todaySpaceStore?.reconcileWithAvailableIslands(appModel.store.islands)

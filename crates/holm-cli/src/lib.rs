@@ -2,16 +2,19 @@
 
 pub mod audit;
 pub mod cli;
+pub mod demo;
 pub mod error;
 pub mod mcp;
 pub mod permissions;
 pub mod redact;
+pub mod setup;
 pub mod tools;
 
 pub use audit::{
     action_kind, emit_audit_stderr, record_audit, should_persist_audit, status, AuditEvent,
 };
 pub use cli::{execute_cli, parse_args, Command, ParsedCli};
+pub use demo::{build_demo_panel_json, run_demo, DemoArgs, DEFAULT_DEMO_TIMEOUT_SECS};
 pub use error::CliError;
 pub use mcp::{
     handle_json_rpc_line, rpc_id_matches, run_mcp_loop, run_mcp_loop_with_stdin_rx, run_mcp_stdio,
@@ -26,6 +29,9 @@ pub use redact::{
     is_internal_sync_key, is_sensitive_key, looks_like_secret_value, redact_and_strip_row,
     sanitize_error_message, truncate_utf8_bytes, MAX_FIELD_BYTES, MAX_INLINE_BYTES,
     REDACTED_MARKER,
+};
+pub use setup::{
+    run_setup, validate_setup_target_path, SetupArgs, CLAUDE_MCP_ADD_CMD, SKILLS_ADD_CMD,
 };
 pub use tools::{
     default_db_path, ensure_initialized_db_for_write, resolve_db_path, safe_write_html_file,

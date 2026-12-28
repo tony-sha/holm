@@ -363,4 +363,116 @@ impl HolmStorage {
             "{oplog_max_rowid}:{islands_cnt}:{islands_max_upd}:{records_cnt}:{records_max_upd}:{revisions_cnt}:{revisions_max_rowid}"
         ))
     }
+
+    /// Lists resolved (non-`'pending'`) MCP decision panel requests ordered newest-first
+    /// (`COALESCE(resolved_at_ms, created_at_ms) DESC, created_at_ms DESC`), clamping `limit`
+    /// to `1..=200`. Strictly read-only and safe on legacy v1–v8 databases.
+    pub fn list_recent_mcp_panel_requests(&self, limit: u32) -> Result<Vec<McpPanelRequestRow>> {
+        let clamped = i64::from(limit.clamp(1, 200));
+        let inner = self.lock_inner()?;
+        if !table_has_column(&inner.conn, "mcp_panel_requests", "request_id")? {
+            return Ok(Vec::new());
+        }
+        let mut stmt = inner.conn.prepare(
+            "SELECT request_id, client_name, panel_kind, title, summary, island_id,
+                    payload_json, status, response_json, created_at_ms, expires_at_ms, resolved_at_ms
+               FROM mcp_panel_requests
+              WHERE status != 'pending'
+              ORDER BY COALESCE(resolved_at_ms, created_at_ms) DESC, created_at_ms DESC, request_id DESC
+              LIMIT ?1",
+        )?;
+        let rows = stmt
+            .query_map(params![clamped], map_panel_row)?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_recent_mcp_panel_requests_returns_resolved_newest_first_and_clamps_limit() {
+        let storage = HolmStorage::open_in_memory().expect("open in-memory db");
+        assert!(storage
+            .list_recent_mcp_panel_requests(0)
+            .expect("empty list")
+            .is_empty());
+
+        let pending = storage
+            .insert_mcp_panel_request(NewMcpPanelRequest {
+                request_id: Some("req_pending"),
+                client_name: "claude-code",
+                panel_kind: "decision",
+                title: "Pending",
+                summary: "still waiting",
+                island_id: None,
+                payload_json: "{}",
+                created_at_ms: 100,
+                expires_at_ms: 999_999,
+            })
+            .expect("insert pending");
+        assert_eq!(pending.status, "pending");
+
+        let first = storage
+            .insert_mcp_panel_request(NewMcpPanelRequest {
+                request_id: Some("req_1"),
+                client_name: "claude-code",
+                panel_kind: "decision",
+                title: "Older",
+                summary: "first resolved",
+                island_id: Some("agent_approvals"),
+                payload_json: "{}",
+                created_at_ms: 200,
+                expires_at_ms: 999_999,
+            })
+            .expect("insert first");
+        assert!(storage
+            .resolve_mcp_panel_request(
+                &first.request_id,
+                "submitted",
+                Some("{\"action_id\":\"confirm\"}"),
+                300
+            )
+            .expect("resolve first"));
+
+        let second = storage
+            .insert_mcp_panel_request(NewMcpPanelRequest {
+                request_id: Some("req_2"),
+                client_name: "codex",
+                panel_kind: "approval",
+                title: "Newer",
+                summary: "second resolved",
+                island_id: None,
+                payload_json: "{}",
+                created_at_ms: 250,
+                expires_at_ms: 999_999,
+            })
+            .expect("insert second");
+        assert!(storage
+            .resolve_mcp_panel_request(&second.request_id, "cancelled", None, 400)
+            .expect("resolve second"));
+
+        let clamped_zero = storage
+            .list_recent_mcp_panel_requests(0)
+            .expect("limit 0 clamps to 1");
+        assert_eq!(clamped_zero.len(), 1);
+        assert_eq!(clamped_zero[0].request_id, "req_2");
+
+        let all = storage
+            .list_recent_mcp_panel_requests(500)
+            .expect("limit 500 clamps to 200");
+        assert_eq!(
+            all.iter()
+                .map(|r| r.request_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["req_2", "req_1"]
+        );
+        assert_eq!(all[1].island_id.as_deref(), Some("agent_approvals"));
+        assert_eq!(
+            all[1].response_json.as_deref(),
+            Some("{\"action_id\":\"confirm\"}")
+        );
+    }
 }

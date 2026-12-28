@@ -476,6 +476,20 @@ public final class ModelHubStore {
         }
     }
 
+    /// Returns true iff any saved profile has a non-empty `modelId` AND either a stored API key
+    /// (for cloud providers) or is a local provider (Ollama / LM Studio / MLX / Local Gateway).
+    public var hasAnyConfiguredModelProfile: Bool {
+        profiles.contains { profile in
+            guard !profile.modelId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return false
+            }
+            if profile.requiresAPIKey {
+                return hasStoredSecret(for: profile.secretAccount)
+            }
+            return profile.isLocalProvider
+        }
+    }
+
     /// Candidate local engine & model for the zero-API-key icebreaker banner.
     /// Shown only when no cloud API key is configured, no active model is ready, and a running local
     /// engine (Ollama / LM Studio / MLX / Local Gateway) exposes at least one model.

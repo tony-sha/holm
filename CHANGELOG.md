@@ -4,6 +4,18 @@ All notable changes to Holm are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-28
+
+### Added
+- **Smart defaults for `request_human_decision` (`preset` + `choice_cards.swatches`)**: Added 4 optional top-level `preset` profiles (`compare_options`, `visual_qa`, `blast_radius_gate`, `architecture_brief`) with domain-tailored default action buttons (explicit `actions` always win) and localized header eyebrow badges, plus native hex color `swatches` (`0..=6` strict `#RGB`/`#RRGGBB` validated in Rust) and deterministic `#RRGGBB` auto-extraction from card text when `swatches` is omitted. Upgraded the `request_human_decision` MCP tool description to guide caller agents toward visual presets and rich sections. Kept `ViewNodeKind` locked at `44` primitives.
+- **Zero-key CLI ergonomics (`holm demo`, `holm setup claude-code`)**: Added `holm demo [--db <path>] [--timeout-sec <n>] [--dry-run]` to showcase a rich `compare_options` decision panel locally, and read-only-by-default `holm setup claude-code [--apply] [--with-hook] [--config-path <path>]` (atomic merge of `mcpServers.holm` only; refuses invalid JSON, `.npmrc`, and `.pi/` paths). Updated `packages/holm-mcp/bin/holm-mcp.mjs` to pass `demo` and `setup` straight through to `holm`.
+- **Additive Recent Decisions history (`list_recent_mcp_panel_requests`)**: Added read-only resolved panel history across `holm-storage`, `holm-ffi` (`FfiMcpPanelHistoryItem`), regenerated Swift/Kotlin UniFFI bindings, and Swift `HolmEngineClient`/`LiveHolmEngineClient`, powering the new macOS **Recent Decisions** desk.
+- **macOS progressive-disclosure shell & First-Minute Welcome Card**: Hide unconfigured BYOK model/TalkBar/`Shape` front-stage clutter on macOS by default (`ModelHubStore.hasAnyConfiguredModelProfile`, `builtInAIFrontStageEnabled`, `showsBuiltInAIChrome`), keeping all Built-in AI tools intact under Settings (and auto-revealed when any model is configured; iOS untouched). Added the dismissible **Agent Shell Ready** `McpQuickstartWelcomeCard` with 1-click CLI copy pills and an in-process `"Try a Live Panel"` preview that echoes returned structured JSON without writing to SQLite.
+
+### Fixed
+- **`onOpenIsland` window activation**: Clicking "Open Island" from a `.nonactivatingPanel` decision panel now activates and brings the macOS main window to the front.
+- **CLI help copy**: Updated stale `"41-primitive guide"` text in `holm-cli` to `"44-primitive guide"`.
+
 ## [1.3.1] - 2026-12-28
 
 ### Fixed

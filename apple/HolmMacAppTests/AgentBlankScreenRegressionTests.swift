@@ -176,6 +176,14 @@ struct AgentBlankScreenRegressionTests {
 
         let transport = ScriptedAgentTransport(answer: Self.canonicalAnswer)
         let (model, dbPath) = try await makeModel(transport: transport)
+        let prevBuiltIn = model.builtInAIFrontStageEnabled
+        let prevDismissed = model.mcpQuickstartDismissed
+        model.builtInAIFrontStageEnabled = true
+        model.mcpQuickstartDismissed = true
+        defer {
+            model.builtInAIFrontStageEnabled = prevBuiltIn
+            model.mcpQuickstartDismissed = prevDismissed
+        }
         trace.log("model ready db=\(dbPath)")
 
         var draftId: String?

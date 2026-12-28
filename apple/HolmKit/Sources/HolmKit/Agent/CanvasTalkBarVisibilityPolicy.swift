@@ -19,15 +19,20 @@ public enum CanvasTalkBarVisibilityPolicy {
     /// own bar, so hiding the duplicate never loses session state.
     public static func shouldShowIslandCanvasBar(
         isShaperPreviewVisible: Bool,
-        isShaperPresented: Bool
+        isShaperPresented: Bool,
+        isBuiltInAIEnabled: Bool = true
     ) -> Bool {
-        !isShaperPreviewVisible && !isShaperPresented
+        isBuiltInAIEnabled && !isShaperPreviewVisible && !isShaperPresented
     }
 
     /// Today Space's own talk bar (macOS inline `.topBar` / iOS bottom
     /// `.floatingCapsule`). Today Space has no legacy full-canvas Shaper
-    /// preview, so it is hidden solely while the Shaper panel is presented.
-    public static func shouldShowTodaySpaceBar(isShaperPresented: Bool) -> Bool {
-        !isShaperPresented
+    /// preview, so it is hidden solely while the Shaper panel is presented
+    /// or when built-in AI front-stage chrome is disabled.
+    public static func shouldShowTodaySpaceBar(
+        isShaperPresented: Bool,
+        isBuiltInAIEnabled: Bool = true
+    ) -> Bool {
+        isBuiltInAIEnabled && !isShaperPresented
     }
 }

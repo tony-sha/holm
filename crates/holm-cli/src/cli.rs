@@ -3,8 +3,10 @@ use std::path::PathBuf;
 
 use serde_json::json;
 
+use crate::demo::{run_demo, DemoArgs, DEFAULT_DEMO_TIMEOUT_SECS};
 use crate::error::CliError;
 use crate::mcp::run_mcp_stdio;
+use crate::setup::{run_setup, SetupArgs};
 use crate::tools::{
     resolve_db_path, tool_add_record, tool_export_html, tool_get_ir_guide, tool_list_islands,
     tool_query_records, AddRecordArgs, ExportHtmlArgs, QueryRecordsArgs, ToolConfig,
@@ -20,6 +22,8 @@ pub enum Command {
     AddRecord(AddRecordArgs),
     ExportHtml(ExportHtmlArgs),
     IrGuide,
+    Demo(DemoArgs),
+    Setup(SetupArgs),
     Mcp,
 }
 
@@ -40,7 +44,9 @@ COMMANDS:
   query-records (alias: query)      Query active records or an IR query (read-only)
   add-record (alias: add)           Add a validated record (requires --allow-write)
   export-html                       Export single-file offline HTML (default: template)
-  ir-guide                          Print concise Holm IR v1.1 schema & 41-primitive guide
+  ir-guide                          Print concise Holm IR v1.2 schema & 44-primitive guide
+  demo                              Send a zero-network sample decision panel (or --dry-run)
+  setup claude-code                 Print or safely apply (--apply) Claude Code MCP config
   mcp                               Run stdio JSON-RPC 2.0 MCP server (default: read-only, 0 DB writes)
 
 GLOBAL OPTIONS:
@@ -59,6 +65,8 @@ EXAMPLES:
   holm query-records --island-id caffeine_tracker --entity entry --limit 20
   holm add-record --allow-write --island-id caffeine_tracker --entity entry --fields '{\"drink\":\"Espresso\",\"mg\":80}'
   holm export-html --island-id caffeine_tracker --mode template --locale en --output-path ./out.html
+  holm demo --dry-run
+  holm setup claude-code --with-hook
   holm mcp --db ~/path/to/holm.sqlite
   holm mcp --db ~/path/to/holm.sqlite --allow-ui --allow-write --allow-shape
 ";
@@ -84,6 +92,7 @@ where
     let mut audit_db = false;
     let mut client_name: Option<String> = None;
     let mut subcommand: Option<String> = None;
+    let mut subcommand_arg: Option<String> = None;
 
     let mut island_id: Option<String> = None;
     let mut query_id: Option<String> = None;
@@ -97,6 +106,11 @@ where
     let mut output_path: Option<String> = None;
     let mut now_ms: Option<i64> = None;
     let mut tz_offset_secs: Option<i32> = None;
+    let mut timeout_sec: Option<u64> = None;
+    let mut dry_run = false;
+    let mut apply = false;
+    let mut with_hook = false;
+    let mut config_path: Option<PathBuf> = None;
 
     let mut i = 0;
     while i < raw.len() {
@@ -119,6 +133,18 @@ where
             "--allow-shape" => allow_shape = true,
             "--allow-archive-export" => allow_archive_export = true,
             "--audit-db" => audit_db = true,
+            "--dry-run" => dry_run = true,
+            "--apply" => apply = true,
+            "--with-hook" => with_hook = true,
+            "--timeout-sec" => {
+                let v = next_value(&raw, &mut i, "--timeout-sec")?;
+                timeout_sec = Some(v.parse::<u64>().map_err(|_| {
+                    CliError::invalid_params("--timeout-sec must be a positive integer")
+                })?);
+            }
+            "--config-path" => {
+                config_path = Some(PathBuf::from(next_value(&raw, &mut i, "--config-path")?));
+            }
             "--client-name" => {
                 client_name = Some(next_value(&raw, &mut i, "--client-name")?);
             }
@@ -231,12 +257,23 @@ where
                     CliError::invalid_params("--tz-offset-secs must be an integer")
                 })?);
             }
+            other if other.starts_with("--timeout-sec=") => {
+                let v = &other["--timeout-sec=".len()..];
+                timeout_sec = Some(v.parse::<u64>().map_err(|_| {
+                    CliError::invalid_params("--timeout-sec must be a positive integer")
+                })?);
+            }
+            other if other.starts_with("--config-path=") => {
+                config_path = Some(PathBuf::from(&other["--config-path=".len()..]));
+            }
             other if other.starts_with('-') => {
                 return Err(CliError::invalid_params(format!("Unknown flag '{other}'")));
             }
             pos => {
                 if subcommand.is_none() {
                     subcommand = Some(pos.to_string());
+                } else if subcommand.as_deref() == Some("setup") && subcommand_arg.is_none() {
+                    subcommand_arg = Some(pos.to_string());
                 } else {
                     return Err(CliError::invalid_params(format!(
                         "Unexpected positional argument '{pos}'"
@@ -249,15 +286,18 @@ where
 
     let Some(cmd_name) = subcommand else {
         return Err(CliError::invalid_params(
-            "Missing command (expected: list-islands, query-records, add-record, export-html, ir-guide, mcp)",
+            "Missing command (expected: list-islands, query-records, add-record, export-html, ir-guide, demo, setup, mcp)",
         ));
     };
 
-    let db_path = if cmd_name == "ir-guide" && db_arg.is_none() {
-        PathBuf::new()
-    } else {
-        resolve_db_path(db_arg.as_deref())?
-    };
+    let db_path =
+        if (cmd_name == "ir-guide" || cmd_name == "setup" || (cmd_name == "demo" && dry_run))
+            && db_arg.is_none()
+        {
+            PathBuf::new()
+        } else {
+            resolve_db_path(db_arg.as_deref())?
+        };
     let config = ToolConfig {
         db_path,
         allow_ui,
@@ -338,10 +378,25 @@ where
             Command::ExportHtml(ExportHtmlArgs::from_json(&serde_json::Value::Object(obj))?)
         }
         "ir-guide" => Command::IrGuide,
+        "demo" => Command::Demo(DemoArgs {
+            timeout_sec: timeout_sec.unwrap_or(DEFAULT_DEMO_TIMEOUT_SECS),
+            dry_run,
+        }),
+        "setup" => {
+            let client = subcommand_arg.ok_or_else(|| {
+                CliError::invalid_params("Missing setup target (expected: claude-code)")
+            })?;
+            Command::Setup(SetupArgs {
+                client,
+                apply,
+                with_hook,
+                config_path,
+            })
+        }
         "mcp" => Command::Mcp,
         other => {
             return Err(CliError::invalid_params(format!(
-                "Unknown command '{other}' (expected: list-islands, query-records, add-record, export-html, ir-guide, mcp)"
+                "Unknown command '{other}' (expected: list-islands, query-records, add-record, export-html, ir-guide, demo, setup, mcp)"
             )));
         }
     };
@@ -379,6 +434,8 @@ pub fn execute_cli(parsed: ParsedCli) -> Result<(), CliError> {
         Command::AddRecord(args) => tool_add_record(&parsed.config, args)?,
         Command::ExportHtml(args) => tool_export_html(&parsed.config, args)?,
         Command::IrGuide => tool_get_ir_guide(),
+        Command::Demo(args) => run_demo(&parsed.config, &args)?,
+        Command::Setup(args) => run_setup(&args)?,
     };
 
     let encoded = serde_json::to_string_pretty(&value).map_err(CliError::internal)?;

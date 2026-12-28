@@ -20,6 +20,8 @@ public struct TodaySpaceView: View {
     /// its own `AgentTalkBarView` on the shared controller. Defaults to false so
     /// existing callers/tests keep their historical behavior.
     public let isShaperPresented: Bool
+    /// Controls visibility of the inline/bottom Talk Bar based on progressive disclosure policy.
+    public let isBuiltInAIEnabled: Bool
 
     @State private var isPinEditorPresented: Bool = false
     @Environment(\.colorScheme) private var colorScheme
@@ -32,7 +34,8 @@ public struct TodaySpaceView: View {
         onSelectIsland: @escaping (String) -> Void,
         onOpenRoutineInbox: @escaping () -> Void,
         onCreateIsland: (() -> Void)? = nil,
-        isShaperPresented: Bool = false
+        isShaperPresented: Bool = false,
+        isBuiltInAIEnabled: Bool = true
     ) {
         self.store = store
         self.islands = islands
@@ -42,6 +45,7 @@ public struct TodaySpaceView: View {
         self.onOpenRoutineInbox = onOpenRoutineInbox
         self.onCreateIsland = onCreateIsland
         self.isShaperPresented = isShaperPresented
+        self.isBuiltInAIEnabled = isBuiltInAIEnabled
     }
 
     private var isEnglish: Bool {
@@ -57,7 +61,8 @@ public struct TodaySpaceView: View {
                 #if os(macOS)
                 if let agentController,
                    CanvasTalkBarVisibilityPolicy.shouldShowTodaySpaceBar(
-                       isShaperPresented: isShaperPresented
+                       isShaperPresented: isShaperPresented,
+                       isBuiltInAIEnabled: isBuiltInAIEnabled
                    ) {
                     AgentTalkBarView(
                         controller: agentController,
@@ -99,7 +104,8 @@ public struct TodaySpaceView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let agentController,
                CanvasTalkBarVisibilityPolicy.shouldShowTodaySpaceBar(
-                   isShaperPresented: isShaperPresented
+                   isShaperPresented: isShaperPresented,
+                   isBuiltInAIEnabled: isBuiltInAIEnabled
                ) {
                 AgentTalkBarView(
                     controller: agentController,

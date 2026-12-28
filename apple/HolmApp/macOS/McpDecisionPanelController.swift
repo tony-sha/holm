@@ -62,6 +62,12 @@ public final class McpDecisionPanelController: NSObject, NSWindowDelegate {
         await coordinator.refreshPendingRequests()
     }
 
+    /// Presents an in-process demonstration panel via the same non-activating `NSPanel` host
+    /// without touching SQLite or starting background DB polling.
+    public func presentLocalDemo(_ record: McpPanelRequestRecord) {
+        coordinator.presentLocalDemo(record)
+    }
+
     public func hidePanel() {
         coordinator.stopCountdownLoop()
         guard let panel else { return }

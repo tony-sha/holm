@@ -5,8 +5,11 @@ import SwiftUI
 public struct HolmHubListView: View {
     @Bindable public var appModel: HolmAppModel
     public let isTodaySpaceActive: Bool
+    public let isRecentDecisionsActive: Bool
     public let unreadBriefingCount: Int
+    public let recentDecisionsCount: Int
     public let onOpenTodaySpace: (() -> Void)?
+    public let onOpenRecentDecisions: (() -> Void)?
     public let onOpenRoutineInbox: (() -> Void)?
     public let onSelectIsland: ((String) -> Void)?
     /// Invoked when a sidebar navigation (island / draft / new island) must leave
@@ -16,16 +19,22 @@ public struct HolmHubListView: View {
     public init(
         appModel: HolmAppModel,
         isTodaySpaceActive: Bool = false,
+        isRecentDecisionsActive: Bool = false,
         unreadBriefingCount: Int = 0,
+        recentDecisionsCount: Int = 0,
         onOpenTodaySpace: (() -> Void)? = nil,
+        onOpenRecentDecisions: (() -> Void)? = nil,
         onOpenRoutineInbox: (() -> Void)? = nil,
         onSelectIsland: ((String) -> Void)? = nil,
         onLeaveTodaySpace: (() -> Void)? = nil
     ) {
         self.appModel = appModel
         self.isTodaySpaceActive = isTodaySpaceActive
+        self.isRecentDecisionsActive = isRecentDecisionsActive
         self.unreadBriefingCount = unreadBriefingCount
+        self.recentDecisionsCount = recentDecisionsCount
         self.onOpenTodaySpace = onOpenTodaySpace
+        self.onOpenRecentDecisions = onOpenRecentDecisions
         self.onOpenRoutineInbox = onOpenRoutineInbox
         self.onSelectIsland = onSelectIsland
         self.onLeaveTodaySpace = onLeaveTodaySpace
@@ -38,7 +47,7 @@ public struct HolmHubListView: View {
     public var body: some View {
         #if os(iOS)
         List {
-            if onOpenTodaySpace != nil || onOpenRoutineInbox != nil {
+            if onOpenTodaySpace != nil || onOpenRecentDecisions != nil || onOpenRoutineInbox != nil {
                 overviewSection
                     .accessibilitySortPriority(40)
             }
@@ -50,7 +59,7 @@ public struct HolmHubListView: View {
         .navigationTitle(isEnglish ? "Holm Islands" : "Holm 群岛")
         #else
         List(selection: macOSSidebarSelection) {
-            if onOpenTodaySpace != nil || onOpenRoutineInbox != nil {
+            if onOpenTodaySpace != nil || onOpenRecentDecisions != nil || onOpenRoutineInbox != nil {
                 overviewSection
                     .accessibilitySortPriority(40)
             }
@@ -92,6 +101,41 @@ public struct HolmHubListView: View {
                 .accessibilityValue(isTodaySpaceActive ? (isEnglish ? "Active" : "当前视图") : "")
                 .accessibilityHint(isEnglish ? "Shows live overview across your islands" : "打开今日空间总览")
                 .accessibilityAddTraits(isTodaySpaceActive ? [.isSelected] : [])
+            }
+
+            if let onOpenRecentDecisions {
+                Button {
+                    onOpenRecentDecisions()
+                } label: {
+                    HStack(spacing: DesignTokens.Spacing.sm) {
+                        Image(systemName: "clock.badge.checkmark")
+                            .font(.body)
+                            .foregroundStyle(isRecentDecisionsActive ? DesignTokens.Brand.pineAccent : Color.secondary)
+                            .frame(width: 24, height: 24)
+                        Text(isEnglish ? "Recent Decisions" : "最近决策")
+                            .font(.body.weight(isRecentDecisionsActive ? .semibold : .regular))
+                            .foregroundStyle(isRecentDecisionsActive ? DesignTokens.Brand.pineAccent : Color.primary)
+                        Spacer(minLength: 4)
+                        if recentDecisionsCount > 0 {
+                            Text("\(recentDecisionsCount)")
+                                .font(.caption2.weight(.bold).monospacedDigit())
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(DesignTokens.Brand.pineMist, in: Capsule())
+                                .foregroundStyle(DesignTokens.Brand.pineAccent)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                #if os(macOS)
+                .selectionDisabled(true)
+                #endif
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(isEnglish ? "Recent Decisions" : "最近决策")
+                .accessibilityValue(isRecentDecisionsActive ? (isEnglish ? "Active" : "当前视图") : "")
+                .accessibilityAddTraits(isRecentDecisionsActive ? [.isSelected] : [])
             }
 
             if let onOpenRoutineInbox {
@@ -140,14 +184,14 @@ public struct HolmHubListView: View {
     // return" regression test can drive the exact List selection binding.
     var macOSSidebarSelection: Binding<HolmSidebarSelection?> {
         Binding(
-            get: { isTodaySpaceActive ? nil : appModel.sidebarSelection },
+            get: { (isTodaySpaceActive || isRecentDecisionsActive) ? nil : appModel.sidebarSelection },
             set: { selection in
                 guard let selection else { return }
                 // While Today Space is active the getter reports `nil` even though
                 // the model still keeps the island captured on entry as current.
                 // Clicking that same island is an explicit "return to this island"
                 // action, so the equal-selection short-circuit must not swallow it.
-                if !isTodaySpaceActive && selection == appModel.sidebarSelection { return }
+                if !isTodaySpaceActive && !isRecentDecisionsActive && selection == appModel.sidebarSelection { return }
                 switch selection {
                 case let .island(islandId):
                     Task {
@@ -341,17 +385,24 @@ public struct HolmHubListView: View {
             Button {
                 appModel.isSettingsPresented = true
             } label: {
+                let settingsTitle = appModel.showsBuiltInAIChrome
+                    ? (isEnglish ? "AI Settings" : "AI 设置")
+                    : (isEnglish ? "MCP & Settings" : "MCP 与设置")
                 macOSSidebarActionRow(
-                    title: isEnglish ? "AI Settings" : "AI 设置",
-                    systemImage: "cpu",
-                    accessibilityLabel: isEnglish ? "AI Settings" : "AI 设置",
+                    title: settingsTitle,
+                    systemImage: appModel.showsBuiltInAIChrome ? "cpu" : "slider.horizontal.3",
+                    accessibilityLabel: settingsTitle,
                     status: .idle,
                     isNewIsland: false
                 )
             }
             .buttonStyle(.plain)
             .selectionDisabled(true)
-            .accessibilityHint(isEnglish ? "Open AI settings" : "打开 AI 设置")
+            .accessibilityHint(
+                appModel.showsBuiltInAIChrome
+                    ? (isEnglish ? "Open AI settings" : "打开 AI 设置")
+                    : (isEnglish ? "Open MCP & Settings" : "打开 MCP 与设置")
+            )
         }
     }
 

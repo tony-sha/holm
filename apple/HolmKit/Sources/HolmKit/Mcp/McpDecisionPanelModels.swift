@@ -406,6 +406,7 @@ public struct McpPanelChoiceCardOption: Sendable, Equatable, Hashable, Codable, 
     public let cons: [String]
     public let metrics: [McpPanelChoiceCardMetric]
     public let defaultSelected: Bool
+    public let swatches: [String]
 
     public init(
         id: String,
@@ -418,7 +419,8 @@ public struct McpPanelChoiceCardOption: Sendable, Equatable, Hashable, Codable, 
         pros: [String] = [],
         cons: [String] = [],
         metrics: [McpPanelChoiceCardMetric] = [],
-        defaultSelected: Bool = false
+        defaultSelected: Bool = false,
+        swatches: [String] = []
     ) {
         self.id = id
         self.title = title
@@ -431,10 +433,11 @@ public struct McpPanelChoiceCardOption: Sendable, Equatable, Hashable, Codable, 
         self.cons = cons
         self.metrics = metrics
         self.defaultSelected = defaultSelected
+        self.swatches = swatches
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, badge, recommended, risk, reversible, summary, pros, cons, metrics
+        case id, title, badge, recommended, risk, reversible, summary, pros, cons, metrics, swatches
         case defaultSelected = "default_selected"
     }
 
@@ -451,6 +454,7 @@ public struct McpPanelChoiceCardOption: Sendable, Equatable, Hashable, Codable, 
         cons = (try? c.decodeIfPresent([String].self, forKey: .cons)) ?? []
         metrics = (try? c.decodeIfPresent([McpPanelChoiceCardMetric].self, forKey: .metrics)) ?? []
         defaultSelected = (try? c.decodeIfPresent(Bool.self, forKey: .defaultSelected)) ?? false
+        swatches = (try? c.decodeIfPresent([String].self, forKey: .swatches)) ?? []
     }
 }
 
@@ -728,6 +732,7 @@ public struct McpPanelPayload: Sendable, Equatable, Hashable, Codable {
     public let actions: [McpPanelAction]
     public let allowComment: Bool
     public let degradedComponents: [String]
+    public let preset: String?
 
     public init(
         schemaVersion: Int = 1,
@@ -739,7 +744,8 @@ public struct McpPanelPayload: Sendable, Equatable, Hashable, Codable {
         fields: [McpPanelField] = [],
         actions: [McpPanelAction] = [],
         allowComment: Bool = false,
-        degradedComponents: [String] = []
+        degradedComponents: [String] = [],
+        preset: String? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.panelKind = panelKind
@@ -751,6 +757,7 @@ public struct McpPanelPayload: Sendable, Equatable, Hashable, Codable {
         self.actions = actions
         self.allowComment = allowComment
         self.degradedComponents = degradedComponents
+        self.preset = preset
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -765,6 +772,7 @@ public struct McpPanelPayload: Sendable, Equatable, Hashable, Codable {
         case actions
         case allowComment = "allow_comment"
         case degradedComponents = "degraded_components"
+        case preset
     }
 
     public init(from decoder: Decoder) throws {
@@ -787,6 +795,9 @@ public struct McpPanelPayload: Sendable, Equatable, Hashable, Codable {
         actions = (try? c.decode([McpPanelAction].self, forKey: .actions)) ?? []
         allowComment = (try? c.decode(Bool.self, forKey: .allowComment)) ?? false
         degradedComponents = (try? c.decode([String].self, forKey: .degradedComponents)) ?? []
+        let rawPreset = (try? c.decodeIfPresent(String.self, forKey: .preset))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        preset = rawPreset.isEmpty ? nil : rawPreset
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -801,6 +812,7 @@ public struct McpPanelPayload: Sendable, Equatable, Hashable, Codable {
         try c.encode(actions, forKey: .actions)
         try c.encode(allowComment, forKey: .allowComment)
         try c.encode(degradedComponents, forKey: .degradedComponents)
+        try c.encodeIfPresent(preset, forKey: .preset)
     }
 
     public static func decode(
@@ -830,7 +842,8 @@ public struct McpPanelPayload: Sendable, Equatable, Hashable, Codable {
                 fields: decoded.fields,
                 actions: effectiveActions,
                 allowComment: decoded.allowComment,
-                degradedComponents: decoded.degradedComponents
+                degradedComponents: decoded.degradedComponents,
+                preset: decoded.preset
             )
         }
         return McpPanelPayload(

@@ -1076,6 +1076,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -1320,6 +1322,8 @@ fun uniffi_holm_ffi_checksum_method_holmengine_list_mcp_audit_logs_paged(
 fun uniffi_holm_ffi_checksum_method_holmengine_list_mcp_island_permissions(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_list_pending_mcp_panel_requests(
+): Short
+fun uniffi_holm_ffi_checksum_method_holmengine_list_recent_mcp_panel_requests(
 ): Short
 fun uniffi_holm_ffi_checksum_method_holmengine_list_reminder_fire_log(
 ): Short
@@ -1679,6 +1683,8 @@ fun uniffi_holm_ffi_fn_method_holmengine_list_mcp_audit_logs_paged(`ptr`: Pointe
 fun uniffi_holm_ffi_fn_method_holmengine_list_mcp_island_permissions(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_list_pending_mcp_panel_requests(`ptr`: Pointer,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_holm_ffi_fn_method_holmengine_list_recent_mcp_panel_requests(`ptr`: Pointer,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_holm_ffi_fn_method_holmengine_list_reminder_fire_log(`ptr`: Pointer,`islandId`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -2337,6 +2343,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_pending_mcp_panel_requests() != 50431.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_recent_mcp_panel_requests() != 12393.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_holm_ffi_checksum_method_holmengine_list_reminder_fire_log() != 44646.toShort()) {
@@ -3424,6 +3433,12 @@ public interface HolmEngineInterface {
      * requests in FIFO order (`created_at_ms ASC`). Strictly read-only.
      */
     fun `listPendingMcpPanelRequests`(`nowMs`: kotlin.Long): List<FfiMcpPanelRequest>
+    
+    /**
+     * Lists resolved (non-`'pending'`) MCP decision panel requests ordered newest-first,
+     * clamping `limit` to `1..=200`. Strictly read-only.
+     */
+    fun `listRecentMcpPanelRequests`(`limit`: kotlin.UInt): List<FfiMcpPanelHistoryItem>
     
     /**
      * Lists recent fire-log entries for `island_id` (newest first).
@@ -5153,6 +5168,23 @@ open class HolmEngine: Disposable, AutoCloseable, HolmEngineInterface
     uniffiRustCallWithError(HolmFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_list_pending_mcp_panel_requests(
         it, FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Lists resolved (non-`'pending'`) MCP decision panel requests ordered newest-first,
+     * clamping `limit` to `1..=200`. Strictly read-only.
+     */
+    @Throws(HolmFfiException::class)override fun `listRecentMcpPanelRequests`(`limit`: kotlin.UInt): List<FfiMcpPanelHistoryItem> {
+            return FfiConverterSequenceTypeFfiMcpPanelHistoryItem.lift(
+    callWithPointer {
+    uniffiRustCallWithError(HolmFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_holm_ffi_fn_method_holmengine_list_recent_mcp_panel_requests(
+        it, FfiConverterUInt.lower(`limit`),_status)
 }
     }
     )
@@ -10441,6 +10473,69 @@ public object FfiConverterTypeFfiMcpIslandPermission: FfiConverterRustBuffer<Ffi
             FfiConverterBoolean.write(value.`canShapeIsland`, buf)
             FfiConverterLong.write(value.`updatedAt`, buf)
             FfiConverterOptionalString.write(value.`note`, buf)
+    }
+}
+
+
+
+/**
+ * Flat UniFFI representation of a resolved `mcp_panel_requests` history item.
+ */
+data class FfiMcpPanelHistoryItem (
+    var `id`: kotlin.String, 
+    var `kind`: kotlin.String, 
+    var `title`: kotlin.String, 
+    var `summary`: kotlin.String, 
+    var `islandId`: kotlin.String?, 
+    var `status`: kotlin.String, 
+    var `responseJson`: kotlin.String?, 
+    var `createdAtMs`: kotlin.Long, 
+    var `resolvedAtMs`: kotlin.Long?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiMcpPanelHistoryItem: FfiConverterRustBuffer<FfiMcpPanelHistoryItem> {
+    override fun read(buf: ByteBuffer): FfiMcpPanelHistoryItem {
+        return FfiMcpPanelHistoryItem(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiMcpPanelHistoryItem) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`summary`) +
+            FfiConverterOptionalString.allocationSize(value.`islandId`) +
+            FfiConverterString.allocationSize(value.`status`) +
+            FfiConverterOptionalString.allocationSize(value.`responseJson`) +
+            FfiConverterLong.allocationSize(value.`createdAtMs`) +
+            FfiConverterOptionalLong.allocationSize(value.`resolvedAtMs`)
+    )
+
+    override fun write(value: FfiMcpPanelHistoryItem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`summary`, buf)
+            FfiConverterOptionalString.write(value.`islandId`, buf)
+            FfiConverterString.write(value.`status`, buf)
+            FfiConverterOptionalString.write(value.`responseJson`, buf)
+            FfiConverterLong.write(value.`createdAtMs`, buf)
+            FfiConverterOptionalLong.write(value.`resolvedAtMs`, buf)
     }
 }
 
@@ -21670,6 +21765,34 @@ public object FfiConverterSequenceTypeFfiMcpIslandPermission: FfiConverterRustBu
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiMcpIslandPermission.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiMcpPanelHistoryItem: FfiConverterRustBuffer<List<FfiMcpPanelHistoryItem>> {
+    override fun read(buf: ByteBuffer): List<FfiMcpPanelHistoryItem> {
+        val len = buf.getInt()
+        return List<FfiMcpPanelHistoryItem>(len) {
+            FfiConverterTypeFfiMcpPanelHistoryItem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiMcpPanelHistoryItem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiMcpPanelHistoryItem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiMcpPanelHistoryItem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiMcpPanelHistoryItem.write(it, buf)
         }
     }
 }

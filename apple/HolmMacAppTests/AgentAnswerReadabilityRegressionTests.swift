@@ -66,6 +66,14 @@ struct AgentAnswerReadabilityRegressionTests {
 
         let transport = ScriptedAgentTransport(answer: Self.answer816, chunkSize: 32, chunkDelayMs: 2)
         let (model, dbPath) = try await makeModel(transport: transport)
+        let prevBuiltIn = model.builtInAIFrontStageEnabled
+        let prevDismissed = model.mcpQuickstartDismissed
+        model.builtInAIFrontStageEnabled = true
+        model.mcpQuickstartDismissed = true
+        defer {
+            model.builtInAIFrontStageEnabled = prevBuiltIn
+            model.mcpQuickstartDismissed = prevDismissed
+        }
         diag.log("model ready db=\(dbPath) answerChars=\(Self.answer816.count)")
 
         let (window, host) = makeWindow(root: HolmMacRootView(appModel: model),

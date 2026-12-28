@@ -39,6 +39,36 @@ impl From<McpPanelRequestRow> for FfiMcpPanelRequest {
     }
 }
 
+/// Flat UniFFI representation of a resolved `mcp_panel_requests` history item.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiMcpPanelHistoryItem {
+    pub id: String,
+    pub kind: String,
+    pub title: String,
+    pub summary: String,
+    pub island_id: Option<String>,
+    pub status: String,
+    pub response_json: Option<String>,
+    pub created_at_ms: i64,
+    pub resolved_at_ms: Option<i64>,
+}
+
+impl From<McpPanelRequestRow> for FfiMcpPanelHistoryItem {
+    fn from(row: McpPanelRequestRow) -> Self {
+        Self {
+            id: row.request_id,
+            kind: row.panel_kind,
+            title: row.title,
+            summary: row.summary,
+            island_id: row.island_id,
+            status: row.status,
+            response_json: row.response_json,
+            created_at_ms: row.created_at_ms,
+            resolved_at_ms: row.resolved_at_ms,
+        }
+    }
+}
+
 #[uniffi::export]
 impl HolmEngine {
     /// Lists all active (`status = 'pending' AND expires_at_ms > now_ms`) MCP decision panel
@@ -86,5 +116,64 @@ impl HolmEngine {
     pub fn get_content_change_watermark(&self) -> Result<String, HolmFfiError> {
         let storage = self.lock_storage()?;
         Ok(storage.get_content_change_watermark()?)
+    }
+
+    /// Lists resolved (non-`'pending'`) MCP decision panel requests ordered newest-first,
+    /// clamping `limit` to `1..=200`. Strictly read-only.
+    pub fn list_recent_mcp_panel_requests(
+        &self,
+        limit: u32,
+    ) -> Result<Vec<FfiMcpPanelHistoryItem>, HolmFfiError> {
+        let storage = self.lock_storage()?;
+        Ok(storage
+            .list_recent_mcp_panel_requests(limit)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use holm_storage::NewMcpPanelRequest;
+
+    #[test]
+    fn ffi_list_recent_mcp_panel_requests_maps_resolved_history() {
+        let engine = HolmEngine::open_in_memory().expect("open in-memory engine");
+        {
+            let storage = engine.lock_storage().expect("lock storage");
+            storage
+                .insert_mcp_panel_request(NewMcpPanelRequest {
+                    request_id: Some("hist_1"),
+                    client_name: "claude-code",
+                    panel_kind: "decision",
+                    title: "Palette Choice",
+                    summary: "Pick accent",
+                    island_id: Some("agent_approvals"),
+                    payload_json: "{}",
+                    created_at_ms: 1_000,
+                    expires_at_ms: 90_000,
+                })
+                .expect("insert");
+            assert!(storage
+                .resolve_mcp_panel_request(
+                    "hist_1",
+                    "submitted",
+                    Some("{\"action_id\":\"confirm\"}"),
+                    1_500
+                )
+                .expect("resolve"));
+        }
+
+        let history = engine
+            .list_recent_mcp_panel_requests(10)
+            .expect("list history");
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].id, "hist_1");
+        assert_eq!(history[0].kind, "decision");
+        assert_eq!(history[0].status, "submitted");
+        assert_eq!(history[0].island_id.as_deref(), Some("agent_approvals"));
+        assert_eq!(history[0].resolved_at_ms, Some(1_500));
     }
 }

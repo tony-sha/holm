@@ -3019,6 +3019,7 @@ impl RequestHumanDecisionArgs {
             obj,
             &[
                 "kind",
+                "preset",
                 "title",
                 "summary",
                 "island_id",
@@ -3030,6 +3031,8 @@ impl RequestHumanDecisionArgs {
                 "a2ui",
             ],
         )?;
+
+        let preset = parse_panel_preset(obj.get("preset"))?;
 
         let timeout_sec = match obj.get("timeout_sec") {
             None | Some(Value::Null) => DEFAULT_PANEL_TIMEOUT_SECS,
@@ -3053,6 +3056,9 @@ impl RequestHumanDecisionArgs {
                     .map_err(|err| CliError::new(err.code(), err.to_string()))?;
             if let Some(allow_comment) = obj.get("allow_comment").and_then(Value::as_bool) {
                 lowered.allow_comment = allow_comment;
+            }
+            if preset.is_some() {
+                lowered.preset = preset.clone();
             }
             lowered
         } else {
@@ -3093,7 +3099,7 @@ impl RequestHumanDecisionArgs {
 
             let sections = parse_panel_sections(obj.get("sections"))?;
             let fields = parse_panel_fields(obj.get("fields"))?;
-            let actions = parse_panel_actions(obj.get("actions"))?;
+            let actions = parse_panel_actions(obj.get("actions"), preset.as_deref())?;
             let allow_comment = match obj.get("allow_comment") {
                 None | Some(Value::Null) => true,
                 Some(Value::Bool(b)) => *b,
@@ -3115,6 +3121,7 @@ impl RequestHumanDecisionArgs {
                 actions,
                 allow_comment,
                 degraded_components: Vec::new(),
+                preset,
             }
         };
 
@@ -3660,6 +3667,18 @@ fn validate_panel_choice_cards(idx: usize, spec: &PanelChoiceCardsSpec) -> Resul
                 "sections[{idx}].choice_cards.options[{j}] exceeds pros(5)/cons(5)/metrics(6) cap"
             )));
         }
+        if opt.swatches.len() > 6 {
+            return Err(CliError::invalid_params(format!(
+                "sections[{idx}].choice_cards.options[{j}].swatches must contain at most 6 hex colors"
+            )));
+        }
+        for (k, raw_swatch) in opt.swatches.iter().enumerate() {
+            if !is_valid_hex_swatch(raw_swatch) {
+                return Err(CliError::invalid_params(format!(
+                    "sections[{idx}].choice_cards.options[{j}].swatches[{k}] '{raw_swatch}' must match #RGB or #RRGGBB"
+                )));
+            }
+        }
     }
     if let Some(ref lbl) = spec.custom_label {
         if lbl.chars().count() > 80 {
@@ -3782,9 +3801,86 @@ fn parse_panel_fields(val: Option<&Value>) -> Result<Vec<PanelField>, CliError> 
     Ok(out)
 }
 
-fn parse_panel_actions(val: Option<&Value>) -> Result<Vec<PanelAction>, CliError> {
+fn is_valid_hex_swatch(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    let Some(hex) = trimmed.strip_prefix('#') else {
+        return false;
+    };
+    (hex.len() == 3 || hex.len() == 6) && hex.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn parse_panel_preset(val: Option<&Value>) -> Result<Option<String>, CliError> {
     let Some(v) = val.filter(|v| !v.is_null()) else {
-        return Ok(vec![
+        return Ok(None);
+    };
+    let raw = v
+        .as_str()
+        .ok_or_else(|| CliError::invalid_params("'preset' must be a string"))?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    match trimmed {
+        "compare_options" | "visual_qa" | "blast_radius_gate" | "architecture_brief" => {
+            Ok(Some(trimmed.to_string()))
+        }
+        other => Err(CliError::invalid_params(format!(
+            "Invalid 'preset' '{other}'; expected one of compare_options, visual_qa, blast_radius_gate, architecture_brief"
+        ))),
+    }
+}
+
+fn default_actions_for_preset(preset: Option<&str>) -> Vec<PanelAction> {
+    match preset {
+        Some("compare_options") => vec![
+            PanelAction {
+                id: "confirm".to_string(),
+                label: "Confirm Selection".to_string(),
+                style: "primary".to_string(),
+            },
+            PanelAction {
+                id: "revise".to_string(),
+                label: "Revise Options".to_string(),
+                style: "secondary".to_string(),
+            },
+        ],
+        Some("visual_qa") => vec![
+            PanelAction {
+                id: "approve".to_string(),
+                label: "Approve Visuals".to_string(),
+                style: "primary".to_string(),
+            },
+            PanelAction {
+                id: "request_changes".to_string(),
+                label: "Request Changes".to_string(),
+                style: "destructive".to_string(),
+            },
+        ],
+        Some("blast_radius_gate") => vec![
+            PanelAction {
+                id: "approve".to_string(),
+                label: "Approve Action".to_string(),
+                style: "destructive".to_string(),
+            },
+            PanelAction {
+                id: "abort".to_string(),
+                label: "Abort".to_string(),
+                style: "secondary".to_string(),
+            },
+        ],
+        Some("architecture_brief") => vec![
+            PanelAction {
+                id: "sign_off".to_string(),
+                label: "Sign Off".to_string(),
+                style: "primary".to_string(),
+            },
+            PanelAction {
+                id: "revise".to_string(),
+                label: "Revise Plan".to_string(),
+                style: "secondary".to_string(),
+            },
+        ],
+        _ => vec![
             PanelAction {
                 id: "approve".to_string(),
                 label: "Approve".to_string(),
@@ -3795,11 +3891,23 @@ fn parse_panel_actions(val: Option<&Value>) -> Result<Vec<PanelAction>, CliError
                 label: "Reject".to_string(),
                 style: "destructive".to_string(),
             },
-        ]);
+        ],
+    }
+}
+
+fn parse_panel_actions(
+    val: Option<&Value>,
+    preset: Option<&str>,
+) -> Result<Vec<PanelAction>, CliError> {
+    let Some(v) = val.filter(|v| !v.is_null()) else {
+        return Ok(default_actions_for_preset(preset));
     };
     let arr = v
         .as_array()
         .ok_or_else(|| CliError::invalid_params("'actions' must be an array"))?;
+    if arr.is_empty() && preset.is_some() {
+        return Ok(default_actions_for_preset(preset));
+    }
     if arr.is_empty() || arr.len() > 5 {
         return Err(CliError::invalid_params(
             "'actions' must contain 1..=5 items",

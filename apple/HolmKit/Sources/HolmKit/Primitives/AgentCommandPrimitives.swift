@@ -1385,8 +1385,75 @@ public struct HolmChoiceCardsView: View {
         )
     }
 
+    public nonisolated static let maxSwatches = 6
+
+    /// Normalizes a strict ASCII `#RGB` or `#RRGGBB` string into uppercase `#RRGGBB`.
+    public nonisolated static func normalizeHexSwatch(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("#") else { return nil }
+        let hex = trimmed.dropFirst()
+        guard hex.allSatisfy(\.isASCII), hex.allSatisfy(\.isHexDigit) else { return nil }
+        if hex.count == 3 {
+            let expanded = hex.map { "\($0)\($0)" }.joined().uppercased()
+            return "#\(expanded)"
+        }
+        if hex.count == 6 {
+            return "#\(hex.uppercased())"
+        }
+        return nil
+    }
+
+    /// Resolves palette swatches for a choice card option:
+    /// 1. If `option.swatches` is non-empty, normalizes valid `#RGB`/`#RRGGBB` values in order (dedup, cap 6).
+    /// 2. Otherwise scans `summary`, `pros`, `cons`, and `metrics.value` for bounded `#RRGGBB` tokens (dedup, cap 6).
+    public nonisolated static func resolvedSwatches(for option: McpPanelChoiceCardOption) -> [String] {
+        var result: [String] = []
+        var seen: Set<String> = []
+        if !option.swatches.isEmpty {
+            for raw in option.swatches {
+                guard let normalized = normalizeHexSwatch(raw), seen.insert(normalized).inserted else {
+                    continue
+                }
+                result.append(normalized)
+                if result.count == maxSwatches { break }
+            }
+            return result
+        }
+
+        let corpus = [option.summary ?? ""] + option.pros + option.cons + option.metrics.map(\.value)
+        for text in corpus {
+            let bytes = Array(text.utf8)
+            var idx = 0
+            while idx + 6 < bytes.count {
+                if bytes[idx] == UInt8(ascii: "#") {
+                    let afterStart = idx + 7
+                    let validHex = (1...6).allSatisfy { isAsciiHexByte(bytes[idx + $0]) }
+                    let validBoundary = afterStart >= bytes.count || !isAsciiHexByte(bytes[afterStart])
+                    if validHex && validBoundary {
+                        let hexString = String(bytes: bytes[idx..<afterStart], encoding: .ascii)!.uppercased()
+                        if seen.insert(hexString).inserted {
+                            result.append(hexString)
+                            if result.count == maxSwatches { return result }
+                        }
+                        idx = afterStart
+                        continue
+                    }
+                }
+                idx += 1
+            }
+        }
+        return result
+    }
+
+    private nonisolated static func isAsciiHexByte(_ byte: UInt8) -> Bool {
+        (byte >= UInt8(ascii: "0") && byte <= UInt8(ascii: "9"))
+            || (byte >= UInt8(ascii: "a") && byte <= UInt8(ascii: "f"))
+            || (byte >= UInt8(ascii: "A") && byte <= UInt8(ascii: "F"))
+    }
+
     private func optionCard(_ opt: McpPanelChoiceCardOption) -> some View {
         let selected = selectedIds.contains(opt.id)
+        let swatches = Self.resolvedSwatches(for: opt)
 
         return Button {
             onToggleOption(opt.id)
@@ -1416,6 +1483,10 @@ public struct HolmChoiceCardsView: View {
                             .padding(.vertical, 2)
                             .background(CommandPalette.subtle(isDark: isDark), in: Capsule())
                     }
+                }
+
+                if !swatches.isEmpty {
+                    swatchStrip(swatches)
                 }
 
                 if let summary = opt.summary, !summary.isEmpty {
@@ -1470,16 +1541,24 @@ public struct HolmChoiceCardsView: View {
 
                 if !opt.metrics.isEmpty {
                     Divider().opacity(0.5)
-                    HStack(spacing: 10) {
+                    HStack(spacing: 6) {
                         ForEach(opt.metrics.prefix(3), id: \.label) { m in
+                            let toneColor = metricToneColor(m.tone)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(m.label)
                                     .font(.system(size: 9.5))
                                     .foregroundStyle(CommandPalette.inkSecondary(isDark: isDark))
                                 Text(m.value)
                                     .font(.caption.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(metricToneColor(m.tone))
+                                    .foregroundStyle(toneColor)
                             }
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 4)
+                            .background(metricToneBackground(m.tone), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(toneColor.opacity(0.18), lineWidth: 0.5)
+                            )
                         }
                     }
                 }
@@ -1501,6 +1580,32 @@ public struct HolmChoiceCardsView: View {
         .buttonStyle(.plain)
     }
 
+    private func swatchStrip(_ swatches: [String]) -> some View {
+        let showHexLabels = swatches.count <= 3
+        return HStack(spacing: 6) {
+            ForEach(swatches, id: \.self) { hex in
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(HolmRGB(hex: hex).color)
+                        .frame(width: 22, height: 16)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
+                        )
+                    if showHexLabels {
+                        Text(hex)
+                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(CommandPalette.inkSecondary(isDark: isDark))
+                            .lineLimit(1)
+                    }
+                }
+                .help(hex)
+                .accessibilityLabel(hex)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
     private func riskColor(_ risk: String) -> Color {
         switch risk.lowercased() {
         case "low": return CommandPalette.positive(isDark: isDark)
@@ -1513,8 +1618,17 @@ public struct HolmChoiceCardsView: View {
         switch tone?.lowercased() {
         case "positive": return CommandPalette.positive(isDark: isDark)
         case "warning": return CommandPalette.warning(isDark: isDark)
-        case "destructive": return CommandPalette.danger(isDark: isDark)
+        case "danger", "destructive": return CommandPalette.danger(isDark: isDark)
         default: return CommandPalette.ink(isDark: isDark)
+        }
+    }
+
+    private func metricToneBackground(_ tone: String?) -> Color {
+        switch tone?.lowercased() {
+        case "positive": return CommandPalette.positive(isDark: isDark).opacity(0.10)
+        case "warning": return CommandPalette.warning(isDark: isDark).opacity(0.10)
+        case "danger", "destructive": return CommandPalette.danger(isDark: isDark).opacity(0.10)
+        default: return CommandPalette.subtle(isDark: isDark)
         }
     }
 }

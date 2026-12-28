@@ -6,7 +6,7 @@
 
 **Native A2UI & MCP UI Shell for Claude Code & Codex — local-first, Apple-first (macOS 15+ & iOS 18+).**
 
-[![Release](https://img.shields.io/badge/Release-v1.3.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v1.4.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/tony-sha/holm/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/tony-sha/holm/actions/workflows/ci.yml)
 [![Platforms](https://img.shields.io/badge/Platforms-macOS%2015%2B%20%C2%B7%20iOS%2018%2B-0EA5E9?style=flat-square)](#quick-connect)
 [![MCP](https://img.shields.io/badge/MCP-15%20Tools%20%2B%20ui%3A%2F%2F%20Apps-14B8A6?style=flat-square)](#agent--native-ui--human--agent)
@@ -51,11 +51,15 @@ claude mcp add holm -- npx -y holm-mcp
 
 # 3. Optional: install the proactive Holm agent skill (skills.sh / Claude Code plugin)
 npx skills add tony-sha/holm
+
+# 4. Try a live native decision panel with zero API keys (or inspect config safely)
+holm demo
+holm setup claude-code --with-hook
 ```
 
-Or download `Holm-1.3.0-macos-arm64.dmg` from the [latest GitHub Release](https://github.com/tony-sha/holm/releases/latest) (verify with `shasum -a 256 -c SHA256SUMS.txt`).
+Or download `Holm-1.4.0-macos-arm64.dmg` from the [latest GitHub Release](https://github.com/tony-sha/holm/releases/latest) (verify with `shasum -a 256 -c SHA256SUMS.txt`).
 
-> **Honest ad-hoc signing note:** `Holm-1.3.0-macos-arm64.dmg` is **ad-hoc signed, not Developer ID signed or notarized**. Verify `SHA256SUMS.txt`, review the [installation & Gatekeeper guide](./docs/launch/INSTALL.md), and if macOS Gatekeeper quarantines the downloaded app, clear the quarantine attribute before first launch: `xattr -cr /Applications/Holm.app`.
+> **Honest ad-hoc signing note:** `Holm-1.4.0-macos-arm64.dmg` is **ad-hoc signed, not Developer ID signed or notarized**. Verify `SHA256SUMS.txt`, review the [installation & Gatekeeper guide](./docs/launch/INSTALL.md), and if macOS Gatekeeper quarantines the downloaded app, clear the quarantine attribute before first launch: `xattr -cr /Applications/Holm.app`.
 
 ### Codex / Cursor / Claude Desktop MCP Config
 
@@ -74,7 +78,7 @@ Add Holm as a local stdio MCP server via `npx -y holm-mcp` (defaults to `--allow
 
 *(Direct binary path without Node.js also works: `"command": "/Applications/Holm.app/Contents/Helpers/holm", "args": ["mcp", "--allow-ui"]`.)*
 
-- **Apple-first platforms:** **macOS 15+ (Apple silicon)** is the primary `v1.3.0` A2UI & MCP shell; **iOS 18+** ships as a checked-in multiplatform Xcode companion (`apple/Holm.xcodeproj`, developer signing). **Android** (`Holm-1.0.0-android-preview.apk`, Jetpack Compose) remains on the frozen **`v1.0.0`** preview baseline.
+- **Apple-first platforms:** **macOS 15+ (Apple silicon)** is the primary `v1.4.0` A2UI & MCP shell; **iOS 18+** ships as a checked-in multiplatform Xcode companion (`apple/Holm.xcodeproj`, developer signing). **Android** (`Holm-1.0.0-android-preview.apk`, Jetpack Compose) remains on the frozen **`v1.0.0`** preview baseline.
 - **Zero API key required out of the box:** Opening `Holm.app` against an empty database installs the **4 built-in Coding-Agent workspaces** (`Agent Approvals`, `Eval Cockpit`, `Agent Task Inbox`, `Local Knowledge Cards`) into local SQLite WAL (`~/Library/Application Support/Holm/holm.sqlite`). External MCP panels, A2UI rendering, local formulas, search, and offline HTML work with no built-in model key; only the in-app AI Shaper needs a BYOK provider or local Ollama.
 
 <details>

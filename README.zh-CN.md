@@ -6,7 +6,7 @@
 
 **面向 Claude Code 与 Codex 的真原生 A2UI / MCP 界面外壳 —— 本地优先，Apple 优先（macOS 15+ 与 iOS 18+）。**
 
-[![Release](https://img.shields.io/badge/Release-v1.3.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v1.4.0-15584d?style=flat-square)](https://github.com/tony-sha/holm/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/tony-sha/holm/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/tony-sha/holm/actions/workflows/ci.yml)
 [![Platforms](https://img.shields.io/badge/Platforms-macOS%2015%2B%20%C2%B7%20iOS%2018%2B-0EA5E9?style=flat-square)](#3-秒快速接入)
 [![MCP](https://img.shields.io/badge/MCP-15%20%E5%B7%A5%E5%85%B7%20%2B%20ui%3A%2F%2F%20Apps-14B8A6?style=flat-square)](#agent--原生界面--人--agent)
@@ -51,11 +51,15 @@ claude mcp add holm -- npx -y holm-mcp
 
 # 3. 可选：安装主动触发的 Holm Agent Skill（skills.sh / Claude Code 插件）
 npx skills add tony-sha/holm
+
+# 4. 免 API Key 一键体验原生决策弹窗，或安全预览 Claude Code MCP 配置
+holm demo
+holm setup claude-code --with-hook
 ```
 
-也可直接从 [GitHub 最新 Release](https://github.com/tony-sha/holm/releases/latest) 下载 `Holm-1.3.0-macos-arm64.dmg`（建议使用 `shasum -a 256 -c SHA256SUMS.txt` 校验）。
+也可从 [GitHub 最新 Release](https://github.com/tony-sha/holm/releases/latest) 下载 `Holm-1.4.0-macos-arm64.dmg`（建议使用 `shasum -a 256 -c SHA256SUMS.txt` 校验）。
 
-> **诚实签名说明：** `Holm-1.3.0-macos-arm64.dmg` 目前为 **ad-hoc 本地签名，未经 Developer ID 签名或公证**。首次打开前请核验 `SHA256SUMS.txt` 并阅读[安装与 Gatekeeper 指南](./docs/launch/INSTALL.md)；如遇 macOS Gatekeeper 隔离提示，可在确认校验值后执行 `xattr -cr /Applications/Holm.app`。
+> **诚实签名说明：** `Holm-1.4.0-macos-arm64.dmg` 目前为 **ad-hoc 本地签名，未经 Developer ID 签名或公证**。首次打开前请核验 `SHA256SUMS.txt` 并阅读[安装与 Gatekeeper 指南](./docs/launch/INSTALL.md)；如遇 macOS Gatekeeper 隔离提示，可在确认校验值后执行 `xattr -cr /Applications/Holm.app`。
 
 ### Codex / Cursor / Claude Desktop MCP 配置
 
@@ -74,7 +78,7 @@ npx skills add tony-sha/holm
 
 *（无需 Node.js 时也可直连应用内二进制：`"command": "/Applications/Holm.app/Contents/Helpers/holm", "args": ["mcp", "--allow-ui"]`。）*
 
-- **Apple 优先平台策略：** **macOS 15+（Apple 芯片）** 是 `v1.3.0` A2UI / MCP 外壳主力端；**iOS 18+** 提供仓库内置多平台 Xcode 伴侣工程（`apple/Holm.xcodeproj`，需开发者签名）。**Android**（`Holm-1.0.0-android-preview.apk`，Jetpack Compose）保持冻结在 **`v1.0.0`** 预览基线。
+- **Apple 优先平台策略：** **macOS 15+（Apple 芯片）** 是 `v1.4.0` A2UI / MCP 外壳主力端；**iOS 18+** 提供仓库内置多平台 Xcode 伴侣工程（`apple/Holm.xcodeproj`，需开发者签名）。**Android**（`Holm-1.0.0-android-preview.apk`，Jetpack Compose）保持冻结在 **`v1.0.0`** 预览基线。
 - **开箱免 API Key：** 首次启动空库时，Holm 自动将 **4 座默认编码 Agent 工作台**（`Agent 审批中心`、`评测实验舱`、`Agent 任务收件箱`、`本地知识卡片`）装载到本地 SQLite WAL（`~/Library/Application Support/Holm/holm.sqlite`）。外部 MCP 面板、A2UI 渲染、本地公式、搜索与离线 HTML 均无需配置模型密钥；仅在使用应用内 AI Shaper 时才需要配置 BYOK 提供方或本机 Ollama。
 
 <details>

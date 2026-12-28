@@ -724,6 +724,8 @@ public protocol HolmEngineClient: Sendable {
     func dismissAllExpiredMcpPanelRequests(nowMs: Int64) async throws -> UInt32
 
     func getContentChangeWatermark() async throws -> String
+
+    func listRecentMcpPanelRequests(limit: Int) async throws -> [McpPanelHistoryItem]
 }
 
 // MARK: - v0.5.0 Agent Loop Phase-0 Mirror Models
@@ -1084,6 +1086,40 @@ public struct McpPanelRequestRecord: Sendable, Equatable, Hashable, Codable, Ide
         self.status = status
         self.createdAtMs = createdAtMs
         self.expiresAtMs = expiresAtMs
+    }
+}
+
+public struct McpPanelHistoryItem: Sendable, Equatable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let kind: String
+    public let title: String
+    public let summary: String
+    public let islandId: String?
+    public let status: String
+    public let responseJson: String?
+    public let createdAtMs: Int64
+    public let resolvedAtMs: Int64?
+
+    public init(
+        id: String,
+        kind: String,
+        title: String,
+        summary: String,
+        islandId: String?,
+        status: String,
+        responseJson: String?,
+        createdAtMs: Int64,
+        resolvedAtMs: Int64?
+    ) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.summary = summary
+        self.islandId = islandId
+        self.status = status
+        self.responseJson = responseJson
+        self.createdAtMs = createdAtMs
+        self.resolvedAtMs = resolvedAtMs
     }
 }
 
@@ -2187,6 +2223,8 @@ public extension HolmEngineClient {
     func dismissAllExpiredMcpPanelRequests(nowMs: Int64) async throws -> UInt32 { 0 }
 
     func getContentChangeWatermark() async throws -> String { "" }
+
+    func listRecentMcpPanelRequests(limit: Int) async throws -> [McpPanelHistoryItem] { [] }
 }
 
 /// Actor wrapper around `HolmEngineClient` guaranteeing serialized request sequence allocation
@@ -3127,6 +3165,10 @@ public actor HolmEngineService: ReminderEngineProtocol, CrossIslandGrantManaging
 
     public func getContentChangeWatermark() async throws -> String {
         try await client.getContentChangeWatermark()
+    }
+
+    public func listRecentMcpPanelRequests(limit: Int = 100) async throws -> [McpPanelHistoryItem] {
+        try await client.listRecentMcpPanelRequests(limit: limit)
     }
 
     private func allocateRequestSeq() -> UInt64 {

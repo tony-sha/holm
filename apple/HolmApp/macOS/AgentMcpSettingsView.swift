@@ -49,6 +49,7 @@ public struct AgentMcpSettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 headerSection
+                shellPreferencesSection
                 cliSection
                 clientConfigSection
                 permissionsSection
@@ -59,6 +60,48 @@ public struct AgentMcpSettingsView: View {
         }
         .task {
             await refreshAll()
+        }
+    }
+
+    // MARK: - Shell Focus Preferences
+
+    private var shellPreferencesSection: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle(
+                    isEnglish ? "Show Built-in AI Bar & Shape Tools" : "显示内置 AI 对话栏与塑岛工具",
+                    isOn: $appModel.builtInAIFrontStageEnabled
+                )
+                .toggleStyle(.switch)
+
+                Text(
+                    isEnglish
+                        ? "Keep this off for a calm, zero-key native shell focused on external agents. Configuring any model automatically reveals these controls."
+                        : "关闭后默认保持清爽的纯本地 Agent 原生外壳；配置任意模型后也会自动显现。"
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+                if appModel.mcpQuickstartDismissed {
+                    Divider()
+                    HStack {
+                        Text(isEnglish ? "Quickstart card is hidden" : "入门欢迎卡片已收起")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button(isEnglish ? "Reset Quickstart Card" : "重新显示入门卡片") {
+                            appModel.mcpQuickstartDismissed = false
+                            appModel.hasObservedExternalMcpRequest = false
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+            }
+            .padding(6)
+        } label: {
+            Label(isEnglish ? "Shell Focus" : "界面聚焦", systemImage: "macwindow")
         }
     }
 

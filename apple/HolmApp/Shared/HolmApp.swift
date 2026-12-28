@@ -48,6 +48,8 @@ public struct UserManualMemoryConfirmation: Identifiable, Sendable, Equatable {
 public final class HolmAppModel {
     private static let menuBarEnabledDefaultsKey = "holm.macos.menubar.enabled"
     private static let pinnedIslandDefaultsKey = "holm.macos.menubar.pinned_island_id"
+    public static let builtInAIFrontStageDefaultsKey = "holm.builtInAI.frontStageEnabled"
+    public static let mcpQuickstartDismissedDefaultsKey = "holm.mcp.quickstartDismissed"
 
     public static let maxConcurrentNewIslandDrafts = 5
 
@@ -170,6 +172,40 @@ public final class HolmAppModel {
     private var lastObservedContentWatermark: String?
     #if os(macOS)
     public private(set) var mcpPanelController: McpDecisionPanelController?
+    public var mainWindowActivator: (@MainActor () -> Void)?
+    public var recentMcpDecisions: [McpPanelHistoryItem] = []
+    public var hasObservedExternalMcpRequest: Bool = false
+    public var lastLocalDemoStatus: String?
+    public var lastLocalDemoResponseJson: String?
+    public var builtInAIFrontStageEnabled: Bool {
+        didSet {
+            guard oldValue != builtInAIFrontStageEnabled else { return }
+            UserDefaults.standard.set(builtInAIFrontStageEnabled, forKey: Self.builtInAIFrontStageDefaultsKey)
+        }
+    }
+    public var mcpQuickstartDismissed: Bool {
+        didSet {
+            guard oldValue != mcpQuickstartDismissed else { return }
+            UserDefaults.standard.set(mcpQuickstartDismissed, forKey: Self.mcpQuickstartDismissedDefaultsKey)
+        }
+    }
+    #else
+    public var builtInAIFrontStageEnabled: Bool = true
+    public var mcpQuickstartDismissed: Bool = true
+    #endif
+
+    public var showsBuiltInAIChrome: Bool {
+        #if os(macOS)
+        return builtInAIFrontStageEnabled || modelHub.hasAnyConfiguredModelProfile || isShaperPresented
+        #else
+        return true
+        #endif
+    }
+
+    #if os(macOS)
+    public var showsMcpQuickstartCard: Bool {
+        !mcpQuickstartDismissed && recentMcpDecisions.isEmpty && !hasObservedExternalMcpRequest
+    }
     #endif
 
     public private(set) var menuBarSnapshot: MenuBarSnapshot?
@@ -461,11 +497,13 @@ public final class HolmAppModel {
     public init(
         engineClient: (any HolmEngineClient)? = nil,
         shaperLlmClient: (any LlmCompleting)? = nil,
-        agentTransport: (any AgentTransporting)? = nil
+        agentTransport: (any AgentTransporting)? = nil,
+        secretStore: (any SecretStore)? = nil,
+        profilesDirectoryURL: URL? = nil
     ) {
         // 1. Secret store + stable per-install sync device id MUST exist before the engine opens, so the
         //    HLC `node_id` of every oplog entry is stable across launches.
-        let resolvedSecretStore = PlatformSecretStore.makeDefault()
+        let resolvedSecretStore = secretStore ?? PlatformSecretStore.makeDefault()
         let vault = SyncIdentityVault(store: resolvedSecretStore)
         let resolvedClient: any HolmEngineClient
         var syncEngine: (any HolmSyncEngineClient)?
@@ -491,6 +529,7 @@ public final class HolmAppModel {
         let snapshotBox = ActiveProfileSnapshotBox()
         let hub = ModelHubStore(
             secretStore: resolvedSecretStore,
+            profilesDirectoryURL: profilesDirectoryURL,
             activeSnapshotBox: snapshotBox
         )
 
@@ -507,6 +546,10 @@ public final class HolmAppModel {
         }
         let storedPin = defaults.string(forKey: Self.pinnedIslandDefaultsKey)
         self.pinnedIslandId = (storedPin?.isEmpty == false) ? storedPin : nil
+        #if os(macOS)
+        self.builtInAIFrontStageEnabled = defaults.bool(forKey: Self.builtInAIFrontStageDefaultsKey)
+        self.mcpQuickstartDismissed = defaults.bool(forKey: Self.mcpQuickstartDismissedDefaultsKey)
+        #endif
         self.appLanguage = AppLanguage.loadOverride(from: defaults)
 
         let service = HolmEngineService(client: resolvedClient)
@@ -1041,20 +1084,7 @@ public final class HolmAppModel {
                 let dbURL = URL(fileURLWithPath: dbPath)
                 self.store.localMediaCache = LocalMediaCache(baseDirectoryURL: dbURL.deletingLastPathComponent())
                 #if os(macOS)
-                if self.mcpPanelController == nil {
-                    self.mcpPanelController = McpDecisionPanelController(
-                        engineService: self.engineService,
-                        languageProvider: { [weak self] in self?.appLanguage ?? .system },
-                        onDidMutateLocalPanelTable: { [weak self] in
-                            self?.externalDbWatcher?.syncBaseline()
-                        },
-                        onOpenIsland: { [weak self] islandId in
-                            Task { @MainActor in
-                                await self?.selectIsland(islandId)
-                            }
-                        }
-                    )
-                }
+                self.ensureMcpPanelController()
                 if self.externalDbWatcher == nil {
                     let watcher = ExternalDbChangeWatcher(databaseURL: dbURL) { [weak self] in
                         guard let self else { return }
@@ -1066,6 +1096,10 @@ public final class HolmAppModel {
                     self.externalDbWatcher = watcher
                 }
                 await self.mcpPanelController?.refreshPendingRequests()
+                if !(self.mcpPanelController?.coordinator.pendingRequests.isEmpty ?? true) {
+                    self.hasObservedExternalMcpRequest = true
+                }
+                await self.refreshRecentMcpDecisions()
                 #endif
             }
             self.hasBootstrapped = true
@@ -1202,9 +1236,66 @@ public final class HolmAppModel {
         #endif
     }
 
+    #if os(macOS)
+    @discardableResult
+    public func ensureMcpPanelController() -> McpDecisionPanelController {
+        if let existing = mcpPanelController {
+            return existing
+        }
+        let controller = McpDecisionPanelController(
+            engineService: engineService,
+            languageProvider: { [weak self] in self?.appLanguage ?? .system },
+            onDidMutateLocalPanelTable: { [weak self] in
+                self?.externalDbWatcher?.syncBaseline()
+            },
+            onOpenIsland: { [weak self] islandId in
+                Task { @MainActor in
+                    guard let self else { return }
+                    await self.selectIsland(islandId)
+                    if let activator = self.mainWindowActivator {
+                        activator()
+                    } else {
+                        HolmMacWindowController.activateExistingMainWindow()
+                    }
+                }
+            }
+        )
+        controller.coordinator.localDemoHandler = { [weak self] _, status, responseJson in
+            guard let self else { return }
+            self.lastLocalDemoStatus = status
+            self.lastLocalDemoResponseJson = responseJson
+        }
+        let priorDismissed = controller.coordinator.onAllRequestsDismissed
+        controller.coordinator.onAllRequestsDismissed = { [weak self] in
+            priorDismissed?()
+            Task { @MainActor in
+                await self?.refreshRecentMcpDecisions()
+            }
+        }
+        mcpPanelController = controller
+        return controller
+    }
+
+    public func refreshRecentMcpDecisions() async {
+        if let rows = try? await engineService.listRecentMcpPanelRequests(limit: 100) {
+            recentMcpDecisions = rows
+        }
+    }
+
+    public func launchLocalDemoPanel() {
+        let controller = ensureMcpPanelController()
+        let record = McpQuickstartWelcomeCard.makeLocalDemoRecord(isEnglish: appLanguage.isEnglish())
+        controller.presentLocalDemo(record)
+    }
+    #endif
+
     private func handleExternalDatabaseSignal() async {
         #if os(macOS)
         await mcpPanelController?.refreshPendingRequests()
+        if !(mcpPanelController?.coordinator.pendingRequests.isEmpty ?? true) {
+            hasObservedExternalMcpRequest = true
+        }
+        await refreshRecentMcpDecisions()
         #endif
         let newWatermark = try? await engineService.getContentChangeWatermark()
         let contentChanged = (newWatermark == nil || newWatermark != lastObservedContentWatermark)
@@ -3077,6 +3168,18 @@ public enum HolmMacWindowController {
                     mainWindow.makeKeyAndOrderFront(nil)
                 }
             }
+        }
+    }
+
+    public static func activateExistingMainWindow() {
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        if let mainWindow = NSApplication.shared.windows.first(where: { window in
+            window.identifier == mainWindowIdentifier && (window.isVisible || window.isMiniaturized)
+        }) {
+            if mainWindow.isMiniaturized {
+                mainWindow.deminiaturize(nil)
+            }
+            mainWindow.makeKeyAndOrderFront(nil)
         }
     }
 }

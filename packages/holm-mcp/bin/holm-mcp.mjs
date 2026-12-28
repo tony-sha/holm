@@ -75,7 +75,7 @@ export function buildHolmArgs(rawArgs) {
     forwarded.push(arg);
   }
 
-  if (forwarded[0] === "mcp") {
+  if (forwarded[0] === "mcp" || forwarded[0] === "demo" || forwarded[0] === "setup") {
     return forwarded;
   }
 

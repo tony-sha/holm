@@ -238,7 +238,7 @@ public struct IslandDetailContainer: View {
     }
 
     private var arenaAiModifyHandler: (@MainActor (String, String?) -> Void)? {
-        guard activeGhostPreviewArena == nil else { return nil }
+        guard activeGhostPreviewArena == nil, appModel.showsBuiltInAIChrome else { return nil }
         return { irNodeId, suggestedPrompt in
             requestAiModify(irNodeId: irNodeId, suggestedPrompt: suggestedPrompt)
         }
@@ -838,12 +838,29 @@ public struct IslandDetailContainer: View {
                     }
                 }
                 #if os(macOS)
+                if appModel.showsMcpQuickstartCard {
+                    McpQuickstartWelcomeCard(
+                        isEnglish: appModel.appLanguage.isEnglish(),
+                        lastDemoStatus: appModel.lastLocalDemoStatus,
+                        lastDemoResponseJson: appModel.lastLocalDemoResponseJson,
+                        onTryLivePanel: {
+                            appModel.launchLocalDemoPanel()
+                        },
+                        onDismiss: {
+                            appModel.mcpQuickstartDismissed = true
+                        }
+                    )
+                    .padding(.horizontal, DesignTokens.Spacing.md)
+                    .padding(.top, DesignTokens.Spacing.sm)
+                    .padding(.bottom, DesignTokens.Spacing.xs)
+                }
                 // Item103: the right Shaper inspector hosts its own TalkBar on the
                 // same controller; hide the canvas bar while it is presented so
                 // only one input set is visible.
                 if CanvasTalkBarVisibilityPolicy.shouldShowIslandCanvasBar(
                     isShaperPreviewVisible: appModel.isShaperPreviewVisible,
-                    isShaperPresented: appModel.isShaperPresented
+                    isShaperPresented: appModel.isShaperPresented,
+                    isBuiltInAIEnabled: appModel.showsBuiltInAIChrome
                 ) {
                     HStack {
                         Spacer(minLength: 0)

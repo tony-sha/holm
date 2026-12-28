@@ -1006,6 +1006,12 @@ public protocol HolmEngineProtocol: AnyObject, Sendable {
     func listPendingMcpPanelRequests(nowMs: Int64) throws  -> [FfiMcpPanelRequest]
     
     /**
+     * Lists resolved (non-`'pending'`) MCP decision panel requests ordered newest-first,
+     * clamping `limit` to `1..=200`. Strictly read-only.
+     */
+    func listRecentMcpPanelRequests(limit: UInt32) throws  -> [FfiMcpPanelHistoryItem]
+    
+    /**
      * Lists recent fire-log entries for `island_id` (newest first).
      */
     func listReminderFireLog(islandId: String, limit: UInt32) throws  -> [FfiReminderFireLogEntry]
@@ -2437,6 +2443,18 @@ open func listPendingMcpPanelRequests(nowMs: Int64)throws  -> [FfiMcpPanelReques
     return try  FfiConverterSequenceTypeFfiMcpPanelRequest.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
     uniffi_holm_ffi_fn_method_holmengine_list_pending_mcp_panel_requests(self.uniffiClonePointer(),
         FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Lists resolved (non-`'pending'`) MCP decision panel requests ordered newest-first,
+     * clamping `limit` to `1..=200`. Strictly read-only.
+     */
+open func listRecentMcpPanelRequests(limit: UInt32)throws  -> [FfiMcpPanelHistoryItem]  {
+    return try  FfiConverterSequenceTypeFfiMcpPanelHistoryItem.lift(try rustCallWithError(FfiConverterTypeHolmFfiError_lift) {
+    uniffi_holm_ffi_fn_method_holmengine_list_recent_mcp_panel_requests(self.uniffiClonePointer(),
+        FfiConverterUInt32.lower(limit),$0
     )
 })
 }
@@ -12122,6 +12140,135 @@ public func FfiConverterTypeFfiMcpIslandPermission_lift(_ buf: RustBuffer) throw
 #endif
 public func FfiConverterTypeFfiMcpIslandPermission_lower(_ value: FfiMcpIslandPermission) -> RustBuffer {
     return FfiConverterTypeFfiMcpIslandPermission.lower(value)
+}
+
+
+/**
+ * Flat UniFFI representation of a resolved `mcp_panel_requests` history item.
+ */
+public struct FfiMcpPanelHistoryItem {
+    public var id: String
+    public var kind: String
+    public var title: String
+    public var summary: String
+    public var islandId: String?
+    public var status: String
+    public var responseJson: String?
+    public var createdAtMs: Int64
+    public var resolvedAtMs: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, kind: String, title: String, summary: String, islandId: String?, status: String, responseJson: String?, createdAtMs: Int64, resolvedAtMs: Int64?) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.summary = summary
+        self.islandId = islandId
+        self.status = status
+        self.responseJson = responseJson
+        self.createdAtMs = createdAtMs
+        self.resolvedAtMs = resolvedAtMs
+    }
+}
+
+#if compiler(>=6)
+extension FfiMcpPanelHistoryItem: Sendable {}
+#endif
+
+
+extension FfiMcpPanelHistoryItem: Equatable, Hashable {
+    public static func ==(lhs: FfiMcpPanelHistoryItem, rhs: FfiMcpPanelHistoryItem) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.kind != rhs.kind {
+            return false
+        }
+        if lhs.title != rhs.title {
+            return false
+        }
+        if lhs.summary != rhs.summary {
+            return false
+        }
+        if lhs.islandId != rhs.islandId {
+            return false
+        }
+        if lhs.status != rhs.status {
+            return false
+        }
+        if lhs.responseJson != rhs.responseJson {
+            return false
+        }
+        if lhs.createdAtMs != rhs.createdAtMs {
+            return false
+        }
+        if lhs.resolvedAtMs != rhs.resolvedAtMs {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(kind)
+        hasher.combine(title)
+        hasher.combine(summary)
+        hasher.combine(islandId)
+        hasher.combine(status)
+        hasher.combine(responseJson)
+        hasher.combine(createdAtMs)
+        hasher.combine(resolvedAtMs)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiMcpPanelHistoryItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiMcpPanelHistoryItem {
+        return
+            try FfiMcpPanelHistoryItem(
+                id: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                summary: FfiConverterString.read(from: &buf), 
+                islandId: FfiConverterOptionString.read(from: &buf), 
+                status: FfiConverterString.read(from: &buf), 
+                responseJson: FfiConverterOptionString.read(from: &buf), 
+                createdAtMs: FfiConverterInt64.read(from: &buf), 
+                resolvedAtMs: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiMcpPanelHistoryItem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.summary, into: &buf)
+        FfiConverterOptionString.write(value.islandId, into: &buf)
+        FfiConverterString.write(value.status, into: &buf)
+        FfiConverterOptionString.write(value.responseJson, into: &buf)
+        FfiConverterInt64.write(value.createdAtMs, into: &buf)
+        FfiConverterOptionInt64.write(value.resolvedAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiMcpPanelHistoryItem_lift(_ buf: RustBuffer) throws -> FfiMcpPanelHistoryItem {
+    return try FfiConverterTypeFfiMcpPanelHistoryItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiMcpPanelHistoryItem_lower(_ value: FfiMcpPanelHistoryItem) -> RustBuffer {
+    return FfiConverterTypeFfiMcpPanelHistoryItem.lower(value)
 }
 
 
@@ -29070,6 +29217,31 @@ fileprivate struct FfiConverterSequenceTypeFfiMcpIslandPermission: FfiConverterR
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiMcpPanelHistoryItem: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiMcpPanelHistoryItem]
+
+    public static func write(_ value: [FfiMcpPanelHistoryItem], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiMcpPanelHistoryItem.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiMcpPanelHistoryItem] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiMcpPanelHistoryItem]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiMcpPanelHistoryItem.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiMcpPanelRequest: FfiConverterRustBuffer {
     typealias SwiftType = [FfiMcpPanelRequest]
 
@@ -30694,6 +30866,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_list_pending_mcp_panel_requests() != 50431) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_holm_ffi_checksum_method_holmengine_list_recent_mcp_panel_requests() != 12393) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_holm_ffi_checksum_method_holmengine_list_reminder_fire_log() != 44646) {

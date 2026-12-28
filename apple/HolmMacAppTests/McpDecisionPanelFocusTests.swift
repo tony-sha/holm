@@ -109,5 +109,19 @@ struct McpDecisionPanelFocusTests {
         let wideSize = controller.desiredPanelSize(for: widePayload)
         #expect(wideSize == NSSize(width: 880, height: 760))
     }
+
+    @Test("HolmAppModel onOpenIsland selects island and invokes mainWindowActivator")
+    func testOnOpenIslandSelectsIslandAndActivatesMainWindow() async throws {
+        let model = HolmAppModel(engineClient: PreviewMockEngineClient())
+        var activatedCount = 0
+        model.mainWindowActivator = {
+            activatedCount += 1
+        }
+        let controller = model.ensureMcpPanelController()
+        controller.coordinator.onOpenIsland?("eval_cockpit")
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(activatedCount == 1)
+        #expect(model.store.currentIslandId == "eval_cockpit")
+    }
 }
 #endif

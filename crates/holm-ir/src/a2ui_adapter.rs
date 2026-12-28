@@ -299,6 +299,8 @@ pub struct PanelChoiceCardOption {
     pub metrics: Vec<PanelChoiceCardMetric>,
     #[serde(default)]
     pub default_selected: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub swatches: Vec<String>,
 }
 
 fn default_true() -> bool {
@@ -388,6 +390,8 @@ pub struct CanonicalPanelSpec {
     pub actions: Vec<PanelAction>,
     pub allow_comment: bool,
     pub degraded_components: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
 }
 
 /// Options controlling Target B (`IslandIr` v1.0) lowering from an A2UI surface.
@@ -1836,6 +1840,7 @@ pub fn lower_a2ui_to_panel_spec(
         actions: state.actions,
         allow_comment: true,
         degraded_components: state.degraded,
+        preset: None,
     })
 }
 
