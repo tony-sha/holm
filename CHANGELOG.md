@@ -4,6 +4,11 @@ All notable changes to Holm are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-28
+
+### Fixed
+- **Non-focus-stealing floating MCP decision panel (`McpDecisionPanelController`)**: Added `.nonactivatingPanel` to `NSPanel.styleMask`, enabled `becomesKeyOnlyIfNeeded = true`, and switched passive new-request arrival from `NSApplication.shared.activate()` + `makeKeyAndOrderFront(nil)` to `orderFrontRegardless()` so incoming `request_human_decision` panels float visibly above the active Space and full-screen windows without stealing keyboard focus from your terminal or editor. Intentional activation on "Open Island" remains preserved. Added `McpDecisionPanelFocusTests` regression coverage.
+
 ## [1.3.0] - 2026-12-27
 
 ### Added

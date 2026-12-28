@@ -5,8 +5,9 @@ import SwiftUI
 
 /// Native macOS floating `NSPanel` host for bidirectional MCP human-in-the-loop decisions.
 ///
-/// Key guarantees (Design v2.1 §3.5.3):
-/// - Uses `NSApplication.shared.activate()` (never deprecated `ignoringOtherApps`).
+/// Key guarantees (Design v2.1 §3.5.3, v1.3.1 non-focus-stealing patch):
+/// - Uses `.nonactivatingPanel` + `becomesKeyOnlyIfNeeded = true` and `orderFrontRegardless()`
+///   so passive arrivals float above active apps/full-screen spaces without stealing keyboard focus.
 /// - Brings panel to front ONLY when a brand-new `requestId` arrives (never steals focus on 1s ticks).
 /// - Completely skips window creation under `XCTestConfigurationFilePath` or `HOLM_DISABLE_MCP_PANEL_POPUP=1`.
 /// - Closing the panel via window `×` cancels the active request atomically.
@@ -69,6 +70,41 @@ public final class McpDecisionPanelController: NSObject, NSWindowDelegate {
         isClosingProgrammatically = false
     }
 
+    static let passivePanelStyleMask: NSWindow.StyleMask = [
+        .titled,
+        .closable,
+        .resizable,
+        .fullSizeContentView,
+        .nonactivatingPanel,
+    ]
+
+    static func makePanel(
+        contentRect: NSRect = NSRect(x: 0, y: 0, width: 540, height: 620)
+    ) -> NSPanel {
+        let newPanel = NSPanel(
+            contentRect: contentRect,
+            styleMask: passivePanelStyleMask,
+            backing: .buffered,
+            defer: false
+        )
+        newPanel.title = "Holm"
+        newPanel.titleVisibility = .hidden
+        newPanel.titlebarAppearsTransparent = true
+        newPanel.isFloatingPanel = true
+        newPanel.becomesKeyOnlyIfNeeded = true
+        newPanel.level = .floating
+        newPanel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        newPanel.hidesOnDeactivate = false
+        newPanel.isReleasedWhenClosed = false
+        newPanel.minSize = NSSize(width: 480, height: 420)
+        newPanel.maxSize = NSSize(width: 1120, height: 1000)
+        return newPanel
+    }
+
+    static func presentPanelPassively(_ targetPanel: NSPanel) {
+        targetPanel.orderFrontRegardless()
+    }
+
     private func presentPanelForNewRequest() {
         guard !Self.isPopupSuppressedByEnvironment else { return }
         let targetPanel = ensurePanel()
@@ -81,11 +117,10 @@ public final class McpDecisionPanelController: NSObject, NSWindowDelegate {
         } else {
             targetPanel.setContentSize(desired)
         }
-        NSApplication.shared.activate()
-        targetPanel.makeKeyAndOrderFront(nil)
+        Self.presentPanelPassively(targetPanel)
     }
 
-    private func desiredPanelSize(for payload: McpPanelPayload?) -> NSSize {
+    func desiredPanelSize(for payload: McpPanelPayload?) -> NSSize {
         let wideKinds: Set<String> = ["artifact_canvas", "node_graph", "interval_track", "choice_cards", "code_diff"]
         let isWide = payload?.sections.contains { sec in
             guard let k = sec.kind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else { return false }
@@ -100,22 +135,7 @@ public final class McpDecisionPanelController: NSObject, NSWindowDelegate {
         }
 
         let contentRect = NSRect(x: 0, y: 0, width: 540, height: 620)
-        let newPanel = NSPanel(
-            contentRect: contentRect,
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        newPanel.title = "Holm"
-        newPanel.titleVisibility = .hidden
-        newPanel.titlebarAppearsTransparent = true
-        newPanel.isFloatingPanel = true
-        newPanel.level = .floating
-        newPanel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        newPanel.hidesOnDeactivate = false
-        newPanel.isReleasedWhenClosed = false
-        newPanel.minSize = NSSize(width: 480, height: 420)
-        newPanel.maxSize = NSSize(width: 1120, height: 1000)
+        let newPanel = Self.makePanel(contentRect: contentRect)
         newPanel.delegate = self
 
         let rootView = McpDecisionPanelHostView(
