@@ -2913,8 +2913,20 @@ fn render_interval_track_html(
 
     let denom = total_ms.max(1) as f64;
     for item in intervals {
-        let left_pct = ((item.start_ms as f64) / denom * 100.0).clamp(0.0, 99.0);
-        let width_pct = ((item.duration_ms as f64) / denom * 100.0).clamp(1.2, 100.0 - left_pct);
+        let raw_left = (item.start_ms as f64) / denom * 100.0;
+        let left_pct = if raw_left.is_finite() {
+            raw_left.clamp(0.0, 98.8)
+        } else {
+            0.0
+        };
+        let max_w = (100.0 - left_pct).max(0.0);
+        let min_w = 1.2_f64.min(max_w);
+        let raw_w = (item.duration_ms as f64) / denom * 100.0;
+        let width_pct = if raw_w.is_finite() {
+            raw_w.clamp(min_w, max_w)
+        } else {
+            min_w
+        };
         let depth_cls = match item.depth {
             0 => "",
             1 => " d1",

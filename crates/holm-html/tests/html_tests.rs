@@ -1860,3 +1860,161 @@ fn strip_local_artifact_paths_covers_boxed_list_empty_state() {
         assert!(!html.contains("file://"), "must not leak file://");
     }
 }
+
+#[test]
+fn interval_track_tail_spans_do_not_panic_and_stay_in_bounds() {
+    use holm_ir::{
+        IntervalTrackEntry, IslandIr, IslandMeta, SchemaSpec, ViewNode, ViewNodeKind,
+        IR_VERSION_V1_2,
+    };
+    use std::collections::BTreeMap;
+
+    let cases: &[(&str, u64, Vec<IntervalTrackEntry>)] = &[
+        (
+            "dogfood_tail_span",
+            2_768_000,
+            vec![IntervalTrackEntry {
+                id: "tail".to_string(),
+                parent_id: None,
+                lane: Some("main".to_string()),
+                label: "Tail Cleanup".to_string(),
+                start_ms: 2_743_000,
+                duration_ms: 25_000,
+                status: Some("ok".to_string()),
+                metric_badge: Some("25s".to_string()),
+                detail: None,
+            }],
+        ),
+        (
+            "edge_offsets_and_zero_duration",
+            1_000,
+            vec![
+                IntervalTrackEntry {
+                    id: "pct_999".to_string(),
+                    parent_id: None,
+                    lane: None,
+                    label: "At 99.9%".to_string(),
+                    start_ms: 999,
+                    duration_ms: 1,
+                    status: Some("ok".to_string()),
+                    metric_badge: None,
+                    detail: None,
+                },
+                IntervalTrackEntry {
+                    id: "zero_dur_start".to_string(),
+                    parent_id: None,
+                    lane: None,
+                    label: "Zero Dur Start".to_string(),
+                    start_ms: 0,
+                    duration_ms: 0,
+                    status: Some("warn".to_string()),
+                    metric_badge: None,
+                    detail: None,
+                },
+                IntervalTrackEntry {
+                    id: "zero_dur_tail".to_string(),
+                    parent_id: None,
+                    lane: None,
+                    label: "Zero Dur Tail".to_string(),
+                    start_ms: 995,
+                    duration_ms: 0,
+                    status: Some("warn".to_string()),
+                    metric_badge: None,
+                    detail: None,
+                },
+                IntervalTrackEntry {
+                    id: "past_total".to_string(),
+                    parent_id: None,
+                    lane: None,
+                    label: "Past Total".to_string(),
+                    start_ms: 1_200,
+                    duration_ms: 50,
+                    status: Some("error".to_string()),
+                    metric_badge: None,
+                    detail: None,
+                },
+            ],
+        ),
+    ];
+
+    for (name, total_ms, intervals) in cases {
+        let root = ViewNode {
+            id: "root".to_string(),
+            column: None,
+            node_style: None,
+            tone_expr: None,
+            cross_filter: None,
+            kind: ViewNodeKind::IntervalTrack {
+                title: Some((*name).to_string()),
+                mode: Some("waterfall".to_string()),
+                total_ms: Some(*total_ms),
+                unit_label: Some("ms".to_string()),
+                intervals: intervals.clone(),
+                empty_message: None,
+            },
+        };
+        let mut views = BTreeMap::new();
+        views.insert("home".to_string(), root);
+        let ir = IslandIr {
+            ir_version: IR_VERSION_V1_2.to_string(),
+            meta: IslandMeta {
+                island_id: format!("it_{name}"),
+                name: (*name).to_string(),
+                description: None,
+                icon: "clock".to_string(),
+                accent: "pine".to_string(),
+                capabilities: vec!["local_storage".to_string()],
+                cover_attachment_id: None,
+            },
+            schema: SchemaSpec {
+                entities: BTreeMap::new(),
+            },
+            state: BTreeMap::new(),
+            queries: BTreeMap::new(),
+            views,
+            actions: BTreeMap::new(),
+            integrations: None,
+            theme: None,
+            reminders: Vec::new(),
+        };
+
+        let exported = export_island_html_from_ir(
+            &ir,
+            None,
+            HtmlExportOptions {
+                mode: HtmlExportMode::TemplateSynthetic,
+                locale: HtmlLocale::En,
+                now_ms: TEST_NOW_MS,
+                tz_offset_secs: TEST_TZ_SECS,
+            },
+        )
+        .unwrap_or_else(|e| panic!("export failed for {name}: {e:?}"));
+
+        let html = &exported.html_content;
+        let mut bar_count = 0;
+        for chunk in html.split("class=\"holm-it-bar ").skip(1) {
+            let x_str = chunk
+                .split("x=\"")
+                .nth(1)
+                .and_then(|s| s.split('"').next())
+                .expect("bar x attr");
+            let w_str = chunk
+                .split("width=\"")
+                .nth(1)
+                .and_then(|s| s.split('"').next())
+                .expect("bar width attr");
+            let x: f64 = x_str.parse().expect("parse bar x");
+            let w: f64 = w_str.parse().expect("parse bar width");
+            assert!(
+                x.is_finite() && w.is_finite(),
+                "non-finite bar geometry in {name}: x={x}, w={w}"
+            );
+            assert!(
+                x >= 0.0 && w >= 0.0 && x + w <= 100.01,
+                "out-of-bounds bar in {name}: x={x}, w={w}"
+            );
+            bar_count += 1;
+        }
+        assert_eq!(bar_count, intervals.len(), "expected all bars in {name}");
+    }
+}
