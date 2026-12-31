@@ -30,6 +30,8 @@
 </div>
 
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-tony-sha-holm-d664e7e5/badge.svg)](https://www.tensorblock.co/mcp/servers/github-tony-sha-holm-d664e7e5)
+[![Glama 维护度 B](https://glama.ai/mcp/servers/tony-sha/holm/badges/score.svg)](https://glama.ai/mcp/servers/tony-sha/holm)
+[![Official MCP Registry · io.github.tony-sha/holm](https://img.shields.io/badge/Official_MCP_Registry-io.github.tony--sha%2Fholm-15584d?style=flat-square)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.tony-sha%2Fholm/versions/latest)
 
 
 ---
@@ -63,7 +65,17 @@ holm setup claude-code --with-hook
 
 ### Codex / Cursor / Claude Desktop MCP 配置
 
-通过 `npx -y holm-mcp` 添加 Holm 本地 stdio MCP Server（默认仅开启 `--allow-ui`、0 数据库写入；传入 `--read-only` 可切回纯只读，或按需显式开启 `--allow-write`、`--allow-shape`、`--allow-archive-export`）：
+`npx -y holm-mcp` 启动本地 stdio MCP Server，默认开启 `--allow-ui`，禁止写入业务记录。传入 `--read-only` 可停用界面，也可按需显式开启 `--allow-write`、`--allow-shape` 或 `--allow-archive-export`。
+
+**OpenAI Codex** 用户可在用户级配置文件 `~/.codex/config.toml` 中添加以下内容。
+
+```toml
+[mcp_servers.holm]
+command = "npx"
+args = ["-y", "holm-mcp"]
+```
+
+**Cursor / Claude Desktop** 使用以下 JSON 配置。
 
 ```json
 {

@@ -34,10 +34,21 @@ class Page(HTMLParser):
         self._json_ld_buf = []
         self.headings = 0
         self.lang = None
+        self.sections = {}
+        self._section = None
+        self.scripts = []
         self.feed(file.read_text())
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag == "section":
+            self._section = attrs.get("id")
+            if self._section in ("sandbox", "install"):
+                self.sections[self._section] = []
+        if self._section in self.sections:
+            self.sections[self._section].append((tag, attrs))
+        if tag == "script" and attrs.get("type") != "application/ld+json":
+            self.scripts.append(attrs.get("src"))
         if "id" in attrs:
             assert attrs["id"] not in self.ids, f"Duplicate ID in {self.file}: " + attrs["id"]
             self.ids.add(attrs["id"])
@@ -72,9 +83,42 @@ class Page(HTMLParser):
             self._json_ld_buf.append(data)
 
     def handle_endtag(self, tag):
+        if tag == "section":
+            self._section = None
         if tag == "script" and self._in_json_ld:
             self._in_json_ld = False
             self.json_ld_blocks.append("".join(self._json_ld_buf))
+
+
+def check_home_interactions(page):
+    prefix = "../" if page.lang == "zh-CN" else ""
+    assert page.scripts == [prefix + "assets/site.js"], f"Unexpected homepage scripts in {page.file}"
+    assert "#sandbox" in page.links and "sandbox" in page.sections, f"Missing sandbox in {page.file}"
+    sandbox = page.sections["sandbox"]
+    ids = {attrs.get("id") for _, attrs in sandbox}
+    required = {"request-preset", "response-status", "response-json", "sandbox-reset",
+                "custom-idea", "pin-surface", "pins", "pin-note", "pin-delete"}
+    assert required <= ids, f"Missing sandbox controls in {page.file}: {required - ids}"
+    assert any(tag == "a" and attrs.get("href") == "#install" for tag, attrs in sandbox), page.file
+    buttons = [attrs for tag, attrs in sandbox if tag == "button"]
+    presets = [btn for btn in buttons if "data-preset" in btn]
+    expected = ["compare_options", "visual_qa", "blast_radius_gate"]
+    assert [btn["data-preset"] for btn in presets] == expected, f"Bad presets in {page.file}"
+    for btn in presets:
+        assert btn.get("aria-controls") == btn["data-preset"] and btn["data-preset"] in ids, page.file
+    assert [btn["data-action"] for btn in buttons if "data-action" in btn] == [
+        "revise", "confirm", "request_changes", "approve", "abort", "approve",
+    ], f"Unexpected decision actions in {page.file}"
+
+    assert "install" in page.sections, f"Missing #install in {page.file}"
+    install = page.sections["install"]
+    targets = {attrs.get("id") for tag, attrs in install if tag == "code"}
+    copies = [attrs for tag, attrs in install if tag == "button" and "data-copy" in attrs]
+    assert targets == {"brew-command", "claude-command", "skill-command", "build-commands"}, page.file
+    assert len(copies) == len(targets) and {btn["data-copy"] for btn in copies} == targets, (
+        f"Expected a copy button for each install command in {page.file}"
+    )
+    assert all(btn.get("aria-controls") == btn["data-copy"] for btn in copies), page.file
 
 
 def check_png(path, expected_w, expected_h, max_bytes):
@@ -226,6 +270,8 @@ def main():
         page = Page(path)
         assert page.lang == expected_lang and page.headings == 1, f"Bad lang/h1 in {path}"
         check_page_seo(page, canonical, hreflangs, release)
+        if hreflangs == home_hreflangs:
+            check_home_interactions(page)
         seo_pages[path.resolve()] = page
 
     template_files = sorted((SITE / "gallery/templates").glob("*.html"))
@@ -296,7 +342,8 @@ def main():
     assert cmd_webp_size < 450 * 1024, f"loop-command-primitives.webp exceeds 450 KiB budget: {cmd_webp_size}"
     print(
         f"Checked {len(seo_pages)} SEO pages, {len(template_files)} offline template previews (CSP + #holm-spec), "
-        f"{link_count} local URLs, robots.txt, sitemap.xml, og-card.png (1280x640), loop-dev-primitives.webp, loop-command-primitives.webp, and translation parity."
+        f"{link_count} local URLs, robots.txt, sitemap.xml, og-card.png (1280x640), loop-dev-primitives.webp, loop-command-primitives.webp, "
+        "translation parity, sandbox presets, response controls and install copy targets."
     )
 
 

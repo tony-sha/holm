@@ -30,6 +30,8 @@
 </div>
 
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-tony-sha-holm-d664e7e5/badge.svg)](https://www.tensorblock.co/mcp/servers/github-tony-sha-holm-d664e7e5)
+[![Glama maintenance B](https://glama.ai/mcp/servers/tony-sha/holm/badges/score.svg)](https://glama.ai/mcp/servers/tony-sha/holm)
+[![Official MCP Registry · io.github.tony-sha/holm](https://img.shields.io/badge/Official_MCP_Registry-io.github.tony--sha%2Fholm-15584d?style=flat-square)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.tony-sha%2Fholm/versions/latest)
 
 
 ---
@@ -63,7 +65,17 @@ Or download `Holm-1.4.0-macos-arm64.dmg` from the [latest GitHub Release](https:
 
 ### Codex / Cursor / Claude Desktop MCP Config
 
-Add Holm as a local stdio MCP server via `npx -y holm-mcp` (defaults to `--allow-ui` with 0 DB writes; pass `--read-only` to disable UI, or opt into `--allow-write`, `--allow-shape`, or `--allow-archive-export` explicitly):
+The local stdio launcher `npx -y holm-mcp` defaults to `--allow-ui` with record writes disabled. Pass `--read-only` to disable UI, or opt into `--allow-write`, `--allow-shape`, or `--allow-archive-export` explicitly.
+
+For **OpenAI Codex**, add this entry to your user configuration in `~/.codex/config.toml`.
+
+```toml
+[mcp_servers.holm]
+command = "npx"
+args = ["-y", "holm-mcp"]
+```
+
+For **Cursor or Claude Desktop**, use this JSON configuration.
 
 ```json
 {

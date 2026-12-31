@@ -53,6 +53,7 @@
       <div class="hero-actions">
         <a class="button primary" href="#install">${primary_cta}<span aria-hidden="true">↗</span></a>
         <a class="button secondary" href="https://github.com/tony-sha/holm">${github_cta}<span aria-hidden="true">↗</span></a>
+        <a class="text-link sandbox-link" href="#sandbox" hidden>${sandbox_link} ↓</a>
       </div>
       <p class="hero-note">${hero_note}</p>
       <div class="product-frame">
@@ -61,6 +62,122 @@
         <div class="frame-footer"><span class="status-dot" aria-hidden="true"></span>${capture_caption}</div>
       </div>
       <div class="principles" role="group" aria-label="${principles_label}"><span>${principle_native}</span><span>${principle_local}</span><span>${principle_key}</span></div>
+    </section>
+    <section id="sandbox" class="wrap" aria-labelledby="sandbox-title" hidden>
+      <div class="sandbox-heading">
+        <div>
+          <p class="eyebrow">${sandbox_label}</p>
+          <h2 id="sandbox-title">${sandbox_title}</h2>
+          <p>${sandbox_intro}</p>
+        </div>
+        <div class="presets" role="group" aria-label="${sandbox_presets}">
+          <button type="button" data-preset="compare_options" aria-pressed="true" aria-controls="compare_options">${sandbox_compare}</button>
+          <button type="button" data-preset="visual_qa" aria-pressed="false" aria-controls="visual_qa">${sandbox_visual}</button>
+          <button type="button" data-preset="blast_radius_gate" aria-pressed="false" aria-controls="blast_radius_gate">${sandbox_release}</button>
+        </div>
+      </div>
+      <div class="sandbox-grid">
+        <div class="terminal">
+          <div class="terminal-head">
+            <strong><span aria-hidden="true">›_</span> Claude Code</strong>
+            <span>${sandbox_local}</span>
+          </div>
+          <p class="terminal-request"></p>
+          <code>tool: <b>request_human_decision</b><br>preset: <b id="request-preset"></b></code>
+          <div class="response-head">
+            <span>${sandbox_response}</span>
+            <span id="response-status" role="status" data-waiting="${sandbox_wait}" data-returned="${sandbox_return}"></span>
+          </div>
+          <pre id="response-json" tabindex="-1" aria-label="${sandbox_response}" hidden></pre>
+          <div class="terminal-actions">
+            <button type="button" id="sandbox-reset"><span aria-hidden="true">↺</span> ${sandbox_reset}</button>
+            <a href="#install">${sandbox_install} →</a>
+          </div>
+        </div>
+        <form class="decision-panel" autocomplete="off">
+          <div class="panel-brand"><img src="${prefix}assets/holm-icon.svg" width="24" height="24" alt="">Holm</div>
+          <div id="compare_options" data-request="${compare_request}">
+            <h3>${compare_title}</h3>
+            <div class="decision-choices">
+              <label>
+                <input type="radio" name="direction" value="pine" checked>
+                ${compare_pine}
+                <span class="swatches" style="--dark:#0E3B33; --mid:#247666; --light:#97C6AF; --pale:#E5EFE6"></span>
+              </label>
+              <label>
+                <input type="radio" name="direction" value="clay">
+                ${compare_clay}
+                <span class="swatches" style="--dark:#783B2B; --mid:#BE674B; --light:#E5AA7D; --pale:#F7E6CF"></span>
+              </label>
+              <label>
+                <input type="radio" name="direction" value="glacier">
+                ${compare_fjord}
+                <span class="swatches" style="--dark:#243D60; --mid:#467AA5; --light:#9ABFDD; --pale:#E1EDF7"></span>
+              </label>
+              <div class="custom-option">
+                <label><input type="radio" name="direction" value="__custom__">${compare_custom}</label>
+                <input id="custom-idea" type="text" maxlength="300" aria-label="${compare_custom}" placeholder="${compare_placeholder}">
+              </div>
+            </div>
+            <div class="panel-actions">
+              <button type="button" data-action="revise" data-label="Revise Options">${compare_revise}</button>
+              <button type="button" class="primary" data-action="confirm" data-label="Confirm Selection">${compare_confirm}</button>
+            </div>
+          </div>
+          <div id="visual_qa" data-request="${visual_request}" hidden>
+            <h3>${visual_title}</h3>
+            <p id="pin-hint">${visual_hint}</p>
+            <div class="review-canvas">
+              <button type="button" id="pin-surface" aria-label="${visual_canvas}" aria-describedby="pin-hint">
+                <svg aria-hidden="true" viewBox="0 0 480 210" fill="none">
+                  <defs>
+                    <linearGradient id="area-fill" x2="0" y2="1">
+                      <stop stop-color="#71bea3" stop-opacity=".55"/>
+                      <stop offset="1" stop-color="#71bea3" stop-opacity=".04"/>
+                    </linearGradient>
+                  </defs>
+                  <text x="22" y="30" fill="#52645e" font-size="15">${visual_chart}</text>
+                  <text x="22" y="65" fill="#0e3b33" font-size="30" font-weight="600">2,048</text>
+                  <text x="458" y="30" fill="#52645e" font-size="15" text-anchor="end">${visual_period}</text>
+                  <path d="M24 90H456M24 135H456M24 180H456" stroke="#d8e0d8" stroke-dasharray="4 4"/>
+                  <path id="activity-line" d="M24 158L96 125L168 140L240 96L312 113L384 63L456 83"/>
+                  <path d="M24 158L96 125L168 140L240 96L312 113L384 63L456 83V180H24Z" fill="url(#area-fill)"/>
+                  <use href="#activity-line" stroke="#15584d" stroke-width="3" stroke-linejoin="round"/>
+                </svg>
+                <span class="pin-cursor" hidden></span>
+              </button>
+              <div id="pins" data-label="${visual_pin}" data-example="${visual_example}"></div>
+            </div>
+            <p role="status" id="pin-limit" hidden>${visual_limit}</p>
+            <div class="pin-editor">
+              <div class="pin-tools">
+                <button type="button" id="pin-prev" aria-label="${visual_previous}">‹</button>
+                <label for="pin-note">${visual_pin} <span id="pin-count"></span></label>
+                <button type="button" id="pin-next" aria-label="${visual_next}">›</button>
+                <button type="button" id="pin-delete">${visual_delete}</button>
+              </div>
+              <textarea id="pin-note" rows="2" maxlength="300" placeholder="${visual_edit}"></textarea>
+            </div>
+            <div class="panel-actions">
+              <button type="button" data-action="request_changes" data-label="Request Changes">${visual_changes}</button>
+              <button type="button" class="primary" data-action="approve" data-label="Approve Visuals">${visual_approve}</button>
+            </div>
+          </div>
+          <div id="blast_radius_gate" data-request="${release_request}" hidden>
+            <h3>${release_title}</h3>
+            <p>${release_summary}</p>
+            <div class="decision-choices">
+              <label><input type="checkbox" name="risks" value="write_lock"><span>${release_lock}<small>${release_lock_note}</small></span></label>
+              <label><input type="checkbox" name="risks" value="replica_lag"><span>${release_lag}<small>${release_lag_note}</small></span></label>
+              <label><input type="checkbox" name="risks" value="rollback"><span>${release_rollback}<small>${release_rollback_note}</small></span></label>
+            </div>
+            <div class="panel-actions">
+              <button type="button" data-action="abort" data-label="Abort">${release_abort}</button>
+              <button type="button" class="primary" data-action="approve" data-label="Approve Action">${release_approve}</button>
+            </div>
+          </div>
+        </form>
+      </div>
     </section>
     <section id="command-primitives" class="wrap section-pad dev-section" aria-labelledby="cmd-title">
       <div class="section-heading"><div><p class="eyebrow">${cmd_eyebrow}</p><h2 id="cmd-title">${cmd_title}</h2></div><p>${cmd_intro}</p></div>
@@ -143,14 +260,25 @@
     <section id="install" class="install-section section-pad" aria-labelledby="install-title">
       <div class="wrap install-grid">
         <div><p class="eyebrow">04 / ${install_eyebrow}</p><h2 id="install-title">${install_title}</h2><p class="section-copy">${install_description}</p><div class="download-state">${download_block}</div><p class="fine-print">${license_note}</p></div>
-        <div class="quickstart"><p class="code-label">${mcp_code_label}</p><pre tabindex="0" role="region" aria-label="${mcp_code_aria}"><code>brew install --cask tony-sha/tap/holm
-claude mcp add holm -- npx -y holm-mcp
-npx skills add tony-sha/holm</code></pre><p class="code-label">${code_label}</p><pre tabindex="0" role="region" aria-label="${code_aria}"><code>git clone https://github.com/tony-sha/holm.git
+        <div class="quickstart" data-copied="${copy_success}" data-prompt="${copy_prompt}">
+          <p class="code-label">${mcp_code_label}</p>
+          <div class="commands" role="group" aria-label="${mcp_code_aria}">
+            <div><code id="brew-command">brew install --cask tony-sha/tap/holm</code><button type="button" hidden data-copy="brew-command" aria-controls="brew-command" aria-live="polite">${copy_button}</button></div>
+            <div><code id="claude-command">claude mcp add holm -- npx -y holm-mcp</code><button type="button" hidden data-copy="claude-command" aria-controls="claude-command" aria-live="polite">${copy_button}</button></div>
+            <div><code id="skill-command">npx skills add tony-sha/holm</code><button type="button" hidden data-copy="skill-command" aria-controls="skill-command" aria-live="polite">${copy_button}</button></div>
+          </div>
+          <p class="code-label">${code_label}</p>
+          <div class="commands" role="group" aria-label="${code_aria}">
+            <div><code id="build-commands">git clone https://github.com/tony-sha/holm.git
 cd holm
 ./scripts/bootstrap-env.sh
 ./scripts/build-xcframework.sh
 ./scripts/package-macos-app.sh --release
-open build/Holm.app</code></pre><p>${quickstart_note}</p><a class="text-link" href="https://github.com/tony-sha/holm/blob/main/docs/launch/INSTALL.md">${install_guide} →</a></div>
+open build/Holm.app</code><button type="button" hidden data-copy="build-commands" aria-controls="build-commands" aria-live="polite">${copy_button}</button></div>
+          </div>
+          <p>${quickstart_note}</p>
+          <a class="text-link" href="https://github.com/tony-sha/holm/blob/main/docs/launch/INSTALL.md">${install_guide} →</a>
+        </div>
       </div>
     </section>
     <section class="wrap closing section-pad"><p class="eyebrow">${closing_eyebrow}</p><h2>${closing_title}</h2><p>${closing_body}</p><a class="button secondary" href="https://github.com/tony-sha/holm/blob/main/CONTRIBUTING.md">${contribute_cta}<span aria-hidden="true">↗</span></a></section>
